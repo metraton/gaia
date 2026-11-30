@@ -14,6 +14,8 @@ inspection flag.
 import sys
 from pathlib import Path
 
+import pytest
+
 HOOKS_DIR = Path(__file__).parent.parent.parent / "hooks"
 sys.path.insert(0, str(HOOKS_DIR))
 
@@ -117,6 +119,23 @@ class TestHelpPositionalBoundaries:
             f"Must stay T3 to be safe. "
             f"Got: is_mutative={result.is_mutative}, reason={result.reason}"
         )
+
+    @pytest.mark.parametrize("command", [
+        "claude plugin marketplace remove --help",
+        "claude plugin marketplace remove -h",
+        "claude mcp remove my-server --help",
+        "claude plugin marketplace remove gaia-marketplace --help 2>&1",
+    ])
+    def test_claude_help_is_a_read_at_any_depth(self, command):
+        """commander prints the deepest subcommand's help before any action runs."""
+        assert detect_mutative_command(command).is_mutative is False
+
+    @pytest.mark.parametrize("command", [
+        "claude plugin marketplace remove gaia-marketplace",
+        "claude mcp remove my-server -- --help",
+    ])
+    def test_claude_without_its_own_help_flag_stays_mutative(self, command):
+        assert detect_mutative_command(command).is_mutative is True
 
     def test_kubectl_delete_object_with_help_stays_mutative(self):
         """kubectl delete pod mypod --help: 3 non-flag tokens -> T3."""

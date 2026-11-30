@@ -21,6 +21,7 @@ read later, and a recursive search started above a sensitive directory
 from __future__ import annotations
 
 import ast
+import json
 import os
 import re
 import shlex
@@ -116,6 +117,75 @@ _SED_IN_PLACE = re.compile(r"^(?:-[a-zA-Z]*i|--in-place)")
 _FIND_PATTERN_FLAGS = frozenset({
     "-name", "-iname", "-path", "-ipath", "-wholename", "-regex", "-iregex",
 })
+
+_JQ_GRAMMAR = (
+    frozenset("nrjacsSeCMRhVb"),
+    frozenset({
+        "--null-input", "--raw-output", "--join-output", "--ascii-output", "--compact-output",
+        "--slurp", "--exit-status", "--sort-keys", "--color-output", "--monochrome-output",
+        "--tab", "--seq", "--stream", "--stream-errors", "--raw-input", "--raw-output0",
+        "--unbuffered", "--args", "--jsonargs", "--binary",
+    }),
+    {"--indent": 1, "-L": 1, "--arg": 2, "--argjson": 2, "--slurpfile": 2, "--rawfile": 2},
+    frozenset({"-f", "--from-file"}),
+)
+_GREP_GRAMMAR = (
+    frozenset("EFGPiywxvcLloqsbHhnTZzrRaIU"),
+    frozenset({
+        "--recursive", "--dereference-recursive", "--ignore-case", "--no-ignore-case",
+        "--invert-match", "--count", "--files-with-matches", "--files-without-match",
+        "--line-number", "--with-filename", "--no-filename", "--only-matching", "--quiet",
+        "--silent", "--word-regexp", "--line-regexp", "--extended-regexp", "--fixed-strings",
+        "--basic-regexp", "--perl-regexp", "--null", "--null-data", "--text", "--no-messages",
+        "--byte-offset", "--initial-tab", "--color", "--colour", "--line-buffered",
+    }),
+    {**dict.fromkeys(("-A", "-B", "-C", "-m", "-d", "-D"), 1), **dict.fromkeys((
+        "--max-count", "--after-context", "--before-context", "--context", "--devices",
+        "--directories", "--binary-files", "--label", "--include", "--exclude",
+        "--exclude-dir", "--exclude-from", "--group-separator",
+    ), 1)},
+    frozenset({"-e", "-f", "--regexp", "--file"}),
+)
+_RG_GRAMMAR = (
+    frozenset("iSswxvclnNHIoquUzaLFP"),
+    frozenset({
+        "--ignore-case", "--case-sensitive", "--smart-case", "--word-regexp", "--line-regexp",
+        "--invert-match", "--count", "--count-matches", "--files-with-matches",
+        "--files-without-match", "--line-number", "--no-line-number", "--with-filename",
+        "--no-filename", "--only-matching", "--quiet", "--hidden", "--no-ignore",
+        "--fixed-strings", "--multiline", "--pcre2", "--follow", "--json", "--vimgrep",
+        "--no-heading", "--heading", "--trim", "--text", "--search-zip", "--unrestricted",
+        "--one-file-system", "--null", "--color",
+    }),
+    {**dict.fromkeys(("-A", "-B", "-C", "-g", "-m", "-M", "-j", "-r", "-t", "-T", "-E"), 1), **dict.fromkeys((
+        "--glob", "--iglob", "--type", "--type-not", "--max-count", "--max-depth", "--context",
+        "--after-context", "--before-context", "--replace", "--threads", "--max-columns",
+        "--encoding", "--sort", "--sortr", "--max-filesize", "--colors", "--path-separator",
+    ), 1)},
+    frozenset({"-e", "-f", "--regexp", "--file"}),
+)
+_AWK_GRAMMAR = (
+    frozenset(), frozenset(),
+    {"-F": 1, "-v": 1, "--field-separator": 1, "--assign": 1},
+    frozenset({"-f", "-e", "--file", "--source"}),
+)
+_SED_GRAMMAR = (
+    frozenset("nErsuz"),
+    frozenset({
+        "--quiet", "--silent", "--regexp-extended", "--separate", "--unbuffered",
+        "--null-data", "--posix", "--sandbox", "--debug",
+    }),
+    {"-l": 1, "--line-length": 1},
+    frozenset({"-e", "-f", "--expression", "--file"}),
+)
+_PROGRAM_TEXT_GRAMMARS = {
+    "jq": _JQ_GRAMMAR, "gojq": _JQ_GRAMMAR, "jaq": _JQ_GRAMMAR, "yq": _JQ_GRAMMAR,
+    "grep": _GREP_GRAMMAR, "egrep": _GREP_GRAMMAR, "fgrep": _GREP_GRAMMAR, "rg": _RG_GRAMMAR,
+    "awk": _AWK_GRAMMAR, "gawk": _AWK_GRAMMAR, "mawk": _AWK_GRAMMAR, "nawk": _AWK_GRAMMAR,
+    "sed": _SED_GRAMMAR,
+}
+_YQ_SUBCOMMANDS = frozenset({"e", "eval", "ea", "eval-all"})
+_GH_FILTER_OPTIONS = frozenset({"--jq", "-q"})
 
 _INPUT_REDIRECTS = frozenset({"<", "<>"})
 _OTHER_REDIRECTS = frozenset({">", ">>", ">|", ">&", "&>", "&>>", "<<", "<<<", "<<-"})
@@ -298,10 +368,78 @@ def _component_reads_sensitive(component: str, cwd: Optional[str]) -> str:
     return hit
 
 
+def _program_text_index(base: str, arguments: List[str]) -> Optional[int]:
+    """The index of the operand a filter, grep, awk or sed applies as its program, or None when the options are not all known or one supplies the program."""
+    letters, switches, arities, program_options = _PROGRAM_TEXT_GRAMMARS[base]
+    operands: List[int] = []
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        name, equals, _ = argument.partition("=")
+        if argument == "--":
+            operands += range(index + 1, len(arguments))
+            break
+        if argument == "-" or not argument.startswith("-"):
+            operands.append(index)
+        elif name in program_options:
+            return None
+        elif argument.startswith("--"):
+            if name in arities and not equals:
+                index += arities[name]
+            elif name not in arities and name not in switches:
+                return None
+        else:
+            for position, letter in enumerate(argument[1:], start=2):
+                option = "-" + letter
+                if option in program_options:
+                    return None
+                if option in arities:
+                    index += arities[option] if position == len(argument) else 0
+                    break
+                if letter not in letters:
+                    return None
+        index += 1
+    if base == "yq" and operands and arguments[operands[0]] in _YQ_SUBCOMMANDS:
+        operands = operands[1:]
+    return operands[0] if operands else None
+
+
+def _without_program_text(base: str, arguments: List[str]) -> List[str]:
+    """*arguments* without the filter or program a reader applies; every file it opens stays."""
+    if base in _PROGRAM_TEXT_GRAMMARS:
+        text = _program_text_index(base, arguments)
+        return arguments if text is None else arguments[:text] + arguments[text + 1:]
+    from .cli_aliases import is_cli
+
+    if not is_cli(base, "gh"):
+        return arguments
+    kept: List[str] = []
+    remaining = iter(arguments)
+    for argument in remaining:
+        if argument in _GH_FILTER_OPTIONS:
+            next(remaining, None)
+        elif not argument.startswith(("--jq=", "-q")):
+            kept.append(argument)
+    return kept
+
+
+def _is_json_document(value: str) -> bool:
+    """True when *value* is a JSON object or array: inline data, never a path."""
+    if not value.lstrip().startswith(("{", "[")):
+        return False
+    try:
+        json.loads(value)
+    except ValueError:
+        return False
+    return True
+
+
 def _gaia_read_candidates(tokens: List[str]) -> List[str]:
-    """Every option value of the gaia CLI, spaced or after ``=``; every argument of another program named gaia."""
+    """Every option value of the gaia CLI that is not a JSON document, spaced or after ``=``; every argument of another program named gaia."""
     arguments = tokens[1:]
-    return _option_values(arguments) if is_gaia_cli(tokens[0]) else arguments
+    if not is_gaia_cli(tokens[0]):
+        return arguments
+    return [value for value in _option_values(arguments) if not _is_json_document(value)]
 
 
 def _operand_words(arguments: List[str]) -> List[str]:
@@ -375,6 +513,7 @@ def _component_reads_sensitive_as_written(component: str, cwd: Optional[str]) ->
         return _first_copied_secret(_copied_sources(base, arguments), cwd)
     if base in _CREDENTIAL_USERS:
         return ""
+    arguments = _without_program_text(base, arguments)
     if base not in _READER_COMMANDS and base not in _LISTER_COMMANDS:
         return first_sensitive_token(_operand_words(arguments), cwd)
     if base == "sed" and any(_SED_IN_PLACE.match(arg) for arg in arguments):

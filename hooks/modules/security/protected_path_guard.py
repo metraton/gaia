@@ -167,7 +167,10 @@ def _write_targets(tokens: List[str], base: str) -> Tuple[List[str], List[str]]:
     scripts: List[str] = []
     pending = ""
     script_given = False
-    for tok in tokens[1:]:
+    sources = copied_sources(tokens)
+    for index, tok in enumerate(tokens[1:], start=1):
+        if index in sources:
+            continue
         match = _REDIRECT.match(tok)
         if pending:
             {"write": redirects, "script": scripts, "skip": []}[pending].append(tok)
@@ -189,7 +192,10 @@ def _write_targets(tokens: List[str], base: str) -> Tuple[List[str], List[str]]:
     if base == "dd":
         operands = [op[3:] for op in operands if op.startswith("of=")]
     if base in ("tar", "bsdtar"):
-        directories = [tok.split("=", 1)[1] for tok in tokens if tok.startswith("--directory=")]
+        directories = [
+            tok.split("=", 1)[1] for index, tok in enumerate(tokens)
+            if tok.startswith("--directory=") and index not in sources
+        ]
         operands += directories
         if _tar_extracts(tokens) and not directories and "-C" not in tokens:
             operands.append(".")
@@ -201,6 +207,111 @@ def _tar_extracts(tokens: List[str]) -> bool:
     if len(tokens) > 1 and not tokens[1].startswith("-"):
         bundles.append(tokens[1])
     return any(tok in ("--extract", "--get") for tok in tokens) or any("x" in b for b in bundles)
+
+
+_COPIER_GRAMMARS = {
+    "cp": (
+        frozenset("abdfiHLnPpRrTuvxZ"),
+        frozenset({
+            "--archive", "--attributes-only", "--backup", "--copy-contents", "--debug",
+            "--dereference", "--force", "--interactive", "--keep-directory-symlink",
+            "--no-clobber", "--no-dereference", "--no-preserve", "--no-target-directory",
+            "--one-file-system", "--parents", "--preserve", "--recursive", "--reflink",
+            "--remove-destination", "--sparse", "--strip-trailing-slashes", "--update", "--verbose",
+        }),
+        frozenset({"-S", "--suffix"}),
+    ),
+    "rsync": (
+        frozenset("vqcarRbulLkKHpEAXogDtOJUnWxzPhimySI"),
+        frozenset({
+            "--verbose", "--quiet", "--checksum", "--archive", "--recursive", "--relative",
+            "--backup", "--update", "--inplace", "--append", "--links", "--copy-links",
+            "--safe-links", "--hard-links", "--perms", "--executability", "--acls", "--xattrs",
+            "--owner", "--group", "--devices", "--specials", "--times", "--omit-dir-times",
+            "--dry-run", "--whole-file", "--one-file-system", "--existing", "--ignore-existing",
+            "--delete", "--delete-before", "--delete-during", "--delete-delay", "--delete-after",
+            "--delete-excluded", "--ignore-errors", "--force", "--partial", "--progress",
+            "--compress", "--human-readable", "--stats", "--itemize-changes", "--numeric-ids",
+            "--prune-empty-dirs", "--sparse", "--mkpath", "--info",
+        }),
+        frozenset({
+            "-e", "--rsh", "-f", "--filter", "--exclude", "--include", "--exclude-from",
+            "--include-from", "--files-from", "-T", "--temp-dir", "-B", "--block-size",
+            "--password-file", "--log-file", "--port", "-M", "--remote-option", "--chmod",
+            "--chown", "--backup-dir", "--partial-dir", "--compare-dest", "--copy-dest",
+            "--suffix", "--bwlimit", "--timeout", "--max-size", "--min-size",
+        }),
+    ),
+}
+_COPY_TARGET_OPTIONS = frozenset({"-t", "--target-directory"})
+_TAR_CREATE_SWITCHES = frozenset("cruzjJvphSaP")
+_TAR_LONG_SWITCHES = frozenset({
+    "--create", "--append", "--update", "--gzip", "--bzip2", "--xz", "--zstd", "--verbose",
+    "--dereference", "--preserve-permissions", "--sparse", "--auto-compress", "--absolute-names",
+    "--numeric-owner", "--exclude", "--owner", "--group", "--mode", "--mtime", "--sort",
+})
+
+
+def copied_sources(tokens: List[str]) -> frozenset:
+    """The indexes of the words a ``cp``, ``rsync`` or creating ``tar`` only reads; empty unless every option is known."""
+    if any(_REDIRECT.match(token) for token in tokens[1:]):
+        return frozenset()
+    base = command_name(tokens[0]) if tokens else ""
+    if base == "tar":
+        return _tar_sources(tokens)
+    if base not in _COPIER_GRAMMARS:
+        return frozenset()
+    letters, switches, value_options = _COPIER_GRAMMARS[base]
+    operands: List[int] = []
+    target_given = False
+    index, options_end = 1, False
+    while index < len(tokens):
+        token, name = tokens[index], tokens[index].split("=", 1)[0]
+        if options_end or token == "-" or not token.startswith("-"):
+            operands.append(index)
+        elif token == "--":
+            options_end = True
+        elif name in _COPY_TARGET_OPTIONS and base == "cp":
+            target_given = True
+            index += "=" not in token
+        elif name in value_options and "=" not in token:
+            index += 1
+        elif not (name in switches or name in value_options or set(token[1:]) <= letters):
+            return frozenset()
+        index += 1
+    if target_given:
+        return frozenset(operands)
+    return frozenset(operands[:-1]) if len(operands) >= 2 else frozenset()
+
+
+def _tar_sources(tokens: List[str]) -> frozenset:
+    sources: List[int] = []
+    creating = False
+    pending: List[str] = []
+    for index, token in enumerate(tokens[1:], start=1):
+        name, equals, _ = token.partition("=")
+        if pending:
+            if pending.pop(0) == "C":
+                sources.append(index)
+        elif token in ("--create", "--append", "--update"):
+            creating = True
+        elif name in ("--file", "--directory") and not equals:
+            pending.append("f" if name == "--file" else "C")
+        elif name == "--directory":
+            sources.append(index)
+        elif token.startswith("--"):
+            if name not in _TAR_LONG_SWITCHES and name != "--file":
+                return frozenset()
+        elif token.startswith("-") or index == 1:
+            for letter in token.lstrip("-"):
+                if letter in "fCb":
+                    pending.append(letter)
+                elif letter not in _TAR_CREATE_SWITCHES:
+                    return frozenset()
+                creating = creating or letter in "cru"
+        else:
+            sources.append(index)
+    return frozenset(sources) if creating and not pending else frozenset()
 
 
 INTERPRETERS = frozenset({
@@ -379,9 +490,12 @@ def _program_words(tokens: List[str]) -> List[str]:
 
 
 def _named_words(tokens: List[str]) -> List[str]:
-    """Every argument word, plus the value of an attached option (-C<dir>, --directory=<dir>, of=<file>)."""
+    """Every argument word but a copy's sources, plus the value of an attached option (-C<dir>, --directory=<dir>, of=<file>)."""
     words = []
-    for token in tokens[len(_program_words(tokens)):]:
+    skipped = set(range(len(_program_words(tokens)))) | copied_sources(tokens)
+    for index, token in enumerate(tokens):
+        if index in skipped:
+            continue
         if not token.startswith("-"):
             words.append(token)
         if "=" in token:
@@ -685,7 +799,10 @@ def _tokens_write_protected_path(tokens: List[str], cwd: Optional[str]) -> Optio
             if hit:
                 return hit
 
-    protected_tokens = [p for p in map(_protected_spelling, tokens) if p]
+    sources = copied_sources(tokens)
+    protected_tokens = [
+        hit for index, token in enumerate(tokens) if index not in sources and (hit := _protected_spelling(token))
+    ]
     if not protected_tokens:
         return None
     for tok in tokens:

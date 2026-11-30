@@ -4162,6 +4162,7 @@ HELP_ANY_POSITION_BASE_CMDS: FrozenSet[str] = frozenset({
     # argparse prints the deepest subparser's help and exits while parsing,
     # before any handler runs, however many positionals precede the flag.
     "gaia",
+    "claude",
 })
 
 # State-changing command paths whose action verb is intentionally absent from
