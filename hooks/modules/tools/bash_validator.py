@@ -965,17 +965,9 @@ class BashValidator:
                 rule="floor.publish-attribution",
             )
 
-        # Ahead of tier classification so a refused push mints no approval; a
-        # counter failure allows it and leaves its warning in `last_warning`.
+        # Measured once here; a push over the limit asks in the signing lane below,
+        # after the floors. A counter failure allows it and warns in `last_warning`.
         comment_push = check_comment_push(command, cwd)
-        if not comment_push.allowed:
-            logger.warning("BLOCKED push over the comment limit: %s", command[:100])
-            return BashValidationResult(
-                allowed=False,
-                tier=SecurityTier.T3_BLOCKED,
-                reason=comment_push.reason,
-                rule="floor.comment-push-gate",
-            )
         self.last_warning = comment_push.warning or ""
 
         # A data heredoc's body is stdin the shell never runs, so the write
@@ -1120,7 +1112,7 @@ class BashValidator:
             )
 
         # Decided before the sanitizer strips the redirect or `< file` a lane rests on.
-        guarded = signing_guard(command, cwd, is_subagent)
+        guarded = signing_guard(command, cwd, is_subagent, comment_push)
         if guarded is not None:
             call_id = str((hook_payload or {}).get("tool_use_id", ""))
             return self._runs(_granted_result(
@@ -1514,6 +1506,9 @@ class BashValidator:
             )
             if granted is not None:
                 return granted
+            signed_script = _signed_script_result(signed, result, cwd)
+            if signed_script is not None:
+                return signed_script
             _record_plan_command_denial(
                 _plan_grant_for_denial(signed), "plan_command_not_reserved",
                 session_id=session_id, tool_use_id=tool_use_id,
@@ -2508,6 +2503,27 @@ def _granted_result(
         allowed=True, tier=SecurityTier.T3_BLOCKED,
         reason="Grant confirmed" if grant.confirmed else "Grant active, pending confirmation",
         consumed_approval_id=approval_id,
+    )
+
+
+def _signed_script_result(command: str, verdict, cwd: str | None) -> BashValidationResult | None:
+    """Allow a run of a script whose script grant still matches its files; a destructive verdict asks every time."""
+    if verdict.rule == "sign.destroys" or verdict.category.upper() == "DESTRUCTIVE":
+        return None
+    if _categorical_refusal(command, cwd) is not None:
+        return None
+    from gaia.approvals.script_grant import signed_script_grant
+
+    try:
+        grant_id = signed_script_grant(command, cwd or os.getcwd())
+    except Exception as exc:
+        logger.warning("script grant lookup failed (asks instead): %s", exc)
+        return None
+    if grant_id is None:
+        return None
+    return BashValidationResult(
+        allowed=True, tier=SecurityTier.T3_BLOCKED,
+        reason=f"Script signed under {grant_id}, unchanged since it was signed",
     )
 
 

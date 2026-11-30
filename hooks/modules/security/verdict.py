@@ -37,7 +37,6 @@ REMEDIATION: Dict[str, str] = {
     "floor.empty-command": "Send the command you meant to run.",
     "floor.host-consent-verb": "Leave recording and applying consent to the host plugin; it is never run from a shell.",
     "floor.publish-attribution": "Remove the AI attribution from the published text and run the command again.",
-    "floor.comment-push-gate": "Cut comment and docstring lines until gaia lint comments passes, then push again.",
     "floor.gaia-db-write": "Change Gaia's database through the gaia CLI, never by writing the file.",
     "floor.subagent-memory-write": "Propose the memory in your contract's memory_delta; the orchestrator decides what is kept.",
     "floor.dispatch-identity": "Run the command with GAIA_DISPATCH_AGENT and the environment as the dispatch set them; a Gaia CLI call carries your identity.",

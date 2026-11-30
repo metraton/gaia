@@ -21,7 +21,10 @@ source changes. The same prohibition applies to fixtures and bulk operations.
 
 1. Read the approval with `gaia approvals show <approval_id>`: its state, its
    commands in order, their directory, and how much of the grant's window is
-   left.
+   left. The window measures idle time: it does not close while an item of the
+   set is running, and an item's run time is added to it when the item reports
+   success, so an item that starts late because an earlier one ran long is
+   still signed (`gaia/store/writer.py::settle_plan_command`).
 2. Run exactly one command per tool call using `command-execution`, byte for
    byte as requested, in its sealed directory. When that directory is not the
    one your Bash runs in, run exactly `cd <sealed directory> && <sealed command>`,

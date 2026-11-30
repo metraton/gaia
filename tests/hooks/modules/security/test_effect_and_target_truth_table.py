@@ -425,7 +425,6 @@ REFUSAL_SITES = {
     "validate::Empty command not allowed": ["floor-empty-command"],
     "validate::consent_verb_reason": ["floor-consent-verb"],
     "validate::attribution_reason": ["floor-claude-attribution"],
-    "validate::comment_push.reason": ["floor-comment-limit-push"],
     "validate::db_write_reason": ["floor-gaia-db-sqlite", "floor-gaia-db-cp"],
     "validate::mem_write_reason": ["floor-memory-write-subagent"],
     "validate::skill_reason": ["floor-memory-skill-orchestrator"],

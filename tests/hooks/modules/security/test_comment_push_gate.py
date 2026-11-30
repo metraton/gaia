@@ -36,7 +36,7 @@ def test_a_branch_push_over_the_limit_is_refused_with_the_offenders(over, form):
     verdict = check(form.format(repo=over), cwd=str(over))
     assert not verdict.allowed
     assert "[COMMENT_LIMIT]" in verdict.reason and "a.py:1: # fact 0" in verdict.reason
-    assert "not approvable" in verdict.reason and verdict.warning is None
+    assert "signature" in verdict.reason and verdict.warning is None
 
 
 @pytest.mark.parametrize("content,says,silent", [
@@ -175,11 +175,8 @@ def test_a_counter_failure_allows_the_push_with_a_visible_warning(over, monkeypa
     assert verdict.warning.startswith("[COMMENT_GATE_SKIPPED]") and "git exploded" in verdict.warning
 
 
-def test_the_validator_refuses_without_an_approval_and_carries_the_warning(over, monkeypatch):
+def test_the_validator_carries_the_counter_failure_warning(over, monkeypatch):
     validator = BashValidator()
-    result = validator.validate(f"git -C {over} push -u origin feat", is_subagent=True)
-    assert not result.allowed and "[COMMENT_LIMIT]" in result.reason
-    assert result.approval_id is None
 
     def broken(*args, **kwargs):
         raise RuntimeError("counter down")
