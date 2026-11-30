@@ -77,9 +77,7 @@ _KNOWN_TABLES = {
 # reactive Bash, plan-first COMMAND_SET and protected-path write alike. It is
 # counted from the DECISION (the grant row is born at activation) and sealed into
 # every request by gaia.approvals.core.seal_request, so the user sees the window
-# being signed. A set's window is extended only by the time its own items spent
-# running (settle_plan_command), so an item that starts late because an earlier
-# one ran long is still signed; idle time is what the window bounds.
+# being signed; settle_plan_command extends a set's window by its items' run time.
 #
 # It is DELIBERATELY distinct from DEFAULT_PENDING_TTL_MINUTES (1440), how long
 # an UNANSWERED request waits for the human; see
