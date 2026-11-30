@@ -159,6 +159,7 @@ def _expected_exits(raw: object, position: int) -> list[int]:
 
 def _seal_items(kind: str, items: Iterable[Mapping[str, Any]]) -> list[dict]:
     from gaia.approvals.command_set import command_fingerprint
+    from gaia.approvals.script_grant import script_seal
 
     sealed: list[dict] = []
     for position, raw in enumerate(items):
@@ -185,6 +186,8 @@ def _seal_items(kind: str, items: Iterable[Mapping[str, Any]]) -> list[dict]:
                 item[phrase] = raw[phrase].strip()
         if not isinstance(cwd, str) or not os.path.isabs(cwd):
             raise SealError(f"item {position}: cwd must be an absolute directory")
+        if kind != _FILE_KIND and is_signed(item) and script_seal(target, cwd) is not None:
+            item["script_grant"] = True
         fingerprint = command_fingerprint(target)
         item.update(
             cwd=cwd,

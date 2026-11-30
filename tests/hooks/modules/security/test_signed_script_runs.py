@@ -126,6 +126,19 @@ def test_inline_code_computed_arguments_and_other_prefixes_still_ask(work, form)
     assert not result.allowed, result.reason
 
 
+@pytest.mark.parametrize("command,told", [("python3 report.py repos", True), ("git push origin main", False)])
+def test_the_signature_says_only_a_script_run_is_signed_once(work, command, told):
+    from gaia.approvals import surface
+
+    approval_id = core.request_command_set(
+        [{"command": command, "cwd": str(work), "does": "Runs it.", "impact": "Prints."}],
+        what="Run it.", question="Run it?", session_id=SESSION, agent_id=AGENT,
+        rollback="Nothing.", verification="Read it.", shared_state="None.",
+    )
+    shown = surface.render(json.loads(store.get_by_id(approval_id)["payload_json"]), approval_id)
+    assert (surface.SCRIPT_GRANT_NOTE in repr(shown).lower()) is told
+
+
 def test_the_script_grant_is_listed_and_revoking_it_asks_again(work):
     from bin.cli.approvals import cmd_list
 
