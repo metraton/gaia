@@ -81,7 +81,10 @@ reroute the work through the governed surface.
 ## After the answer
 
 Read the decision with `gaia approvals show <approval_id>` (its State); confirm
-it left `pending` before resuming the requester. Approved:
+it left `pending` before resuming the requester. An Approve that activated
+no grant is named in Claude Code by the hook's message, with its reason: tell
+the user, then present it again or let the user run
+`gaia approvals approve <approval_id>`. Approved:
 resume the specialist that requested it -- the same agent, not a new one --
 with `execution`; the signature is bound to that agent's name and this
 session, not to the one running agent, so a second agent of the same name

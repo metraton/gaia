@@ -966,11 +966,17 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         any other text (the Other row, a dismissal) or no answer counts as no
         choice. ``core.signature_decision`` folds them into one decision. A
         label is never searched for an approval id. An Approve that activates
-        nothing is recorded (``decision_audit``) so a lost signature stays
-        findable. Details asks the model to present that signature again with
+        nothing is recorded (``decision_audit``) and named to the model with its
+        reason. Details asks the model to present that signature again with
         ``--details``, whose questions carry each command's Details text.
         """
         from gaia.approvals import core, surface
+        from gaia.approvals.decision_audit import (
+            LANE_CLAUDE_CODE_QUESTION,
+            REASON_ACTIVATION_FAILED,
+            REASON_DECIDE_FAILED,
+            record_decision_not_activated,
+        )
 
         tool_use_id = str(hook_data.get("tool_use_id") or "")
         try:
@@ -996,52 +1002,68 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
             answer = answers.get(question.get("question")) if isinstance(question, dict) else None
             option_keys[position] = surface.OPTION_KEYS.get(answer)
             chosen.setdefault(approval_id, []).append(answer)
+        audit_reason = REASON_ACTIVATION_FAILED
         try:
             decided = core.decide_signatures(
                 native_ref=tool_use_id, session_id=session_id, option_keys=option_keys,
             )
         except Exception as exc:
             logger.error("AskUserQuestion: decision failed: %s", exc, exc_info=True)
-            return HookResponse(output={}, exit_code=0)
+            audit_reason = REASON_DECIDE_FAILED
+            positions: Dict[str, List[int]] = {}
+            for position, approval_id in shown:
+                positions.setdefault(approval_id, []).append(position)
+            failed = core.DecisionResult("no_decision", reason=f"the decision failed: {exc}")
+            decided = [
+                (approval_id, core.signature_decision([option_keys.get(p) for p in at]), failed)
+                for approval_id, at in positions.items()
+            ]
 
         details: List[str] = []
+        unsigned: List[str] = []
         for approval_id, option_key, result in decided:
             logger.info(
                 "AskUserQuestion decision: approval_id=%s decision=%s status=%s reason=%s",
                 approval_id, option_key, result.status, result.reason,
             )
-            answer = chosen.get(approval_id, [])
             if option_key == "approve" and result.status != "activated":
-                from gaia.approvals.decision_audit import (
-                    LANE_CLAUDE_CODE_QUESTION,
-                    REASON_ACTIVATION_FAILED,
-                    record_decision_not_activated,
-                )
-
                 record_decision_not_activated(
-                    reason=REASON_ACTIVATION_FAILED,
+                    reason=audit_reason,
                     lane=LANE_CLAUDE_CODE_QUESTION,
                     session_id=session_id,
                     approval_id=approval_id,
-                    decision_values=answer,
+                    decision_values=chosen.get(approval_id, []),
                     detail=result.reason,
                 )
+                unsigned.append(f"- {approval_id}: {result.reason or 'no reason was given'}")
             if option_key == "details":
                 details.append(approval_id)
 
-        if not details:
+        notices: List[str] = []
+        if unsigned:
+            notices.append(
+                "The user chose Approve, but Gaia activated no grant, so the command "
+                "stays blocked and the requester must not be resumed as if it were "
+                "signed:\n" + "\n".join(unsigned) + "\nTell the user so in plain words. "
+                "Present it again with `gaia approvals question <approval_id>`, or the "
+                "user can approve it from a terminal with "
+                "`gaia approvals approve <approval_id>`."
+            )
+        if details:
+            notices.append(
+                "The user chose Details. Ask again with "
+                f"`gaia approvals question --details {' '.join(details)}` and pass "
+                "its output unchanged to AskUserQuestion: Gaia shows the Details "
+                "block when that question opens. Print nothing about the "
+                "signature yourself."
+            )
+        if not notices:
             return HookResponse(output={}, exit_code=0)
         return HookResponse(
             output={
                 "hookSpecificOutput": {
                     "hookEventName": "PostToolUse",
-                    "additionalContext": (
-                        "The user chose Details. Ask again with "
-                        f"`gaia approvals question --details {' '.join(details)}` and pass "
-                        "its output unchanged to AskUserQuestion: Gaia shows the Details "
-                        "block when that question opens. Print nothing about the "
-                        "signature yourself."
-                    ),
+                    "additionalContext": "\n\n".join(notices),
                 },
             },
             exit_code=0,

@@ -137,7 +137,7 @@ from ..security.composition_rules import (
     redirected_into_unknown,
     CompositionDecision,
 )
-from .shell_parser import get_shell_parser, shell_split, strip_comment
+from .shell_parser import arithmetic_end, get_shell_parser, shell_split, strip_comment
 from .cloud_pipe_validator import validate_cloud_pipe, violation_kind
 from .hook_response import (
     build_hook_permission_response,
@@ -333,6 +333,9 @@ def _heredoc_openers(line: str) -> List[_Heredoc]:
             quote = char
         elif line.startswith(("||", "&&"), index):
             index = start = index + 2
+            continue
+        elif (arithmetic := arithmetic_end(line, index)) is not None:
+            index = arithmetic
             continue
         elif _starts_command(line, index):
             for heredoc in openers:

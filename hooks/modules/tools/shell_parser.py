@@ -36,6 +36,7 @@ _HEREDOC_OPENER = re.compile(
     r"<<(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\\$`\n]*)\"|([^\s'\"\\<>;&|()`$]+))(?=[\s;&|()<>]|$)"
 )
 _CASE_WORD = re.compile(r"case(?=[\s;&|()<>])")
+_RUNS_A_COMMAND = re.compile(r"`|\$\((?!\()")
 _GROUP_OPENER = re.compile(r"(?:[{}](?=\s|$)|\((?!\())\s*")
 
 
@@ -145,6 +146,47 @@ def _backtick_end(text: str, i: int) -> Optional[int]:
             return i + 1
         i += 1
     return None
+
+
+def arithmetic_end(text: str, i: int) -> Optional[int]:
+    """Index after the arithmetic opening at *i* -- `$(( ))`, `$[ ]`, or `(( ))` at a command's start with adjacent closers and a balanced body, else bash reads a subshell -- holding no command substitution, or None."""
+    if text.startswith("$[", i):
+        end = _arithmetic_end(text, i + 2, "[")
+        return None if end is None or _RUNS_A_COMMAND.search(text, i + 2, end - 1) else end
+    start = i + 1 if text.startswith("$((", i) else i
+    if start == i and not (text.startswith("((", i) and (i == 0 or text[i - 1] in _WORD_START_BEFORE)):
+        return None
+    end = _arithmetic_end(text, start + 2, "(")
+    if end is None or text[end - 2:end] != "))" or _RUNS_A_COMMAND.search(text, start + 2, end - 2):
+        return None
+    depth = 0
+    for ch in text[start + 2:end - 2]:
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+        if depth < 0:
+            return None
+    return end
+
+
+def without_arithmetic(command: str) -> str:
+    """*command* with each unquoted arithmetic span replaced by `0`, so a `<` or `>` inside one is not read as a redirection; from an unproven span on, the text is kept."""
+    out: List[str] = []
+    i, word_start = 0, True
+    while i < len(command):
+        ch = command[i]
+        if ch == "#" and word_start:
+            break
+        end = arithmetic_end(command, i)
+        if end is not None:
+            out.append("0")
+            i, word_start = end, False
+            continue
+        end = _construct_end(command, i, word_start)
+        if end is None:
+            break
+        out.append(command[i:end])
+        word_start = end == i + 1 and ch in _WORD_START_BEFORE
+        i = end
+    return "".join(out) + command[i:]
 
 
 def _arithmetic_end(text: str, i: int, opener: str) -> Optional[int]:
