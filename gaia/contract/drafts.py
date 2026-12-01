@@ -9,8 +9,7 @@ Harness-agnostic by construction:
     The CLI mints its OWN contract id. NOTHING in this module reads
     ``CLAUDE_SESSION_ID`` or any other Claude-Code-specific environment
     variable, and it imports nothing under ``hooks/``. Its gaia imports are
-    ``gaia.paths``, ``gaia.atomic_replace`` and ``gaia.state``, plus the
-    birth-envelope key from ``gaia.store.writer`` inside ``continuation_seed``. The mapping
+    ``gaia.paths``, ``gaia.atomic_replace``, ``gaia.state`` and (lazily) ``gaia.store.writer``. The mapping
     "harness session -> contract id" is NOT this module's concern.
 
 Contract id (draft id) minting -- ``mint_draft_id(agent_id)``:
@@ -481,13 +480,7 @@ def initial_envelope(agent_id: str) -> dict:
 
 
 def continuation_seed(agent_id: str, parent_contract_id: str, parent_raw_handoff_json: object) -> dict:
-    """The envelope a continuation link is born with: the blank shape, where it came from, and the parent's birth markers.
-
-    Never a copy of the parent's evidence: each link holds its own turn, and
-    ``gaia contract chain`` joins them. The birth markers travel because the
-    SubagentStop name lane matches a still-DISPATCHED row by the agent name
-    inside its envelope, and a fresh link is such a row.
-    """
+    """A continuation link's first envelope: blank evidence, its parent, and the birth markers the SubagentStop name lane reads."""
     from gaia.store.writer import BIRTH_AGENT_NAME_KEY
 
     envelope = initial_envelope(agent_id)

@@ -1,22 +1,4 @@
-"""The work a specialist does after a resumed signature lands on a contract row.
-
-Measured in session fb71a6e8 (handoffs 41654, 41685, 41721, 41751, 41776): a
-specialist closes APPROVAL_REQUEST, the user signs, the orchestrator resumes it,
-it runs the command and hands back -- and the execution exists only in the
-message. Three links produced that, and each test below fails on one of them:
-
-  * Every Claude Code turn now ends with the SubagentHandback tool, so the last
-    stop reason in the transcript is ``tool_use``, which was read as a host cut.
-    The gate then never rejected, and the truncation salvage re-converged the
-    cleanly finalized APPROVAL_REQUEST row into a degraded cut row.
-  * The resumed SubagentStart injected nothing, so the resumed turn had no live
-    contract named to it; only an agent that happened to write to its old id got
-    a continuation.
-  * With no live contract, the stop gate resolved the old row again.
-
-Driven through the real adapter, the real store writers and the real contract
-CLI (a subprocess against the standalone shim) with an isolated GAIA_DATA_DIR.
-"""
+"""A specialist resumed after a signature it requested writes and closes a live continuation row (birth on resume -> continuation -> finalize -> stop gate)."""
 
 from __future__ import annotations
 
@@ -120,7 +102,6 @@ def _row(db: Path, contract_id: str) -> dict:
 
 
 def _handback_transcript(path: Path) -> str:
-    """A turn that ended the way every Claude Code specialist ends now: a SubagentHandback call."""
     entries = [
         {"type": "assistant", "timestamp": "2026-12-01T00:00:01Z", "message": {
             "role": "assistant", "stop_reason": "tool_use",
@@ -177,7 +158,6 @@ def _contract_id_named_in(context: str) -> str:
 
 
 def _request_signature(env: dict, db: Path, tmp_path: Path) -> None:
-    """Turn one: born at dispatch, finalized APPROVAL_REQUEST, stopped by a hand-back."""
     insert_dispatched_handoff(
         contract_id=FIRST_CONTRACT, agent_id=AGENT_ID, workspace=WORKSPACE,
         session_id=SESSION_ID, kind="investigation", agent_name=AGENT_NAME,

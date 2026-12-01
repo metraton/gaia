@@ -170,8 +170,7 @@ _STOP_REASON_TOOL_USE = "tool_use"
 # reached end_turn and its contract was never emitted.
 _TRUNCATION_STOP_REASONS = frozenset({_STOP_REASON_MAX_TOKENS, _STOP_REASON_TOOL_USE})
 
-# The tool a Claude Code subagent calls to end its run. Its turn stops on
-# "tool_use" with the result landed, which the class above reads as a cut.
+# A subagent ends its run by calling this tool, so its turn stops on "tool_use" without being cut.
 _HANDBACK_TOOLS = frozenset({"SubagentHandback"})
 
 
@@ -1505,9 +1504,7 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         1. Cache hit (normal start via Task/Agent tool): PreToolUse cached the
            events digest; this method forwards it, then claims the born row
            and injects the kernel.
-        2. Resumption: the start's ``agent_id`` already owns a row, so
-           ``open_resumed_turn`` names the live contract, opening a
-           continuation when the last one closed.
+        2. Resumption (the ``agent_id`` owns a row): ``open_resumed_turn``'s block.
         2b. Cache miss + resume-mapping hit: ``_adapt_send_message`` recorded
            which agent_id this session resumes; if that agent has a live
            ``gaia.contract.drafts`` draft, a hint pointing at it is injected so

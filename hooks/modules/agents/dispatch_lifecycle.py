@@ -111,16 +111,7 @@ def claim_dispatch_kernel(
 
 
 def open_resumed_turn(*, host_agent_id: Optional[str]) -> Optional[str]:
-    """Give a resumed turn the live contract it writes, born at its start.
-
-    A start whose ``host_agent_id`` already owns a row is a resumption: the
-    host reuses the run id. When the chain's live link is closed, the
-    continuation the CLI would otherwise mint on the first write is opened here,
-    so a turn that runs a signed command before writing anything still has a
-    row of its own and the stop gate reads that row, never the closed one.
-    Returns the ``# Your Contract (resumed)`` block, or None for a fresh start,
-    an ambiguous harness id, a legacy row keyed by agent name, or a store error.
-    """
+    """The ``# Your Contract (resumed)`` block for a start whose host id owns a row, opening the continuation when the live link closed; None otherwise."""
     if not host_agent_id:
         return None
     try:

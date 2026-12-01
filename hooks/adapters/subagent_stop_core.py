@@ -986,8 +986,7 @@ class SubagentStopHost:
         classify_stop_reason: the host's raw stop reason -> STOP_REASON_*.
         resume_map_dir: where the host records a per-session resume mapping;
             None for a host that resumes a child natively and records none.
-        handback_tools: tools a subagent calls to end its own run. A turn whose
-            last call is one stops on ``tool_use`` without being cut.
+        handback_tools: tools a subagent ends its own run with (not a cut).
         resolve_dispatch_row, reconstruct_contract, salvage_truncated_draft:
             the host-neutral lookups above; a host overrides them only to
             substitute its own entry points.
@@ -1561,9 +1560,7 @@ def run_subagent_stop(
         )
 
         # Salvage runs before the handoff backstop and keys on the same
-        # contract_id, so the salvaged row wins and one row remains. A row the
-        # agent finalized itself is not salvaged: re-converging it would mark a
-        # clean close as cut.
+        # contract_id, so the salvaged row wins and one row remains.
         _salvage = None
         if _stop_reason_classification == STOP_REASON_TRUNCATION and _gate_source != GATE_SOURCE_ROW:
             _salvage = host.salvage_truncated_draft(
