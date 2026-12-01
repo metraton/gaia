@@ -56,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Host-persisted tool output is read-only evidence.** Inspecting `~/.claude/projects/*/tool-results` with a viewing filter (`grep`, `rg`, `head`, `tail`, `cat`, `wc`, a print-only `sed -n`) stays free; copying it out or feeding it to a program (`jq`, an interpreter, `awk`, `sed`, `xargs`) is refused. A subagent's `mkdir` or `touch` in the home folder outside scratch and every git worktree asks for a signature (`stranded-creation`).
 - **Three reads no longer read as writes or secret reads because of their words.** `claude <any subcommand path> --help` (or `-h`) is a read at any depth, so `claude plugin marketplace remove --help` runs free. A `cp`, `rsync` or creating `tar` whose every option is known only reads its sources: copying an installed Gaia, a `.claude` hook tree or a settings file out to scratch no longer asks or is refused, while a destination inside one, a hard link (`cp -l`, `rsync --link-dest`), a removed source (`--remove-source-files`, `--remove-files`) or an unknown option still asks. A jq or yq filter, a grep or rg pattern and an awk or sed program are text, not a file: `jq '.data.key' f`, `ghx api ... --jq '.[] | .key'`, a script whose jq names `\(.key)`, and a `gaia ... --json '<object>'` no longer hit the key-file refusal; a key or credential named as a file operand, an `-f` program file or a `--rawfile` is still refused.
 
+## [5.8.0-rc.4] - 2026-12-01
+
 ## [5.8.0-rc.3] - 2026-11-17
 
 ## [5.8.0-rc.2] - 2026-11-10
