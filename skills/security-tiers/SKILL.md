@@ -11,7 +11,10 @@ Classification applies to each exact atomic command. After read-only
 investigation, one or more predictable T3 commands may be requested plan-first
 with `gaia approvals request-set` -- a single predictable T3 command uses the
 same verb proactively, not only after the pre-execution policy gate returns
-`[T3_BLOCKED]`. Never discover a set by attempting a compound shell command.
+`[T3_BLOCKED]`. An `ssh` step is refused there as interactive only when it
+runs no remote command or asks for a terminal (`-t`, `-o RequestTTY=yes|force`,
+`gaia/approvals/command_set.py::_opens_remote_session`);
+`ssh -o BatchMode=yes host '<command>'` is requested like any T3 command. Never discover a set by attempting a compound shell command.
 `subagent-request-approval` owns request construction and grouping; this skill
 owns the classification and no-elusion decision that routes work there.
 
@@ -73,7 +76,7 @@ Unexpanded `%APPDATA%`, `$env:APPDATA` and `%USERPROFILE%` expand like `~`.
 
 The guards also recognize Windows commands. The secret-read guard knows the Windows readers (`type`, `gc`, `Get-Content`, `findstr`, `certutil`, `Select-String`, `Get-ChildItem`) and checks what runs inside `cmd /c` and `powershell -Command`. The protected-path and gaia.db guards know the cmd and PowerShell writers (`copy`, `Copy-Item`, `Set-Content`, `Out-File` and their aliases). `canonical_path.py::command_name` matches a command word with no directory, in any case, and without `.exe`.
 
-**The indirect-execution verdict** (`hooks/modules/tools/bash_validator.py::_detect_indirect_execution`): a subagent's shell wrapper (the `-c` of any sh-family shell in `hooks/modules/security/shell_unwrapper.py::_SHELLS` -- `bash`, `sh`, `dash`, `zsh`, `ksh`, `fish` and the rest -- or `eval`, or a `${var@P}` expansion the shell performs, which runs the command substitutions its value holds; `_PROMPT_EXPANSION_RE`) is refused with the correct form -- run the command directly, or commit a script file -- and carries no `approval_id`; the orchestrator gets a host ask dialog only when the wrapped command does not mutate (a T2 verdict), while a mutative one reaches the T3 gate like any other command. Behind a chain (`cd X && bash -c ...`) a mutative wrapper takes the compound-T3 deny, whose message names the same form.
+**The indirect-execution verdict** (`hooks/modules/tools/bash_validator.py::_detect_indirect_execution`): a subagent's shell wrapper (the `-c` of any sh-family shell in `hooks/modules/security/shell_unwrapper.py::_SHELLS` -- `bash`, `sh`, `dash`, `zsh`, `ksh`, `fish` and the rest -- or `eval`, or a `${var@P}` expansion the shell performs, which runs the command substitutions its value holds; `_PROMPT_EXPANSION_RE`, or an arithmetic context the shell performs -- `$(( ))`, `(( ))`, `$[ ]`, `let`, `[[ -eq ]]`, an indexed subscript or `${!x}` -- on a line that also holds an array subscript with a command substitution, as in `x='a[$(id)]'; echo $((x))`, where arithmetic expands the subscript and runs it; `_evaluates_subscript_substitution`, while arithmetic on numbers or on variables holding them stays free) is refused with the correct form -- run the command directly, or commit a script file -- and carries no `approval_id`; the orchestrator gets a host ask dialog only when the wrapped command does not mutate (a T2 verdict), while a mutative one reaches the T3 gate like any other command. Behind a chain (`cd X && bash -c ...`) a mutative wrapper takes the compound-T3 deny, whose message names the same form.
 
 Writing an account path is the opposite case: T3-approvable, not categorical. A path that decides who may log in or what runs on the next shell or git invocation (`hooks/modules/security/sensitive_paths.py::is_account_path` -- shell start-up files and git config included, though they stay readable) asks the same signature through Bash, Write, Edit and apply_patch. Which paths are read-refused and which are write-signed is one table, `HOME_ENTRIES` in `sensitive_paths.py`, each entry marked by use.
 
@@ -218,6 +221,7 @@ The lists live in the `targets` section of the project's context (`DECLARATION_S
 
 - Change requests are judged by shape for any binary (`forge_shapes.py::change_request_action`). No exception is keyed on `gh` or on a `(gh, pr)` pair.
 - A force push is signed (`sign.destroys`), never refused.
+- `api graphql` signs only for a mutation: its `query` field or `--input` document is read, and one that cannot be read signs (`mutative_verbs.py::_graphql_document_mutates`). In a shell script, a document path built from variables the script binds once to literals is read as the path it names (`_with_resolved_graphql_documents`); a path any other expansion builds still signs.
 - Piping data into a network sender asks as `sign.speaks` (composition pattern `egress`); a secret piped into one stays refused.
 - A shell read of a coding-CLI credential store (`sensitive_paths.py::CODING_CLI_CREDENTIAL_STORES`) is refused like any other secret read.
 - Read-only inline code, read-only subprocess argv, and `mv`/`cp`/`tar` inside your own scratch or worktree run free (the relieved local lanes above).

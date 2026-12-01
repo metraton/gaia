@@ -10821,6 +10821,82 @@ def _classify_js_import_closure(
     return None
 
 
+_SCRIPT_ASSIGNMENT_RE = _re.compile(
+    r"^(?:(?:export|readonly|declare|typeset|local)\s+(?:-\w+\s+)*)?([A-Za-z_]\w*)=(.*)$"
+)
+_SCRIPT_BINDERS = r"\b(?:read|for|select|getopts|mapfile|readarray|unset|printf\s+-v|export|readonly|declare|typeset|local)\b"
+_SCRIPT_SOURCING_RE = _re.compile(r"(?:^|[;&|]\s*)(?:source|\.|eval)\s")
+_GRAPHQL_DOCUMENT_WORD_RE = _re.compile(r"(query=@|--input[=\s]\s*)(\S+)")
+_LITERAL_REFERENCE_RE = _re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
+
+
+def _expand_literal_word(word: str, bindings: "Dict[str, str]") -> "Optional[str]":
+    """The text the shell makes of *word* when its only expansions are names in *bindings*, else None."""
+    out, index, quote = [], 0, None
+    while index < len(word):
+        char = word[index]
+        if char == "'" and quote is None:
+            end = word.find("'", index + 1)
+            if end == -1:
+                return None
+            out.append(word[index + 1:end])
+            index = end + 1
+            continue
+        if char == '"':
+            quote = None if quote else '"'
+            index += 1
+            continue
+        if char == "\\" and index + 1 < len(word):
+            out.append(word[index + 1])
+            index += 2
+            continue
+        if char == "$":
+            reference = _LITERAL_REFERENCE_RE.match(word, index)
+            name = reference and (reference.group(1) or reference.group(2))
+            if not name or name not in bindings:
+                return None
+            out.append(bindings[name])
+            index = reference.end()
+            continue
+        if char == "`" or (quote is None and (char.isspace() or char in "*?[~")):
+            return None
+        out.append(char)
+        index += 1
+    return None if quote else "".join(out)
+
+
+def _script_literal_bindings(lines: "List[str]") -> "Dict[str, str]":
+    """Variables a script binds exactly once, to a value built from literals and earlier such variables."""
+    content = "\n".join(lines)
+    if any(_SCRIPT_SOURCING_RE.search(line) for line in lines):
+        return {}
+    bindings: "Dict[str, str]" = {}
+    for position, line in enumerate(lines):
+        match = _SCRIPT_ASSIGNMENT_RE.match(line)
+        if not match:
+            continue
+        name = match.group(1)
+        others = "\n".join(lines[:position] + lines[position + 1:])
+        rebound = len(_re.findall(rf"(?<![\w$]){name}\+?=", content)) > 1 or _re.search(
+            rf"\$\{{{name}:?=|{_SCRIPT_BINDERS}[^\n;|&]*\b{name}\b", others,
+        )
+        value = None if rebound else _expand_literal_word(match.group(2), bindings)
+        if value is None:
+            bindings.pop(name, None)
+        else:
+            bindings[name] = value
+    return bindings
+
+
+def _with_resolved_graphql_documents(line: str, bindings: "Dict[str, str]") -> str:
+    """*line* with each GraphQL document path that *bindings* resolve written as the literal path it names."""
+    def resolve(match: "re.Match[str]") -> str:
+        path = _expand_literal_word(match.group(2), bindings)
+        return match.group(0) if path is None else match.group(1) + shlex.quote(path)
+
+    return _GRAPHQL_DOCUMENT_WORD_RE.sub(resolve, line) if bindings else line
+
+
 def _classify_script_content_by_regex(
     content: str, script_path: str, family: str,
     from_source_code: bool = False, cwd: "Optional[str]" = None,
@@ -10848,10 +10924,11 @@ def _classify_script_content_by_regex(
     another ``npm run`` resolves against the directory the OUTER script was read
     from, not ``os.getcwd()``.
     """
-    for raw_line in content.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
+    code_lines = [line.strip() for line in content.splitlines()]
+    code_lines = [line for line in code_lines if line and not line.startswith("#")]
+    bindings = {} if from_source_code else _script_literal_bindings(code_lines)
+    for line in code_lines:
+        line = _with_resolved_graphql_documents(line, bindings)
 
         if _is_blocked_command is not None:
             blocked = _is_blocked_command(line)
