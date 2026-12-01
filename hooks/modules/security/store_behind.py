@@ -1,10 +1,4 @@
-"""What a grant lookup that raised tells the caller when gaia.db is older than this code.
-
-A lookup that cannot read the grant tables finds no grant, so skipping it only
-ever asks for more consent: the command that migrates the store goes on to its
-ordinary signature, and every other T3 is refused naming the gap and the
-migration that closes it. Neither path runs a command unsigned.
-"""
+"""A grant lookup that raised on a gaia.db behind this code: skipping it finds no grant, so it only ever asks for more consent."""
 
 from __future__ import annotations
 

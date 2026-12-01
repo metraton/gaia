@@ -1,10 +1,4 @@
-"""A store behind the code degrades with the command that migrates it, never with raw SQL.
-
-The store is the published v37 base, the schema the defect was filed from: its
-approval_grants has no ``source`` column and its agent_contract_handoffs
-predates the dispatch binding, so every query the current code runs there
-fails on a missing column.
-"""
+"""On the published v37 base, the store the defect was filed from, Gaia names the migration instead of raw SQL."""
 
 from __future__ import annotations
 
