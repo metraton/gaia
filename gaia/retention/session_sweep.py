@@ -84,7 +84,6 @@ def sweep_repos(start: Path) -> List[Path]:
 
 
 def _turn_scoped(kind: str, root: Path, sizes: bool) -> List[Dict[str, object]]:
-    """Judge *root*'s entries; a closed turn's scratch waits for its session, a closed turn's tmp does not."""
     from gaia.retention.fs_rules import judge_turn_scoped
 
     return [
