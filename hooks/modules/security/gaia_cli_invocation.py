@@ -397,10 +397,7 @@ def _env_touch(args: Sequence[Tuple[str, bool]]) -> Optional[str]:
 
 
 def other_install_entry(command: str, cwd: Optional[str]) -> Optional[Tuple[str, Path]]:
-    """``(word, install root)`` for the first Gaia CLI entry point *command* starts by the path of an installed Gaia other than the one this hook runs from, else None.
-
-    ``install`` and ``update`` are skipped: only the new copy can wire itself, so they keep the by-path signature.
-    """
+    """``(word, install root)`` for the first Gaia CLI entry point *command* starts by the path of an installed Gaia other than the one this hook runs from, for any group but the self-wiring ``install``/``update``, else None."""
     from .canonical_path import native_path
     from .mutative_verbs import _HOOK_ROOT
     from .protected_paths import _install_root
