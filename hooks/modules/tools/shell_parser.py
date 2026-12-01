@@ -36,6 +36,7 @@ _HEREDOC_OPENER = re.compile(
     r"<<(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\\$`\n]*)\"|([^\s'\"\\<>;&|()`$]+))(?=[\s;&|()<>]|$)"
 )
 _CASE_WORD = re.compile(r"case(?=[\s;&|()<>])")
+_RUNS_A_COMMAND = re.compile(r"`|\$\((?!\()")
 _GROUP_OPENER = re.compile(r"(?:[{}](?=\s|$)|\((?!\())\s*")
 
 
@@ -148,14 +149,15 @@ def _backtick_end(text: str, i: int) -> Optional[int]:
 
 
 def arithmetic_end(text: str, i: int) -> Optional[int]:
-    """Index after the arithmetic opening at *i* -- `$(( ))`, `$[ ]`, or `(( ))` at a command's start with adjacent closers and a balanced body, else bash reads a subshell -- or None."""
+    """Index after the arithmetic opening at *i* -- `$(( ))`, `$[ ]`, or `(( ))` at a command's start with adjacent closers and a balanced body, else bash reads a subshell -- holding no command substitution, or None."""
     if text.startswith("$[", i):
-        return _arithmetic_end(text, i + 2, "[")
+        end = _arithmetic_end(text, i + 2, "[")
+        return None if end is None or _RUNS_A_COMMAND.search(text, i + 2, end - 1) else end
     start = i + 1 if text.startswith("$((", i) else i
     if start == i and not (text.startswith("((", i) and (i == 0 or text[i - 1] in _WORD_START_BEFORE)):
         return None
     end = _arithmetic_end(text, start + 2, "(")
-    if end is None or text[end - 2:end] != "))":
+    if end is None or text[end - 2:end] != "))" or _RUNS_A_COMMAND.search(text, start + 2, end - 2):
         return None
     depth = 0
     for ch in text[start + 2:end - 2]:

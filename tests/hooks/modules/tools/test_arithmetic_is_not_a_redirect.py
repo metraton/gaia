@@ -47,6 +47,8 @@ def test_a_comparison_or_shift_in_arithmetic_runs_free(repo, command):
     "( echo hi > out.txt )",
     "( (echo hi) > out.txt )",
     "((echo hi) > out.txt)",
+    "echo $(( $(echo 1 > out.txt) + 1 ))",
+    "(( `echo 1 > out.txt` ))",
 ])
 def test_a_redirect_beside_arithmetic_is_still_refused(repo, command):
     result = _validate(command, repo)
