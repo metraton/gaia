@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import ntpath
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -705,6 +707,22 @@ def _npm_steps(report: dict, channel, target: str, steps: list, windows: bool) -
                  "Claude Code wiring, so read the result with `gaia doctor --channels` instead")
 
 
+def _launcher_step(report: dict, launcher: dict, target: str, steps: list) -> None:
+    running = launcher["running"]
+    gap = f"`gaia` on PATH runs {running['version']}"
+    if launcher["kind"] != "plugin-cache":
+        _step(steps, "launcher", "command", gap, command="gaia install --path", cwd=report["workspace"],
+              migrates=True, detail="run it with the gaia of the new copy, from the workspace")
+        return
+    ws = report["workspace"]
+    paths = ntpath if report.get("windows", False) else posixpath
+    gaia = paths.join(paths.dirname(running["root"]), target, "bin", "gaia")
+    command = (f'python "{gaia}" install --path --workspace "{ws}"' if paths is ntpath
+               else f"python3 {_arg(gaia)} install --path --workspace {_arg(ws)}")
+    _step(steps, "launcher", "command", f"{gap} from the plugin folder {running['root']}", command=command,
+          migrates=True, detail=f"the {target} plugin copy points the launcher at itself")
+
+
 def plan(report: dict, target: str) -> dict:
     """The gaps between *report*'s machine and *target*, each with the host command or edit that closes it, every step that migrates the store after the steps that upgrade a copy; runs nothing."""
     target = target[1:] if target.startswith("v") else target
@@ -743,10 +761,8 @@ def plan(report: dict, target: str) -> dict:
             _step(steps, "opencode", "edit", f"OpenCode loads Gaia from {entry['origin']}", file=entry["config"],
                   detail=f'remove "{entry["entry"]}" from plugin; the workspace npm copy is the one OpenCode loads')
     launcher = by_kind.get("launcher")
-    if launcher and launcher["running"]["version"] != target and launcher["kind"] not in ("npm-global", "plugin-cache"):
-        _step(steps, "launcher", "command", f"`gaia` on PATH runs {launcher['running']['version']}",
-              command="gaia install --path", cwd=report["workspace"], migrates=True,
-              detail="run it with the gaia of the new copy, from the workspace")
+    if launcher and launcher["running"]["version"] != target and launcher["kind"] != "npm-global":
+        _launcher_step(report, launcher, target, steps)
     migrating = [s for s in steps if s["migrates"]]
     steps = [s for s in steps if not s["migrates"]]
     store = by_kind.get("store")
@@ -768,7 +784,7 @@ def plan(report: dict, target: str) -> dict:
     if any(s["channel"] in ("npm-local", "opencode") for s in steps):
         _step(steps, "opencode", "session", "a running OpenCode keeps the plugin it loaded",
               detail=f"restart OpenCode in {report['workspace']}")
-    return {"target": target, "ref": ref, "steps": steps,
+    return {"target": target, "ref": ref, "steps": steps, "errors": report["errors"],
             "verify": f"gaia doctor --channels --workspace {_arg(report['workspace'])}",
             "note": "Gaia describes these steps; it runs none of them."}
 
@@ -840,7 +856,10 @@ def format_report(report: dict) -> "list[str]":
 def format_plan(target_plan: dict) -> "list[str]":
     """The plan as the lines `gaia doctor --target` prints."""
     lines = [f"  To reach {target_plan['target']} on this machine ({target_plan['note']})", ""]
-    if not target_plan["steps"]:
+    if not target_plan["steps"] and target_plan["errors"]:
+        lines.append(f"    No step here closes the {target_plan['errors']} error(s) the report names: each [FAIL] "
+                     "line above says what is wrong.")
+    elif not target_plan["steps"]:
         lines.append(f"    Every channel present is at {target_plan['target']}: nothing to change.")
     for number, step in enumerate(target_plan["steps"], 1):
         lines.append(f"    {number}. [{step['channel']}] {step['gap']}")
