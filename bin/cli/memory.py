@@ -809,6 +809,7 @@ def _cmd_add(args) -> int:
     binary_flag = getattr(args, "binary", None)
     replaces_flag = getattr(args, "replaces", None)
     surface_flag = getattr(args, "surface", None)
+    supersedes_flag = getattr(args, "supersedes", None)
     workspace = _resolve_workspace(workspace_flag)
 
     from gaia.store.memory_placement import (
@@ -955,6 +956,10 @@ def _cmd_add(args) -> int:
         )
     except (MemoryHostScopeError, MemoryUserScopeError) as exc:
         return _err_structured(str(exc), as_json, code=exc.code)
+    supersedes_workspace = (
+        _workspace_holding(target_workspace, supersedes_flag, explicit=False)
+        if supersedes_flag else None
+    )
     try:
         stored = get_memory(target_workspace, name)
     except Exception as exc:  # noqa: BLE001 -- any failure refuses the write
@@ -991,6 +996,8 @@ def _cmd_add(args) -> int:
             binary=binary_flag,
             replaces=replaces_flag,
             surface=surface_flag,
+            supersedes=supersedes_flag,
+            supersedes_workspace=supersedes_workspace,
         )
     except (MemoryHostScopeError, MemoryUserScopeError, MemoryNameExistsError) as exc:
         return _err_structured(str(exc), as_json, code=exc.code)
@@ -1035,6 +1042,8 @@ def _cmd_add(args) -> int:
             out["memory_status"] = res["memory_status"]
         if res.get("surface"):
             out["surface"] = res["surface"]
+        if supersedes_flag:
+            out["supersedes"] = supersedes_flag
         if host_scoped_notice:
             out["host_scoped"] = True
         if user_scoped_notice:
@@ -1052,6 +1061,8 @@ def _cmd_add(args) -> int:
         if initiative is not None:
             print(f"  initiative: {initiative}")
         print(f"  body: {snippet}")
+        if supersedes_flag:
+            print(f"  supersedes: {supersedes_flag}")
         if host_scoped_notice:
             print(
                 f"  initiative host-scoped: written to {HOST_WORKSPACE}, "
@@ -4129,11 +4140,12 @@ def _add_parser(actions):
             "characters. The title is the only line injected, with "
             "ref=memory:<owner>/<slug>; the body is the why, origin, date and "
             "examples, opened on demand.\n\n"
-            "A changed rule is a new row plus `gaia memory link <new> <old> "
-            "--kind=supersedes` (same owner and kind only); --replace rewrites an "
-            "existing name in place, only to correct an error, and needs a "
-            "signature (T3). The prior value stays in memory_history. Only a log "
-            "or a thread grows by append.\n"
+            "A changed rule is a new row that names the one it replaces, "
+            "`add --supersedes=<old>` (same owner and kind only), or a new row "
+            "plus `gaia memory link <new> <old> --kind=supersedes`; --replace "
+            "rewrites an existing name in place, only to correct an error, and "
+            "needs a signature (T3). The prior value stays in memory_history. "
+            "Only a log or a thread grows by append.\n"
             "The CLI warns on length, an in-place rewrite, a user preference and a "
             "user row that names an authored executable without --kind=tool; the "
             "row is still written. `gaia map memory` is the tour of the whole model."
@@ -4142,6 +4154,8 @@ def _add_parser(actions):
         epilog="Examples:\n"
                "  gaia memory add --name=user_pref_x --type=user --kind=preference "
                "--description='PRs: open them as drafts.' --body='why...'\n"
+               "  gaia memory add --name=user_pref_y --type=user --kind=preference "
+               "--supersedes=user_pref_x --description='PRs: open them ready.' --body='why...'\n"
                "  gaia memory add --name=user_tool_ghx --type=user --kind=tool "
                "--binary=ghx --replaces=gh --description='ghx -C <tree> pr create ...' "
                "--body='pins the account per command'\n"
@@ -4284,6 +4298,17 @@ def _add_parser(actions):
             "Skill('human-register')'s three surfaces. A conversation preference "
             "travels beside every prompt and is never cut from the birth block. "
             "An existing row is marked with `gaia memory reclassify <slug> --surface`."
+        ),
+    )
+    add_p.add_argument(
+        "--supersedes", default=None, metavar="SLUG",
+        help=(
+            "The live row this new row replaces, of the same owner and kind: the "
+            "supersedes link is written with the row, in one command, and the old "
+            "row leaves every injection. A user preference that supersedes one is "
+            "written when the user is at the 25-preference cap, since the count "
+            "does not grow; one that supersedes nothing is refused there. Found "
+            "as `link` finds a slug; refused when it is absent or deleted."
         ),
     )
     add_p.add_argument(

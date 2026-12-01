@@ -2533,20 +2533,23 @@ def canonical_project_key(
     return initiative_from_project_ref(project_ref)
 
 
-def _user_preference_cap_refusal(con, name: str, surface: str | None, *, adding: bool) -> str | None:
-    """Why the user's preference ``name`` cannot take ``surface`` or be added: the live ones (anchor, not superseded, ``until`` holding) are at a cap."""
+def _user_preference_cap_refusal(
+    con, name: str, surface: str | None, *, adding: bool, retires: tuple[str, str] | None = None,
+) -> str | None:
+    """Why the user's preference ``name`` cannot take ``surface`` or be added: the live ones (anchor, not superseded, ``until`` holding) are at a cap; the ``(workspace, name)`` in ``retires`` is the row the write supersedes, so it no longer counts."""
     from gaia.store.memory_placement import (
         conversation_cap_refusal, until_holds, user_preference_cap_refusal,
     )
     from gaia.store.reader import not_superseded
 
     rows = con.execute(
-        "SELECT m.name, m.surface, m.until FROM memory m "
+        "SELECT m.workspace, m.name, m.surface, m.until FROM memory m "
         "WHERE m.owner_level = 'user' AND m.kind = 'preference' AND m.class = 'anchor' "
         f"AND m.deleted_at IS NULL AND {not_superseded('m')} "
         "ORDER BY COALESCE(m.updated_at, ''), m.name"
     ).fetchall()
-    live = [row for row in rows if until_holds(row["until"], con)]
+    live = [row for row in rows if until_holds(row["until"], con)
+            and (row["workspace"], row["name"]) != retires]
     marked = [row["name"] for row in live if row["surface"] == "conversation"]
     if surface == "conversation" and name not in marked:
         refusal = conversation_cap_refusal(marked)
@@ -2555,6 +2558,21 @@ def _user_preference_cap_refusal(con, name: str, surface: str | None, *, adding:
     if adding and name not in {row["name"] for row in live}:
         return user_preference_cap_refusal([row["name"] for row in live[:5]], len(live))
     return None
+
+
+def _supersedes_target_refusal(
+    con, workspace: str, name: str, old: tuple[str, str], placement: tuple[str, str],
+) -> str | None:
+    """Why the row ``name`` about to be written with ``placement`` may not supersede the ``(workspace, name)`` in ``old``: it is absent, deleted, or ``_supersedes_refusal`` says so."""
+    found = con.execute(
+        "SELECT deleted_at FROM memory WHERE workspace = ? AND name = ?", old,
+    ).fetchone()
+    if found is None:
+        return (f"supersedes target {old[1]!r} is not a row in workspace {old[0]!r}; "
+                f"`gaia memory list --type=user` shows what exists")
+    if found["deleted_at"] is not None:
+        return f"supersedes target {old[1]!r} is deleted; a link never points at a deleted row"
+    return _supersedes_refusal(con, workspace, name, old[0], old[1], src_placement=placement)
 
 
 def upsert_memory(
@@ -2578,6 +2596,8 @@ def upsert_memory(
     binary: str | None = None,
     replaces: str | None = None,
     surface: str | None = None,
+    supersedes: str | None = None,
+    supersedes_workspace: str | None = None,
     db_path: Path | None = None,
     workspace_path: Path | None = None,
 ) -> dict:
@@ -2591,6 +2611,8 @@ def upsert_memory(
     is about (verified, one live row per workspace) and the CLI the hooks
     judge it as (``memory_placement.tool_refusal``). A ``replace`` without
     ``surface`` keeps a preference's stored one.
+
+    ``supersedes`` is the live row this one replaces: linked in the same write, off the preference cap.
 
     Without ``replace`` an existing name, live or deleted, raises
     :class:`MemoryNameExistsError`; a ``type='user'`` name raises
@@ -2688,8 +2710,11 @@ def upsert_memory(
         refusal = (placement_refusal(owner_level, kind, until)
                    or tool_refusal(kind, description, binary, replaces)
                    or surface_refusal(kind, surface))
+        retires = (supersedes_workspace or workspace, supersedes) if supersedes else None
+        if retires and not refusal:
+            refusal = _supersedes_target_refusal(con, workspace, name, retires, (owner_level, kind))
         if not refusal and owner_level == "user" and kind == "preference" and born_class == "anchor":
-            refusal = _user_preference_cap_refusal(con, name, surface, adding=True)
+            refusal = _user_preference_cap_refusal(con, name, surface, adding=True, retires=retires)
         if refusal:
             raise ValueError(f"cannot write {name!r} as {kind} owned by {owner_level}: {refusal}")
         if binary:
@@ -2755,6 +2780,12 @@ def upsert_memory(
                  now, born_class, measured_at, method, kind, owner_level, until,
                  binary, replaces, surface, audience),
             )
+            if retires:
+                con.execute(
+                    "INSERT OR IGNORE INTO memory_links (workspace, src_name, dst_name, kind, "
+                    "created_at, dst_workspace) VALUES (?, ?, ?, 'supersedes', ?, ?)",
+                    (workspace, name, retires[1], now, retires[0] if retires[0] != workspace else None),
+                )
             result = {
                 "status": "applied",
                 "action": action,
@@ -2764,6 +2795,7 @@ def upsert_memory(
                 "binary": binary,
                 "replaces": replaces,
                 "surface": surface,
+                "supersedes": supersedes,
                 "updated_at": now,
                 # The workspace actually written -- may differ from the
                 # caller's requested workspace when host-scope forced it.
@@ -3036,8 +3068,9 @@ VALID_MEMORY_LINK_KINDS = ("relates_to", "supersedes", "derived_from", "graduate
 
 def _supersedes_refusal(
     con: sqlite3.Connection, workspace: str, src_name: str, dst_home: str, dst_name: str,
+    *, src_placement: tuple[str, str] | None = None,
 ) -> str | None:
-    """Why ``src`` may not supersede ``dst`` (itself, a row of another owner or kind, or one that already supersedes ``src``), or ``None``."""
+    """Why ``src`` may not supersede ``dst`` (itself, a row of another owner or kind, or one that already supersedes ``src``), or ``None``; ``src_placement`` is the ``(owner_level, kind)`` of a ``src`` not stored yet."""
     pair = f"{src_name!r} -> {dst_name!r}"
     src, dst = (workspace, src_name), (dst_home, dst_name)
     if src == dst:
@@ -3050,6 +3083,8 @@ def _supersedes_refusal(
             (*src, *dst),
         )
     }
+    if src_placement is not None:
+        placements[src] = src_placement
     if src in placements and dst in placements and placements[src] != placements[dst]:
         (src_owner, src_kind), (dst_owner, dst_kind) = placements[src], placements[dst]
         return (
