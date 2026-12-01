@@ -453,8 +453,6 @@ INDIRECT_EXEC_PATTERNS = [
     re.compile(r"^\s*sh\s+<\(", re.IGNORECASE),
 ]
 
-# `${var@P}` prompt-expands the value, running any command substitution it
-# holds; it is the only parameter transformation that executes.
 _PROMPT_EXPANSION_RE = re.compile(r"\$\{[^}]*@P\}")
 
 def _plan_grant_for_denial(command: str) -> Optional[dict]:

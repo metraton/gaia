@@ -283,8 +283,6 @@ CLASSIFIER_TRUTH_TABLE = [
         True,
         T3,
     ),
-    # CLOSED in 5.8.1: adding TRASH or SPAM moves the message out of reach as a
-    # delete does, and was free while only INBOX removal asked.
     (
         "gmail-modify-add-trash",
         GATED,
@@ -309,8 +307,6 @@ CLASSIFIER_TRUTH_TABLE = [
         True,
         T3,
     ),
-    # A batch method was free whatever its payload: its camelCase verb sat past
-    # the subcommand position, so no Gmail rule read it.
     (
         "gmail-batch-modify-archive",
         GATED,
@@ -344,8 +340,6 @@ CLASSIFIER_TRUTH_TABLE = [
         False,
         T0,
     ),
-    # CLOSED in 5.8.1: gh reads `--repo` before the subcommand, and its value
-    # stood as the head of the path the remote-run shape reads.
     ("shape-workflow-run-gh-repo-first", GATED, "gh --repo o/r workflow run deploy.yml --ref main", True, T3),
     ("shape-workflow-run-gh-repo-last", GATED, "gh workflow run deploy.yml --ref main --repo o/r", True, T3),
     ("shape-read-gh-repo-first-workflow-list", FREE, "gh --repo o/r workflow list", False, T0),

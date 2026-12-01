@@ -11278,9 +11278,8 @@ def _check_package_manager(
             return None
         return _classify_package_script(base_cmd, args[0], family, cwd, _depth)
 
-    # Without the script npm falls back to its own default (`node server.js`
-    # for start), which ordinary detection keeps judging as before. Without a
-    # package.json here npm runs the nearest ancestor's, a body never read.
+    # Without the script npm runs its own default (`node server.js` for start), judged as before;
+    # without a package.json here it runs the nearest ancestor's, a body never read.
     npm_script = _NPM_SCRIPT_COMMANDS.get(sub) if base_cmd == "npm" else None
     if npm_script is not None and (
         _resolve_npm_script_body(npm_script, cwd=cwd) is not None
