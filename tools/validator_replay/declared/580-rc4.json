@@ -1,0 +1,8 @@
+{
+ "task": "580-rc4",
+ "truth_rows": ["sign-comment-limit-push"],
+ "reviews": {
+  "sign-comment-limit-push": "Intended by metraton/gaia#75: a push over the comment limit leaves the categorical floor and asks the user's signature (signing_guards.signing_guard, verb comment-limit, sign.lands), so the comments can ship when the user decides they should. The truth table row was updated in the same PR. BLOCKED -> SIGNED."
+ },
+ "justification": "Replay cbaff32d (v5.8.0-rc.3) -> 6b8b551a (release/5.8.0 with metraton/gaia#73, #74, #75), GAIA_REPLAY_SAMPLE=2000 (1103 truth rows, 1596 history, 438 approvals, 18 cases): 4 changes. 1 truth row BLOCKED -> SIGNED, sign-comment-limit-push, from #75, declared and reviewed above. 2 history commands BLOCKED(floor.secret-read) -> FREE from #74: a gaia contract fill whose --json value is a JSON object (sensitive_read_guard._is_json_document) and a gh api --jq filter naming .key (_without_program_text); both intended, reviewed in the integration report rather than here, since a review is keyed by the raw history command. 1 history command SIGNED(sign.lands) -> FREE, lsof +D on the scratch folder, also appears when the tip is replayed against itself, so it is a harness artifact and not a change. caps.json unchanged."
+}
