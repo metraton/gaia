@@ -1140,7 +1140,7 @@ _FLAG_GRAMMAR: Dict[Tuple[str, ...], _FlagGrammar] = {
     ("memory", "add"): _flags(
         "--name --type --body --body-file --description --project --project-ref "
         "--initiative --class --status --measured-at --method --kind --until "
-        "--binary --replaces --surface --workspace", "--json"),
+        "--binary --replaces --surface --supersedes --workspace", "--json"),
     ("memory", "append"): _flags("--body --body-file --workspace", "--json"),
     ("memory", "checkpoint"): _flags(
         "--file --project --project-ref --initiative --workspace", "--json"),

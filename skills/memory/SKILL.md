@@ -124,7 +124,9 @@ block, and an existing row gains one with `gaia memory reclassify <slug>
 and the write that would mark a fifth is refused, naming the four: unmark one with
 `--surface=null` or retire it. The user keeps at most 25 live preferences (anchor,
 not superseded, not expired); the 26th is refused with the oldest listed, to merge
-into one rule with a `supersedes` link or retire. A tool's title is how to invoke it, at most 80 characters. The
+into one rule with a `supersedes` link or retire. A changed rule is written at the
+cap with `add --supersedes=<old>`, which counts the row without the one it
+replaces. A tool's title is how to invoke it, at most 80 characters. The
 why, the origin, the date and the examples go in the body, opened with
 `gaia memory show <slug>`.
 
@@ -305,7 +307,8 @@ then are the parts lost. These earn a curated row:
    measured fact says when and how it was measured, or it is an opinion.
    Context Gaia already has is not repeated in it. Knowledge changes by a new
    row that supersedes the old one, the arrow pointing from the new row to the
-   old, which then leaves every injection. **Supersedes stays within one owner
+   old, which then leaves every injection; `add --supersedes=<old>` writes the
+   row and the link in one command, the form that works at a cap. **Supersedes stays within one owner
    and one kind:** a more specific owner already overrides a broader one when
    it is read, and a kind that changes is linked `graduated_to` or
    `derived_from`. Rewriting the old row in place erases the change itself, so

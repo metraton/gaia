@@ -198,7 +198,7 @@ OPTIONS = {
     'memory add': (
         '--binary --body --body-file --class --description --help --initiative --json --kind '
         '--measured-at --method --name --project --project-ref --replace --replaces --status '
-        '--surface --type --until --workspace -h'
+        '--supersedes --surface --type --until --workspace -h'
     ),
     'memory append': '--body --body-file --help --json --workspace -h',
     'memory checkpoint': '--file --help --initiative --json --project --project-ref --workspace -h',

@@ -196,6 +196,69 @@ def test_a_preference_past_the_live_cap_is_refused_listing_the_oldest_until_one_
     assert accepted.returncode == 0, accepted.stdout + accepted.stderr
 
 
+def _fill_to_the_cap(store):
+    con = sqlite3.connect(store)
+    for i in range(USER_PREFERENCES_MAX - 1):
+        _user(con, f"user_pref_bulk_{i:02d}", f"Documents: rule {i}.", f"2026-02-01T00:00:{i:02d}Z")
+    con.commit()
+    con.close()
+
+
+def _live_preferences(store):
+    con = sqlite3.connect(store)
+    try:
+        return {row[0] for row in con.execute(
+            "SELECT m.name FROM memory m WHERE m.owner_level = 'user' AND m.kind = 'preference' "
+            "AND m.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM memory_links l "
+            "WHERE l.kind = 'supersedes' AND l.dst_name = m.name)")}
+    finally:
+        con.close()
+
+
+def test_a_preference_that_supersedes_one_is_written_at_the_cap_and_leaves_the_count_unchanged(store, tmp_path):
+    _fill_to_the_cap(store)
+
+    changed = _add_preference(tmp_path, "user_pref_changed", "Documents: the rule changed.",
+                              "--supersedes", "user_pref_bulk_03")
+    over = _add_preference(tmp_path, "user_pref_over", "Documents: one rule too many.")
+
+    live = _live_preferences(store)
+    assert changed.returncode == 0, changed.stdout + changed.stderr
+    assert len(live) == USER_PREFERENCES_MAX
+    assert "user_pref_changed" in live and "user_pref_bulk_03" not in live
+    assert over.returncode != 0 and f"{USER_PREFERENCES_MAX} live preferences" in over.stdout + over.stderr
+    assert "Merge two" in over.stdout + over.stderr and "user_pref_over" not in live
+
+
+def test_supersedes_on_add_keeps_the_owner_and_kind_rule_and_writes_nothing_when_refused(store, tmp_path):
+    _fill_to_the_cap(store)
+    con = sqlite3.connect(store)
+    con.execute(
+        "INSERT INTO memory (workspace, name, type, description, body, class, kind, owner_level, updated_at) "
+        "VALUES ('_gaia_user', 'user_fact_other_kind', 'user', 'Documents: a fact.', 'why', 'anchor', "
+        "'fact', 'user', '2026-02-02T00:00:00Z')")
+    con.commit()
+    con.close()
+
+    other_kind = _add_preference(tmp_path, "user_pref_cross", "Documents: crosses kinds.",
+                                 "--supersedes", "user_fact_other_kind")
+    missing = _add_preference(tmp_path, "user_pref_dangling", "Documents: replaces nothing.",
+                              "--supersedes", "user_pref_no_such_row")
+
+    assert other_kind.returncode != 0 and "owner and kind" in other_kind.stdout + other_kind.stderr
+    assert missing.returncode != 0 and "user_pref_no_such_row" in missing.stdout + missing.stderr
+    assert len(_live_preferences(store)) == USER_PREFERENCES_MAX
+    for slug in ("user_pref_cross", "user_pref_dangling"):
+        assert _gaia(tmp_path, "memory", "show", slug).returncode != 0
+
+
+def test_add_help_teaches_the_supersedes_form(tmp_path):
+    helped = _gaia(tmp_path, "memory", "add", "--help")
+
+    assert helped.returncode == 0, helped.stderr
+    assert "--supersedes SLUG" in helped.stdout and "add --supersedes=<old>" in helped.stdout
+
+
 def test_a_forbidden_form_in_the_final_answer_is_counted_and_recorded(store):
     rows = [{"name": SLUG, "workspace": "_gaia_user", "kind": "preference",
              "surface": "conversation", "description": TITLE}]
