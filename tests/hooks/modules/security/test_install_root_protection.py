@@ -194,6 +194,43 @@ class TestShellSurface:
         assert _guard(form.format(I=install_root))[0] is False
 
     @pytest.mark.parametrize("form", [
+        "cp -r {I} {T}/copy",
+        "cp -a {I}/bin {I}/package.json {T}/",
+        "cp -t {T} {I}/package.json",
+        "cp --recursive -- {I} {T}/copy",
+        "rsync -a --delete {I}/ {T}/copy",
+        "tar -czf {T}/gaia.tgz -C {I} .",
+        "tar --create --file={T}/gaia.tar {I}",
+    ])
+    def test_a_root_copied_out_is_only_read(self, install_root, tmp_path, form):
+        assert _guard(form.format(I=install_root, T=tmp_path / "scratch"))[0] is True
+
+    @pytest.mark.parametrize("form", [
+        "cp {T}/x {I}/bin/x.py",
+        "cp -t {I}/bin {T}/x",
+        "cp -l {I}/package.json {T}/link",
+        "cp -al {I} {T}/copy",
+        "cp --link -r {I} {T}/copy",
+        "cp -S {I} {T}/x {T}/y",
+        "cp --unknown-option {I} {T}/copy",
+        "mv {I}/bin/json.py {T}/x",
+        "rsync -a --remove-source-files {I}/ {T}/copy",
+        "rsync -a --link-dest {I} {T}/src/ {T}/copy",
+        "tar -cf {I}/bin/x.tar {T}/x",
+        "tar -cf {T}/x.tar --remove-files {I}/bin",
+        "tar -xf {T}/x.tar -C {I}",
+        "cp -r {I} {T}/copy && touch {I}/bin/x.py",
+    ])
+    def test_a_copy_that_writes_links_or_removes_in_a_root_still_asks(self, install_root, tmp_path, form):
+        assert _guard(form.format(I=install_root, T=tmp_path / "scratch"))[0] is False
+
+    @pytest.mark.parametrize("source", ["plugins/cache/gaia-marketplace/gaia/5.8.0/hooks", "settings.json"])
+    def test_a_harness_file_copied_out_is_not_refused(self, tmp_path, source):
+        harness = tmp_path / ".claude"
+        assert protected_path_guard.check(f"cp -r {harness / source} {tmp_path / 'scratch'}")[0] is True
+        assert protected_path_guard.check(f"cp -r {tmp_path / 'x'} {harness / source}")[0] is False
+
+    @pytest.mark.parametrize("form", [
         "X={I}; ls $X/bin",
         "export X={I}; cat $X/bin/json.py",
         "X={T}; touch $X/a.txt",
