@@ -458,12 +458,14 @@ UNCOVERED_SITES = {
     "_validate_single_command::Command blocked by flag classifier: {fla": "reachable only for a force push, which the earlier floor refuses today and AC-2 moves to signed",
     "_granted_result::_uncorrelated_set_denial(pending_set, se": "store failure path; needs an injected database failure",
     "decide_t3_outcome::T3 degraded-block: approval persistence ": "store failure path: approval persistence failed; needs an injected database failure",
-    "_granted_result::COMMAND_SET persistence failed closed: {": "store failure path; needs an injected database failure",
+    "_granted_result::refusal[0]": (
+        "store failure path (store_behind.lookup_refusal); test_store_behind_code.py drives it on a v37 store"
+    ),
     "_approved_signature_denial::reason": (
         "names a set already approved and not consumed, so nothing is left to sign; "
         "test_guard_lane_command_set.py drives it, a truth row cannot hold the approval"
     ),
-    "_match_signed_pipeline::COMMAND_SET persistence failed closed: {": "store failure path; needs an injected database failure",
+    "_match_signed_pipeline::refusal[0]": "store failure path (store_behind.lookup_refusal); needs an injected database failure",
     "_other_gaia_copy_refusal::{word}' is the Gaia CLI of another insta": (
         "needs a second installed Gaia on disk, which a truth row cannot hold; test_other_gaia_copy.py builds one and drives it"
     ),
