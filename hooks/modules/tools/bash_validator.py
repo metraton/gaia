@@ -454,6 +454,23 @@ INDIRECT_EXEC_PATTERNS = [
 ]
 
 _PROMPT_EXPANSION_RE = re.compile(r"\$\{[^}]*@P\}")
+# Arithmetic evaluates a variable's value as an expression and expands an array
+# subscript inside it, so `x='a[$(id)]'; echo $((x))` runs id as eval would.
+_ARITHMETIC_CONTEXT_RE = re.compile(
+    r"\(\(|\$\[|\$\{!|\$\{\w+\[|(?<![\w-])let\s|\[\[[^\]]*\s-(?:eq|ne|lt|le|gt|ge)\s"
+)
+_SUBSCRIPT_SUBSTITUTION_RE = re.compile(r"[A-Za-z_]\w*\[[^\]]*(?:\$\(|`)")
+
+
+def _evaluates_subscript_substitution(command: str) -> bool:
+    """True when *command* carries a subscript holding a command substitution and an arithmetic context the shell performs."""
+    if _mutative_verbs._unquoted_expansion(command, _ARITHMETIC_CONTEXT_RE) is None:
+        return False
+    try:
+        texts = [command, *shell_split(command)]
+    except ValueError:
+        texts = [command]
+    return any(_SUBSCRIPT_SUBSTITUTION_RE.search(text) for text in texts)
 
 def _plan_grant_for_denial(command: str) -> Optional[dict]:
     """Identify the plan-first grant a refused command belongs to, or None."""
@@ -595,9 +612,11 @@ class BashValidator:
         """
         shell_string = shell_command_string(command)
         peeled = _peel_leading_command_wrappers(command)[0]
+        unheredoc = _scan_heredocs(command)[0]
         if shell_string is None and not any(
             pattern.search(text) for pattern in INDIRECT_EXEC_PATTERNS for text in (command, peeled)
-        ) and _mutative_verbs._unquoted_expansion(_scan_heredocs(command)[0], _PROMPT_EXPANSION_RE) is None:
+        ) and _mutative_verbs._unquoted_expansion(unheredoc, _PROMPT_EXPANSION_RE) is None \
+                and not _evaluates_subscript_substitution(unheredoc):
             return None
 
         inner = shell_string
