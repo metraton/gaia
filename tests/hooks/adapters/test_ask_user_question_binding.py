@@ -370,13 +370,85 @@ def test_post_approve_label_carries_no_id_and_activates_a_bound_grant(db):
     assert all(first not in option["label"] for option in questions[0]["options"])
     _pre(questions, "toolu_approve")
 
-    _post(questions, {questions[0]["question"]: "Approve"}, "toolu_approve")
+    output = _post(questions, {questions[0]["question"]: "Approve"}, "toolu_approve")
 
+    assert output == {}
     assert _status(first) == "approved"
     assert _shown(db, first) == [{"native_ref": "toolu_approve", "position": 0}]
     grant = _rows(db, "SELECT * FROM approval_grants WHERE approval_id = ?", first)
     assert len(grant) == 1
     assert (grant[0]["session_id"], grant[0]["agent_id"]) == (REQUESTER_SESSION, REQUESTER)
+
+
+def _not_activated_notice(output, approval_id):
+    context = output["hookSpecificOutput"]["additionalContext"]
+    assert "systemMessage" not in output
+    assert f"- {approval_id}: " in context
+    assert "gaia approvals question <approval_id>" in context
+    assert "gaia approvals approve <approval_id>" in context
+    return context
+
+
+def _not_activated_events(db_path, approval_id):
+    payloads = [
+        json.loads(row["payload"])
+        for row in _rows(db_path, "SELECT payload FROM harness_events "
+                                  "WHERE type = 'consent.decision.not_activated'")
+    ]
+    return [p["reason"] for p in payloads if p.get("approval_id") == approval_id]
+
+
+def test_post_approve_that_activates_nothing_tells_the_orchestrator(db):
+    from gaia.approvals import store
+
+    first, second = _request(1), _request(2)
+    _, asked = _question_cli(first, second)
+    questions = asked["questions"]
+    _pre(questions, "toolu_withdrawn")
+    store.reject(first, REQUESTER_SESSION)
+
+    output = _post(questions, {q["question"]: "Approve" for q in questions}, "toolu_withdrawn")
+
+    context = _not_activated_notice(output, first)
+    assert second not in context
+    assert [_status(first), _status(second)] == ["rejected", "approved"]
+    assert _not_activated_events(db, first) == ["activation_failed"]
+
+
+def test_post_approve_on_a_store_missing_a_table_the_code_writes_tells_the_orchestrator(db):
+    first = _request(1)
+    _, asked = _question_cli(first)
+    questions = asked["questions"]
+    _pre(questions, "toolu_store_behind")
+    con = sqlite3.connect(db)
+    con.execute("ALTER TABLE approval_grants RENAME TO approval_grants_gone")
+    con.commit()
+    con.close()
+
+    output = _post(questions, {questions[0]["question"]: "Approve"}, "toolu_store_behind")
+
+    assert "approval_grants" in _not_activated_notice(output, first)
+    assert _status(first) == "pending"
+    assert _not_activated_events(db, first) == ["activation_failed"]
+
+
+def test_post_approve_whose_decision_raises_tells_the_orchestrator(db, monkeypatch):
+    from gaia.approvals import core
+
+    first = _request(1)
+    _, asked = _question_cli(first)
+    questions = asked["questions"]
+    _pre(questions, "toolu_raises")
+
+    def _raise(**_):
+        raise sqlite3.OperationalError("no such column: approvals.window_minutes")
+
+    monkeypatch.setattr(core, "decide_signatures", _raise)
+    output = _post(questions, {questions[0]["question"]: "Approve"}, "toolu_raises")
+
+    assert "no such column: approvals.window_minutes" in _not_activated_notice(output, first)
+    assert _status(first) == "pending"
+    assert _not_activated_events(db, first) == ["decide_failed"]
 
 
 def test_post_answer_is_bound_by_tool_use_id_not_by_question_text(db):
