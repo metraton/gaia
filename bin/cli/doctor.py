@@ -1823,6 +1823,23 @@ def check_symlinks_freshness(project_root: Path) -> dict:
                 "Allow symbolic links (Windows Developer Mode, or the Create symbolic links privilege), "
                 "then run `gaia update` to turn the copies into links",
             )
+        hooks_content_hash = _load_hooks_content_hash()
+        copy_hash = hooks_content_hash(hooks_link) if hooks_content_hash else ""
+        installed_hash = hooks_content_hash(nm_gaia / "hooks") if hooks_content_hash else ""
+        if copy_hash and installed_hash:
+            if copy_hash == installed_hash:
+                return _result(
+                    name, "info",
+                    f".claude/hooks is an unstamped copy of the installed gaia {installed_ver}",
+                    "Run `gaia update` to stamp it, so later updates refresh it",
+                )
+            return _result(
+                name, "warning",
+                f".claude/hooks is a copy with no version stamp and its content differs from "
+                f"the installed gaia {installed_ver} (hooks {copy_hash}, installed {installed_hash})",
+                "Run `gaia update` to refresh it; the old copy is kept beside it. "
+                "A folder with few of Gaia's files is left as it is and reported",
+            )
 
     try:
         resolved = hooks_link.resolve(strict=True)

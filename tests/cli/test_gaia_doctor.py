@@ -333,11 +333,19 @@ class TestCheckSymlinksFreshnessCopy:
         r = doctor_mod.check_symlinks_freshness(root)
         assert r["severity"] == "warning"
 
-    def test_copy_without_stamp_is_not_red(self, tmp_path):
-        # A copy with no stamp falls through to the legacy path -> info, never red.
+    def test_unstamped_copy_matching_the_installed_hooks_is_info(self, tmp_path):
+        root = self._setup(tmp_path, installed_ver="5.5.0", stamped_ver=None)
+        installed_hooks = root / "node_modules" / "@jaguilar87" / "gaia" / "hooks"
+        (installed_hooks / "pre.py").write_text("# hook")
+        r = doctor_mod.check_symlinks_freshness(root)
+        assert r["severity"] == "info"
+        assert "gaia update" in r["fix"]
+
+    def test_unstamped_copy_differing_from_the_installed_hooks_warns(self, tmp_path):
         root = self._setup(tmp_path, installed_ver="5.5.0", stamped_ver=None)
         r = doctor_mod.check_symlinks_freshness(root)
-        assert r["severity"] in ("info", "pass")
+        assert r["severity"] == "warning"
+        assert "Run `gaia update`" in r["fix"]
 
     def test_stamp_filename_parity_with_install_helper(self):
         """The stamp filename literal must match between doctor and the install

@@ -211,6 +211,41 @@ def test_h_migrates_a_settings_file_the_old_writers_left(workspace):
     assert helpers.merge_local_hooks(workspace)["action"] == "noop"
 
 
+def _node_modules_commands(workspace: Path) -> list:
+    root = f"{workspace.as_posix()}/node_modules/@jaguilar87/gaia/hooks"
+    return [
+        f"python3 {root}/pre_tool_use.py",
+        f'sh "{root}/launch.sh" "{root}/session_start.py"',
+        f"python3 {root.replace('/', chr(92))}{chr(92)}subagent_start.py",
+    ]
+
+
+def test_i_update_prunes_registrations_rooted_in_node_modules(workspace, tmp_path):
+    hooks_abs = _hooks_abs(workspace)
+    own_script = f"python3 {workspace.as_posix()}/node_modules/@jaguilar87/gaia/hooks/my_own_hook.py"
+    other_package = f"python3 {workspace.as_posix()}/node_modules/@acme/tools/hooks/pre_tool_use.py"
+    _write_settings(workspace, {"hooks": {"PreToolUse": [
+        *[_entry("Bash", c) for c in _node_modules_commands(workspace)],
+        _entry("Bash", f"python3 {hooks_abs}/pre_tool_use.py"),
+        {"matcher": "Bash", "hooks": [USER_GUARD]},
+        _entry("Bash", own_script),
+        _entry("Bash", other_package),
+    ]}})
+    pkg = _package(tmp_path, {"PreToolUse": [_entry("Bash", GAIA_PRE)]})
+
+    helpers.merge_local_hooks(workspace, plugin_root=pkg)
+
+    commands = [
+        h["command"] for e in _settings(workspace)["hooks"]["PreToolUse"] for h in e["hooks"]
+    ]
+    assert commands == [
+        f"python3 {hooks_abs}/pre_tool_use.py",
+        USER_GUARD["command"],
+        own_script,
+        other_package,
+    ]
+
+
 def test_g_npm_copy_defers_to_a_plugin_enabled_in_the_workspace(workspace, monkeypatch):
     """Both channels installed: the plugin owns registration, so the npm copy's
     session writes nothing Gaia's and the two stop undoing each other."""
