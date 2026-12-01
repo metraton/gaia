@@ -48,7 +48,7 @@ is rather than reading the prose as if it had been persisted.
 |---|---|
 | `APPROVAL_REQUEST` | `approval_request`, and nothing else matters until the user signs. Load `orchestrator-present-approval`; do not execute. |
 | `NEEDS_INPUT` | `pending_steps` and `next_action`: the turn is stuck on an answer the orchestrator must obtain -- from the user or from context it holds -- and resuming the SAME agent keeps its draft. |
-| `BLOCKED` | `failure_report` and `open_gaps`, read with the rule proven true today: the block is usually a stale premise in the dispatch itself — information about the dispatch, not about the agent. Route only when another owner can resolve it. |
+| `BLOCKED` | `failure_report` and `open_gaps`, read with the rule proven true today: the block is usually a stale premise in the dispatch itself — information about the dispatch, not about the agent. Route only when another owner can resolve it. A `gaia-verifier` row that closed `BLOCKED` with a failing gate verdict recorded is the fail, not an obstacle: a verifier cannot close `COMPLETE` on a failed gate, so the task returns to its producer with the verdict and its negative evidence (`gaia task gate list`), and the verifier is not re-dispatched to clear the block. |
 | `NEEDS_VERIFICATION` | Not "done": a plan-task-bound turn cannot seal itself. First read `open_gaps` and `pending_steps` against the task goal: a gap that contradicts the goal, or a declared check left unrun, resumes the producer -- a verifier would only rediscover it, and a gap declared costs one round where a hidden one costs two. Otherwise dispatch `gaia-verifier`, binding `parent_handoff_id` to this producer row. What a verifier promotes is the task's gate (`gaia task gate set-status`), never the row, which stays as it closed; a fail returns the task to the producer with evidence. An unbound `NEEDS_VERIFICATION` (no `plan_task_id`, no `parent_handoff_id`; finalize now refuses it, so only older rows carry it) is a producer that took the free door: resume it to close `COMPLETE` or `BLOCKED`, and dispatch no verifier for a row no task owns. Never accept a plan-task-bound producer's self-asserted `COMPLETE` as independent verification. |
 | `COMPLETE` | `evidence_report.verification` first, then `open_gaps`. Terminal: relay/synthesize the verified result. |
 
@@ -98,7 +98,7 @@ so the coordinates survive the session.
 | A verification fails | Its cause decides: `product` sends the fix to the owning surface with the refuting probe's evidence id, and the producer adds that probe to the suite as its red run before changing code, so the finding stays a test; `environment` or `broken_test` makes the check itself the object — a mis-designed gate is not a code defect, and whether it guards something a user or a release would feel decides between mending it and cutting it, before any fix is re-dispatched; `requirement_changed` goes to `gaia-planner`, whose gate wording claims more than its task |
 | A verifier leaves a user-judged gate pending | Ask the user and record the answer with `gaia task gate set-status` and its evidence, as `gaia-planner` step 5 lays out |
 | A return hands the user steps an agent could run — in the `Human steps:` block of `conclusion`, or in prose, a command that needs no person | Resume the producer with those steps as its own work, to run and to request as one signed set (`agent-protocol` principle 4). What reaches the user is the step that is irreducibly theirs — an interactive login, a value only they hold, a judgment — ready to paste and run, and a step a Gaia defect blocks, named as a defect with its `memory_delta` proposal curated; a procedure written for a human operator describes what must happen, not who does it |
-| A specialist refutes a premise the user stated | The refutation reaches the user first, with the evidence id that carries it, never filtered by the intent: the goal carried the premise as a claim (`dispatch`), and the refutation is the deliverable it owed |
+| A specialist refutes a premise the user stated | The refutation reaches the user first, in plain words, with the evidence id only when they ask to see it, never filtered by the intent: the goal carried the premise as a claim (`dispatch`), and the refutation is the deliverable it owed |
 | Several agents are in flight | The consolidated result, said once when all have returned; an interim finding that stands alone may be reported early, a pending result is awaited rather than anticipated |
 
 ## Three traps, all measured today on real rows
@@ -123,9 +123,9 @@ next prompt's context, at most three per prompt and the rest named by their read
 --harness-id <agentId>` reads it again (a row closed before the rename answers from its
 `user_facing_summary`). Treat it as a claim, not as copy: validate it against the row's evidence, the
 artifacts it names and the user's intent, discuss with the specialist when they disagree, and only then
-answer the user in plain language in your own words. At N>1 the conclusions are inputs to one synthesis.
+answer the user in your own words, in `human-register`'s shape. At N>1 the conclusions are inputs to
+one synthesis.
 A `Human steps:` block inside `conclusion` is the one part of it written to be relayed: the steps the
 user does with their own hands, each with why it is theirs. Each line is judged before it travels — an
 agent-runnable one is the row above — and the rest reach the user in their language, as what they
-decide or type, never as a runbook.
-Preserve ownership boundaries and do not hide evidence the row and the verdict disagree on.
+decide or type, never as a runbook. Keep ownership boundaries; never hide where row and verdict differ.

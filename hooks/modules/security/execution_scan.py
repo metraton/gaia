@@ -170,6 +170,17 @@ def scan_execution(command: str, cwd: Optional[str], families: Mapping[str, str]
     return None if unread else ScanVerdict(found.kind, found.entry)
 
 
+def script_files(command: str, cwd: Optional[str]) -> Optional[List[str]]:
+    """The script file *command* runs, then the local files it names, as the scan reads them; None for any other execution."""
+    found = _execution(command, Path(cwd or os.getcwd()))
+    if not isinstance(found, _Execution) or found.kind != "script-file":
+        return None
+    ((entry, text),) = found.texts
+    if text == PARTIAL or _runs_unread_file(text, found.base):
+        return None
+    return [entry, *(label for label, _ in _callees(text, found.base, found.base, entry)[:MAX_CALLEES])]
+
+
 def _signed(kind: str, entry: str, hit: Tuple[str, str, str], where: str) -> ScanVerdict:
     signal, evidence, rule = hit
     return ScanVerdict(kind, entry, signal, f"{where}: {evidence}", rule)

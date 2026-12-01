@@ -41,6 +41,21 @@ def _record(version: str) -> None:
     record.write_text("{}")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX npm layout: <prefix>/lib/node_modules and <prefix>/bin")
+def test_the_live_smoke_finds_the_npm_global_copy_under_the_prefix(tmp_path, monkeypatch):
+    prefix = tmp_path / "npm-global"
+    package = prefix / "lib" / "node_modules" / "@jaguilar87" / "gaia"
+    package.mkdir(parents=True)
+    (package / "package.json").write_text(json.dumps({"version": "5.8.0-rc.2"}))
+    monkeypatch.setenv("NPM_CONFIG_PREFIX", str(prefix))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+
+    channels = release.live_channels("5.8.0-rc.2", None)
+
+    assert [(c.name, c.root, c.path_dir) for c in channels] == [
+        ("npm-global", package.resolve(), prefix / "bin")]
+
+
 def test_a_stable_without_an_rc_tag_is_refused(repo):
     error = release._check_promoted_from_rc(repo, "5.8.0")
     assert "no v5.8.0-rc.N tag" in error
@@ -64,6 +79,24 @@ def test_code_changed_after_the_rc_is_refused(repo):
     (repo / "main.py").write_text("print('untested')\n")
     _git(repo, "commit", "-am", "untested change")
     assert "main.py" in release._check_promoted_from_rc(repo, "5.7.2")
+
+
+def test_an_rc_from_a_deleted_release_branch_is_fetched_and_promoted(repo, tmp_path):
+    """The RC commit lives only behind its tag (release branch merged by squash and deleted), absent from the clone."""
+    _git(repo, "checkout", "-b", "release/5.7.3")
+    (repo / "package.json").write_text(json.dumps({"name": "@jaguilar87/gaia", "version": "5.7.3-rc.1"}))
+    (repo / "main.py").write_text("print('rc.1 of 5.7.3')\n")
+    _git(repo, "commit", "-am", "rc")
+    _git(repo, "tag", "-a", "v5.7.3-rc.1", "-m", "rc")
+    _git(repo, "push", "origin", "HEAD:refs/heads/release/5.7.3", "refs/tags/v5.7.3-rc.1")
+    _git(repo, "push", "origin", ":refs/heads/release/5.7.3")
+    clone = tmp_path / "promote"
+    subprocess.run(["git", "clone", "--no-tags", "--branch", "main", str(tmp_path / "origin.git"), str(clone)], check=True, capture_output=True)
+    (clone / "main.py").write_text("print('rc.1 of 5.7.3')\n")
+    (clone / "package.json").write_text(json.dumps({"name": "@jaguilar87/gaia", "version": "5.7.3"}))
+    _git(clone, "commit", "-am", "squash-merge release/5.7.3 and bump")
+    _record("5.7.3-rc.1")
+    assert release._check_promoted_from_rc(clone, "5.7.3") is None
 
 
 def test_a_prerelease_needs_no_rc(repo):

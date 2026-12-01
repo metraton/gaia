@@ -77,8 +77,7 @@ _KNOWN_TABLES = {
 # reactive Bash, plan-first COMMAND_SET and protected-path write alike. It is
 # counted from the DECISION (the grant row is born at activation) and sealed into
 # every request by gaia.approvals.core.seal_request, so the user sees the window
-# being signed. Consuming an item never extends it: what is bounded is the
-# grant's total authority, not the idle gap between items.
+# being signed; settle_plan_command extends a set's window by its items' run time.
 #
 # It is DELIBERATELY distinct from DEFAULT_PENDING_TTL_MINUTES (1440), how long
 # an UNANSWERED request waits for the human; see
@@ -2533,20 +2532,23 @@ def canonical_project_key(
     return initiative_from_project_ref(project_ref)
 
 
-def _user_preference_cap_refusal(con, name: str, surface: str | None, *, adding: bool) -> str | None:
-    """Why the user's preference ``name`` cannot take ``surface`` or be added: the live ones (anchor, not superseded, ``until`` holding) are at a cap."""
+def _user_preference_cap_refusal(
+    con, name: str, surface: str | None, *, adding: bool, retires: tuple[str, str] | None = None,
+) -> str | None:
+    """Why the user's preference ``name`` cannot take ``surface`` or be added: the live ones (anchor, not superseded, ``until`` holding) are at a cap; the ``(workspace, name)`` in ``retires`` is the row the write supersedes, so it no longer counts."""
     from gaia.store.memory_placement import (
         conversation_cap_refusal, until_holds, user_preference_cap_refusal,
     )
     from gaia.store.reader import not_superseded
 
     rows = con.execute(
-        "SELECT m.name, m.surface, m.until FROM memory m "
+        "SELECT m.workspace, m.name, m.surface, m.until FROM memory m "
         "WHERE m.owner_level = 'user' AND m.kind = 'preference' AND m.class = 'anchor' "
         f"AND m.deleted_at IS NULL AND {not_superseded('m')} "
         "ORDER BY COALESCE(m.updated_at, ''), m.name"
     ).fetchall()
-    live = [row for row in rows if until_holds(row["until"], con)]
+    live = [row for row in rows if until_holds(row["until"], con)
+            and (row["workspace"], row["name"]) != retires]
     marked = [row["name"] for row in live if row["surface"] == "conversation"]
     if surface == "conversation" and name not in marked:
         refusal = conversation_cap_refusal(marked)
@@ -2555,6 +2557,21 @@ def _user_preference_cap_refusal(con, name: str, surface: str | None, *, adding:
     if adding and name not in {row["name"] for row in live}:
         return user_preference_cap_refusal([row["name"] for row in live[:5]], len(live))
     return None
+
+
+def _supersedes_target_refusal(
+    con, workspace: str, name: str, old: tuple[str, str], placement: tuple[str, str],
+) -> str | None:
+    """Why the row ``name`` about to be written with ``placement`` may not supersede the ``(workspace, name)`` in ``old``: it is absent, deleted, or ``_supersedes_refusal`` says so."""
+    found = con.execute(
+        "SELECT deleted_at FROM memory WHERE workspace = ? AND name = ?", old,
+    ).fetchone()
+    if found is None:
+        return (f"supersedes target {old[1]!r} is not a row in workspace {old[0]!r}; "
+                f"`gaia memory list --type=user` shows what exists")
+    if found["deleted_at"] is not None:
+        return f"supersedes target {old[1]!r} is deleted; a link never points at a deleted row"
+    return _supersedes_refusal(con, workspace, name, old[0], old[1], src_placement=placement)
 
 
 def upsert_memory(
@@ -2578,6 +2595,8 @@ def upsert_memory(
     binary: str | None = None,
     replaces: str | None = None,
     surface: str | None = None,
+    supersedes: str | None = None,
+    supersedes_workspace: str | None = None,
     db_path: Path | None = None,
     workspace_path: Path | None = None,
 ) -> dict:
@@ -2591,6 +2610,8 @@ def upsert_memory(
     is about (verified, one live row per workspace) and the CLI the hooks
     judge it as (``memory_placement.tool_refusal``). A ``replace`` without
     ``surface`` keeps a preference's stored one.
+
+    ``supersedes`` is the live row this one replaces: linked in the same write, off the preference cap.
 
     Without ``replace`` an existing name, live or deleted, raises
     :class:`MemoryNameExistsError`; a ``type='user'`` name raises
@@ -2688,8 +2709,11 @@ def upsert_memory(
         refusal = (placement_refusal(owner_level, kind, until)
                    or tool_refusal(kind, description, binary, replaces)
                    or surface_refusal(kind, surface))
+        retires = (supersedes_workspace or workspace, supersedes) if supersedes else None
+        if retires and not refusal:
+            refusal = _supersedes_target_refusal(con, workspace, name, retires, (owner_level, kind))
         if not refusal and owner_level == "user" and kind == "preference" and born_class == "anchor":
-            refusal = _user_preference_cap_refusal(con, name, surface, adding=True)
+            refusal = _user_preference_cap_refusal(con, name, surface, adding=True, retires=retires)
         if refusal:
             raise ValueError(f"cannot write {name!r} as {kind} owned by {owner_level}: {refusal}")
         if binary:
@@ -2755,6 +2779,12 @@ def upsert_memory(
                  now, born_class, measured_at, method, kind, owner_level, until,
                  binary, replaces, surface, audience),
             )
+            if retires:
+                con.execute(
+                    "INSERT OR IGNORE INTO memory_links (workspace, src_name, dst_name, kind, "
+                    "created_at, dst_workspace) VALUES (?, ?, ?, 'supersedes', ?, ?)",
+                    (workspace, name, retires[1], now, retires[0] if retires[0] != workspace else None),
+                )
             result = {
                 "status": "applied",
                 "action": action,
@@ -2764,6 +2794,7 @@ def upsert_memory(
                 "binary": binary,
                 "replaces": replaces,
                 "surface": surface,
+                "supersedes": supersedes,
                 "updated_at": now,
                 # The workspace actually written -- may differ from the
                 # caller's requested workspace when host-scope forced it.
@@ -3036,8 +3067,9 @@ VALID_MEMORY_LINK_KINDS = ("relates_to", "supersedes", "derived_from", "graduate
 
 def _supersedes_refusal(
     con: sqlite3.Connection, workspace: str, src_name: str, dst_home: str, dst_name: str,
+    *, src_placement: tuple[str, str] | None = None,
 ) -> str | None:
-    """Why ``src`` may not supersede ``dst`` (itself, a row of another owner or kind, or one that already supersedes ``src``), or ``None``."""
+    """Why ``src`` may not supersede ``dst`` (itself, a row of another owner or kind, or one that already supersedes ``src``), or ``None``; ``src_placement`` is the ``(owner_level, kind)`` of a ``src`` not stored yet."""
     pair = f"{src_name!r} -> {dst_name!r}"
     src, dst = (workspace, src_name), (dst_home, dst_name)
     if src == dst:
@@ -3050,6 +3082,8 @@ def _supersedes_refusal(
             (*src, *dst),
         )
     }
+    if src_placement is not None:
+        placements[src] = src_placement
     if src in placements and dst in placements and placements[src] != placements[dst]:
         (src_owner, src_kind), (dst_owner, dst_kind) = placements[src], placements[dst]
         return (
@@ -7994,13 +8028,28 @@ def _plan_grant_deadline(created_at: str) -> str | None:
     return (born + timedelta(minutes=PLAN_COMMAND_SET_TTL_MINUTES)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _deadline_after_run(grant: dict) -> str | None:
+    """The grant's deadline moved later by the time its settling item held the reservation."""
+    from datetime import datetime, timedelta, timezone
+
+    stamp = "%Y-%m-%dT%H:%M:%SZ"
+    deadline = grant.get("expires_at") or _plan_grant_deadline(grant.get("created_at") or "")
+    try:
+        started = datetime.strptime(grant.get("reservation_at"), stamp).replace(tzinfo=timezone.utc)
+        ends = datetime.strptime(deadline, stamp).replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return grant.get("expires_at")
+    ran = max(datetime.now(timezone.utc) - started, timedelta(0))
+    return (ends + ran).strftime(stamp)
+
+
 # The sweep's rule, written once: the UPDATE that expires rows and the COUNT that
 # previews it bind these same two parameters, so a preview cannot disagree with
 # the sweep it previews. The per-row question -- may THIS grant authorize now --
 # is _plan_grant_is_live; the two agree because both measure from
 # PLAN_COMMAND_SET_TTL_MINUTES.
 _LAPSED_GRANT_PREDICATE = (
-    "status = 'PENDING' "
+    "status = 'PENDING' AND reservation_tool_use_id IS NULL "
     "AND ((expires_at IS NOT NULL AND expires_at < ?) "
     "     OR (expires_at IS NULL AND source = 'plan-first' AND created_at < ?))"
 )
@@ -8163,6 +8212,37 @@ def _sealed_item_binds(
     )
 
 
+def _reservation_refusal(
+    item: dict,
+    grant: dict,
+    *,
+    cwd: str | None,
+    session_id: str,
+    agent_id: str | None,
+    tool_use_id: str | None,
+    now_iso: str,
+) -> dict | None:
+    """The check refusing to reserve ``item`` for this call, else None; a ``cwd`` or ``tool_use_id`` of None skips its checks."""
+    from gaia.approvals.command_set import changed_files
+
+    changed = changed_files(item)
+    if changed:
+        return {"check": "files", "final": False, "paths": changed}
+    if "position" in item:
+        if cwd is not None and item.get("cwd") != cwd:
+            return {"check": "directory", "final": False, "sealed": item.get("cwd"), "call": cwd}
+        if not _sealed_item_binds(item, grant, item.get("cwd"), session_id, agent_id):
+            return {"check": "requester", "final": False}
+    if tool_use_id is None:
+        return None
+    if tool_use_id in _json.loads(grant.get("reserved_tool_use_ids_json") or "[]"):
+        return {"check": "call_reused", "final": True, "tool_use_id": tool_use_id}
+    held_by = grant.get("reservation_tool_use_id")
+    if held_by and _reservation_is_live(grant, now_iso):
+        return {"check": "held", "final": True, "tool_use_id": held_by, "since": grant.get("reservation_at")}
+    return None
+
+
 def reserve_plan_command(
     command: str,
     *,
@@ -8196,7 +8276,7 @@ def reserve_plan_command(
     """
     if not session_id or not tool_use_id:
         return None
-    from gaia.approvals.command_set import command_fingerprint, files_unchanged
+    from gaia.approvals.command_set import command_fingerprint
 
     con = _connect(db_path)
     now_iso = _now_iso()
@@ -8221,18 +8301,17 @@ def reserve_plan_command(
             item = items[index]
             if item.get("command") != command or item.get("fingerprint") != command_fingerprint(command):
                 continue
-            if not files_unchanged(item):
-                continue
-            if "position" in item and not _sealed_item_binds(item, grant, cwd, session_id, agent_id):
+            refusal = _reservation_refusal(
+                item, grant, cwd=cwd or "", session_id=session_id, agent_id=agent_id,
+                tool_use_id=tool_use_id, now_iso=now_iso,
+            )
+            if refusal is not None and refusal["final"]:
+                con.rollback()
+                return None
+            if refusal is not None:
                 continue
             reserved_ids = _json.loads(grant.get("reserved_tool_use_ids_json") or "[]")
-            if tool_use_id in reserved_ids:
-                con.rollback()
-                return None
             held_by = grant.get("reservation_tool_use_id")
-            if held_by and _reservation_is_live(grant, now_iso):
-                con.rollback()
-                return None
             abandoned = (
                 {
                     "tool_use_id": held_by,
@@ -8278,8 +8357,8 @@ def _iter_live_plan_grants(con: sqlite3.Connection, now_iso: str):
     """
     try:
         rows = con.execute(
-            "SELECT approval_id, command_set_json, next_index, created_at, expires_at "
-            "FROM approval_grants "
+            "SELECT approval_id, command_set_json, next_index, created_at, expires_at, "
+            "session_id, agent_id FROM approval_grants "
             "WHERE scope='COMMAND_SET' AND source='plan-first' AND status='PENDING'"
         ).fetchall()
     except sqlite3.OperationalError as exc:
@@ -8292,6 +8371,8 @@ def _iter_live_plan_grants(con: sqlite3.Connection, now_iso: str):
             "next_index": int(row[2] or 0),
             "created_at": row[3],
             "expires_at": row[4],
+            "session_id": row[5],
+            "agent_id": row[6],
         }
         if not _plan_grant_is_live(grant, now_iso):
             continue
@@ -8361,6 +8442,50 @@ def find_plan_grant_for_command(command: str, *, db_path: Path | None = None) ->
         con.close()
 
 
+def find_unconsumed_plan_item(
+    command: str,
+    *,
+    session_id: str,
+    agent_id: str,
+    cwd: str | None = None,
+    tool_use_id: str | None = None,
+    db_path: Path | None = None,
+) -> dict | None:
+    """The requester's live plan-first grant that holds ``command`` at or after its next index, with the check refusing it, else None."""
+    from gaia.approvals.command_set import command_fingerprint
+
+    fingerprint = command_fingerprint(command)
+    con = _connect(db_path)
+    now_iso = _now_iso()
+    try:
+        for grant, items in _iter_live_plan_grants(con, now_iso):
+            if (grant["session_id"], grant["agent_id"]) != (session_id, agent_id):
+                continue
+            for index, item in enumerate(items[grant["next_index"]:], start=grant["next_index"]):
+                if not (isinstance(item, dict) and item.get("command") == command
+                        and item.get("fingerprint") == fingerprint):
+                    continue
+                if index != grant["next_index"]:
+                    refusal = {"check": "order", "final": False}
+                else:
+                    row = con.execute(
+                        "SELECT reserved_tool_use_ids_json, reservation_tool_use_id, reservation_at "
+                        "FROM approval_grants WHERE approval_id = ?", (grant["approval_id"],),
+                    ).fetchone()
+                    refusal = _reservation_refusal(
+                        item, {**grant, **dict(row)}, cwd=cwd,
+                        session_id=session_id, agent_id=agent_id, tool_use_id=tool_use_id,
+                        now_iso=now_iso,
+                    )
+                return {
+                    "approval_id": grant["approval_id"], "index": index,
+                    "next_index": grant["next_index"], "cwd": item.get("cwd"), "refusal": refusal,
+                }
+        return None
+    finally:
+        con.close()
+
+
 def settle_plan_command(
     approval_id: str,
     *,
@@ -8377,6 +8502,9 @@ def settle_plan_command(
     """
     if not session_id or not tool_use_id:
         return False
+    from gaia.approvals.command_set import reseal_protected_files
+
+    resealed: dict[int, list[str]] = {}
     con = _connect(db_path)
     try:
         con.execute("BEGIN IMMEDIATE")
@@ -8401,12 +8529,18 @@ def settle_plan_command(
                 status = grant["status"]
             else:
                 status = "CONSUMED" if next_index == len(items) else "PENDING"
+            for later, item in enumerate(items[next_index:], start=next_index):
+                paths = reseal_protected_files(item) if isinstance(item, dict) else []
+                if paths:
+                    resealed[later] = paths
             con.execute(
                 "UPDATE approval_grants SET next_index=?, consumed_indexes_json=?, status=?, "
                 "consumed_at=CASE WHEN ?='CONSUMED' THEN ? ELSE consumed_at END, "
+                "command_set_json=?, expires_at=?, "
                 "reservation_index=NULL, reservation_session_id=NULL, "
                 "reservation_tool_use_id=NULL, reservation_at=NULL WHERE approval_id=?",
-                (next_index, _json.dumps(consumed), status, status, _now_iso(), approval_id),
+                (next_index, _json.dumps(consumed), status, status, _now_iso(),
+                 _json.dumps(items), _deadline_after_run(grant), approval_id),
             )
         else:
             con.execute(
@@ -8416,12 +8550,42 @@ def settle_plan_command(
                 (grant["status"] if withdrawn else "FAILED", index, failure_reason, approval_id),
             )
         con.commit()
-        return True
     except Exception:
         con.rollback()
         raise
     finally:
         con.close()
+    if resealed:
+        _record_resealed_files(approval_id, index, resealed, session_id=session_id, db_path=db_path)
+    return True
+
+
+def _record_resealed_files(
+    approval_id: str,
+    settled_index: int,
+    resealed: dict[int, list[str]],
+    *,
+    session_id: str,
+    db_path: Path | None = None,
+) -> None:
+    try:
+        from gaia.approvals.chain import insert_event
+        from gaia.approvals.store import _open_db
+
+        con = _open_db(db_path)
+        try:
+            insert_event(
+                con, approval_id, "NOOP", session_id=session_id,
+                metadata_json=_json.dumps({
+                    "kind": "files_resealed", "settled_index": settled_index,
+                    "items": {str(index): paths for index, paths in resealed.items()},
+                }, sort_keys=True),
+            )
+            con.commit()
+        finally:
+            con.close()
+    except Exception:
+        return
 
 
 def release_plan_command(
@@ -8687,6 +8851,50 @@ def revoke_approval_grant(
         con.close()
 
 
+def holds_any(items: list[dict], commands: list[tuple[str | None, str]]) -> bool:
+    """Return whether a sealed item is one of ``commands``, ``(cwd, command)`` pairs; one sealed without a directory holds its command in all."""
+    return any(
+        item.get("command") == command and item.get("cwd") in (None, cwd)
+        for item in items
+        for cwd, command in commands
+    )
+
+
+def revoke_grants_holding(
+    commands: list[tuple[str | None, str]],
+    *,
+    session_id: str,
+    agent_id: str,
+    con: sqlite3.Connection,
+) -> list[str]:
+    """Revoke the requester's live command grants still holding one of ``commands``; return their ids.
+
+    A plan-first set holds its items from ``next_index`` on and a
+    single-command grant its one command (:func:`holds_any`). Runs inside the
+    caller's transaction.
+    """
+    now = _now_iso()
+    rows = con.execute(
+        "SELECT approval_id, scope, command_set_json, next_index, created_at, expires_at "
+        "FROM approval_grants WHERE status='PENDING' AND session_id=? AND agent_id=? "
+        "AND ((scope='COMMAND_SET' AND source='plan-first') OR scope='SCOPE_SEMANTIC_SIGNATURE')",
+        (session_id, agent_id),
+    ).fetchall()
+    revoked = []
+    for approval_id, scope, stored, next_index, created_at, expires_at in rows:
+        if not _plan_grant_is_live({"created_at": created_at, "expires_at": expires_at}, now):
+            continue
+        loaded = _json.loads(stored)
+        held = loaded[int(next_index or 0):] if scope == "COMMAND_SET" else [loaded]
+        if holds_any(held, commands):
+            con.execute(
+                "UPDATE approval_grants SET status='REVOKED', revoked_at=? WHERE approval_id=?",
+                (now, approval_id),
+            )
+            revoked.append(approval_id)
+    return revoked
+
+
 def list_approval_grants(
     *,
     agent_id: str | None = None,
@@ -8811,6 +9019,7 @@ def insert_semantic_grant(
     command: str,
     scope_signature: dict,
     *,
+    cwd: str | None = None,
     agent_id: str | None = None,
     session_id: str | None = None,
     ttl_minutes: int = APPROVAL_GRANT_TTL_MINUTES,
@@ -8825,9 +9034,14 @@ def insert_semantic_grant(
 
     Args:
         approval_id: The P-{hex} approval id that was activated.  Used as PK.
-        command: The exact command string approved by the user.
+        command: The exact command string approved by the user. The grant
+            authorises these bytes only: check_db_semantic_grant() compares
+            them and their fingerprint.
         scope_signature: Dict from ApprovalSignature.to_dict() -- stored in
-            command_set_json so check_db_semantic_grant() can match semantically.
+            command_set_json; check_db_semantic_grant() reads the approved
+            target from it.
+        cwd: The directory the request was sealed in; the grant matches only
+            there. None leaves the row unbound to a directory.
         agent_id: Requesting agent identifier.
         session_id: Session id of the subagent that will execute.
             Retained for audit only -- check_db_semantic_grant() matches
@@ -8850,10 +9064,12 @@ def insert_semantic_grant(
         datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes)
     ).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    # command_set_json stores the scope_signature dict so CHECK side can match.
-    # We also include the original command for audit trail.
+    from gaia.approvals.command_set import command_fingerprint
+
     grant_data = {
         "command": command,
+        "fingerprint": command_fingerprint(command),
+        "cwd": cwd,
         "scope_signature": scope_signature,
     }
 
@@ -8894,6 +9110,55 @@ def insert_semantic_grant(
             connection.close()
 
 
+def insert_script_grant(
+    approval_id: str,
+    seal: dict,
+    *,
+    agent_id: str | None = None,
+    session_id: str | None = None,
+    db_path: Path | None = None,
+    con: sqlite3.Connection | None = None,
+) -> dict:
+    """Record a SCOPE_SCRIPT grant signed through ``approval_id``: no window, live until revoked, matched by find_script_grant."""
+    import hashlib
+
+    grant_id = "P-" + hashlib.sha256(f"{approval_id}:{seal['entry']}".encode()).hexdigest()[:32]
+    connection = con if con is not None else _connect(db_path)
+    try:
+        connection.execute(
+            "INSERT OR IGNORE INTO approval_grants (approval_id, agent_id, session_id, command_set_json, scope, "
+            "created_at, expires_at, status, consumed_indexes_json, multi_use, confirmed, source) "
+            "VALUES (?, ?, ?, ?, 'SCOPE_SCRIPT', ?, NULL, 'PENDING', '[]', 1, 1, 'script')",
+            (grant_id, agent_id, session_id, _json.dumps({**seal, "signed_by": approval_id}), _now_iso()),
+        )
+        if con is None:
+            connection.commit()
+        return {"status": "applied", "approval_id": grant_id}
+    except Exception as exc:
+        return {"status": "error", "reason": str(exc)}
+    finally:
+        if con is None:
+            connection.close()
+
+
+def find_script_grant(seal: dict, *, db_path: Path | None = None) -> str | None:
+    """The id of a live SCOPE_SCRIPT grant whose prefix, entry and file seals equal ``seal``'s, else None."""
+    wanted = (seal["prefix"], seal["entry"], seal["files"])
+    con = _connect(db_path)
+    try:
+        rows = con.execute(
+            "SELECT approval_id, command_set_json FROM approval_grants "
+            "WHERE scope='SCOPE_SCRIPT' AND status='PENDING' ORDER BY created_at DESC"
+        ).fetchall()
+    finally:
+        con.close()
+    for approval_id, stored in rows:
+        grant = _json.loads(stored or "{}")
+        if (grant.get("prefix"), grant.get("entry"), grant.get("files")) == wanted:
+            return approval_id
+    return None
+
+
 def check_db_semantic_grant(
     command: str,
     session_id: str | None = None,
@@ -8901,35 +9166,15 @@ def check_db_semantic_grant(
     requester: dict | None = None,
     db_path: Path | None = None,
 ) -> dict | None:
-    """Find an active SCOPE_SEMANTIC_SIGNATURE grant for command in the DB.
+    """Return the live single-command grant that authorises exactly ``command``, else None.
 
-    ``requester`` (``cwd``, ``session_id``, ``agent_id``) restricts the match to
-    grants whose sealed request names that directory and requester; a ``None``
-    value in it matches only grants sealed without one. Omitted, no requester
-    filter applies.
-
-    Called by check_approval_grant().
-
-    Matching uses the scope_signature stored in command_set_json:
-    - Deserializes the ApprovalSignature via ApprovalSignature.from_dict()
-    - Delegates to matches_approval_signature() for semantic comparison
-
-    Grant must:
-    - Have scope='SCOPE_SEMANTIC_SIGNATURE'
-    - Have status='PENDING'
-    - Not be past its expires_at timestamp
-
-    session_id is audit metadata only, NOT a match constraint: the approver's
-    session differs from the requester's, and the requester binding is carried
-    by ``requester`` against the sealed request, not by this argument.
-
-    Args:
-        command: The command string to check.
-        session_id: Accepted for signature compatibility, IGNORED for matching.
-        db_path: Optional explicit DB path (used by tests).
-
-    Returns:
-        Dict with grant row data when a matching grant is found, None otherwise.
+    The grant must be PENDING, inside its window, and carry these command
+    bytes, their fingerprint and, when it sealed one, the directory in
+    ``requester``; its approved target must still be the current one.
+    ``requester`` (``cwd``, ``session_id``, ``agent_id``) also restricts the
+    match to grants whose sealed request names that directory and requester; a
+    ``None`` value in it matches only grants sealed without one. ``session_id``
+    is ignored: the requester binding is ``requester``'s.
     """
     from datetime import datetime, timezone
     from pathlib import Path as _Path
@@ -8955,9 +9200,6 @@ def check_db_semantic_grant(
 
     con = _connect(db_path)
     try:
-        # The signature match binds the command bytes, status='PENDING' is the
-        # single-use replay guard, expires_at the window, and ``requester`` the
-        # sealed directory and requesting session and agent.
         clauses = [
             "g.scope = 'SCOPE_SEMANTIC_SIGNATURE'",
             "g.status = 'PENDING'",
@@ -8999,9 +9241,12 @@ def check_db_semantic_grant(
             if not sig_dict:
                 continue
 
+            cwd = (requester or {}).get("cwd")
+            if not _single_grant_binds(grant_data, command, cwd):
+                continue
             try:
                 signature = ApprovalSignature.from_dict(sig_dict)
-                if matches_approval_signature(signature, command, (requester or {}).get("cwd")):
+                if matches_approval_signature(signature, command, cwd):
                     return row_dict
             except Exception:
                 continue
@@ -9011,6 +9256,17 @@ def check_db_semantic_grant(
         return None
     finally:
         con.close()
+
+
+def _single_grant_binds(grant: dict, command: str, cwd: str | None) -> bool:
+    """Return whether a single-command grant covers these bytes here, as a sealed set item does."""
+    from gaia.approvals.command_set import command_fingerprint
+
+    return (
+        grant.get("command") == command
+        and grant.get("fingerprint") == command_fingerprint(command)
+        and grant.get("cwd") in (None, cwd)
+    )
 
 
 def _consumed_grant_exists(command: str, con) -> bool:
@@ -10519,13 +10775,13 @@ def find_dispatched_row_by_agent_name(
 #       refused (None) instead of guessed -- a host capable of exact
 #       correlation that missed is a stronger ambiguity signal than a host that
 #       never reports one, and guessing here risks binding the wrong sibling.
-#       A claim that supplies no call id at all (today's Claude Code) never
+#       A claim that supplies no call id at all (a Claude Code start) never
 #       enters this exception and keeps resolving FIFO exactly as before;
 #   (c) GUARD -- several candidates whose material signatures DIVERGE mean the
 #       correlation would be a guess between genuinely different turns. Nothing
 #       is claimed; a critical `dispatch_correlation_ambiguous` anomaly and a
 #       warning harness_event are written so the miss is loud, and the turn
-#       starts without a kernel (the protocol's bare-init fallback).
+#       starts with the unresolved block until a claim by call id resolves it.
 #
 # A signature is (kind, plan_task_id, plan_id, parent_handoff_id, brief_id,
 # sha256(dispatch_prompt)) -- the coordinates that make two dispatches
@@ -10654,14 +10910,13 @@ def claim_dispatch_row(
     Requires at least one correlation key (``dispatch_tool_use_id``,
     ``dispatch_prompt_id`` or ``dispatch_description``): with none of them
     there is nothing exact to match and a claim would be a guess, so the
-    function returns None and the turn starts without a kernel (the
-    protocol's bare-init fallback).
+    function returns None.
 
     Args:
         agent_name:           The dispatched agent's NAME (birth-envelope
                               coordinate); scopes every layer when provided.
         dispatch_prompt_id:   Host prompt_id observed at SubagentStart.
-        dispatch_description: Host task_description observed at SubagentStart.
+        dispatch_description: The starting Agent call's description, when the host reports it.
         dispatch_tool_use_id: Host call id of the Task/Agent call that started
                               this turn, when the host reports one at start
                               (layer 0); a host that reports none passes None
@@ -10809,6 +11064,30 @@ def claim_dispatch_row(
             con.close()
 
     return _retry_on_locked(_work)
+
+
+def unclaimed_dispatch_rows(
+    *,
+    agent_name: "str | None",
+    dispatch_prompt_id: "str | None",
+    db_path: "Path | None" = None,
+) -> "list[dict]":
+    """The ``contract_id``, ``dispatch_description`` and ``dispatch_prompt`` of each claimable row, oldest first."""
+    if not agent_name or not dispatch_prompt_id:
+        return []
+    con = _connect(db_path)
+    try:
+        rows = con.execute(
+            "SELECT contract_id, dispatch_description, dispatch_prompt "
+            "FROM agent_contract_handoffs "
+            "WHERE agent_state = 'DISPATCHED' AND claimed_at IS NULL "
+            f"AND dispatch_prompt_id = ? AND {_BIRTH_AGENT_NAME_SQL} = ? "
+            "ORDER BY created_at ASC, id ASC",
+            (dispatch_prompt_id, str(agent_name)),
+        ).fetchall()
+    finally:
+        con.close()
+    return [dict(row) for row in rows]
 
 
 def is_born_at_dispatch_row(

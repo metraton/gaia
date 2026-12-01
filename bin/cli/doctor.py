@@ -6,7 +6,8 @@ The checks are the functions registered with ``@register_check(name, order)``;
 
 Severity: pass / info / warning / error (error = Gaia is broken for the user,
 warning = degraded but usable, info = advisory).
-Exit codes: 0=healthy, 1=warnings, 2=errors
+Exit codes: 0=healthy, 1=warnings, 2=errors; with --channels or --target the
+same three codes carry the install verdict alone (aligned, residue, split).
 
 A warning or error prints its ``fix`` hint inline. Checks only report; the one
 exception is ``--fix``, which repairs the orchestrator ``agent`` field in
@@ -269,6 +270,13 @@ _INSTALLED_PLUGINS_PATH = Path("~/.claude/plugins/installed_plugins.json").expan
 _KNOWN_MARKETPLACES_PATH = Path("~/.claude/plugins/known_marketplaces.json").expanduser()
 
 
+def _plugins_record(default: Path) -> Path:
+    """*default*'s file inside the plugins root Claude Code uses, which ``CLAUDE_CODE_PLUGIN_CACHE_DIR`` can move."""
+    from cli import _install_state  # noqa: PLC0415
+
+    return _install_state.claude_plugins_dir(default.parent) / default.name
+
+
 def _db_path() -> Path:
     """gaia.db as the store resolves it: GAIA_DB > GAIA_DATA_DIR > ~/.gaia."""
     from gaia.paths.resolver import db_path  # noqa: PLC0415
@@ -416,7 +424,7 @@ def _active_channels(project_root: Path) -> dict:
 
 def _installed_gaia_installs() -> "dict[str, list]":
     """installed_plugins.json entries per ``gaia@<marketplace>`` key whose tree exists."""
-    record = _read_json(_INSTALLED_PLUGINS_PATH)
+    record = _read_json(_plugins_record(_INSTALLED_PLUGINS_PATH))
     plugins = record.get("plugins") if isinstance(record, dict) else None
     installed: dict = {}
     for key, entries in (plugins or {}).items():
@@ -437,7 +445,7 @@ def _served_tree(key: str, install: dict) -> Path:
     A directory marketplace is loaded in place, so its installPath is only the
     copy taken at the first install and goes stale on every rebuild.
     """
-    known = _read_json(_KNOWN_MARKETPLACES_PATH)
+    known = _read_json(_plugins_record(_KNOWN_MARKETPLACES_PATH))
     marketplace = known.get(key.partition("@")[2]) if isinstance(known, dict) else None
     if isinstance(marketplace, dict):
         source = marketplace.get("source")
@@ -630,8 +638,8 @@ def check_package_integrity() -> dict:
             "Package integrity",
             "error",
             f"missing files: {', '.join(missing)}",
-            "Your Gaia install is incomplete. Reinstall: "
-            "`npm install @jaguilar87/gaia@latest`. If it persists, file a bug.",
+            "Your Gaia install is incomplete. Reinstall an exact version: "
+            "`gaia doctor --target <version>` lists the steps. If it persists, file a bug.",
         )
 
     return _result(
@@ -724,15 +732,16 @@ def check_claude_code() -> dict:
 
 
 @register_check("Hook shell", order=25)
-def check_hook_shell() -> dict:
-    """Error when the host cannot resolve the `sh` every hook command starts with."""
-    from gaia.hook_shell import hook_shell_path, missing_hook_shell  # noqa: PLC0415
+def check_hook_shell(project_root: Path | None = None) -> dict:
+    """Error when the host cannot resolve the `sh` every hook command starts with; name it and its source."""
+    from gaia.hook_shell import GIT_BASH_OVERRIDE, describe_hook_shell, missing_hook_shell, resolve_hook_shell  # noqa: PLC0415
 
-    problem = missing_hook_shell()
+    problem = missing_hook_shell(workspace=project_root)
     if problem:
-        return _result("Hook shell", "error", problem, "Install Git for Windows so `sh` resolves on PATH")
-    sh = hook_shell_path()
-    return _result("Hook shell", "pass", f"hooks start with {sh}" if sh else "sh not required")
+        return _result("Hook shell", "error", problem,
+                       f"Install Git for Windows, or set {GIT_BASH_OVERRIDE} to its bash.exe")
+    found = resolve_hook_shell(project_root)
+    return _result("Hook shell", "pass", f"hooks start with {describe_hook_shell(found)}" if found else "sh not required")
 
 
 @register_check("Hook Python", order=27)
@@ -764,7 +773,7 @@ def _path_first_fix(directory: Path) -> str:
 
 @register_check("PATH gaia", order=28)
 def check_path_gaia() -> dict:
-    """Report the `gaia` that wins on PATH and warn when it runs a different Gaia version than this doctor.
+    """Report the `gaia` that wins on PATH and warn when it runs a plugin version Claude Code no longer records, or a different Gaia version than this doctor.
 
     A source checkout beside its installed copy at the same version is the
     normal `gaia dev` state and is only info: a warning there would fire on
@@ -772,11 +781,20 @@ def check_path_gaia() -> dict:
     Source parity check's to report.
     """
     from cli._converge import _package_version, launcher_package  # noqa: PLC0415
+    from gaia.path_launcher import stale_install  # noqa: PLC0415
 
     winner = shutil.which("gaia")
     if not winner:
         return _result("PATH gaia", "info", "no `gaia` on PATH", "Run `gaia install --path` from your workspace")
     package, here = launcher_package(Path(winner)), _package_root()
+    current = stale_install(package) if package is not None else None
+    if current is not None:
+        python = "python" if sys.platform == "win32" else "python3"
+        fix = (f"Start a Claude Code session, which moves the launcher to the current install, or run "
+               f"{python} {command_arg(str(current[0] / 'bin' / 'gaia'))} install --path from your workspace"
+               if current else "Reinstall the Gaia plugin in Claude Code, then start a session")
+        return _result("PATH gaia", "warning", f"`gaia` on PATH is {winner}, which runs {package}, "
+                       "a version Claude Code no longer records as installed", fix)
     if package is not None and package.resolve() == here.resolve():
         return _result("PATH gaia", "pass", f"`gaia` on PATH is {winner} (this package)")
     version = _package_version(package)
@@ -935,6 +953,27 @@ def check_install_channel(project_root: Path) -> dict:
     return _result(name, "pass", " and ".join(active))
 
 
+def _install_report(project_root: Path) -> dict:
+    """``cli._install_state.read`` of this machine, the plugin records taken where this module reads them."""
+    from cli import _install_state  # noqa: PLC0415
+
+    machine = _install_state.Machine.current(project_root, _USER_SETTINGS_PATH, _INSTALLED_PLUGINS_PATH.parent)
+    return _install_state.read(machine)
+
+
+@register_check("Channel versions", order=37)
+def check_channel_versions(project_root: Path) -> dict:
+    """Fail when the channels present on this machine run different versions or disagree with their records."""
+    report = _install_report(project_root)
+    severity = {"split": "error", "residue": "warning"}.get(report["status"], "pass")
+    first = next((f["detail"] for f in report["findings"] if f["severity"] != "info"), None)
+    detail = f"{', '.join(report['versions']) or 'no Gaia copy found'}" + (f"; {first}" if first else "")
+    result = _result("Channel versions", severity, detail,
+                     "`gaia doctor --channels` names every split; `--target <version>` lists what closes it")
+    result["install"] = {key: report[key] for key in ("status", "exit_code", "errors", "warnings", "versions")}
+    return result
+
+
 @register_check("Plugin registered", order=40)
 def check_plugin_mode(project_root: Path) -> dict:
     """Check that the gaia plugin is registered: by Claude Code on the plugin channel, else in plugin-registry.json."""
@@ -1040,8 +1079,8 @@ def check_schema_version() -> dict:
         )
         minimum = schema_versions(db_path)[2]
         fix = (
-            "`npm install @jaguilar87/gaia@latest` then `gaia update` (npm channel), "
-            "or `claude plugin update gaia` (plugin channel); never downgrade the database"
+            "`gaia doctor --target <version>` lists the steps to an exact version on every channel "
+            "present, then `gaia update` (npm channel); never downgrade the database"
         )
         if writes_refused(live, EXPECTED_SCHEMA_VERSION, minimum):
             return _result(
@@ -1068,6 +1107,49 @@ def check_db_backups() -> dict:
     if health["severity"] != "pass":
         fix = f"start a session to take one; the last run is recorded in {state_dir() / STATUS_FILE}"
     return _result("DB backups", health["severity"], health["detail"], fix)
+
+
+@register_check("Temp space", order=43)
+def check_temp_space() -> dict:
+    """Size, free space and medium of the host's temp spool and Gaia's tmp; warn when one is small or nearly full."""
+    try:
+        from gaia.temp_volume import health  # noqa: PLC0415
+    except ImportError as exc:
+        return _result("Temp space", "info", f"temp check unavailable: {exc}")
+    found = health()
+    return _result("Temp space", found["severity"], found["detail"], found["fix"] or None)
+
+
+@register_check("Sweep leftovers", order=43)
+def check_sweep_leftovers() -> dict:
+    """The sweep switch in force, and what the last sweep left: listed-only items and refusals, sizes within a budget."""
+    try:
+        from gaia.retention import session_sweep  # noqa: PLC0415
+    except ImportError as exc:
+        return _result("Sweep leftovers", "info", f"sweep report unavailable: {exc}")
+    switch = f"{session_sweep.SWEEP_ENV}={session_sweep.mode()}"
+    report = session_sweep.last_report()
+    if not report:
+        return _result("Sweep leftovers", "info", f"{switch}; no sweep has run yet ({session_sweep.report_path()})")
+    listed = [{**i, "verb": "would remove"} for i in report.get("would_remove") or []]
+    listed += [{**i, "verb": "refused"} for i in report.get("refused") or []]
+    head = (
+        f"{switch}; last sweep ({report.get('mode', 'on')}) removed {len(report.get('removed') or [])}, "
+        f"listed {len(report.get('would_remove') or [])} it would remove, refused {len(report.get('refused') or [])}"
+    )
+    if not listed:
+        return _result("Sweep leftovers", "pass", head)
+    shown = listed[:20]
+    session_sweep.measure_sizes(shown, budget_seconds=session_sweep.DOCTOR_SIZE_BUDGET_SECONDS)
+    lines = []
+    for item in shown:
+        size = "size not measured" if item["size"] is None else "%.0f MiB" % (int(item["size"]) / 2**20)
+        lines.append(f"{item['verb']} {item['kind']} {item['path']} ({size}): {item['reason']}")
+    more = f"\n    +{len(listed) - len(shown)} more" if len(listed) > len(shown) else ""
+    return _result(
+        "Sweep leftovers", "info", f"{head}:\n    " + "\n    ".join(lines) + more,
+        "`gaia cleanup --sweep --dry-run` lists every item with its size",
+    )
 
 
 @register_check("Episodes growth", order=48)
@@ -1733,9 +1815,12 @@ def check_symlinks_freshness(project_root: Path) -> dict:
                     f".claude/hooks is a copy of gaia {stamped_ver} but {installed_ver} is installed",
                     "Run `gaia update` to refresh the copied hooks",
                 )
+            copies = ", ".join(sorted(stamps))
             return _result(
-                name, "pass",
-                f"hooks copy at v{stamped_ver} matches installed {installed_ver}",
+                name, "warning",
+                f".claude copies of gaia {stamped_ver}, not links: {copies}",
+                "Allow symbolic links (Windows Developer Mode, or the Create symbolic links privilege), "
+                "then run `gaia update` to turn the copies into links",
             )
 
     try:
@@ -2163,7 +2248,7 @@ def check_global_cli_alignment(project_root: Path) -> dict:
             f"PATH gaia resolves to {g_root} (v{g_ver or '?'}) but this workspace "
             f"expects {w_root} (v{w_ver or '?'}, via {workspace_info['source']})",
             "Realign the global install with the workspace build "
-            f"(`npm install -g @jaguilar87/gaia@{w_ver or 'latest'}`), or reorder PATH so "
+            f"(`gaia doctor --target {w_ver or '<version>'}` lists the steps), or reorder PATH so "
             "the workspace's own gaia (its node_modules/.bin shim, ahead of the global "
             "install) wins.",
         )
@@ -3533,6 +3618,11 @@ def register(subparsers):
             "root recorded in gaia.db that contains CLAUDE_PROJECT_DIR or the\n"
             "current folder. Never a walk up to an unrecorded .claude/.\n"
             "\n"
+            "Install state: --channels prints, per channel on this machine,\n"
+            "what is declared, registered, installed and running, and exits\n"
+            "with that verdict alone; --target VERSION adds the host commands\n"
+            "that would bring each channel to VERSION, which doctor never runs.\n"
+            "\n"
             "Read-only: every check inspects state and prints an inline fix\n"
             "hint. Nothing is written UNLESS --fix is passed."
         ),
@@ -3549,12 +3639,39 @@ def register(subparsers):
     sub.add_argument("--workspace", metavar="PATH", default=None,
                      help="Check this workspace's .claude/ instead of auto-deriving. "
                           "Skips the derivation entirely.")
+    sub.add_argument("--channels", action="store_true", default=False,
+                     help="Only the install state: per channel (Claude Code plugin, npm local and global, "
+                          "OpenCode, the PATH launcher) what is declared, registered, installed and running, "
+                          "with version and origin, and every split. Exit 0 aligned, 1 residue, 2 split, "
+                          "whatever the other checks say. Read-only.")
+    sub.add_argument("--target", metavar="VERSION", default=None,
+                     help="With the install state, the gaps between this machine and VERSION per channel and "
+                          "the host command or settings edit that closes each, the marketplace source spelled "
+                          "as declared. Describes; runs nothing. Exit code as --channels.")
+
+
+def _cmd_channels(project_root: Path, target: "str | None", as_json: bool) -> int:
+    """`gaia doctor --channels [--target V]`: the install report, the plan when a target is named, the install verdict as exit code."""
+    from cli import _install_state  # noqa: PLC0415
+
+    report = _install_report(project_root)
+    target_plan = _install_state.plan(report, target) if target else None
+    if as_json:
+        print(json.dumps({**report, "plan": target_plan}, indent=2))
+    else:
+        print()
+        print("\n".join(_install_state.format_report(report)))
+        if target_plan:
+            print("\n".join(_install_state.format_plan(target_plan)))
+    return report["exit_code"]
 
 
 def cmd_doctor(args) -> int:
     """Handler for `gaia doctor`."""
     workspace_override = getattr(args, "workspace", None)
     project_root = _derive_workspace(override=workspace_override)
+    if getattr(args, "channels", False) or getattr(args, "target", None):
+        return _cmd_channels(project_root, getattr(args, "target", None), getattr(args, "json", False))
 
     # Iterate the global check registry populated by @register_check.
     # Each check function is invoked with project_root if it accepts an
@@ -3630,6 +3747,7 @@ def cmd_doctor(args) -> int:
         output = {
             "healthy": not has_errors and not has_warnings,
             "status": status,
+            "install": next((r["install"] for r in results if "install" in r), None),
             "checks": results,
             "fixes": fixes,
         }

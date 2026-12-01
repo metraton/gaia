@@ -13,7 +13,8 @@ consent cycle through this module, so the invariants below have one owner:
   per item what it does and its impact (:func:`check_presentable`, which every
   host runs before showing). The requesting verbs demand them; a reactive block
   seals without them and points its requester to :func:`request_line`, and the
-  phrased request that follows replaces it (withdrawn as ``reemplazada``);
+  phrased request that follows replaces it (withdrawn as ``reemplazada``), as
+  it does any older request or live grant still holding one of its commands;
 * a decision counts only when it is a structured option answering a recorded
   presentation (:func:`record_presentation` then :func:`decide`), and the
   resulting grant is bound to the requesting session and agent;
@@ -54,7 +55,7 @@ _COMMAND_KINDS = frozenset({"command", "command_set"})
 _FILE_KIND = "file_write"
 _FILE_OPERATION = "FILE_WRITE command intercepted: write"
 _MAX_EXIT_CODE = 255
-#: The withdrawal reason of a phraseless request its requester's phrased one
+#: The withdrawal reason of a request or grant its requester's newer request
 #: replaced; readers tell it from a user's rejection and from an expiry by it.
 REPLACED_REASON = "reemplazada"
 #: The flag a requester owes on every request: how to undo it, or that it cannot be undone.
@@ -158,6 +159,7 @@ def _expected_exits(raw: object, position: int) -> list[int]:
 
 def _seal_items(kind: str, items: Iterable[Mapping[str, Any]]) -> list[dict]:
     from gaia.approvals.command_set import command_fingerprint
+    from gaia.approvals.script_grant import script_seal
 
     sealed: list[dict] = []
     for position, raw in enumerate(items):
@@ -184,6 +186,8 @@ def _seal_items(kind: str, items: Iterable[Mapping[str, Any]]) -> list[dict]:
                 item[phrase] = raw[phrase].strip()
         if not isinstance(cwd, str) or not os.path.isabs(cwd):
             raise SealError(f"item {position}: cwd must be an absolute directory")
+        if kind != _FILE_KIND and is_signed(item) and script_seal(target, cwd) is not None:
+            item["script_grant"] = True
         fingerprint = command_fingerprint(target)
         item.update(
             cwd=cwd,
@@ -214,6 +218,7 @@ def seal_request(
     operation: Optional[str] = None,
     risk_level: str = "medium",
     requested_from: Optional[str] = None,
+    turn: Optional[str] = None,
 ) -> dict:
     """Build the sealed payload for any request kind: ``command``, ``command_set`` or ``file_write``.
 
@@ -221,7 +226,8 @@ def seal_request(
     may carry ``does`` and ``impact``. All four are checked against the
     signature surface limits here, when the request is made
     (``surface.SurfaceLimitError``). ``requested_from`` is the requester's shell
-    folder: the surface names an item's folder only when it differs.
+    folder: the surface names an item's folder only when it differs. ``turn``
+    is sealed as ``requested_turn``: :func:`require_own_turn` reads it.
 
     ``operation`` is required for ``command`` (the reactive Bash block): it is
     the ``<CATEGORY> command intercepted: <verb>`` line activation reads to
@@ -261,6 +267,8 @@ def seal_request(
         if not os.path.isabs(requested_from):
             raise SealError("requested_from must be an absolute directory")
         payload["requested_from"] = requested_from
+    if _optional_text(turn):
+        payload["requested_turn"] = turn.strip()
     if kind == "command_set":
         # Unsigned steps stay in ``items``, shown in their position; the grant
         # is built from ``command_set`` alone, so only signed steps are reserved.
@@ -396,7 +404,7 @@ def _require_phrases(
 
 
 def replaced_by(approval_id: str) -> list[str]:
-    """The phraseless requests that sealing ``approval_id`` withdrew as replaced, oldest first."""
+    """The requests and grants that sealing ``approval_id`` retired as replaced, in the order retired."""
     from gaia.approvals.store import _open_db
 
     con = _open_db()
@@ -426,32 +434,56 @@ def _own_pendings(requester: Mapping[str, str]) -> list[tuple[dict, dict]]:
     return own
 
 
+def _signed_items(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The command items ``payload`` asks a signature for."""
+    return [item for item in _payload_items(payload) if item.get("command") and is_signed(item)]
+
+
+def _signed_commands(payload: Mapping[str, Any]) -> list[tuple[Optional[str], str]]:
+    """The ``(cwd, command)`` pairs ``payload`` asks a signature for."""
+    return [(item.get("cwd"), item["command"]) for item in _signed_items(payload)]
+
+
 def _replaceable(payload: Mapping[str, Any]) -> list[str]:
-    """The requester's phraseless pending requests of the same kind whose every target ``payload`` carries."""
+    """The requester's pending requests ``payload`` retires, oldest first.
+
+    A phraseless one of the same kind whose every target ``payload`` carries,
+    and any one asking a signature for a command ``payload`` signs in the same
+    directory.
+    """
+    from gaia.store.writer import holds_any
+
     is_file = payload.get("operation") == _FILE_OPERATION
     targets = set(_targets(payload))
+    signed = _signed_commands(payload)
     return [
         row["id"]
         for row, old in _own_pendings(payload["requested_by"])
-        if (old.get("operation") == _FILE_OPERATION) == is_file
-        and set(_targets(old)) <= targets
-        and missing_phrases(old)
+        if holds_any(_signed_items(old), signed) or (
+            (old.get("operation") == _FILE_OPERATION) == is_file
+            and set(_targets(old)) <= targets
+            and missing_phrases(old)
+        )
     ]
 
 
 def _persist_replacing(payload: dict) -> str:
-    """Insert a phrased request and, in the same transaction, withdraw the phraseless ones it replaces.
+    """Insert a phrased request and, in the same transaction, retire what it replaces.
 
-    Withdrawn as revoked with the reason :data:`REPLACED_REASON`: the user
-    never saw them, so it is neither a rejection nor an expiry. One decided or
-    withdrawn since it was listed is left as it is.
+    The requester's pending requests :func:`_replaceable` names are withdrawn,
+    and its live grants still holding a command the request signs are revoked
+    (``writer.revoke_grants_holding``), so no command keeps two authorities.
+    Each carries the reason :data:`REPLACED_REASON`: neither a rejection nor an
+    expiry. A request decided or withdrawn since it was listed is left as it
+    is, and a repeated request, which reuses its own pending, retires nothing.
     """
     from gaia.approvals import store
-    from gaia.store.writer import _retry_on_locked
+    from gaia.store.writer import _retry_on_locked, revoke_grants_holding
 
     session_id = payload["requested_by"]["session_id"]
     agent_id = payload["requested_by"]["agent_id"]
     replaced = _replaceable(payload)
+    signed = _signed_commands(payload)
 
     def work() -> str:
         con = store._open_db()
@@ -467,10 +499,20 @@ def _persist_replacing(payload: dict) -> str:
                     sort_keys=True,
                 )
                 for old in replaced:
+                    if old == approval_id:
+                        continue
                     try:
                         store.revoke(old, session_id, agent_id=agent_id, metadata_json=reason, con=con)
                     except ValueError:
                         continue
+                for old in revoke_grants_holding(
+                    signed, session_id=session_id, agent_id=agent_id, con=con,
+                ):
+                    if store.get_by_id(old, con=con) is not None:
+                        store.record_event(
+                            old, "REVOKED", agent_id=agent_id, session_id=session_id,
+                            metadata_json=reason, con=con,
+                        )
                 con.commit()
                 return approval_id
             except Exception:
@@ -498,14 +540,17 @@ def request_command_set(
     shared_state: Optional[str] = None,
     rationale: Optional[str] = None,
     requested_from: Optional[str] = None,
+    turn: Optional[str] = None,
 ) -> str:
     """Validate a plan-first set, seal it and persist the pending request; return its approval_id.
 
     A step that does not classify T3 is sealed as an unsigned step: shown in
     its position, never asked, never reserved. Every phrase is required
     (:class:`NotPresentableError` names each one missing), ``verification``
-    and ``shared_state`` included, and the requester's phraseless reactive
-    requests the set covers are replaced. Each signed step is sealed with the
+    and ``shared_state`` included. The requester's phraseless reactive
+    requests the set covers are replaced, and so is any older request or live
+    grant of its own still holding a command the set signs, unconsumed, in the
+    same directory. Each signed step is sealed with the
     content of the files its command runs or reads. ``requested_from`` is the
     requester's shell folder.
     """
@@ -528,7 +573,7 @@ def request_command_set(
     payload = seal_request(
         "command_set", sealed_items, what=what, session_id=session_id, agent_id=agent_id,
         question=question, rollback=rollback, verification=verification, rationale=rationale,
-        shared_state=shared_state, requested_from=requested_from,
+        shared_state=shared_state, requested_from=requested_from, turn=turn,
     )
     return _persist_replacing(payload)
 
@@ -567,6 +612,7 @@ def request_file_write(
     impact: Optional[str],
     rollback: Optional[str] = None,
     verification: Optional[str] = None,
+    turn: Optional[str] = None,
 ) -> str:
     """Seal and persist a phrased protected-path write request; return its approval_id.
 
@@ -577,7 +623,7 @@ def request_file_write(
     _require_phrases(what, question, [item], rollback)
     payload = seal_request(
         _FILE_KIND, [item], what=what, session_id=session_id, agent_id=agent_id,
-        question=question, rollback=rollback, verification=verification, impact=impact,
+        question=question, rollback=rollback, verification=verification, impact=impact, turn=turn,
     )
     existing = _pending_file_request(path, payload["requested_by"])
     if existing and not missing_phrases(existing[1]):
@@ -585,7 +631,9 @@ def request_file_write(
     return _persist_replacing(payload)
 
 
-def _reactive_file_request(path: str, *, session_id: str, agent_id: str) -> tuple[str, dict]:
+def _reactive_file_request(
+    path: str, *, session_id: str, agent_id: str, turn: Optional[str],
+) -> tuple[str, dict]:
     """Name the requester's open write request for ``path``, else seal one without phrases."""
     from gaia.approvals import store
 
@@ -594,12 +642,14 @@ def _reactive_file_request(path: str, *, session_id: str, agent_id: str) -> tupl
         return existing
     payload = seal_request(
         _FILE_KIND, [{"path": path}], what=file_write_title(path),
-        session_id=session_id, agent_id=agent_id,
+        session_id=session_id, agent_id=agent_id, turn=turn,
     )
     return store.insert_requested(payload, agent_id=agent_id, session_id=session_id), payload
 
 
-def protected_write_verdict(file_path: str, *, session_id: str, agent_id: str) -> dict:
+def protected_write_verdict(
+    file_path: str, *, session_id: str, agent_id: str, turn: Optional[str] = None,
+) -> dict:
     """Decide a Write/Edit on ``file_path``: ``allow`` or ``block`` with the approval to decide.
 
     Gaia's hook tree and the user's account paths are protected. A protected
@@ -622,7 +672,7 @@ def protected_write_verdict(file_path: str, *, session_id: str, agent_id: str) -
         return {"decision": "allow", "path": consent_path, "protected": True,
                 "approval_id": grant.get("approval_id")}
     approval_id, payload = _reactive_file_request(
-        consent_path, session_id=session_id, agent_id=agent_id,
+        consent_path, session_id=session_id, agent_id=agent_id, turn=turn,
     )
     return {"decision": "block", "path": consent_path, "protected": True,
             "approval_id": approval_id, "window_minutes": WINDOW_MINUTES,
@@ -1189,6 +1239,7 @@ def withdraw(
     if action not in _WITHDRAW_ACTIONS:
         raise WithdrawError(f"withdraw accepts reject, revoke or expire, not {action!r}")
     row = store.get_by_id(approval_id)
+    require_own_turn(approval_id, row)
     if row is not None and row.get("status") == "pending":
         if action == "expire":
             reason = EXPIRED_REASON
@@ -1206,3 +1257,38 @@ def withdraw(
     if result.get("status") != "applied":
         raise WithdrawError(f"{approval_id} has no pending request or live grant to withdraw")
     return "revoked"
+
+
+class ForeignRequestError(WithdrawError):
+    """Raised when a dispatched turn withdraws a request it did not make; ``owner`` says whose it is."""
+
+    def __init__(self, approval_id: str, owner: str, *, shell_has_turn: bool):
+        self.owner = owner
+        detail = "" if shell_has_turn else "; this shell carries no GAIA_DISPATCH_TURN, so it owns none"
+        super().__init__(
+            f"{approval_id} was not made by this turn but by {owner}{detail}. A dispatched "
+            "specialist withdraws only its own turn's requests; this one stays for the user or the orchestrator"
+        )
+
+
+def require_own_turn(approval_id: str, row: Optional[Mapping[str, Any]] = None) -> None:
+    """Refuse a dispatched shell's withdrawal of anything not sealed under its GAIA_DISPATCH_TURN; a shell with no GAIA_DISPATCH_AGENT (user, orchestrator) keeps the full scope."""
+    from gaia.agent_identity import dispatch_agent_from_env, dispatch_turn_from_env, host_session_from_env
+    from gaia.approvals import store
+
+    if not dispatch_agent_from_env():
+        return
+    row = row if row is not None else store.get_by_id(approval_id)
+    payload = _row_payload(row) if row is not None else {}
+    sealed_turn = payload.get("requested_turn")
+    turn = dispatch_turn_from_env()
+    if turn and sealed_turn == turn:
+        return
+    requester = payload.get("requested_by") if isinstance(payload.get("requested_by"), dict) else {}
+    if not sealed_turn:
+        owner = "an unknown turn"
+    elif requester.get("session_id") == host_session_from_env():
+        owner = "another turn in this session"
+    else:
+        owner = "another session"
+    raise ForeignRequestError(approval_id, owner, shell_has_turn=bool(turn))

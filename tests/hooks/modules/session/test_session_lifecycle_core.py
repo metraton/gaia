@@ -37,7 +37,8 @@ def calls(monkeypatch, tmp_path):
     stub("modules.security.approval_cleanup", "count_stale_db_pendings", 0)
     stub("modules.session.db_backup", "maybe_backup_db")
     stub("modules.session.contract_drafts_gc", "gc_contract_drafts", 0)
-    stub("gaia.retention.worktree_collector", "sweep_repo_worktrees", [])
+    stub("gaia.retention.session_sweep", "spawn", False)
+    stub("gaia.temp_volume", "notice_line", "")
     stub("modules.core.plugin_setup", "run_first_time_setup", "setup done")
     stub("modules.core.plugin_setup", "mark_data_home", "home moved")
     stub("gaia.install_root", "installed_root", tmp_path / "root")
@@ -77,18 +78,19 @@ def test_start_maintenance_runs_in_order_on_the_explicit_inputs(calls, tmp_path)
         "count_stale_db_pendings",
         "maybe_backup_db",
         "gc_contract_drafts",
-        "sweep_repo_worktrees",
+        "spawn",
         "run_first_time_setup",
         "mark_data_home",
         "installed_root",
         "reconcile_plugin_install",
         "workspace_status",
         "installed_root",
+        "notice_line",
         "build_session_context",
     ]
     by_name = {name: (args, kwargs) for name, args, kwargs in calls}
     assert by_name["cleanup_expired_grants"] == ((), {"force": True})
-    assert by_name["sweep_repo_worktrees"] == ((tmp_path / "ws",), {})
+    assert by_name["spawn"] == ((tmp_path / "ws",), {})
     assert by_name["reconcile_plugin_install"] == ((tmp_path / "root",), {})
 
 
@@ -164,6 +166,26 @@ def test_a_prompt_beats_the_given_session_then_counts_the_given_workspace(monkey
     assert context == (
         "\U0001F514 4 notifications due (`gaia notifications list --unread` to see them)"
     )
+
+
+def test_the_due_line_shows_once_per_session_and_again_only_for_something_new(monkeypatch):
+    monkeypatch.setattr("modules.session.session_registry.touch_session", lambda sid: None)
+    due = [{"id": 1, "kind": "reminder", "headline": "a", "due_at": "2026-10-01T12:00:00+00:00"}]
+    monkeypatch.setattr("gaia.store.reader.due_now", lambda ws: list(due))
+
+    first = session_lifecycle.prompt_context("sid-a", None)
+    repeated = session_lifecycle.prompt_context("sid-a", None)
+    other_session = session_lifecycle.prompt_context("sid-b", None)
+    due.append({"id": 2, "kind": "reminder", "headline": "b", "due_at": "2026-10-01T13:00:00+00:00"})
+    with_new = session_lifecycle.prompt_context("sid-a", None)
+    del due[0]
+    after_ack = session_lifecycle.prompt_context("sid-a", None)
+
+    assert first.startswith("\U0001F514 1 notification due:")
+    assert repeated == ""
+    assert other_session == first
+    assert with_new.startswith("\U0001F514 2 notifications due:")
+    assert after_ack == ""
 
 
 def test_a_prompt_with_nothing_due_adds_nothing(monkeypatch):

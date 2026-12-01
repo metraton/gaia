@@ -15,7 +15,6 @@ Usage:
 import argparse
 import codecs
 import importlib
-import importlib.util
 import locale
 import os
 import subprocess
@@ -108,6 +107,16 @@ def _ensure_db_bootstrapped(subcommand):
         pass
 
 
+def _is_plugin_stem(stem):
+    """True for a bin/cli/<stem>.py that is a subcommand; `_`-prefixed files are helpers plugins import."""
+    return not stem.startswith("_")
+
+
+def _import_plugin(stem):
+    """Import bin/cli/<stem>.py as ``cli.<stem>``, the module plugins and tests import too."""
+    return importlib.import_module(f"cli.{stem}")
+
+
 def _discover_plugins():
     """Return a sorted list of (module_name, module) for all bin/cli/*.py plugins."""
     plugins = []
@@ -115,15 +124,10 @@ def _discover_plugins():
         return plugins
 
     for path in sorted(_CLI_DIR.glob("*.py")):
-        if path.stem == "__init__":
-            continue
-        spec = importlib.util.spec_from_file_location(f"cli.{path.stem}", path)
-        if spec is None:
+        if not _is_plugin_stem(path.stem):
             continue
         try:
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            plugins.append((path.stem, mod))
+            plugins.append((path.stem, _import_plugin(path.stem)))
         except Exception as exc:  # noqa: BLE001
             print(f"Warning: could not load plugin {path.name}: {exc}", file=sys.stderr)
 
@@ -150,7 +154,7 @@ def _fast_path_subcommand(argv):
     if any(a in ("-h", "--help") for a in argv):
         return None
     first = argv[0]
-    if not first or first.startswith("-"):
+    if not first or first.startswith("-") or not _is_plugin_stem(first):
         return None
     if not _CLI_DIR.is_dir():
         return None
@@ -165,16 +169,10 @@ def _load_single_plugin(stem):
     Silent on failure: the caller then runs ``_discover_plugins()``, which
     retries the import and prints the warning once.
     """
-    path = _CLI_DIR / f"{stem}.py"
-    if not path.is_file():
-        return None
-    spec = importlib.util.spec_from_file_location(f"cli.{stem}", path)
-    if spec is None:
+    if not (_CLI_DIR / f"{stem}.py").is_file():
         return None
     try:
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod
+        return _import_plugin(stem)
     except Exception:  # noqa: BLE001
         return None
 
@@ -222,8 +220,14 @@ READ -- changes nothing. The orchestrator runs these itself.
                  row-level triage: subagent anomalies (episode_anomalies) and
                  the hook-log failures graded above `info`.
   doctor
-                 health checks, read-only. `doctor --fix` MUTATES and is NOT
-                 in this lane -- see `gaia doctor --help`.
+                 health checks, read-only. `--channels` is the install state
+                 per channel, `--target <version>` the steps to reach a version.
+                 `doctor --fix` MUTATES and is NOT in this lane.
+  migrate        plan | diagnose
+                 the pending schema change and the backups on hand; diagnose
+                 replays that chain on a scratch copy and names the failing
+                 step and the route. `apply`, `backup` and `restore` write and
+                 are not in this lane.
   status
                  workspace status: agents, hooks, contracts.
   history
@@ -306,7 +310,8 @@ WRITE a specialist owns -- DELEGATE; do not run it here.
                  project move |
                  usage ingest (load transcripts into token_usage)
   gaia-system    install | update | uninstall | cleanup | dev | release |
-                 migrate plan|apply (install, update and dev run apply)
+                 migrate apply|backup|restore (install, update and dev run
+                 apply; when it fails, diagnose names the route)
   consent flow   approvals approve|reject-all|clean|replay|request-set --
                  consent is granted by the user, not by a CLI call
   owning agent   ac | milestone | evidence add | plan save|delete |

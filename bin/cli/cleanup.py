@@ -151,12 +151,14 @@ RETENTION_POLICY = [
         "type": "turn-scoped",
         "dir_fn": _lazy_scratch_dir,
         "label": "Scratch (closed-turn working files)",
+        "stale": True,
     },
     {
         "key": "tmp",
         "type": "turn-scoped",
         "dir_fn": _lazy_tmp_dir,
         "label": "Tmp (closed-turn temp files)",
+        "stale": True,
     },
     {
         "key": "cache",
@@ -213,6 +215,15 @@ def _fs_retention_grace_hours():
     except ImportError:
         return None
     return resolve_grace_hours()
+
+
+def _fs_retention_stale_days():
+    """The untouched window the scratch and tmp rules apply to entries with no readable owner, or None."""
+    try:
+        from gaia.retention.fs_rules import resolve_stale_days
+    except ImportError:
+        return None
+    return resolve_stale_days()
 
 
 def _matches_pattern(filename: str, pattern: str) -> bool:
@@ -298,7 +309,7 @@ def _prune_contract_drafts(pattern: str, label: str, dry_run: bool) -> list:
     return actions
 
 
-def _prune_turn_scoped(root: Optional[Path], label: str, dry_run: bool) -> list:
+def _prune_turn_scoped(root: Optional[Path], label: str, dry_run: bool, stale: bool = False) -> list:
     """Prune closed-owner entries under a Gaia-owned ephemeral directory.
 
     Shared by the scratch/tmp/cache rules: selection is entirely delegated
@@ -310,11 +321,13 @@ def _prune_turn_scoped(root: Optional[Path], label: str, dry_run: bool) -> list:
     if root is None:
         return []
     try:
-        from gaia.retention.fs_rules import collectable_turn_scoped
+        from gaia.retention.fs_rules import collectable_turn_scoped, resolve_stale_days
     except ImportError:
         return []
     try:
-        selected = collectable_turn_scoped(root, label=label)
+        selected = collectable_turn_scoped(
+            root, label=label, stale_days=resolve_stale_days() if stale else None
+        )
     except Exception:  # noqa: BLE001 -- retention must never abort cleanup
         return []
 
@@ -386,11 +399,12 @@ def _prune_worktrees(root: Path, label: str, dry_run: bool) -> list:
     closed on a non-git ``root`` or any walking error.
     """
     try:
+        from gaia.retention.session_sweep import sweep_repos
         from gaia.retention.worktree_collector import sweep_repo_worktrees
     except ImportError:
         return []
 
-    results = sweep_repo_worktrees(root, dry_run=dry_run)
+    results = [r for repo in sweep_repos(root) for r in sweep_repo_worktrees(repo, dry_run=dry_run)]
 
     actions = []
     for r in results:
@@ -590,7 +604,7 @@ def _apply_retention_policy(root: Path, dry_run: bool) -> list:
             )
         elif ptype == "turn-scoped":
             all_actions.extend(
-                _prune_turn_scoped(policy["dir_fn"](), policy["label"], dry_run)
+                _prune_turn_scoped(policy["dir_fn"](), policy["label"], dry_run, policy.get("stale", False))
             )
         elif ptype == "rejected-turns":
             all_actions.extend(
@@ -1072,6 +1086,8 @@ def register(subparsers):
             "them (per .claude/gaia-manifest.json, or without a manifest a settings.json\n"
             "holding only Gaia hooks); a file you wrote is kept byte for byte.\n"
             "--prune / --retain: run data retention only (no file/symlink removal).\n"
+            "--sweep: run the sweep SessionStart starts on its own, from this folder;\n"
+            "  with --dry-run it prints each item it would remove or refuse, and why.\n"
             "--dry-run: print what would change without modifying anything.\n"
         ),
     )
@@ -1086,6 +1102,19 @@ def register(subparsers):
         action="store_true",
         default=False,
         help="Alias for --prune",
+    )
+    p.add_argument(
+        "--sweep",
+        action="store_true",
+        default=False,
+        help="Run the session-start sweep now: Gaia's tmp, scratch and worktrees, by owner",
+    )
+    p.add_argument(
+        "--no-sizes",
+        dest="no_sizes",
+        action="store_true",
+        default=False,
+        help="With --sweep --dry-run: judge as the automatic sweep does, without measuring sizes",
     )
     p.add_argument(
         "--dry-run",
@@ -1103,8 +1132,52 @@ def register(subparsers):
     return p
 
 
+def _mib(size) -> str:
+    return "-" if size is None else f"{int(size) / 2**20:.1f} MiB"
+
+
+def cmd_sweep(dry_run: bool, as_json: bool, sizes: bool = True) -> int:
+    """Print or run the session-start sweep from the current folder; 1 when another sweep holds the claim."""
+    from gaia.retention.session_sweep import plan, run
+
+    start = Path.cwd()
+    if dry_run:
+        items = [i for i in plan(start, sizes=sizes) if i["verdict"] != "keep"]
+        kept = None
+    else:
+        report = run(start)
+        if report is None:
+            print("Another sweep is running; nothing done.", file=sys.stderr)
+            return 1
+        items = [{**i, "verdict": "remove"} for i in report["removed"]] + report["refused"]
+        kept = report["failed"]
+    if as_json:
+        print(json.dumps({"dry_run": dry_run, "items": items, "failed": kept or []}, indent=2))
+        return 0
+    verb = "WOULD REMOVE" if dry_run else "REMOVED"
+    for item in items:
+        word = verb if item["verdict"] == "remove" else "REFUSED"
+        print(f"{word:<12} {item['kind']:<8} {_mib(item['size']):>11}  {item['path']}  -- {item['reason']}")
+    for item in kept or []:
+        print(f"{'FAILED':<12} {item['kind']:<8} {_mib(item['size']):>11}  {item['path']}  -- {item['error']}")
+    gone = [i for i in items if i["verdict"] == "remove"]
+    refused = [i for i in items if i["verdict"] == "refuse"]
+    measured = all(i["size"] is not None for i in gone + refused)
+    print(
+        f"\n{'Would free' if dry_run else 'Freed'} "
+        f"{_mib(sum(int(i['size'] or 0) for i in gone)) if measured else 'sizes not measured'} "
+        f"in {len(gone)} item(s); refused {len(refused)} item(s)"
+        f"{', ' + _mib(sum(int(i['size'] or 0) for i in refused)) if measured else ''}."
+    )
+    return 0
+
+
 def cmd_cleanup(args) -> int:
     """Execute the cleanup subcommand."""
+    if getattr(args, "sweep", False):
+        return cmd_sweep(
+            getattr(args, "dry_run", False), getattr(args, "json", False), not getattr(args, "no_sizes", False),
+        )
     root = _find_project_root()
     prune_only = getattr(args, "prune", False) or getattr(args, "retain", False)
     dry_run = getattr(args, "dry_run", False)
@@ -1127,6 +1200,7 @@ def cmd_cleanup(args) -> int:
         "contract_drafts_days": _contract_drafts_max_days(),
         "contract_drafts_grace_hours": _contract_drafts_grace_hours(),
         "fs_retention_grace_hours": _fs_retention_grace_hours(),
+        "fs_retention_stale_days": _fs_retention_stale_days(),
     }
 
     if prune_only:
@@ -1141,9 +1215,10 @@ def cmd_cleanup(args) -> int:
             print("  Anomaly flag:         1 hour TTL")
             print(f"  Contract drafts:     {_contract_drafts_max_days()} days,"
                   f" or spent + quiet {_contract_drafts_grace_hours()}h")
-            # These rules have no day count: an entry goes once its owner is terminal and quiet for the grace window.
-            print(f"  Scratch/tmp/cache:   owning contract terminal,"
-                  f" quiet {_fs_retention_grace_hours()}h (no age-only fallback)")
+            print(f"  Scratch/tmp/cache:   owning contract terminal (or paused, session dead),"
+                  f" quiet {_fs_retention_grace_hours()}h")
+            print(f"  Scratch/tmp:         no owner on record, or paused with an unreadable"
+                  f" session: untouched {_fs_retention_stale_days()} days, no open file")
             print(f"  Rejected turns:      owning session terminal,"
                   f" quiet {_fs_retention_grace_hours()}h (no age-only fallback)")
             # Worktrees: owner is the worktree's own contract/session, judged by worktree_collect_reason.

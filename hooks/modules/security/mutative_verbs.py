@@ -24,7 +24,7 @@ import re
 import shlex
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable, Dict, FrozenSet, List, Optional, Set, Tuple, Union
+from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple, Union
 
 try:
     import tomllib
@@ -35,7 +35,7 @@ from .approval_messages import build_t3_approval_instructions
 from .canonical_path import is_launcher, native_path, program_identity
 from .cli_aliases import as_wrapped_cli, declared_wrapper
 from .execution_scan import scan_execution
-from .flag_classifiers import AWK_PROGRAMS
+from .flag_classifiers import AWK_PROGRAMS, READER_GRAMMARS, reader_effect
 from .forge_shapes import change_request_action
 from .verb_lexicon import (
     CHANGE_REQUEST_OWN_WORK,
@@ -53,6 +53,7 @@ from .command_semantics import (
     _is_flag,
     _is_short_value_flag,
 )
+from .nested_executors import EXECUTOR_PROGRAMS as NESTED_EXECUTOR_PROGRAMS
 from .nested_executors import nested_run, opens_session, reads_local_state, with_target_flags, writes_or_sends
 from .program_heredoc import heredoc_program
 from .shell_substitution import extract_substitutions_truncated
@@ -765,7 +766,7 @@ CONSENT_REDUCING_SUBCOMMAND_EXCEPTIONS: Dict[Tuple[str, str], FrozenSet[str]] = 
 # Value: {verb: category}.
 SUBCOMMAND_VERB_TIER_EXCEPTIONS: Dict[Tuple[str, str], Dict[str, str]] = {
     ("gaia", "approvals"): dict.fromkeys(("request-set", "request-file-write", "question", "show"), CATEGORY_READ_ONLY),
-    ("gaia", "migrate"): {"plan": CATEGORY_SIMULATION},
+    ("gaia", "migrate"): {"plan": CATEGORY_SIMULATION, "diagnose": CATEGORY_SIMULATION},
     ("gh", "label"): {"list": CATEGORY_READ_ONLY},
 }
 
@@ -2449,34 +2450,26 @@ COMMAND_ALIASES: Dict[str, str] = {
 # without `-i` is read-only, but distinguishing flags here is fragile and the
 # verb scanner already classifies bare `sed` as safe by elimination.
 #
-# These commands are read-only by design at the syscall level: they open files
-# for reading and write to stdout. The flag that mutates state, `find -delete`,
-# is checked explicitly inside the fast path (_FIND_MUTATIVE_FLAGS), and `find
-# -exec` payloads in Step 1a-exec, ahead of it.
+# The names listed here have no option that writes a file or starts a command;
+# a reader that has one is declared in flag_classifiers.READER_GRAMMARS instead.
 
-READ_ONLY_BASE_CMDS: FrozenSet[str] = frozenset({
-    "grep", "egrep", "fgrep", "rg", "ag", "ack",
-    "find", "fd", "locate",
-    "ls", "ll", "la", "tree",
-    "cat", "bat", "less", "more",
+READ_ONLY_BASE_CMDS: FrozenSet[str] = frozenset(READER_GRAMMARS) | frozenset({
+    "grep", "egrep", "fgrep",
+    "locate",
+    "ls", "ll", "la",
+    "cat", "more",
     "head", "tail",
-    "awk", "sort", "uniq", "cut", "tr", "wc", "column",
-    "stat", "file", "du", "df",
+    "awk", "cut", "tr", "wc", "column",
+    "stat", "du", "df",
     "readlink", "realpath", "dirname", "basename",
     "which", "whereis", "type", "command",
     "echo", "printf", "yes", "true", "false",
-    "date", "uptime", "id", "whoami", "groups", "hostname",
+    "uptime", "id", "whoami", "groups",
     "ps", "pgrep",
     "env",
     "diff", "cmp",
-    "xxd", "od", "hexdump", "strings",
+    "od", "hexdump", "strings",
 })
-
-
-# Find -- special handling: `-delete` flag mutates. We scan for it explicitly
-# in the find fast-path so we can keep `find` in the read-only whitelist for
-# the common case while still flagging the destructive flag.
-_FIND_MUTATIVE_FLAGS: FrozenSet[str] = frozenset({"-delete"})
 
 
 # ============================================================================
@@ -2965,13 +2958,53 @@ def _rm_scratch_confined_targets(tokens: tuple, caller: "Optional[LocalWorkCalle
         # (b) reject unexpanded globs and parent traversal outright.
         if any(ch in _RM_GLOB_CHARS for ch in token):
             return None
-        if ".." in token:
+        if ".." in token.split(os.sep):
             return None
         real = _resolve_local_work_path(token, caller.cwd if caller else None)
-        if real is None or not _owned_by(_scratch_entry(real), caller) or _shares_inode(real):
+        if real is None or _owned_local_work_root(real, caller) is None or _shares_inode(real):
             return None
         resolved.append(real)
     return tuple(resolved)
+
+
+def _owned_local_work_root(real: str, caller: "Optional[LocalWorkCaller]") -> "str | None":
+    """The caller's own scratch entry or managed worktree holding *real*: a worktree counts only when its recorded agent is the caller."""
+    root = _local_work_root(real, caller)
+    if root is None or _scratch_entry(real) is not None:
+        return root
+    try:
+        from gaia.worktree import read_worktree_metadata
+        metadata = read_worktree_metadata(root)
+    except Exception:
+        return None
+    return root if metadata is not None and caller is not None and metadata.agent_id == caller.agent_id else None
+
+
+_CHMOD_LOCAL_WORK_SHORT_FLAGS: FrozenSet[str] = frozenset("Rvcf")
+_CHMOD_LOCAL_WORK_LONG_FLAGS: FrozenSet[str] = frozenset({
+    "--recursive", "--verbose", "--changes", "--silent", "--quiet",
+})
+
+
+def _chmod_local_work_targets(tokens: tuple, caller: LocalWorkCaller) -> "Tuple[str, ...] | None":
+    """Return the files a ``chmod <mode> <path>...`` changes when every one is the caller's own scratch or worktree."""
+    import os
+    parsed = _local_work_operands(tokens, _CHMOD_LOCAL_WORK_SHORT_FLAGS, _CHMOD_LOCAL_WORK_LONG_FLAGS)
+    if parsed is None:
+        return None
+    (_mode, *targets), used = parsed
+    recursive = bool(used & {"R", "--recursive"})
+    changed = []
+    for target in targets:
+        if ".." in target.split(os.sep):
+            return None
+        real = _resolve_local_work_path(target, caller.cwd)
+        if real is None or _owned_local_work_root(real, caller) is None or _shares_inode(real):
+            return None
+        if recursive and os.path.isdir(real) and (_tree_shares_inode(real) or _tree_carries_git(real)):
+            return None
+        changed.append(real)
+    return tuple(changed)
 
 
 _LOCAL_WORK_UNRESOLVED_CHARS: FrozenSet[str] = frozenset("*?[]{}$`")
@@ -3214,7 +3247,7 @@ _PLANTS_NO_LINK: FrozenSet[str] = frozenset({
     "tail", "grep", "diff", "file", "du", "df", "realpath", "readlink",
     "basename", "dirname", "sleep", "date", "sha256sum", "md5sum",
 })
-_LOCAL_WORK_RELIEF_COMMANDS: FrozenSet[str] = frozenset({"mv", "cp", "tar", "rm", "rmdir", "git"})
+_LOCAL_WORK_RELIEF_COMMANDS: FrozenSet[str] = frozenset({"mv", "cp", "tar", "rm", "rmdir", "git", "chmod"})
 
 
 def chain_withdraws_local_work_relief(components: List[str]) -> List[str]:
@@ -3507,7 +3540,7 @@ def _git_worktree_recycles_only_managed_root(tokens: tuple) -> bool:
 def _is_inside_managed_worktrees_root(target: str) -> bool:
     """True when *target* is absolute, glob- and ``..``-free, and resolves inside a managed root."""
     import os
-    if any(char in _WORKTREE_GLOB_CHARS for char in target) or ".." in target:
+    if any(char in _WORKTREE_GLOB_CHARS for char in target) or ".." in target.split(os.sep):
         return False
     expanded = os.path.expanduser(target)
     if not os.path.isabs(expanded):
@@ -4129,6 +4162,7 @@ HELP_ANY_POSITION_BASE_CMDS: FrozenSet[str] = frozenset({
     # argparse prints the deepest subparser's help and exits while parsing,
     # before any handler runs, however many positionals precede the flag.
     "gaia",
+    "claude",
 })
 
 # State-changing command paths whose action verb is intentionally absent from
@@ -5421,17 +5455,55 @@ def _names_a_program(word: str) -> bool:
     )
 
 
+def _arguments_are_data(base_cmd: str, semantics: "CommandSemantics") -> bool:
+    """True when a classifier rule models *base_cmd* and it is no executor, so none of its arguments is a command it may start."""
+    return base_cmd not in _COMMAND_EXECUTORS and bool(
+        _classifier_rule_names(base_cmd)
+        or base_cmd in _EXPRESSION_FIRST_TOOLS
+        or (_is_capability_verb is not None and _is_capability_verb(base_cmd))
+        or _is_windows_native_token(base_cmd, semantics)
+    )
+
+
+def starts_carrier(tokens: Sequence[str], index: int) -> bool:
+    """True when a command begun at ``tokens[index]`` derives a command beyond its own tail: it names every program ``handed_commands`` and ``_peel_wrapper_readings`` read a payload from."""
+    name = program_identity(tokens[index])
+    return name in {"find", "git"} or any(name in table for table in (
+        _COMMAND_WRAPPERS, _COMMAND_EXECUTORS, _PREFIX_RUNNER_SUBCOMMANDS, READER_GRAMMARS, NESTED_EXECUTOR_PROGRAMS))
+
+
+def handed_commands(
+    command: str,
+    starts_command: "Callable[[Sequence[str], int], bool]" = starts_carrier,
+) -> "Tuple[str, ...]":
+    """Every command the program of *command* is handed to run: an executor's, find's or prefix runner's payload, a reader option's, and for a program with no grammar here each multi-word argument and the words from each argument *starts_command* accepts."""
+    semantics = analyze_command(command)
+    tokens = list(semantics.tokens)
+    if not tokens:
+        return ()
+    base_cmd = semantics.base_cmd
+    handed = list(_executor_floor_payloads(command))
+    runner = _resolve_prefix_runner_payload(base_cmd, semantics)
+    if runner is not None:
+        handed.append(shlex.join([runner[1], *runner[2]]))
+    effect = reader_effect(base_cmd, tokens[1:])
+    if effect is not None and effect.command:
+        handed.append(effect.command)
+    if not _arguments_are_data(base_cmd, semantics):
+        handed += [
+            word if len(word.split()) > 1 else shlex.join(tokens[index:])
+            for index, word in enumerate(tokens[1:], 1)
+            if len(word.split()) > 1 or starts_command(tokens, index)
+        ]
+    return tuple(dict.fromkeys(handed))
+
+
 def _check_launched_payload(
     base_cmd: str, semantics: "CommandSemantics", *,
     cwd: "Optional[str]", _depth: int,
 ) -> "Optional[MutativeResult]":
     """Adopt the mutative verdict of any command a program with no grammar here could be handed in its arguments; a command substitution, or any expansion in a trap action or mapfile callback, signs."""
-    if base_cmd not in _COMMAND_EXECUTORS and (
-        _classifier_rule_names(base_cmd)
-        or base_cmd in _EXPRESSION_FIRST_TOOLS
-        or (_is_capability_verb is not None and _is_capability_verb(base_cmd))
-        or _is_windows_native_token(base_cmd, semantics)
-    ):
+    if _arguments_are_data(base_cmd, semantics):
         return None
     raw = semantics.raw_command.strip()
     names_a_callback = base_cmd == "trap" or base_cmd in _CALLBACK_BUILTINS and any(
@@ -6071,6 +6143,16 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
                     ),
                 )
 
+        if base_cmd == "chmod" and caller is not None and _chmod_local_work_targets(tuple(tokens), caller):
+            return MutativeResult(
+                is_mutative=False,
+                category=CATEGORY_READ_ONLY,
+                verb=base_cmd,
+                cli_family="system",
+                confidence="high",
+                reason="chmod changing modes only inside the caller's own scratch entry or worktree",
+            )
+
         return MutativeResult(
             is_mutative=True,
             category=alias_category,
@@ -6109,20 +6191,26 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
     # being flagged as MUTATIVE because camelCase splitting on "SessionStart"
     # produced "start" (a mutative verb).
     #
-    # Special-case: `find ... -delete` is destructive — flag it explicitly
-    # before falling into the safe path.
+    # A reader's option or operand that writes or removes a file signs, and one
+    # that starts a command takes that command's verdict.
     if base_cmd in READ_ONLY_BASE_CMDS:
-        if base_cmd == "find" and any(
-            t.lower() in _FIND_MUTATIVE_FLAGS for t in tokens
-        ):
+        effect = reader_effect(base_cmd, tokens[1:])
+        if effect is not None and effect.command is None:
             return MutativeResult(
                 is_mutative=True,
                 category=CATEGORY_MUTATIVE,
-                verb="find",
-                dangerous_flags=("-delete",),
+                verb=base_cmd,
+                dangerous_flags=(effect.option,),
                 cli_family="system",
                 confidence="high",
-                reason="`find -delete` removes matched files",
+                reason=f"`{base_cmd} {effect.option}` writes or removes files",
+            )
+        if effect is not None and _depth >= _MAX_SCRIPT_RECURSION_DEPTH:
+            return _budget_exhausted_result("reader command")
+        started = _strictest_component(effect.command, cwd=cwd, _depth=_depth + 1) if effect is not None else None
+        if started is not None and started.is_mutative:
+            return replace(
+                started, reason=f"'{base_cmd} {effect.option}' runs {effect.command!r}: {started.reason}",
             )
         return MutativeResult(
             is_mutative=False,
@@ -6235,7 +6323,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
     # token) is still inspected.  Returns None when the command is not a
     # recognized script-file shape, so detection continues normally.
     script_result = _check_script_file(
-        command, base_cmd, family, semantics, cwd=cwd, _depth=_depth,
+        command, base_cmd, family, semantics, cwd=cwd, _depth=_depth, caller=caller,
     )
     if script_result is not None:
         return script_result
@@ -8100,9 +8188,15 @@ def _short_bundle_ends_in_value_flag(tok: str, value_flags: FrozenSet[str]) -> b
     return False
 
 
+def spells_long_option(tok: str, option: str) -> bool:
+    """True when *tok* is *option* or an abbreviation getopt_long accepts for it, with or without ``=value``."""
+    name = tok.split("=", 1)[0]
+    return len(name) > 2 and option.startswith(name)
+
+
 def _split_string_flag(tok: str, grammar: _WrapperGrammar) -> bool:
     if tok.startswith("--"):
-        return tok.split("=", 1)[0] in grammar.split_string_flags
+        return any(spells_long_option(tok, flag) for flag in grammar.split_string_flags if flag.startswith("--"))
     for letter in tok[1:]:
         if f"-{letter}" in grammar.split_string_flags:
             return True
@@ -8274,16 +8368,18 @@ def _peel_prefix(s: str) -> "Tuple[int, Optional[_WrapperGrammar]]":
 
 
 def _expand_split_string(rest: str, grammar: "Optional[_WrapperGrammar]") -> "Optional[str]":
-    """Rewrite ``env -S STRING ARGS`` as ``env STRING ARGS``: env reads the split words as its own arguments."""
+    """Rewrite ``env -S STRING ARGS`` as ``env STRING ARGS``, and ``env -iS STRING`` as ``env -i STRING``: env reads the split words as its own arguments."""
     if grammar is None or not grammar.split_string_flags:
         return None
     tok_end = _consume_shell_word(rest, 0)
     tok = rest[:tok_end]
     if not tok.startswith("-") or not _split_string_flag(tok, grammar):
         return None
+    bundled = ""
     if tok.startswith("--"):
         value = tok.split("=", 1)[1] if "=" in tok else None
     else:
+        bundled = f"-{tok[1:tok.index('S')]} " if tok.index("S") > 1 else ""
         attached = tok[tok.index("S") + 1:]
         value = attached or None
     if value is None:
@@ -8294,7 +8390,7 @@ def _expand_split_string(rest: str, grammar: "Optional[_WrapperGrammar]") -> "Op
         words = shlex.split(value)
     except ValueError:
         words = [value]
-    return f"env {' '.join(words)} {rest[tok_end:].strip()}".strip()
+    return f"env {bundled}{' '.join(words)} {rest[tok_end:].strip()}".strip()
 
 
 _GIT_CODE_PATH_KEY_RE = _re.compile(r"core\.hookspath|core\.fsmonitor|include\.path|includeif\..+\.path")
@@ -9497,6 +9593,18 @@ def _repository_top(directory: Path) -> "Optional[Path]":
     return Path(os.path.realpath(top)) if top else None
 
 
+def _pytest_repository(base: Path, options: "List[Tuple[str, Optional[str]]]", bare: bool) -> "Optional[Path]":
+    """The repository a pytest run starts in, else the one a bare ``pytest``'s absolute ``--rootdir`` names."""
+    top = _repository_top(base)
+    if top is not None or not bare:
+        return top
+    rootdir = next((value for name, value in reversed(options) if name == "--rootdir"), None)
+    if not rootdir or any(char in rootdir for char in "$`") or not os.path.isabs(os.path.expanduser(rootdir)):
+        return None
+    directory = Path(os.path.realpath(os.path.expanduser(rootdir)))
+    return _repository_top(directory) if directory.is_dir() else None
+
+
 def _inside_repository(top: "Optional[Path]", base: Path, value: "Optional[str]") -> "Optional[Path]":
     if top is None or not value or any(char in value for char in "$`"):
         return None
@@ -9652,8 +9760,8 @@ def _check_pytest_run(
     if args is None:
         return None
     base = Path(cwd or Path.cwd())
-    top = _repository_top(base)
     options, positionals, known = _pytest_options(args)
+    top = _pytest_repository(base, options, base_cmd in _PYTEST_PROGRAMS)
     effect = _pytest_outside_effect(options, top, base)
     if effect is not None:
         return effect
@@ -9740,14 +9848,21 @@ def runs_under_injected_environment(
         return None
     programs = set()
     runs_pytest = False
+    pytest_top: "Optional[Path]" = None
     for reading in _peel_wrapper_readings(command)[0]:
         try:
             words = shlex.split(reading)
         except ValueError:
             continue
         if words:
-            programs.add(program_identity(words[0]).lower())
-            runs_pytest = runs_pytest or _pytest_arguments(program_identity(words[0]).lower(), words[1:]) is not None
+            program = program_identity(words[0]).lower()
+            programs.add(program)
+            pytest_args = _pytest_arguments(program, words[1:])
+            if pytest_args is not None and not runs_pytest:
+                runs_pytest = True
+                pytest_top = _pytest_repository(
+                    Path(cwd or Path.cwd()), _pytest_options(pytest_args)[0], program in _PYTEST_PROGRAMS,
+                )
     for program, name, value in assignments:
         pattern = _CODE_INJECTING_ENVIRONMENT[program][0]
         reached = any(pattern.fullmatch(candidate) for candidate in programs) or (
@@ -9770,15 +9885,15 @@ def runs_under_injected_environment(
             if _node_options_load_code(value):
                 return _foreign_code_result(f"NODE_OPTIONS={value} preloads code into node")
         elif name != "PYTHONPATH" or (
-            _pythonpath_is_writable(value, cwd) and not (runs_pytest and _pythonpath_in_repository(value, cwd))
+            _pythonpath_is_writable(value, cwd)
+            and not (runs_pytest and _pythonpath_in_repository(value, cwd, pytest_top))
         ):
             return _foreign_code_result(f"{name} makes {program} load {value}")
     return None
 
 
-def _pythonpath_in_repository(value: str, cwd: "Optional[str]") -> bool:
+def _pythonpath_in_repository(value: str, cwd: "Optional[str]", top: "Optional[Path]") -> bool:
     base = Path(cwd or Path.cwd())
-    top = _repository_top(base)
     return all(_inside_repository(top, base, entry) is not None for entry in value.split(os.pathsep))
 
 
@@ -9995,9 +10110,23 @@ def _check_script_by_shebang(
     return detect_mutative_command(f"{interpreter} {command.strip()}", cwd=cwd, _depth=_depth + 1)
 
 
+def _local_work_writer(caller: "Optional[LocalWorkCaller]") -> "Optional[Callable[[str], bool]]":
+    if caller is None or not caller.agent_id:
+        return None
+
+    def accepts(path: str) -> bool:
+        real = _resolve_local_work_path(path, None, follow_last=False)
+        return (
+            real is not None and not _shares_inode(real)
+            and _owned_local_work_root(real, caller) is not None
+            and _durable_store_under_scratch_targets((real,)) is None
+        )
+    return accepts
+
+
 def _check_script_file(
     command: str, base_cmd: str, family: str, semantics: "CommandSemantics",
-    cwd: "Optional[str]" = None, _depth: int = 0,
+    cwd: "Optional[str]" = None, _depth: int = 0, caller: "Optional[LocalWorkCaller]" = None,
 ) -> "Optional[MutativeResult]":
     """Classify ``<interpreter> <file>`` / ``./script`` by the file's content.
 
@@ -10133,7 +10262,9 @@ def _check_script_file(
         def argv_is_mutative(argv: Tuple[str, ...]) -> bool:
             return _argv_command_is_mutative(argv, cwd=cwd, _depth=_depth + 1)
 
-        ast_result = _analyze_python_inline(content, argv_is_mutative=argv_is_mutative)
+        ast_result = _analyze_python_inline(
+            content, argv_is_mutative=argv_is_mutative, write_is_local=_local_work_writer(caller),
+        )
         if ast_result.is_dangerous:
             return MutativeResult(
                 is_mutative=True,
@@ -10164,7 +10295,7 @@ def _check_script_file(
                 reason=f"Python script '{script_path}' hands a string to eval/exec/compile",
                 rule="sign.foreign-code",
             )
-        if not _parse_finds_no_effect(content, argv_is_mutative):
+        if not _parse_finds_no_effect(content, argv_is_mutative, write_is_local=_local_work_writer(caller)):
             return _uncatalogued_python_effect(family, f"Python script '{script_path}'")
         return MutativeResult(
             is_mutative=False,

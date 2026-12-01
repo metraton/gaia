@@ -140,6 +140,7 @@ if str(_PACKAGE_ROOT) not in sys.path:
 
 from cli import _converge  # type: ignore  # noqa: E402
 from cli import _install_helpers  # type: ignore  # noqa: E402
+from cli import _install_state  # type: ignore  # noqa: E402
 from cli import _install_smoke  # type: ignore  # noqa: E402
 from cli import _pack_helpers  # type: ignore  # noqa: E402
 from cli._pack_helpers import _is_source_checkout  # type: ignore  # noqa: E402
@@ -637,12 +638,11 @@ def live_channels(version: str, workspace: Path | None) -> list[_install_smoke.C
     """The installs of *version* on this machine: the marketplace plugin cache, npm global, and *workspace*'s node_modules."""
     from cli import install as install_mod  # noqa: PLC0415
 
-    found = [("marketplace", Path.home() / ".claude" / "plugins" / "cache" / "gaia-marketplace" / "gaia" / version, None)]
-    prefix = install_mod._npm_global_prefix()
-    if prefix is not None:
-        windows = os.name == "nt"
-        root = (prefix if windows else prefix / "lib") / "node_modules" / "@jaguilar87" / "gaia"
-        found.append(("npm-global", root, prefix if windows else prefix / "bin"))
+    found = [("marketplace", _install_state.claude_plugins_dir() / "cache" / "gaia-marketplace" / "gaia" / version, None)]
+    shim_dir = install_mod._npm_global_prefix()
+    if shim_dir is not None:
+        modules = shim_dir / "node_modules" if os.name == "nt" else shim_dir.parent / "lib" / "node_modules"
+        found.append(("npm-global", modules / "@jaguilar87" / "gaia", shim_dir))
     if workspace is not None:
         modules = workspace / "node_modules"
         found.append(("npm-local", modules / "@jaguilar87" / "gaia", modules / ".bin"))
@@ -677,9 +677,8 @@ def run_live_smoke(version: str, workspace: Path | None) -> dict[str, Any]:
     if missing:
         detail = (
             f"{version} is not installed through {' and '.join(missing)} on this machine (found: "
-            f"{', '.join(names) or 'none'}). Install it as users do -- `/plugin marketplace add "
-            f"metraton/gaia#v{version}` and `/plugin install gaia@gaia-marketplace`; `npm install "
-            f"@jaguilar87/gaia@{version}` in --workspace, or `npm install -g` -- and re-run."
+            f"{', '.join(names) or 'none'}). Install it as users do, with the steps "
+            f"`gaia doctor --target {version}` names for this machine, and re-run."
         )
         return {"name": name, "status": "FAIL", "detail": detail, "duration_ms": _now_ms() - t0}
     problems, passed = _install_smoke.smoke_installed(channels, version)
@@ -855,6 +854,9 @@ def _check_promoted_from_rc(repo_root: Path, version: str, *, timeout: int = 30)
             f"--workspace <folder>`."
         )
     changed = _git_out(repo_root, ["diff", "--name-only", commit, "HEAD"], timeout=timeout)
+    if changed is None:
+        _git_out(repo_root, ["fetch", "--no-tags", _PUSH_REMOTE, f"refs/tags/v{candidate}"], timeout=timeout)
+        changed = _git_out(repo_root, ["diff", "--name-only", commit, "HEAD"], timeout=timeout)
     if changed is None:
         return f"cannot compare HEAD with RC {candidate} ({commit[:12]}); fetch its tag and re-run"
     drift = [path for path in changed.splitlines() if path not in _VERSION_SOURCES]
@@ -1260,17 +1262,24 @@ def _is_prerelease(version: str) -> bool:
     return any(marker in version for marker in ("-rc.", "-beta.", "-alpha."))
 
 
-def _check_stable_from_main(version: str, push_branch: str | None) -> str | None:
-    """Return an actionable error when a STABLE *version* would be pushed to an
-    origin branch other than ``main``; None for a pre-release to any branch or
-    a stable to ``main``.
+def _check_release_branch(version: str, push_branch: str | None) -> str | None:
+    """Why *version* may not be pushed to *push_branch* -- a stable anywhere but
+    ``main``, a pre-release to ``main`` -- or None.
 
-    A stable release reaches `latest` for every channel, so it ships only what
-    main holds. The check reads the push target, not the local branch name:
-    step 7 fast-forwards exactly that branch, so a stable passes only when what
-    it pushes lands on main. There is no escape flag.
+    A stable reaches `latest` everywhere, so it ships only what main holds; the
+    marketplace serves main (`source: "."`, no ref) to every plugin user, so an
+    RC there reaches all of them. Reads the push target step 7 fast-forwards.
     """
-    if _is_prerelease(version) or push_branch == "main":
+    if _is_prerelease(version):
+        if push_branch != "main":
+            return None
+        return (
+            f"pre-release {version} cannot be published to main: the marketplace serves "
+            f"main to every plugin user, so the RC would reach all of them. Publish it "
+            f"from a release branch (`--branch release/<x.y.z>`, pushed first); testers "
+            f"install it from its tag."
+        )
+    if push_branch == "main":
         return None
     shown = push_branch or "an origin branch that could not be resolved"
     return (
@@ -1318,7 +1327,7 @@ def preflight_publish(
       2. tag ``v<version>`` does not already exist (local or remote);
       3. pytest-xdist is importable (`npm test` uses `-n auto`);
       4. the push target resolves and HEAD fast-forwards it;
-      5. a stable version pushes to ``main`` (a pre-release to any branch);
+      5. a stable version pushes to ``main``, a pre-release to any other branch;
       6. a stable version is promoted from a published, live-smoked RC.
     """
     t0 = _now_ms()
@@ -1331,7 +1340,7 @@ def preflight_publish(
             _check_tag_absent(repo_root, version, timeout=timeout),
             _check_xdist_importable(),
             branch_error or _check_push_fast_forward(repo_root, push_branch, timeout=timeout),
-            _check_stable_from_main(version, push_branch),
+            _check_release_branch(version, push_branch),
             _check_promoted_from_rc(repo_root, version, timeout=timeout),
         )
         if p
@@ -1657,7 +1666,8 @@ def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
             "preconditions gate runs first: push access for the --gh account, tag\n"
             "v<version> absent, pytest-xdist importable, and a fast-forward push to\n"
             "the origin branch (--branch) -- a stable version (no -rc/-beta/-alpha)\n"
-            "publishes only to main; a pre-release to any branch:\n"
+            "publishes only to main, a pre-release only to another branch (a release\n"
+            "branch: main is what every marketplace user receives):\n"
             "  1. node deps                  -- npm ci --ignore-scripts from\n"
             "                                    package-lock.json when a declared\n"
             "                                    dependency is missing (fresh worktree)\n"
@@ -1821,6 +1831,9 @@ def cmd_release_publish(args: argparse.Namespace) -> int:
     if dry_run:
         push_branch, branch_error = resolve_push_branch(root, branch)
         push_target = f"{_PUSH_REMOTE}/{push_branch}" if push_branch else f"unresolved: {branch_error}"
+        refusal = push_branch and _check_release_branch(version, push_branch)
+        if refusal:
+            push_target += f" -- REFUSED: {refusal}"
         plan = build_publish_plan(version, local_suite=local_suite, gh=gh, push_branch=push_branch)
         _report_publish_plan(version, plan, push_target=push_target, account=_gh_login(root, gh), quiet=quiet)
         return 0

@@ -35,7 +35,7 @@ SUBCOMMANDS = {
         'add append checkpoint conflicts declare delete edit episode-show get-relevant link '
         'list move reclassify search show stats story'
     ),
-    'migrate': 'apply plan',
+    'migrate': 'apply backup diagnose plan restore',
     'milestone': 'add edit remove set-status',
     'notifications': 'ack add cancel list show snooze',
     'paths': 'data db',
@@ -125,7 +125,7 @@ OPTIONS = {
     'brief set-status': '--help --json --workspace -h',
     'brief show': '--help --json --workspace -h',
     'brief verify': '--help --json --workspace -h',
-    'cleanup': '--dry-run --help --json --prune --retain -h',
+    'cleanup': '--dry-run --help --json --no-sizes --prune --retain --sweep -h',
     'context': '--help -h',
     'context accept': '--dry-run --help --json --workspace -h',
     'context dump': '--help --include-missing --json --section --text --workspace -h',
@@ -174,7 +174,7 @@ OPTIONS = {
         '--channel --from-worktree --help --host --keep-tarball --no-global-link --pack-dest '
         '--quiet --ref --verbose --workspace -h -v'
     ),
-    'doctor': '--fix --help --json --workspace -h',
+    'doctor': '--channels --fix --help --json --target --workspace -h',
     'evidence': '--help -h',
     'evidence add': (
         '--ac --artifact-file --brief --created-by --gate --help --json --negative --task '
@@ -185,8 +185,8 @@ OPTIONS = {
     'evidence show': '--help --json -h',
     'history': '--agent --blocked --help --json --limit --today --workspace -a -b -h -n -t',
     'install': (
-        '--channel --db-path --help --host --no-path --path --postinstall --quiet '
-        '--skip-workspace --strict-wiring --verbose --workspace -h -v'
+        '--accept-stranding --channel --db-path --help --host --no-path --path --postinstall '
+        '--quiet --skip-workspace --strict-wiring --verbose --workspace -h -v'
     ),
     'lint': '--help -h',
     'lint comments': '--base --head --help --json --repo -h',
@@ -198,7 +198,7 @@ OPTIONS = {
     'memory add': (
         '--binary --body --body-file --class --description --help --initiative --json --kind '
         '--measured-at --method --name --project --project-ref --replace --replaces --status '
-        '--surface --type --until --workspace -h'
+        '--supersedes --surface --type --until --workspace -h'
     ),
     'memory append': '--body --body-file --help --json --workspace -h',
     'memory checkpoint': '--file --help --initiative --json --project --project-ref --workspace -h',
@@ -231,7 +231,10 @@ OPTIONS = {
     'metrics': '--agent --help --json --range --since --until --workspace -h',
     'migrate': '--help -h',
     'migrate apply': '--consent-chain --db --help -h',
-    'migrate plan': '--db --help -h',
+    'migrate backup': '--db --help -h',
+    'migrate diagnose': '--db --help --json -h',
+    'migrate plan': '--db --help --json -h',
+    'migrate restore': '--db --from --help -h',
     'milestone': '--help --workspace -h',
     'milestone add': '--description --help --json --order --workspace -h',
     'milestone edit': '--description --help --json --new-name --workspace -h',
@@ -310,8 +313,9 @@ OPTIONS = {
         '--snapshot-dir --workspace -h'
     ),
     'update': (
-        '--channel --db-path --dry-run --help --host --json --no-path --path --postinstall '
-        '--quiet --skip-workspace --strict-wiring --verbose --workspace -h -v'
+        '--accept-stranding --channel --db-path --dry-run --help --host --json --no-path '
+        '--path --postinstall --quiet --skip-workspace --strict-wiring --verbose --workspace '
+        '-h -v'
     ),
     'usage': '--help -h',
     'usage ingest': '--help --json --projects-dir --session -h',

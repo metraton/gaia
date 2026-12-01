@@ -248,6 +248,9 @@ def shown_folders(payload: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(folder for folder in folders if folder))
 
 
+SCRIPT_GRANT_NOTE = "signing it lets later unchanged runs of this script go free"
+
+
 def _allowed_exit(item: Mapping[str, Any]) -> list[str]:
     """The ``ALLOWED EXIT`` field of a command that declared non-zero exits it may end with, else none."""
     codes = item.get("expect_exit") or []
@@ -264,6 +267,7 @@ def _steps_text(payload: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]) 
         " ".join([
             f"[ {'COMMAND' if is_signed(step) else 'UNSIGNED STEP'} ] [ {_target(step)} ]",
             *(_allowed_exit(step) if is_signed(step) else []),
+            *([f"[ {SCRIPT_GRANT_NOTE.upper()} ]"] if step.get("script_grant") else []),
         ])
         for step in steps
     )
@@ -392,6 +396,8 @@ def _numbered_step(position: int, item: Mapping[str, Any], folder: Optional[str]
     notes = [] if is_signed(item) else ["unsigned step"]
     if codes and is_signed(item):
         notes.append(f"allowed exit: {','.join(str(code) for code in codes)}")
+    if item.get("script_grant"):
+        notes.append(SCRIPT_GRANT_NOTE)
     shown = _target(item)
     if folder:
         shown = "git " + _target({"command": _GIT_IN_FOLDER.fullmatch(item["command"]).group(2)})

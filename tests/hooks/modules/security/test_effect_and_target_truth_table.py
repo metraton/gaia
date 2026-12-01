@@ -425,21 +425,21 @@ REFUSAL_SITES = {
     "validate::Empty command not allowed": ["floor-empty-command"],
     "validate::consent_verb_reason": ["floor-consent-verb"],
     "validate::attribution_reason": ["floor-claude-attribution"],
-    "validate::comment_push.reason": ["floor-comment-limit-push"],
     "validate::db_write_reason": ["floor-gaia-db-sqlite", "floor-gaia-db-cp"],
     "validate::mem_write_reason": ["floor-memory-write-subagent"],
     "validate::skill_reason": ["floor-memory-skill-orchestrator"],
     "validate::resume_reason": ["floor-resume-point-subagent"],
     "validate::ownership_reason": ["floor-contract-ownership-own-row"],
     "validate::pp_write_reason": ["floor-protected-install-cp", "floor-protected-install-sed"],
-    "validate::shell_write_reason": ["floor-shell-write-redirect", "floor-shell-write-tee", "floor-shell-write-sed-i"],
+    "_shell_write_floor::reason": ["floor-shell-write-redirect", "floor-shell-write-tee", "floor-shell-write-sed-i"],
     "validate::Obfuscated shell nesting detected: {unwr": ["floor-obfuscated-nesting"],
     "validate::Command blocked by security policy: {blo": ["floor-aws-delete-vpc", "floor-rm-root", "floor-disk-dd"],
     "validate::Command blocked by security policy: {com": ["floor-compound-component-blocked"],
     "_fail_closed_on_code_heredoc::Command blocked by security policy: {blo": ["floor-v11-xargs-heredoc-tail"],
     "validate::secret_violation.reason": ["floor-kubectl-secret-output"],
-    "validate::read_permission_reason(pipe_block)": ["floor-cloud-pipe"],
+    "_pipe_floor::read_permission_reason(pipe_block)": ["floor-cloud-pipe"],
     "validate::sensitive_reason": ["floor-secret-read-ssh-key"],
+    "validate::refusal": ["floor-host-tool-output-jq"],
     "_detect_indirect_execution::Indirect execution of blocked command de": ["floor-indirect-blocked-in-wrapper", "floor-indirect-blocked-in-inline"],
     "_detect_indirect_execution::deny_msg": ["floor-shell-wrapper-bash-c", "floor-shell-wrapper-eval"],
     "_phase4_check_composition::Dangerous pipe composition blocked: {res": ["seed-continue-curl-pipe-sh"],
@@ -456,11 +456,13 @@ PASSTHROUGH_SITES = {
 }
 UNCOVERED_SITES = {
     "_validate_single_command::Command blocked by flag classifier: {fla": "reachable only for a force push, which the earlier floor refuses today and AC-2 moves to signed",
-    "_validate_single_command::_uncorrelated_set_denial(pending_set, se": "store failure path; needs an injected database failure",
+    "_granted_result::_uncorrelated_set_denial(pending_set, se": "store failure path; needs an injected database failure",
     "decide_t3_outcome::T3 degraded-block: approval persistence ": "store failure path: approval persistence failed; needs an injected database failure",
-    "_validate_single_command::COMMAND_SET persistence failed closed: {": "store failure path; needs an injected database failure",
-    "_validate_single_command::COMMAND_SET persistence failed closed: {#2": "store failure path; needs an injected database failure",
-    "_validate_single_command::COMMAND_SET persistence failed closed: {#3": "store failure path; needs an injected database failure",
+    "_granted_result::COMMAND_SET persistence failed closed: {": "store failure path; needs an injected database failure",
+    "_approved_signature_denial::reason": (
+        "names a set already approved and not consumed, so nothing is left to sign; "
+        "test_guard_lane_command_set.py drives it, a truth row cannot hold the approval"
+    ),
     "_match_signed_pipeline::COMMAND_SET persistence failed closed: {": "store failure path; needs an injected database failure",
 }
 
