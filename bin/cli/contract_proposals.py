@@ -78,7 +78,7 @@ def _resolve_project(reference: str) -> Optional[dict]:
 
 
 def _accept_memory(item: dict, owner: Optional[dict], workspace: Optional[str]) -> tuple:
-    from gaia.store.writer import HOST_SCOPED_INITIATIVES
+    from gaia.store.writer import HOST_SCOPED_INITIATIVES, HOST_WORKSPACE
 
     payload = item["payload"]
     if payload.get("operation") != "create":
@@ -95,7 +95,9 @@ def _accept_memory(item: dict, owner: Optional[dict], workspace: Optional[str]) 
             argv += [f"--{field}", create[field]]
     if create.get("initiative") and mem_type != "user":
         argv += ["--initiative", create["initiative"]]
-    if mem_type != "user" and create.get("initiative") not in HOST_SCOPED_INITIATIVES:
+    if mem_type != "user" and create.get("initiative") in HOST_SCOPED_INITIATIVES:
+        argv += ["--workspace", HOST_WORKSPACE]
+    elif mem_type != "user":
         if owner is None:
             return False, "the proposal has no project: pass --project <identity or name>"
         argv += ["--project-ref", owner["identity"], "--workspace", workspace or owner["workspace"]]
@@ -222,7 +224,8 @@ def register_proposals(sub) -> None:
 
     p_accept = verbs.add_parser("accept", help="Write a proposal and record the decision")
     p_accept.add_argument("proposal_id", type=int)
-    p_accept.add_argument("--project", help="Project identity or name; required when it has none")
+    p_accept.add_argument("--project", help="Project identity or name; required when it has none, except for an owner-gaia "
+                          "(--initiative gaia_system) proposal, which lands host-scoped without one")
     p_accept.add_argument("--workspace", help="Workspace to write under; default: the project's")
     p_accept.add_argument("--json", action="store_true")
     p_accept.set_defaults(func=_cmd_accept)
