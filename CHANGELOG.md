@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **An ordinary question whose header names approval is no longer refused as a signature copy.** A header such as `Aprobadores` or `Approvers` used to be read as a signature because it started with `aprob`/`approv`. Now only what imitates a signature is refused: a counted header (`Signature 1/2`, `Firma 1/2`, `Aprobación 1/1`, in any case), the Approve/Reject/Details options (in English or Spanish, in any case), the `requests N commands` opening or the `[ GAIA-SECURITY ]` marker.
+
 ## [5.8.0] - 2026-12-01
 
 ### Added

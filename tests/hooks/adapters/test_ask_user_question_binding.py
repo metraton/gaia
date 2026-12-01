@@ -254,6 +254,41 @@ def test_two_command_signature_is_one_numbered_question_bound_byte_for_byte(db):
     assert _shown(db, approval_id) == [{"native_ref": "toolu_exact", "position": 0}]
 
 
+_ORDINARY_OPTIONS = [
+    {"label": "Repo admins", "description": "Quien administra el repositorio"},
+    {"label": "GitHub App", "description": "Una App nueva con su propio permiso"},
+    {"label": "Personal token", "description": "Un token personal"},
+]
+_SIGNATURE_LABELS = [{"label": label, "description": "x"} for label in ("Approve", "Reject", "Details")]
+
+
+@pytest.mark.parametrize("header", ["Aprobadores", "Approvers", "Firmantes", "Signatures"])
+def test_an_ordinary_question_whose_header_names_approval_opens_unchanged(db, header):
+    _request(1)
+    question = {"question": "¿Quién puede aprobar los PRs de permisos?", "header": header,
+                "options": _ORDINARY_OPTIONS, "multiSelect": False}
+
+    assert _opens_unchanged(_pre([question], "toolu_ordinary"))
+
+
+@pytest.mark.parametrize("imitation", [
+    {"header": "signature 1/2", "question": "¿Sigo?", "options": _ORDINARY_OPTIONS},
+    {"header": "Aprobación 1/1", "question": "¿Sigo?", "options": _ORDINARY_OPTIONS},
+    {"header": "Pregunta", "question": "¿Sigo?",
+     "options": [{"label": label, "description": "x"} for label in ("aprobar", "Rechazar", "Detalles")]},
+    {"header": "Aprobadores", "question": "¿Sigo?", "options": _SIGNATURE_LABELS},
+    {"header": "Aprobadores", "question": "developer requests 2 commands:\n1. rm -rf build",
+     "options": _ORDINARY_OPTIONS},
+    {"header": "Aprobadores", "question": "[GAIA-SECURITY] [ COMMAND ] [ git push ]",
+     "options": _ORDINARY_OPTIONS},
+], ids=["lowercase-count", "approval-count", "spanish-options", "options", "opening", "marker"])
+def test_a_question_imitating_a_signature_is_denied_whatever_its_header(db, imitation):
+    approval_id = _request(1)
+
+    assert "question 1" in _deny_reason(_pre([imitation], "toolu_imitation"))
+    assert _shown(db, approval_id) == []
+
+
 def test_two_unrelated_signatures_are_two_questions_each_decided_alone(db):
     first, second = _request(1), _request(2)
     _, asked = _question_cli(first, second)
