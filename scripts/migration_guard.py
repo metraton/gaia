@@ -208,7 +208,6 @@ _COMMA_SOURCE = re.compile(rf"(?:\s+(?:as\s+)?(?!(?:{_JOIN_WORDS})\b)\w+)?\s*,\s
 
 
 def _sources(fragment: str) -> list[str]:
-    """Tables a SELECT reads, in `FROM`/`JOIN` position and in a comma list after `FROM`."""
     names: list[str] = []
     for match in _FROM_SOURCE.finditer(fragment):
         names.append(match.group(1).lower())
@@ -220,11 +219,7 @@ def _sources(fragment: str) -> list[str]:
 
 
 def _track_moves(fragment: str, census: dict[str, int], held: dict[str, int]) -> None:
-    """Carry ``held`` past one statement: rows copied into a table the run creates, and where it ends up.
-
-    The count is an upper bound: a WHERE clause is not evaluated, so every row of
-    each source table is assumed to move.
-    """
+    """Carry ``held`` past one statement; a WHERE is not evaluated, so a copy moves every source row."""
     if (match := _CREATE_AS.match(fragment)) or (
         (match := _INTO_TABLE.match(fragment))
         and match.group(1).lower() not in census
@@ -244,11 +239,8 @@ def _track_moves(fragment: str, census: dict[str, int], held: dict[str, int]) ->
 def scan(sql: str, census: dict[str, int], held: dict[str, int] | None = None) -> tuple[Reach, ...]:
     """Statements that reach rows that already exist, with the count each finds.
 
-    ``held`` is the row count each table holds as the statements so far leave
-    it, seeded from ``census``. A caller scanning a chain passes one dict through
-    every migration, so a DROP of a table an earlier statement filled is named
-    with the rows moved into it, though the census never saw that table. Only a
-    DROP reads it: an UPDATE or DELETE of such a table rewrites a copy.
+    ``held`` carries each table's rows past earlier statements; a chain passes one dict through
+    every migration, so a DROP of a table filled earlier is named. Only a DROP reads it.
     """
     lowered = {name.lower(): rows for name, rows in census.items()}
     held = {**lowered} if held is None else held
