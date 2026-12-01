@@ -6290,7 +6290,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
 
     # --- Step 1c-py: ``python -m <module>`` re-dispatched as that module's CLI ---
     # Only a mutative verdict is adopted for a non-package-manager module.
-    pytest_result = _check_pytest_run(base_cmd, semantics, cwd)
+    pytest_result = _check_pytest_run(base_cmd, semantics, cwd, caller, _depth)
     if pytest_result is not None:
         return pytest_result
     py_module_result = _check_python_module_runner(base_cmd, semantics, cwd=cwd, _depth=_depth)
@@ -9765,10 +9765,55 @@ def _check_execution_scan(command: str, result: MutativeResult, cwd: "Optional[s
     )
 
 
+def _scratch_probe_is_clean(
+    probe: Path, top: Path, entry: str, caller: LocalWorkCaller, _depth: int,
+) -> bool:
+    """True when every conftest pytest loads below the ancestors of *top* lies in *entry*, and each loaded file, judged as ``python3``, changes nothing."""
+    if (probe.parent / "__init__.py").exists():
+        return False
+    loaded = [probe]
+    own = Path(entry)
+    for directory in probe.parents:
+        if directory == top or directory in top.parents:
+            break
+        conftest = directory / "conftest.py"
+        if conftest.exists():
+            if directory != own and own not in directory.parents:
+                return False
+            loaded.append(conftest)
+    for path in loaded:
+        command = f"python3 {shlex.quote(str(path))}"
+        result = _detect_mutative_command(command, False, str(path.parent), _depth + 1, caller)
+        if _check_execution_scan(command, result, str(path.parent)).is_mutative:
+            return False
+    return True
+
+
+def _own_scratch_probes(
+    paths: "List[str]", options: "List[Tuple[str, Optional[str]]]", top: Path, base: Path,
+    caller: "Optional[LocalWorkCaller]", _depth: int,
+) -> bool:
+    """True when every *paths* entry is a ``.py`` probe in the caller's own scratch entry, run under a ``-c`` configuration."""
+    if caller is None or not any(name in ("-c", "--config-file") for name, _ in options):
+        return False
+    for path in paths:
+        if any(char in path for char in "$`*?[]{}"):
+            return False
+        real = os.path.realpath(Path(base, Path(path).expanduser()))
+        entry = _scratch_entry(real)
+        probe = Path(real)
+        if not _owned_by(entry, caller) or probe.suffix != ".py" or not probe.is_file():
+            return False
+        if not _scratch_probe_is_clean(probe, top, entry, caller, _depth):
+            return False
+    return True
+
+
 def _check_pytest_run(
     base_cmd: str, semantics: "CommandSemantics", cwd: "Optional[str]",
+    caller: "Optional[LocalWorkCaller]" = None, _depth: int = 0,
 ) -> "Optional[MutativeResult]":
-    """Free a known-shape pytest run inside its repository; ask when it loads or writes outside it; else None."""
+    """Free a known-shape pytest run inside its repository, or of the caller's own scratch probes against it; ask when it loads or writes outside them; else None."""
     args = _pytest_arguments(base_cmd, list(semantics.tokens[1:]))
     if args is None:
         return None
@@ -9778,9 +9823,11 @@ def _check_pytest_run(
     effect = _pytest_outside_effect(options, top, base)
     if effect is not None:
         return effect
-    if top is not None and any(
-        _inside_repository(top, base, positional.split("::")[0]) is None for positional in positionals
-    ):
+    outside = [
+        positional.split("::")[0] for positional in positionals
+        if top is not None and _inside_repository(top, base, positional.split("::")[0]) is None
+    ]
+    if outside and not _own_scratch_probes(outside, options, top, base, caller, _depth):
         return _foreign_code_result("pytest collects tests from outside the repository")
     if not known or top is None:
         return None

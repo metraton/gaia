@@ -213,6 +213,13 @@ shows the gate where it reads and writes runs free; reach for these first
   (cases `uv-directory-pytest-gaia-test`, `pytest-rootdir-pythonpath-from-outside`).
   Only a bare `pytest` anchors at `--rootdir`; `python3 -m pytest` puts its
   starting folder on `sys.path`, so it anchors only at the repository it starts in.
+- Run a probe test you wrote in your own scratch entry against a repository:
+  `pytest --rootdir /abs/repo -c /abs/repo/pyproject.toml -o pythonpath=/abs/repo ~/.gaia/scratch/<contract_id>/test_probe.py`.
+  The `-c` configuration pins pytest inside the repository; the probe, and any
+  conftest in your entry, is judged as `python3 <file>`, so a probe that changes
+  state still signs, and so does one in another agent's entry or beside an
+  `__init__.py`
+  (`tests/hooks/modules/security/test_scratch_probe_pytest_run.py::test_scratch_probe_pytest_run_under_the_real_payload`).
 - Inspect the host's persisted tool output (`~/.claude/projects/*/tool-results`)
   with `grep`, `rg`, `head`, `tail`, `cat`, `wc` or the Read tool. Copying it out
   or handing it to a program as input (`jq`, a script) is refused; regenerate
