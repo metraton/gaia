@@ -94,6 +94,7 @@ class Reach:
     table: str
     rows: int
     excerpt: str
+    moved: bool = False
 
 
 @dataclass(frozen=True)
@@ -191,18 +192,79 @@ def normalize(statement: str) -> str:
     return " ".join(strip_comments(statement).split())
 
 
-def scan(sql: str, census: dict[str, int]) -> tuple[Reach, ...]:
-    """Statements that reach rows that already exist, with the count each finds."""
+_DROPS = frozenset({"DROP TABLE", "ALTER TABLE DROP"})
+_INTO_TABLE = re.compile(rf"^(?:insert\s+(?:or\s+\w+\s+)?|replace\s+)into\s+{_IDENT}", re.I)
+_CREATE_AS = re.compile(
+    rf"^create\s+(?:temp(?:orary)?\s+)?table\s+(?:if\s+not\s+exists\s+)?{_IDENT}\s+as\b", re.I
+)
+_RENAME_TO = re.compile(rf"^alter\s+table\s+{_IDENT}\s+rename\s+to\s+{_IDENT}", re.I)
+_FROM_SOURCE = re.compile(rf"\b(?:from|join)\s+{_IDENT}", re.I)
+_SELECT = re.compile(r"\bselect\b", re.I)
+_JOIN_WORDS = (
+    "where|join|left|right|full|inner|outer|cross|natural|on|using|group|order|limit|union|"
+    "except|intersect|having|window"
+)
+_COMMA_SOURCE = re.compile(rf"(?:\s+(?:as\s+)?(?!(?:{_JOIN_WORDS})\b)\w+)?\s*,\s*{_IDENT}", re.I)
+
+
+def _sources(fragment: str) -> list[str]:
+    """Tables a SELECT reads, in `FROM`/`JOIN` position and in a comma list after `FROM`."""
+    names: list[str] = []
+    for match in _FROM_SOURCE.finditer(fragment):
+        names.append(match.group(1).lower())
+        position = match.end()
+        while (more := _COMMA_SOURCE.match(fragment, position)):
+            names.append(more.group(1).lower())
+            position = more.end()
+    return names
+
+
+def _track_moves(fragment: str, census: dict[str, int], held: dict[str, int]) -> None:
+    """Carry ``held`` past one statement: rows copied into a table the run creates, and where it ends up.
+
+    The count is an upper bound: a WHERE clause is not evaluated, so every row of
+    each source table is assumed to move.
+    """
+    if (match := _CREATE_AS.match(fragment)) or (
+        (match := _INTO_TABLE.match(fragment))
+        and match.group(1).lower() not in census
+        and _SELECT.search(fragment)
+    ):
+        moved = sum(held.get(name, 0) for name in _sources(fragment))
+        table = match.group(1).lower()
+        held[table] = held.get(table, 0) + moved
+    elif (match := _RENAME_TO.match(fragment)) and match.group(1).lower() in held:
+        held[match.group(2).lower()] = held.pop(match.group(1).lower())
+    else:
+        verb, table = _classify(fragment)
+        if verb == "DROP TABLE":
+            held.pop(table.lower(), None)
+
+
+def scan(sql: str, census: dict[str, int], held: dict[str, int] | None = None) -> tuple[Reach, ...]:
+    """Statements that reach rows that already exist, with the count each finds.
+
+    ``held`` is the row count each table holds as the statements so far leave
+    it, seeded from ``census``. A caller scanning a chain passes one dict through
+    every migration, so a DROP of a table an earlier statement filled is named
+    with the rows moved into it, though the census never saw that table. Only a
+    DROP reads it: an UPDATE or DELETE of such a table rewrites a copy.
+    """
+    lowered = {name.lower(): rows for name, rows in census.items()}
+    held = {**lowered} if held is None else held
     total = sum(census.values())
     found: list[Reach] = []
     for statement in split_statements(sql):
         fragment = normalize(statement)
         verb, table = _classify(fragment)
-        if verb is None:
-            continue
-        rows = total if table == UNKNOWN_TABLE else census.get(table, 0)
-        if rows > 0:
-            found.append(Reach(verb, table, rows, _excerpt(fragment)))
+        if verb is not None:
+            rows = total if table == UNKNOWN_TABLE else lowered.get(table.lower(), 0)
+            carried = verb in _DROPS and rows == 0 and held.get(table.lower(), 0) > 0
+            if carried:
+                rows = held[table.lower()]
+            if rows > 0:
+                found.append(Reach(verb, table, rows, _excerpt(fragment), moved=carried))
+        _track_moves(fragment, lowered, held)
     return tuple(found)
 
 
@@ -221,8 +283,16 @@ def _excerpt(fragment: str, limit: int = 90) -> str:
     return fragment if len(fragment) <= limit else fragment[: limit - 3] + "..."
 
 
-def assess(migration: str, sql: str, census: dict[str, int]) -> Verdict:
-    return Verdict(migration, scan(sql, census))
+def assess(
+    migration: str, sql: str, census: dict[str, int], held: dict[str, int] | None = None
+) -> Verdict:
+    return Verdict(migration, scan(sql, census, held))
+
+
+def assess_chain(migrations: list[tuple[str, str]], census: dict[str, int]) -> list[Verdict]:
+    """One verdict per ``(name, sql)`` of a chain, in order, with the rows each step moves into the next one's view."""
+    held = {name.lower(): rows for name, rows in census.items()}
+    return [assess(name, sql, census, held) for name, sql in migrations]
 
 
 # Compatibility is the one thing the SQL cannot say about itself: whether code
@@ -363,10 +433,12 @@ def format_chain_block(
                 if reach.table == UNKNOWN_TABLE
                 else f"`{reach.table}`"
             )
-            lines.append(
-                f"    {verdict.migration}: {reach.verb} on {where} -- "
-                f"{reach.rows} row(s) at risk"
+            risk = (
+                f"up to {reach.rows} row(s) at risk, moved into it earlier in this chain"
+                if reach.moved
+                else f"{reach.rows} row(s) at risk"
             )
+            lines.append(f"    {verdict.migration}: {reach.verb} on {where} -- {risk}")
             lines.append(f"      {reach.excerpt}")
     lines += [
         "",
