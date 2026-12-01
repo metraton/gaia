@@ -824,14 +824,7 @@ _FALLBACK_STAMP_FILE = ".gaia-symlink-fallback.json"
 
 
 def _unstamped_copy_state(source: Path, copy: Path) -> str:
-    """Classify a real `.claude/<name>` that no stamp covers: same | older | foreign.
-
-    ``same`` is the package's tree byte for byte (bytecode caches aside);
-    ``older`` shares more than half of its files by relative path with it, or
-    is a file under a name Gaia ships; ``foreign`` is anything else. A mixed
-    folder that clears the majority is ``older``, which is why a refresh moves
-    it aside instead of deleting it.
-    """
+    """Class of an unstamped `.claude/<name>` against the package: same, older (most files shared) or foreign."""
     if not source.is_dir() or not copy.is_dir():
         same = source.is_file() and copy.is_file() and source.read_bytes() == copy.read_bytes()
         return "same" if same else "older"
@@ -853,7 +846,6 @@ def _tree_files_without_bytecode(root: Path) -> dict[str, bytes]:
 
 
 def _move_copy_aside(link: Path) -> Path:
-    """Rename `link` to `<name>.unstamped-<UTC timestamp>` beside it and return that path."""
     stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
     aside = link.with_name(f"{link.name}.unstamped-{stamp}")
     counter = 1
@@ -1026,10 +1018,7 @@ def manage_symlinks(
     with the package version (see _FALLBACK_STAMP_FILE). Such a copy is NOT
     treated as an immutable user-managed file -- it is refreshed on a reinstall/
     update whenever the stamped version drifts from the package version, exactly
-    as a stale symlink is repaired. A real entry with no stamp (a copy older
-    than stamps, or the user's own) is classed by its content: the package's
-    own tree is stamped, another Gaia build is moved aside and refreshed, and
-    anything else is left and reported under ``unmanaged``.
+    as a stale symlink is repaired. An unstamped entry is classed by content.
     """
     claude_dir = workspace / ".claude"
     pkg_root = plugin_root or _PACKAGE_ROOT

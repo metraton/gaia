@@ -502,14 +502,12 @@ def _workspace_hook_dirs(workspace: Path) -> set[str]:
 def is_gaia_hook_command(command: object, workspace: Path, entrypoints: frozenset[str]) -> bool:
     """True when *command* is a Gaia hook registration -- the one ownership test.
 
-    Qualifies: a ``.claude/hooks/<name>.py``, ``${CLAUDE_PLUGIN_ROOT}/hooks/<name>.py``
-    or ``<anything>/@jaguilar87/gaia/hooks/<name>.py`` target (the last is what
-    an older installer baked through the node_modules link) whose name is an
-    entrypoint this package ships; any target left under the unexpanded
-    placeholder, which only Gaia's hooks.json carries; and a target in
-    *workspace*'s own ``.claude/hooks`` whose file is gone -- the registration
-    of an entrypoint a release retired. A user script that exists there under
-    a name Gaia does not ship is never matched, nor is one in another package.
+    Qualifies: a ``.claude/hooks``, ``${CLAUDE_PLUGIN_ROOT}/hooks`` or
+    ``@jaguilar87/gaia/hooks`` (an old installer's node_modules root) target whose
+    name is an entrypoint this package ships; any target left under the unexpanded
+    placeholder, which only Gaia's hooks.json carries; and a target in *workspace*'s
+    own ``.claude/hooks`` whose file is gone -- the registration of a retired
+    entrypoint. A user script under a name Gaia does not ship is never matched.
     """
     if not isinstance(command, str):
         return False
