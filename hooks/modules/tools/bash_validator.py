@@ -932,8 +932,7 @@ class BashValidator:
                 rule="floor.host-consent-verb",
             )
 
-        # Ahead of every lane that can ask or relieve, the memory guards included,
-        # so the caller is told the current CLI whatever the verb.
+        # Ahead of the memory guards and every lane that can ask, whatever the verb.
         other_copy = _other_gaia_copy_refusal(command, cwd)
         if other_copy is not None:
             logger.warning("BLOCKED Gaia CLI of another install: %s", command[:120])
@@ -2109,11 +2108,7 @@ def _pipe_floor(classified: str) -> Optional[BashValidationResult]:
 
 
 def _other_gaia_copy_refusal(command: str, cwd: Optional[str]) -> Optional[BashValidationResult]:
-    """Refuse a Gaia CLI started by the path of another install, naming this session's CLI.
-
-    That copy is not the code this hook judges, typically the previous
-    version after an upgrade, so a signature would only buy a run on stale code.
-    """
+    """Refuse a Gaia CLI started by the path of another install (stale code after an upgrade), naming this session's CLI."""
     found = other_install_entry(command, cwd)
     if found is None:
         return None

@@ -46,11 +46,9 @@ _ENV = re.compile(r"env[ \t]+")
 def split_assignment_prefix(command: str) -> tuple[list[str], str]:
     """Split the leading ``NAME=value`` words off ``command``, past a bare ``env``: (substitution bodies, remainder).
 
-    A value is a plain word, ``$VAR``, or ``$(body)`` bare or double-quoted,
-    with a body that is one simple command. Under ``env`` the value is an
-    argument the shell splits into words, so there only the quoted
-    substitution is taken. Anything else stops the split and stays in the
-    remainder, where the chain and substitution checks refuse it.
+    A value is a plain word, ``$VAR`` or ``$(body)``, bare or double-quoted, with a body that is one
+    simple command; under ``env`` only quoted, since the shell splits it into words there. Anything
+    else stops the split and stays in the remainder, where the chain and substitution checks refuse it.
     """
     bodies: list[str] = []
     under_env = _ENV.match(command)

@@ -60,7 +60,6 @@ _TYPED_REQUEST = re.compile(r"(?i)\b(pide\s+\S+\s+(comandos?|archivos?)|requests
 _SIGNATURE_HEADER = re.compile(
     r"(?i)(Signature|Details|Approval|Firma|Aprob\.|Aprobaci[oó]n|Detalles?)( [A-Z] ?| )\d+/\d+"
 )
-#: The option triple of a signature, case-folded, in either language a model may copy it in.
 _SIGNATURE_LABELS = (("approve", "reject", "details"), ("aprobar", "rechazar", "detalles"))
 _GIT_IN_FOLDER = re.compile(r"git -C (/[\w./@+,=%-]*) (.+)", re.S)
 _RELATIVE_START = re.compile(r"\.{1,2}(/|$)")
@@ -608,10 +607,9 @@ def is_signature_question(question: Mapping[str, Any]) -> bool:
 def looks_like_signature(question: Mapping[str, Any]) -> bool:
     """Whether a question reads as a signature to the user, however it was typed.
 
-    Wider than :func:`is_signature_question`: a model's copy recases or
-    translates the counted header or the option triple, or types the
-    ``[ GAIA-SECURITY ]`` marker. A header that only names approval
-    (``Aprobadores``) is an ordinary question and does not count.
+    Wider than :func:`is_signature_question`: a model's copy recases or translates
+    the counted header or the option triple, or types the ``[ GAIA-SECURITY ]``
+    marker. A header that only names approval (``Aprobadores``) does not count.
     """
     labels = tuple(
         str(option.get("label") or "").strip().casefold()

@@ -26,7 +26,6 @@ CURRENT_CLI = str(mutative_verbs._HOOK_ROOT / "bin" / "gaia")
 
 
 def _gaia_copy(root: Path) -> Path:
-    """An installed Gaia whose bin/gaia is the dispatcher, as a host unpacks it."""
     (root / "bin").mkdir(parents=True)
     (root / "package.json").write_text(json.dumps({"name": "@jaguilar87/gaia", "bin": {"gaia": "bin/gaia"}}))
     cli = root / "bin" / "gaia"
