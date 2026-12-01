@@ -43,12 +43,14 @@ Two doors open onto that arc. **A fresh dispatch** arrives with a kernel --
 
 **A resumed turn** arrives as a message from the orchestrator inside a turn that
 already began. There is no second kernel: `# Your Contract` is rendered once, at
-dispatch. What arrives instead is a `# Contract Draft (resumed)` block naming
-your draft id and stating that the draft was not reset -- it is the contract you
-already adopted, still open, still holding everything you wrote before the
-interruption. Read it back (`gaia contract view --draft-id <contract_id>`)
-rather than re-deriving it, and pick the cycle up at the phase your last write
-left.
+dispatch. What arrives instead is a `# Your Contract (resumed)` block. When the
+contract you last wrote is still open, it names that one: read it back
+(`gaia contract view --draft-id <contract_id>`) and pick the cycle up where your
+last write left it. When it closed -- an `APPROVAL_REQUEST` the user has since
+signed, a `NEEDS_INPUT` answered -- the resumption's start already opened a new
+contract that continues it, and the block names both. The resumption is a new
+turn: the signed command, its checks and its close go on the new contract, and
+the closed one keeps what it recorded, the approval it requested included.
 
 ### 1. The contract is the delivery; the final message only signals the end
 
@@ -468,7 +470,8 @@ lands differently from what you sent is exactly what must not happen quietly.
    is.
 3. **A continuation minted when you write over a closed contract.** A turn that
    already declared a close and writes again is a NEW turn: the write lands on a
-   fresh contract recording which one it continues
+   fresh contract recording which one it continues -- usually the one the
+   resumption's start already opened and named in `# Your Contract (resumed)`
    (`agent_contract_handoffs.continues_handoff_id`), and the closed row is read,
    never written. Reported in `--json`, on stderr, and as a
    `contract.continuation` harness event; read the whole chain back from any link

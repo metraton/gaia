@@ -79,11 +79,13 @@ Tool executes
         v
 [subagent_stop.py] <- fires on SubagentStop for all agents
         |  Validates the turn's own agent_contract_handoffs row
+        |  (a turn that ended with its hand-back tool is a close, not a cut)
         |  Records workflow metrics
         |  Writes to episodic memory
         v
-[subagent_start.py] <- fires on SubagentStart for all agents
-        |  Can inject additional context (e.g. persisted memory output)
+[subagent_start.py] <- fires on SubagentStart for all agents, a resumption included
+        |  Injects the kernel; on a resumption whose contract closed, opens the
+        |  continuation it writes (modules/agents/dispatch_lifecycle.py::open_resumed_turn)
 ```
 
 ## The birth block and the kernel

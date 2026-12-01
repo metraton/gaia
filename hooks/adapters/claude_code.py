@@ -170,6 +170,9 @@ _STOP_REASON_TOOL_USE = "tool_use"
 # reached end_turn and its contract was never emitted.
 _TRUNCATION_STOP_REASONS = frozenset({_STOP_REASON_MAX_TOKENS, _STOP_REASON_TOOL_USE})
 
+# A subagent ends its run by calling this tool, so its turn stops on "tool_use" without being cut.
+_HANDBACK_TOOLS = frozenset({"SubagentHandback"})
+
 
 def classify_stop_reason(stop_reason: Optional[str]) -> str:
     """Map a Claude Code ``stop_reason`` to its adapter-owned semantic class.
@@ -1063,6 +1066,7 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
             resolve_dispatch_row=self._resolve_dispatch_row,
             reconstruct_contract=self._reconstruct_contract_from_finalized_draft,
             salvage_truncated_draft=self._salvage_truncated_draft,
+            handback_tools=_HANDBACK_TOOLS,
         )
         try:
             from modules.tools.background_guard import close_refusal
@@ -1500,7 +1504,8 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         1. Cache hit (normal start via Task/Agent tool): PreToolUse cached the
            events digest; this method forwards it, then claims the born row
            and injects the kernel.
-        2. Cache miss + resume-mapping hit: ``_adapt_send_message`` recorded
+        2. Resumption (the ``agent_id`` owns a row): ``open_resumed_turn``'s block.
+        2b. Cache miss + resume-mapping hit: ``_adapt_send_message`` recorded
            which agent_id this session resumes; if that agent has a live
            ``gaia.contract.drafts`` draft, a hint pointing at it is injected so
            the resumed agent continues its own draft.
@@ -1545,6 +1550,16 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
             )
 
         agent_type = raw.get("agent_type", "")
+        from modules.agents.dispatch_lifecycle import open_resumed_turn
+
+        resumed_contract = open_resumed_turn(host_agent_id=raw.get("agent_id") or None)
+        if resumed_contract:
+            return ContextResult(
+                context_injected=True,
+                additional_context=resumed_contract,
+                sections_provided=[],
+            )
+
         resume_parts: List[str] = []
 
         try:

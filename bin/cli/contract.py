@@ -770,33 +770,10 @@ def _continuation_tip_id(draft_id: str) -> str:
 
 
 def _continuation_seed(agent_id: str, parent_contract_id: str, parent_row: dict) -> dict:
-    """The envelope a fresh continuation link starts from.
+    """``gaia.contract.drafts.continuation_seed`` for the parent row, shared with the resume birth."""
+    from gaia.contract.drafts import continuation_seed
 
-    Deliberately the blank starting shape plus provenance, NOT a copy of the
-    record it continues. Each link is ITS turn's contract: copying the parent's
-    evidence forward would double-count it on every read of the chain and would
-    reproduce, in a new row, the very symptom being fixed -- a record frozen at
-    the previous close's content. What the parent holds stays readable where it
-    already is, and ``gaia contract chain`` is what puts the links back together.
-
-    The birth markers are carried across because they are dispatch metadata, not
-    contract content: the SubagentStop closure's last-resort lane matches the
-    dispatched agent's NAME inside a still-DISPATCHED row's envelope, and the
-    link is exactly such a row.
-    """
-    envelope = _initial_envelope(agent_id)
-    envelope["continues_contract_id"] = parent_contract_id
-    try:
-        from gaia.store.writer import BIRTH_AGENT_NAME_KEY
-
-        parent_envelope = json.loads(parent_row.get("raw_handoff_json") or "null")
-    except (TypeError, ValueError, ImportError):
-        return envelope
-    if isinstance(parent_envelope, dict):
-        for key in ("born_at_dispatch", BIRTH_AGENT_NAME_KEY):
-            if key in parent_envelope:
-                envelope[key] = parent_envelope[key]
-    return envelope
+    return continuation_seed(agent_id, parent_contract_id, parent_row.get("raw_handoff_json"))
 
 
 def _record_continuation_event(outcome: dict) -> None:
