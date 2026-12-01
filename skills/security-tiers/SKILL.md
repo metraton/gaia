@@ -296,4 +296,6 @@ When a T3 command or protected write is blocked, request it with your phrases th
 
 The main session gets the same denial, never the host's permission prompt (`bash_validator.py::decide_t3_outcome`). Its request line carries `--agent-id`, because its shell has no `GAIA_DISPATCH_AGENT` to seal the request under, and the orchestrator presents the `approval_id` through `gaia approvals question` (`orchestrator-present-approval`).
 
+While `gaia.db` is behind the code and the grant lookup cannot read it, a T3 is refused with no `approval_id` under `floor.store-behind`, naming the `gaia migrate apply --consent-chain vA..vB` that closes the gap; `gaia install`, `gaia update` and `gaia migrate apply` still get their normal signature request (`hooks/modules/security/store_behind.py::lookup_refusal`).
+
 Do not retry the command, and do not reach the same effect another way while you wait -- the block withheld the *effect*, so every other route to it is withheld too, including one the classifier would let through. See "The no-elusion rule" above for the three legitimate continuations.
