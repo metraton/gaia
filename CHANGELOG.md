@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`gaia doctor --target` names the step for a `gaia` on PATH that runs an older plugin folder.** The plan used to skip a launcher in Claude Code's plugin cache and print "nothing to change" while its own report failed that launcher as stale. It now names the new plugin copy's `gaia` with `install --path --workspace <workspace>`, spelled to run on the machine (`python "<copy>\bin\gaia" ...` on Windows, where `bin\gaia` has no extension), and a report that holds an error no step closes no longer reads "nothing to change".
+
 ## [5.8.0] - 2026-12-01
 
 ### Added
