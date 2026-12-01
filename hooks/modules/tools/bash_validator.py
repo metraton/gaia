@@ -118,6 +118,7 @@ from ..security.protected_path_guard import check as check_protected_path_write
 from ..security.shell_write_guard import check as check_shell_write
 from ..security.host_output_guard import RULE as HOST_OUTPUT_RULE, check as check_host_tool_output
 from ..security.signing_guards import signing_guard
+from ..security.store_behind import lookup_refusal
 from ..security.privilege_guard import privilege_verdict
 from ..security.sensitive_read_guard import check as check_sensitive_read
 from ..security.publish_attribution_guard import check as check_publish_attribution
@@ -1812,9 +1813,11 @@ class BashValidator:
                 agent_id=agent_type or None, tool_use_id=tool_use_id,
             )
         except Exception as exc:
+            refusal = lookup_refusal(command, exc)
+            if refusal is None:
+                return None
             return BashValidationResult(
-                allowed=False, tier=SecurityTier.T3_BLOCKED,
-                reason=f"COMMAND_SET persistence failed closed: {exc}", rule="floor.approval-store",
+                allowed=False, tier=SecurityTier.T3_BLOCKED, reason=refusal[0], rule=refusal[1],
             )
         if cs_match is None:
             return None
@@ -2522,10 +2525,12 @@ def _granted_result(
             agent_id=agent_type or None, tool_use_id=tool_use_id,
         )
     except Exception as exc:
-        return BashValidationResult(
-            allowed=False, tier=SecurityTier.T3_BLOCKED,
-            reason=f"COMMAND_SET persistence failed closed: {exc}", rule="floor.approval-store",
-        )
+        refusal = lookup_refusal(command, exc)
+        if refusal is not None:
+            return BashValidationResult(
+                allowed=False, tier=SecurityTier.T3_BLOCKED, reason=refusal[0], rule=refusal[1],
+            )
+        reserved = None
     if reserved is not None:
         return BashValidationResult(
             allowed=True, tier=SecurityTier.T3_BLOCKED,

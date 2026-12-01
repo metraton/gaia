@@ -185,16 +185,6 @@ def test_database_ahead_outside_the_window_errors(tmp_path, monkeypatch):
     assert "`gaia update`" in r["fix"]
 
 
-def test_database_behind_names_gaia_migrate(tmp_path, monkeypatch):
-    expected = doctor_mod.EXPECTED_SCHEMA_VERSION
-    monkeypatch.setenv("GAIA_DB", str(_db(tmp_path / "gaia.db", expected - 1, None)))
-
-    r = doctor_mod.check_schema_version()
-
-    assert r["severity"] == "warning"
-    assert "gaia migrate" in r["fix"]
-
-
 def test_schema_check_reads_the_database_under_gaia_data_dir(tmp_path, monkeypatch):
     expected = doctor_mod.EXPECTED_SCHEMA_VERSION
     data_dir = tmp_path / "other-data"

@@ -249,7 +249,7 @@ def _package_root() -> Path:
 # The schema version this CLI build expects to find in gaia.db. Adding
 # scripts/migrations/v<PREV>_to_v<N>.sql bumps this constant in the same commit
 # (tests/cli/test_schema_version_lockstep.py enforces it). A database behind
-# this number makes `check_schema_version` warn and point at `gaia migrate apply`.
+# this number makes `check_schema_version` an error naming `gaia migrate apply`.
 EXPECTED_SCHEMA_VERSION = 75
 
 # Locations the doctor reads outside the workspace, module-level so tests can
@@ -1003,8 +1003,8 @@ def check_plugin_mode(project_root: Path) -> dict:
 def check_schema_version() -> dict:
     """Check that gaia.db schema matches the CLI's EXPECTED_SCHEMA_VERSION.
 
-    MAX(version) below EXPECTED_SCHEMA_VERSION is a warning that points at
-    `gaia migrate plan` and `gaia migrate apply`.
+    MAX(version) below EXPECTED_SCHEMA_VERSION is an error that names the
+    `gaia migrate apply` chain closing it.
 
     A DB newer than the code is judged by its compatibility window
     (``gaia.store.writer.writes_refused``): inside it is a warning, past it an
@@ -1061,14 +1061,15 @@ def check_schema_version() -> dict:
         con.close()
 
     if live < EXPECTED_SCHEMA_VERSION:
-        # Code AHEAD of the DB -- the forward direction. `gaia migrate apply`
-        # moves the DB forward; `gaia doctor` only reports.
+        from gaia.store.writer import schema_behind_route  # noqa: PLC0415
+
         return _result(
             "Schema version",
-            "warning",
+            "error",
             f"DB schema_version={live}, code expects {EXPECTED_SCHEMA_VERSION} "
-            f"(code ahead of DB -- forward migration pending)",
-            "Run `gaia migrate plan` to see the chain, then `gaia migrate apply`.",
+            f"(code ahead of DB: grant lookups and contract closes that read the newer "
+            f"structure fail until it is migrated)",
+            f"{schema_behind_route(live, EXPECTED_SCHEMA_VERSION)}.",
         )
     if live > EXPECTED_SCHEMA_VERSION:
         from gaia.store.writer import (  # noqa: PLC0415

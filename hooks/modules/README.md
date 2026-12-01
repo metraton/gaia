@@ -62,6 +62,7 @@ modules/
 │   ├── comment_push_gate.py # Measures a `git push` of a branch against the comment limit; over it, signing_guards asks the user's signature (fails open with a warning)
 │   ├── source_lexer.py     # Per-language comment/string lexer for the script lanes
 │   ├── approval_grants.py  # Approval grant management
+│   ├── store_behind.py     # A grant lookup that raised on a gaia.db behind the code: install/update/migrate apply go on to their signature, any other T3 is refused naming the migration (floor.store-behind)
 │   ├── approval_scopes.py  # Approval scope matching
 │   └── command_semantics.py  # Command semantic analysis
 │

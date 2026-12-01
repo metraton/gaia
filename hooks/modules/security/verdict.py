@@ -57,6 +57,7 @@ REMEDIATION: Dict[str, str] = {
     "floor.clear-secret": "Move the secret out of the command line into a variable or file the command reads, then run it again.",
     "floor.no-requester": "Run the command from a dispatched turn whose host event names its agent, so the request can be bound to it.",
     "floor.approval-store": "Run the command again once the approval store is reachable; no request was recorded.",
+    "floor.store-behind": "Migrate gaia.db with the `gaia migrate apply` command the reason names, then run the command again; no request was recorded.",
     "floor.composition-network-to-exec": "Download the code to a file, read it, and run it as a separate step only if it is yours to run.",
     "floor.composition-decode-to-exec": "Decode the payload to a file, read it, and run it as a separate step only if it is yours to run.",
 }

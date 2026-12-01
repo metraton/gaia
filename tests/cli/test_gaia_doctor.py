@@ -966,20 +966,19 @@ class TestCheckSchemaVersion:
         assert r["severity"] == "pass"
         assert f"v{doctor_mod.EXPECTED_SCHEMA_VERSION}" in r["detail"]
 
-    def test_db_lower_than_expected_warns(self, monkeypatch, tmp_path):
-        """Code AHEAD of the DB (forward direction): warn, report-only, and
-        point at `gaia migrate`, the one path that moves the DB forward --
-        not at doctor itself, which never fixes."""
+    def test_db_lower_than_expected_errors(self, monkeypatch, tmp_path):
+        """Code AHEAD of the DB: an error, since grant lookups and closes fail
+        there, naming the exact `gaia migrate apply` chain; doctor never fixes."""
         db = tmp_path / "gaia.db"
         # Empty schema_version table -> MAX(version) = NULL -> treated as 0
         self._make_db(db, schema_version_rows=[])
         monkeypatch.setenv("GAIA_DB", str(db))
         monkeypatch.setattr(doctor_mod, "EXPECTED_SCHEMA_VERSION", 5)
         r = doctor_mod.check_schema_version()
-        assert r["severity"] == "warning"
+        assert r["severity"] == "error"
         assert "schema_version=0" in r["detail"]
         assert "expects 5" in r["detail"]
-        assert "gaia migrate apply" in r["fix"]
+        assert "gaia migrate apply --consent-chain v0..v5" in r["fix"]
 
     def test_db_higher_without_recorded_minimum_errors(self, monkeypatch, tmp_path):
         """Code BEHIND a DB that records no min_code_version: the store refuses

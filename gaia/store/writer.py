@@ -388,6 +388,29 @@ def schema_versions(db_path: Path) -> tuple[int | None, int | None, int | None]:
     return live, _expected_schema_version(), minimum
 
 
+def schema_behind_route(live: int, expected: int) -> str:
+    """The commands that bring a database at ``live`` up to the ``expected`` schema."""
+    return (
+        f"`gaia migrate plan` shows the chain and what it reaches, then "
+        f"`gaia migrate apply --consent-chain v{live}..v{expected}` applies it"
+    )
+
+
+def schema_behind_message(db_path: Path) -> str | None:
+    """The notice for a database older than this code, naming the migration; None when it is not behind or cannot be read."""
+    try:
+        live, expected, _ = schema_versions(db_path)
+    except sqlite3.Error:
+        return None
+    if live is None or expected is None or live >= expected:
+        return None
+    return (
+        f"gaia.db at {db_path} is at schema v{live}; this Gaia expects v{expected}, so what "
+        f"reads or writes the newer structure fails until it is migrated: "
+        f"{schema_behind_route(live, expected)}."
+    )
+
+
 def _account_home() -> str:
     try:
         import pwd
