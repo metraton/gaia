@@ -36,6 +36,7 @@ REMEDIATION: Dict[str, str] = {
     "floor.gaia-cli-only": "Run only Gaia CLI commands from this role, and dispatch a specialist for anything else.",
     "floor.empty-command": "Send the command you meant to run.",
     "floor.host-consent-verb": "Leave recording and applying consent to the host plugin; it is never run from a shell.",
+    "floor.other-gaia-copy": "Run the command with the current Gaia CLI the refusal names, or with the bare word gaia.",
     "floor.publish-attribution": "Remove the AI attribution from the published text and run the command again.",
     "floor.gaia-db-write": "Change Gaia's database through the gaia CLI, never by writing the file.",
     "floor.subagent-memory-write": "Propose the memory in your contract's memory_delta; the orchestrator decides what is kept.",

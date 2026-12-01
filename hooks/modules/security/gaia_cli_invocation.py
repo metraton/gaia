@@ -395,6 +395,28 @@ def _env_touch(args: Sequence[Tuple[str, bool]]) -> Optional[str]:
     return None
 
 
+def other_install_entry(command: str, cwd: Optional[str]) -> Optional[Tuple[str, Path]]:
+    """``(word, install root)`` for the first Gaia CLI entry point *command* starts by the path of an installed Gaia other than the one this hook runs from, else None."""
+    from .canonical_path import native_path
+    from .mutative_verbs import _HOOK_ROOT
+    from .protected_paths import _install_root
+
+    if not any(sep in command for sep in "/\\"):
+        return None
+    for reading, _ in _programs_started(command):
+        words = _words(reading)
+        index = _program_index(words)
+        if index is None or not any(sep in words[index] for sep in "/\\"):
+            continue
+        if not _is_gaia_entry(words, index):
+            continue
+        path = Path(cwd or os.getcwd(), os.path.expanduser(native_path(words[index])))
+        root = _install_root(Path(os.path.realpath(path)))
+        if root is not None and root != _HOOK_ROOT:
+            return words[index], root
+    return None
+
+
 def gaia_cli_argvs(words: Sequence[str]) -> List[List[str]]:
     """Every argv the Gaia CLI may receive from *words*, one per command they run that starts an entry point."""
     started = (_entry_argv(_words(reading)) for reading, _ in _programs_started(shlex.join(words)))

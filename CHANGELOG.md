@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **An ordinary question whose header names approval is no longer refused as a signature copy.** A header such as `Aprobadores` or `Approvers` used to be read as a signature because it started with `aprob`/`approv`. Now only what imitates a signature is refused: a counted header (`Signature 1/2`, `Firma 1/2`, `Aprobación 1/1`, in any case), the Approve/Reject/Details options (in English or Spanish, in any case), the `requests N commands` opening or the `[ GAIA-SECURITY ]` marker.
+- **Calling the previous Gaia's CLI by its path after an upgrade is refused and names the current one.** A command that starts the `gaia` CLI, or one of its `bin/cli` scripts, from another installed Gaia (the previous version's plugin-cache folder after a mid-session upgrade, say) used to ask for a signature as if it destroyed something. It is now refused with no approval id, naming the current CLI path (`floor.other-gaia-copy`), and `gaia approvals request-set` refuses it too, so nothing is requested for it. A path named `gaia` that is no installed Gaia still asks, as before.
 
 ## [5.8.0] - 2026-12-01
 

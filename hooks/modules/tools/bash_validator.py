@@ -113,6 +113,7 @@ _MEMORY_GUARD_RULES = {
     COMPUTED_WORDS_REJECTION: "floor.computed-gaia-words",
 }
 from ..security.contract_ownership_guard import check as check_contract_ownership
+from ..security.gaia_cli_invocation import other_install_entry
 from ..security.protected_path_guard import check as check_protected_path_write
 from ..security.shell_write_guard import check as check_shell_write
 from ..security.host_output_guard import RULE as HOST_OUTPUT_RULE, check as check_host_tool_output
@@ -930,6 +931,13 @@ class BashValidator:
                 reason=consent_verb_reason,
                 rule="floor.host-consent-verb",
             )
+
+        # Ahead of every lane that can ask or relieve, the memory guards included,
+        # so the caller is told the current CLI whatever the verb.
+        other_copy = _other_gaia_copy_refusal(command, cwd)
+        if other_copy is not None:
+            logger.warning("BLOCKED Gaia CLI of another install: %s", command[:120])
+            return other_copy
 
         sealed = self._sealed_elsewhere(command, session_id, agent_type, hook_payload)
         if sealed is not None:
@@ -2100,9 +2108,33 @@ def _pipe_floor(classified: str) -> Optional[BashValidationResult]:
     )
 
 
+def _other_gaia_copy_refusal(command: str, cwd: Optional[str]) -> Optional[BashValidationResult]:
+    """Refuse a Gaia CLI started by the path of another install, naming this session's CLI.
+
+    That copy is not the code this hook judges, typically the previous
+    version after an upgrade, so a signature would only buy a run on stale code.
+    """
+    found = other_install_entry(command, cwd)
+    if found is None:
+        return None
+    word, root = found
+    current = _mutative_verbs._HOOK_ROOT / "bin" / "gaia"
+    return BashValidationResult(
+        allowed=False,
+        tier=SecurityTier.T3_BLOCKED,
+        reason=(
+            f"'{word}' is the Gaia CLI of another install ({root}), not the one this session runs. "
+            f"Run the same command with the current Gaia CLI: {current}"
+        ),
+        rule="floor.other-gaia-copy",
+    )
+
+
 def run_time_floor(command: str, cwd: Optional[str]) -> Optional[BashValidationResult]:
-    """The refusal the gate's shell-write and redirect floors give *command*, in the order validate() applies them, else None."""
-    refusal = _shell_write_floor(data_heredoc_header(command) or command, cwd)
+    """The refusal the gate's other-copy, shell-write and redirect floors give *command*, in that order, else None."""
+    refusal = _other_gaia_copy_refusal(command, cwd) or _shell_write_floor(
+        data_heredoc_header(command) or command, cwd
+    )
     if refusal is not None:
         return refusal
     return _pipe_floor(_scan_heredocs(gate_forms(command)[1])[0])
