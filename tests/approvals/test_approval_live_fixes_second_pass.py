@@ -193,14 +193,18 @@ LIVE_LOOKALIKE = {
 }
 
 
-@pytest.mark.parametrize("variant", ["live copy", "text only", "header only"])
+# 947b68b3: a bare "Approval" header no longer reads as a signature, so these variants carry a count or the marker.
+@pytest.mark.parametrize("variant", ["live copy", "counted header", "marker"])
 def test_approval_live_fixes_opencode_refuses_a_signature_question_it_did_not_open(variant):
     question = dict(LIVE_LOOKALIKE)
-    if variant == "text only":
-        question["options"] = [{"label": "Sí", "description": "Sigue"}, {"label": "No", "description": "Para"}]
-    if variant == "header only":
+    if variant == "counted header":
         question = {
-            "question": "¿Sigo con el cambio?", "header": "Approval",
+            "question": "¿Sigo con el cambio?", "header": "Approval 1/1",
+            "options": [{"label": "Sí", "description": "Sigue"}], "multiple": False,
+        }
+    if variant == "marker":
+        question = {
+            "question": "[ GAIA-SECURITY ] chmod 600 /tmp/probe", "header": "Cambio",
             "options": [{"label": "Sí", "description": "Sigue"}], "multiple": False,
         }
 
@@ -211,9 +215,10 @@ def test_approval_live_fixes_opencode_refuses_a_signature_question_it_did_not_op
     assert "gaia approvals question" in output["reason"], output
 
 
-def test_approval_live_fixes_opencode_leaves_an_ordinary_question_to_the_policy():
+@pytest.mark.parametrize("header", ["Rama", "Approval"])
+def test_approval_live_fixes_opencode_leaves_an_ordinary_question_to_the_policy(header):
     output = _opencode_pre_question([{
-        "question": "¿Qué rama uso?", "header": "Rama",
+        "question": "¿Qué rama uso?", "header": header,
         "options": [{"label": "main", "description": "La principal"}], "multiple": False,
     }])
 
