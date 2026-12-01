@@ -9,8 +9,8 @@ enforcement layer for dangerous command detection.
   1. UNWRAP      -- ShellUnwrapper measures wrapper-shell nesting (bash -c,
                     sh -c, ...); depth >= _OBFUSCATION_DEPTH_LIMIT = permanent
                     block. _detect_indirect_execution() then judges shell
-                    wrappers, eval, python -c, node -e and the rest of
-                    INDIRECT_EXEC_PATTERNS.
+                    wrappers, eval, python -c, node -e, the rest of
+                    INDIRECT_EXEC_PATTERNS and a ${var@P} expansion.
   2. DECOMPOSE   -- StageDecomposer splits into operator-linked stages.
   3. CLASSIFY    -- blocked_commands + cloud_pipe_validator + mutative_verbs.
   4. COMPOSITION -- cross-stage composition rules (exfiltration, RCE,
@@ -453,6 +453,10 @@ INDIRECT_EXEC_PATTERNS = [
     re.compile(r"^\s*sh\s+<\(", re.IGNORECASE),
 ]
 
+# `${var@P}` prompt-expands the value, running any command substitution it
+# holds; it is the only parameter transformation that executes.
+_PROMPT_EXPANSION_RE = re.compile(r"\$\{[^}]*@P\}")
+
 def _plan_grant_for_denial(command: str) -> Optional[dict]:
     """Identify the plan-first grant a refused command belongs to, or None."""
     try:
@@ -595,7 +599,7 @@ class BashValidator:
         peeled = _peel_leading_command_wrappers(command)[0]
         if shell_string is None and not any(
             pattern.search(text) for pattern in INDIRECT_EXEC_PATTERNS for text in (command, peeled)
-        ):
+        ) and _mutative_verbs._unquoted_expansion(_scan_heredocs(command)[0], _PROMPT_EXPANSION_RE) is None:
             return None
 
         inner = shell_string

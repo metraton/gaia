@@ -593,7 +593,7 @@ def _classify_git_tag(semantics: CommandSemantics) -> str:
 CLI_VERB_TIER_EXCEPTIONS: Dict[Tuple[str, str], str] = {
     # Gmail API: "modify" only changes labels/flags on messages — it cannot
     # alter message content, send mail, or delete anything.  Safe as T0 unless
-    # it may remove INBOX (archive), which _may_archive_gmail carves back out.
+    # it may archive, trash or mark spam, which _gmail_modify_signs carves back out.
     ("workspace", "modify"): CATEGORY_READ_ONLY,
     ("docker", "up"): CATEGORY_READ_ONLY,
 }
@@ -839,6 +839,7 @@ _REVIEW_VERDICT_FLAGS: FrozenSet[str] = frozenset({
     "--approve", "--request-changes", "--comment", "-a", "-r", "-c",
 })
 _GMAIL_ARCHIVE_RE = re.compile(r"removelabelids\W[^\]]*\binbox\b", re.DOTALL)
+_GMAIL_DISCARD_RE = re.compile(r"addlabelids\W[^\]]*\b(?:trash|spam)\b", re.DOTALL)
 _GMAIL_HIDDEN_PAYLOAD_RE = re.compile(
     r"--[\w-]*file\b"
     r"|--[\w-]*(?:json|body|data|params)[\w-]*(?:=|\s+)@"
@@ -848,16 +849,28 @@ _GMAIL_HIDDEN_PAYLOAD_RE = re.compile(
 )
 
 
-def _may_archive_gmail(semantics: CommandSemantics) -> bool:
-    """Can this Gmail `modify` remove INBOX, i.e. archive the message?
+def _workspace_method_index(family: str, semantics: CommandSemantics) -> int:
+    """Semantic index of a Google Workspace call's method, the last word before its first flag (`batchModify`); 0 off that family."""
+    if family != "workspace":
+        return 0
+    leading = 0
+    for token in semantics.args:
+        if token.startswith("-"):
+            break
+        leading += 1
+    return leading
 
-    Yes when the inline label payload removes INBOX, and also when the payload
-    comes from a file or stdin: the command text cannot show what it removes,
-    so it asks. An inline payload that names labels without removing INBOX
-    stays free.
+
+def _gmail_modify_signs(semantics: CommandSemantics) -> bool:
+    """Can this Gmail `modify` take a message out of reach: archive it, trash it or mark it spam?
+
+    Yes when the inline label payload removes INBOX or adds TRASH or SPAM, and
+    also when the payload comes from a file or stdin: the command text cannot
+    show what it changes, so it asks. An inline payload that only adds or
+    removes other labels stays free.
     """
     text = semantics.raw_command.lower()
-    if _GMAIL_ARCHIVE_RE.search(text):
+    if _GMAIL_ARCHIVE_RE.search(text) or _GMAIL_DISCARD_RE.search(text):
         return True
     if "labelids" in text:
         return False
@@ -7032,7 +7045,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
             # combos are safe despite the verb being in MUTATIVE_VERBS.
             # Example: Gmail API "modify" only changes labels/flags.
             exception_key = (family, verb)
-            if exception_key in CLI_VERB_TIER_EXCEPTIONS and not _may_archive_gmail(semantics):
+            if exception_key in CLI_VERB_TIER_EXCEPTIONS and not _gmail_modify_signs(semantics):
                 target_category = CLI_VERB_TIER_EXCEPTIONS[exception_key]
                 return MutativeResult(
                     is_mutative=False,
@@ -7094,7 +7107,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
         raw_token = semantics.semantic_head_tokens_raw[semantic_index] if semantic_index < len(semantics.semantic_head_tokens_raw) else token
         camel_parts = split_camel_case(raw_token)
         if (
-            semantic_index == 1
+            (semantic_index == 1 or semantic_index == _workspace_method_index(family, semantics))
             and len(camel_parts) > 1
             and _is_subcommand_identifier(raw_token)
             and not from_source_code
@@ -7113,7 +7126,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
                                 confidence="high",
                                 reason=f"CamelCase verb '{part}' (from '{raw_token}') overridden to read-only by flag",
                             )
-                    if (family, part) in CLI_VERB_TIER_EXCEPTIONS and not _may_archive_gmail(semantics):
+                    if (family, part) in CLI_VERB_TIER_EXCEPTIONS and not _gmail_modify_signs(semantics):
                         target_category = CLI_VERB_TIER_EXCEPTIONS[(family, part)]
                         return MutativeResult(
                             is_mutative=False,
@@ -11266,9 +11279,13 @@ def _check_package_manager(
         return _classify_package_script(base_cmd, args[0], family, cwd, _depth)
 
     # Without the script npm falls back to its own default (`node server.js`
-    # for start), which ordinary detection keeps judging as before.
+    # for start), which ordinary detection keeps judging as before. Without a
+    # package.json here npm runs the nearest ancestor's, a body never read.
     npm_script = _NPM_SCRIPT_COMMANDS.get(sub) if base_cmd == "npm" else None
-    if npm_script is not None and _resolve_npm_script_body(npm_script, cwd=cwd) is not None:
+    if npm_script is not None and (
+        _resolve_npm_script_body(npm_script, cwd=cwd) is not None
+        or _read_package_json(cwd if cwd is not None else os.getcwd()) is None
+    ):
         return _classify_package_script(base_cmd, npm_script, family, cwd, _depth)
 
     builtins = _SCRIPT_SHORTHAND_BUILTINS.get(base_cmd)

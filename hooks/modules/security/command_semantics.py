@@ -127,6 +127,8 @@ LONG_VALUE_FLAGS: Dict[str, FrozenSet[str]] = {
         "--kube-context", "--kube-tls-server-name", "--kube-token", "--kubeconfig", "--namespace",
         "--qps", "--registry-config", "--repository-cache", "--repository-config",
     }),
+    # gh reads `--repo OWNER/REPO` before the subcommand too: `gh --repo o/r workflow run x`.
+    "gh": frozenset({"--repo"}),
 }
 
 
