@@ -132,7 +132,14 @@ renders the kind list and the owner matrix from
   `hooks/modules/security/cli_aliases.py::declared_aliases`.
 - **Supersedes** -- `gaia memory link <new> <old> --kind=supersedes` is
   refused between rows of different owner or kind, and on a cycle
-  (`gaia/store/writer.py::_supersedes_refusal`).
+  (`gaia/store/writer.py::_supersedes_refusal`). `gaia memory add --supersedes=<old>`
+  applies the same rule to a row not stored yet
+  (`gaia/store/writer.py::_supersedes_target_refusal`), refuses an absent or
+  deleted target, and writes the row and the link in one transaction, so a
+  refusal leaves nothing. It exists for the user's preference cap
+  (`gaia/store/memory_placement.py::USER_PREFERENCES_MAX`): a preference that
+  supersedes a live one is counted without it, and the same write with no
+  `--supersedes` is refused with the cap message.
 - **Birth class** -- `gaia/store/writer.py::upsert_memory`: a new `type=user`
   row with no `--class` is born `anchor`; every other type is born `log`. An
   explicit `--class` wins, and a later `add` over the same row never changes

@@ -365,7 +365,7 @@ NON_CLASSIFYING_FLAGS: dict[str, frozenset[str]] = {
     "link": frozenset({"--workspace", "--delete", "--from-file"}),
     "add": frozenset({"--workspace", "--body-file", "--project",
                       "--project-ref", "--status", "--measured-at", "--method",
-                      "--until", "--binary", "--replaces", "--surface"}),
+                      "--until", "--binary", "--replaces", "--surface", "--supersedes"}),
     "checkpoint": frozenset({"--workspace", "--project", "--project-ref",
                              "--initiative"}),
     "get-relevant": frozenset({"--workspace"}),
