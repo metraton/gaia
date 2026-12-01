@@ -37,20 +37,29 @@ _CHAIN = re.compile(r"(?:&&|\|\||;|\n)")
 _SUBSTITUTION = re.compile(r"(?:`|\$\()")
 _NAME = r"[A-Za-z_][A-Za-z0-9_]*="
 _PLAIN_ASSIGNMENT = re.compile(_NAME + r"(?:\$\{?\w+\}?|[^\s$`'\"\\;&|<>()]*)(?=[ \t])")
-_SUBSTITUTION_ASSIGNMENT = re.compile(_NAME + r"\$\(([^$`'\"\\;&|<>()\n]+)\)(?=[ \t])")
+_BODY = r"\$\(([^$`'\"\\;&|<>()\n]+)\)"
+_SUBSTITUTION_ASSIGNMENT = re.compile(_NAME + _BODY + r"(?=[ \t])")
+_QUOTED_SUBSTITUTION_ASSIGNMENT = re.compile(_NAME + '"' + _BODY + '"' + r"(?=[ \t])")
+_ENV = re.compile(r"env[ \t]+")
 
 
 def split_assignment_prefix(command: str) -> tuple[list[str], str]:
-    """Split the leading ``NAME=value`` words off ``command``: (substitution bodies, remainder).
+    """Split the leading ``NAME=value`` words off ``command``, past a bare ``env``: (substitution bodies, remainder).
 
-    A value is a plain word, ``$VAR`` or ``$(body)`` with a body that is one
-    simple command. Anything else stops the split and stays in the remainder,
-    where the chain and substitution checks refuse it.
+    A value is a plain word, ``$VAR``, or ``$(body)`` bare or double-quoted,
+    with a body that is one simple command. Under ``env`` the value is an
+    argument the shell splits into words, so there only the quoted
+    substitution is taken. Anything else stops the split and stays in the
+    remainder, where the chain and substitution checks refuse it.
     """
     bodies: list[str] = []
-    rest = command
+    under_env = _ENV.match(command)
+    rest = command[under_env.end():] if under_env else command
+    shapes = (_QUOTED_SUBSTITUTION_ASSIGNMENT,) if under_env else (
+        _QUOTED_SUBSTITUTION_ASSIGNMENT, _SUBSTITUTION_ASSIGNMENT,
+    )
     while True:
-        match = _SUBSTITUTION_ASSIGNMENT.match(rest)
+        match = next((found for found in (shape.match(rest) for shape in shapes) if found), None)
         if match:
             bodies.append(match.group(1).strip())
         else:
