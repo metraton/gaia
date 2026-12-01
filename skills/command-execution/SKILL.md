@@ -93,8 +93,9 @@ instruction to use one and record the refusal, as rule 6 below does for writes.
    task-derived name: that is the identifier Gaia's own retention rule reads
    back to attribute the entry to its turn and reclaim it once the contract
    closes. Every session start reclaims it on its own once the session that
-   owned it has ended and it has been quiet 24 hours, and tmp folders the same
-   way (`gaia/retention/session_sweep.py`); an entry no turn owns is only listed
+   owned it has ended and it has been quiet 24 hours; a tmp folder goes once
+   its turn closed `COMPLETE` and nothing inside it changed for 24 hours, even
+   while the session runs (`gaia/retention/session_sweep.py`); an entry no turn owns is only listed
    there, and `gaia cleanup --prune` reclaims it after 7 untouched days
    (`GAIA_FS_RETENTION_STALE_DAYS`). `gaia cleanup --sweep --dry-run` shows what
    the next sweep would take. A scratch database `<contract_id>.db` keeps its

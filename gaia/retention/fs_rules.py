@@ -11,7 +11,8 @@ module does not recognise, no process holds a file open inside it, and every
 owner ended:
 
   * TERMINAL (``TERMINAL_PLAN_STATUSES``) -- quiet for the grace window
-    (``GAIA_FS_RETENTION_GRACE_HOURS``, 24h);
+    (``GAIA_FS_RETENTION_GRACE_HOURS``, 24h), everything inside it included
+    while its session is still registered, unless ``spare_live_sessions``;
   * any other state whose session ended (``liveness.session_ended``) -- quiet for the grace window;
   * PAUSED (APPROVAL_REQUEST, BLOCKED, NEEDS_INPUT, NEEDS_VERIFICATION) -- the
     turn can resume under the same id, so never on state alone: its session
@@ -311,10 +312,11 @@ def _owned_reasons(entry, mtime, known, hours, current, cutoff, stale_cutoff, st
             cid, grace_hours=hours, now=current, registered=registered,
         )
         if state in _CLOSED_STATES:
-            live = spare_live and _session_id_for_contract(cid) in (registered or set())
-            if mtime >= cutoff or live:
+            live = _session_id_for_contract(cid) in (registered or set())
+            if mtime >= cutoff or (live and (spare_live or _newest_mtime(entry) >= cutoff)):
                 return [], False, None
-            reasons.append(f"owning contract {cid} reached a terminal verdict, quiet {hours}h")
+            during = " while its session runs" if live else ""
+            reasons.append(f"owning contract {cid} reached a terminal verdict, quiet {hours}h{during}")
         elif ended:
             if mtime >= cutoff:
                 return [], False, None
