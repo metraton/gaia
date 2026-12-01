@@ -148,11 +148,7 @@ def _backtick_end(text: str, i: int) -> Optional[int]:
 
 
 def arithmetic_end(text: str, i: int) -> Optional[int]:
-    """Index after the `$(( ))`, `$[ ]` or command-position `(( ))` arithmetic opening at *i*, or None when bash reads none there.
-
-    `((a) > f)` is a subshell to bash: arithmetic needs its body's parentheses
-    balanced and the two closers adjacent.
-    """
+    """Index after the arithmetic opening at *i* -- `$(( ))`, `$[ ]`, or `(( ))` at a command's start with adjacent closers and a balanced body, else bash reads a subshell -- or None."""
     if text.startswith("$[", i):
         return _arithmetic_end(text, i + 2, "[")
     start = i + 1 if text.startswith("$((", i) else i

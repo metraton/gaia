@@ -362,7 +362,6 @@ def _classify_target(token: str, cwd: Optional[str]) -> Optional[str]:
 
 
 def _components(command: str) -> List[str]:
-    """The command's components and those of its substitutions, each with its arithmetic spans neutralized."""
     from ..tools.shell_parser import without_arithmetic
 
     command = without_arithmetic(command)

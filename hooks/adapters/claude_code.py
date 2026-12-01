@@ -966,11 +966,9 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         any other text (the Other row, a dismissal) or no answer counts as no
         choice. ``core.signature_decision`` folds them into one decision. A
         label is never searched for an approval id. An Approve that activates
-        nothing, because activation refused or the decision itself failed, is
-        recorded (``decision_audit``) and named to the model in this same
-        response with its reason and the two ways to sign again. Details asks
-        the model to present that signature again with ``--details``, whose
-        questions carry each command's Details text.
+        nothing is recorded (``decision_audit``) and named to the model with its
+        reason. Details asks the model to present that signature again with
+        ``--details``, whose questions carry each command's Details text.
         """
         from gaia.approvals import core, surface
         from gaia.approvals.decision_audit import (
