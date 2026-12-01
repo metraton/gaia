@@ -464,6 +464,9 @@ UNCOVERED_SITES = {
         "test_guard_lane_command_set.py drives it, a truth row cannot hold the approval"
     ),
     "_match_signed_pipeline::COMMAND_SET persistence failed closed: {": "store failure path; needs an injected database failure",
+    "_other_gaia_copy_refusal::{word}' is the Gaia CLI of another insta": (
+        "needs a second installed Gaia on disk, which a truth row cannot hold; test_other_gaia_copy.py builds one and drives it"
+    ),
 }
 
 

@@ -101,6 +101,17 @@ def test_a_request_set_for_a_previous_install_cli_is_refused_before_any_row(worl
         validate_request_set([command], cwd=world["CWD"], scratch_owner="")
 
 
+@pytest.mark.parametrize("command", [
+    "{OLD}/bin/gaia update --workspace {CWD}",
+    "python3 {OLD}/bin/gaia install --path --workspace {CWD}",
+], ids=["npm-step-update", "launcher-step-install"])
+def test_another_copy_wiring_itself_asks_for_a_signature_instead_of_the_floor(world, command):
+    verdict = _verdict(command.format(**world), world["CWD"])
+
+    assert verdict.approval_id or verdict.consent is not None
+    assert "floor.other-gaia-copy" not in (verdict.refusal or "")
+
+
 def test_a_gaia_path_that_is_no_install_still_asks_for_a_signature(world):
     verdict = _verdict(f"{world['STRAY']} memory list", world["CWD"])
 
