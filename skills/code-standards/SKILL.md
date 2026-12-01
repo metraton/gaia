@@ -106,7 +106,9 @@ the diff against its merge-base, NET comment lines (added minus removed; `#`/`//
 docstring lines, tests included) may not exceed max(2, 2% of added code lines). One-line
 docstrings on public units are free; multi-line and private-unit ones count. Banners and
 comment blocks over two lines are refused at any count. Check with `gaia lint comments`;
-a `git push` over the limit is refused. A fact that no longer fits goes to the PR body.
+a `git push` over the limit waits for the user's signature, which is for comments meant to
+ship as they are (code imported from elsewhere), not for skipping the trim. A fact that no
+longer fits goes to the PR body.
 Keep interface contracts, licenses, and tool directives distinct from explanatory
 comments; do not delete their obligations to improve a count.
 

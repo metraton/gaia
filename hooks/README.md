@@ -46,9 +46,11 @@ Orchestrator dispatches agent (Task/Agent tool call)
         |        `gaia approvals question` printed; the hook shows each signature's text
         |  Bash calls: security gate (modules/tools/bash_validator.py::BashValidator.validate):
         |        phase 0 gaia_cli_only_guard for the orchestrator's Gaia coordination console;
-        |        then the guards host_consent_verb, publish_attribution, comment_push_gate,
+        |        then the guards host_consent_verb, publish_attribution,
         |        gaia_db_write, subagent_memory_write, memory_skill, subagent_resume_point,
         |        contract_ownership, protected_path, shell_write (system paths sign), sensitive_read;
+        |        then the signing lanes (signing_guards.py; a push over the comment limit signs);
+        |        a run of a script the user signed, unchanged, runs free (gaia/approvals/script_grant.py);
         |        then unwrap -> decompose -> classify (blocked_commands, cloud_pipe_validator,
         |        mutative_verbs with the closed verb lexicon and the depth-1 execution scan)
         |        -> composition -> aggregate, where privilege_guard (sudo/su/doas) and

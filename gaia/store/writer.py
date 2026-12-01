@@ -77,8 +77,7 @@ _KNOWN_TABLES = {
 # reactive Bash, plan-first COMMAND_SET and protected-path write alike. It is
 # counted from the DECISION (the grant row is born at activation) and sealed into
 # every request by gaia.approvals.core.seal_request, so the user sees the window
-# being signed. Consuming an item never extends it: what is bounded is the
-# grant's total authority, not the idle gap between items.
+# being signed; settle_plan_command extends a set's window by its items' run time.
 #
 # It is DELIBERATELY distinct from DEFAULT_PENDING_TTL_MINUTES (1440), how long
 # an UNANSWERED request waits for the human; see
@@ -8029,13 +8028,28 @@ def _plan_grant_deadline(created_at: str) -> str | None:
     return (born + timedelta(minutes=PLAN_COMMAND_SET_TTL_MINUTES)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _deadline_after_run(grant: dict) -> str | None:
+    """The grant's deadline moved later by the time its settling item held the reservation."""
+    from datetime import datetime, timedelta, timezone
+
+    stamp = "%Y-%m-%dT%H:%M:%SZ"
+    deadline = grant.get("expires_at") or _plan_grant_deadline(grant.get("created_at") or "")
+    try:
+        started = datetime.strptime(grant.get("reservation_at"), stamp).replace(tzinfo=timezone.utc)
+        ends = datetime.strptime(deadline, stamp).replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return grant.get("expires_at")
+    ran = max(datetime.now(timezone.utc) - started, timedelta(0))
+    return (ends + ran).strftime(stamp)
+
+
 # The sweep's rule, written once: the UPDATE that expires rows and the COUNT that
 # previews it bind these same two parameters, so a preview cannot disagree with
 # the sweep it previews. The per-row question -- may THIS grant authorize now --
 # is _plan_grant_is_live; the two agree because both measure from
 # PLAN_COMMAND_SET_TTL_MINUTES.
 _LAPSED_GRANT_PREDICATE = (
-    "status = 'PENDING' "
+    "status = 'PENDING' AND reservation_tool_use_id IS NULL "
     "AND ((expires_at IS NOT NULL AND expires_at < ?) "
     "     OR (expires_at IS NULL AND source = 'plan-first' AND created_at < ?))"
 )
@@ -8522,11 +8536,11 @@ def settle_plan_command(
             con.execute(
                 "UPDATE approval_grants SET next_index=?, consumed_indexes_json=?, status=?, "
                 "consumed_at=CASE WHEN ?='CONSUMED' THEN ? ELSE consumed_at END, "
-                "command_set_json=?, "
+                "command_set_json=?, expires_at=?, "
                 "reservation_index=NULL, reservation_session_id=NULL, "
                 "reservation_tool_use_id=NULL, reservation_at=NULL WHERE approval_id=?",
                 (next_index, _json.dumps(consumed), status, status, _now_iso(),
-                 _json.dumps(items), approval_id),
+                 _json.dumps(items), _deadline_after_run(grant), approval_id),
             )
         else:
             con.execute(
@@ -9094,6 +9108,55 @@ def insert_semantic_grant(
     finally:
         if owned:
             connection.close()
+
+
+def insert_script_grant(
+    approval_id: str,
+    seal: dict,
+    *,
+    agent_id: str | None = None,
+    session_id: str | None = None,
+    db_path: Path | None = None,
+    con: sqlite3.Connection | None = None,
+) -> dict:
+    """Record a SCOPE_SCRIPT grant signed through ``approval_id``: no window, live until revoked, matched by find_script_grant."""
+    import hashlib
+
+    grant_id = "P-" + hashlib.sha256(f"{approval_id}:{seal['entry']}".encode()).hexdigest()[:32]
+    connection = con if con is not None else _connect(db_path)
+    try:
+        connection.execute(
+            "INSERT OR IGNORE INTO approval_grants (approval_id, agent_id, session_id, command_set_json, scope, "
+            "created_at, expires_at, status, consumed_indexes_json, multi_use, confirmed, source) "
+            "VALUES (?, ?, ?, ?, 'SCOPE_SCRIPT', ?, NULL, 'PENDING', '[]', 1, 1, 'script')",
+            (grant_id, agent_id, session_id, _json.dumps({**seal, "signed_by": approval_id}), _now_iso()),
+        )
+        if con is None:
+            connection.commit()
+        return {"status": "applied", "approval_id": grant_id}
+    except Exception as exc:
+        return {"status": "error", "reason": str(exc)}
+    finally:
+        if con is None:
+            connection.close()
+
+
+def find_script_grant(seal: dict, *, db_path: Path | None = None) -> str | None:
+    """The id of a live SCOPE_SCRIPT grant whose prefix, entry and file seals equal ``seal``'s, else None."""
+    wanted = (seal["prefix"], seal["entry"], seal["files"])
+    con = _connect(db_path)
+    try:
+        rows = con.execute(
+            "SELECT approval_id, command_set_json FROM approval_grants "
+            "WHERE scope='SCOPE_SCRIPT' AND status='PENDING' ORDER BY created_at DESC"
+        ).fetchall()
+    finally:
+        con.close()
+    for approval_id, stored in rows:
+        grant = _json.loads(stored or "{}")
+        if (grant.get("prefix"), grant.get("entry"), grant.get("files")) == wanted:
+            return approval_id
+    return None
 
 
 def check_db_semantic_grant(

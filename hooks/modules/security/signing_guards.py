@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
+from .comment_push_gate import GateVerdict, check as comment_push_verdict
 from .composition_rules import redirected_into_sender
 from .creation_place_guard import GUIDANCE as STRANDED_GUIDANCE, stranded_creation
 from .data_heredoc import data_heredoc_header
@@ -24,13 +25,16 @@ class GuardSignature:
     guidance: str = ""
 
 
-def signing_guard(command: str, cwd: Optional[str], is_subagent: bool) -> Optional[GuardSignature]:
+def signing_guard(
+    command: str, cwd: Optional[str], is_subagent: bool, comment_push: Optional[GateVerdict] = None,
+) -> Optional[GuardSignature]:
     """The first guard lane that asks a signature for *command*, else None.
 
     request-set marks a step signed from this same answer, so a lane added here
     is one the sanctioned request route can sign: a lane the validator asks on
     and request-set did not see would seal the step unsigned, and no grant
-    could ever reach it.
+    could ever reach it. *comment_push* is the comment gate's verdict when the
+    caller already measured it; None measures it here.
     """
     scope = data_heredoc_header(command) or command
     if account_path_redirect_target(scope):
@@ -54,4 +58,7 @@ def signing_guard(command: str, cwd: Optional[str], is_subagent: bool) -> Option
         return GuardSignature("sqlite-reach", guidance=sqlite_guidance)
     if redirected_into_sender(scope) or remote_copy_destination(scope):
         return GuardSignature("egress")
+    comment_push = comment_push or comment_push_verdict(command, cwd)
+    if not comment_push.allowed:
+        return GuardSignature("comment-limit", rule="sign.lands", guidance=comment_push.reason or "")
     return None

@@ -1,4 +1,4 @@
-"""Refuse a branch push whose comments exceed the limit `gaia lint comments` measures."""
+"""Hold a branch push whose comments exceed the limit `gaia lint comments` measures until the user signs it."""
 
 from __future__ import annotations
 
@@ -91,15 +91,16 @@ def _pushed(repo: str, rest: List[str]) -> List[Pushed]:
 
 def _refusal(branch: str, report) -> str:
     return (
-        f"[COMMENT_LIMIT] Refusing to push '{branch}': {'; '.join(report.reasons)}. "
+        f"[COMMENT_LIMIT] Holding the push of '{branch}': {'; '.join(report.reasons)}. "
         f"Trim them, commit, and push again; `gaia lint comments` prints this list.\n"
         f"{report.render(_MAX_LISTED)}\n"
-        f"A comment survives only for a fact the code cannot say. This block is not approvable."
+        f"A comment survives only for a fact the code cannot say. When the comments are meant to "
+        f"ship as they are (code imported from elsewhere), request the user's signature for this push."
     )
 
 
 def check(command: str, cwd: Optional[str] = None) -> GateVerdict:
-    """Return the verdict for ``command``: refused when it pushes a branch over the comment limit."""
+    """Return the verdict for ``command``: not allowed, with the offenders, when it pushes a branch over the comment limit."""
     if "push" not in (command or ""):
         return GateVerdict(True)
     current_dir = cwd or os.getcwd()

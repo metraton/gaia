@@ -903,6 +903,7 @@ def activate_approval_atomically(
     """Atomically turn one supported sealed approval into executable authority."""
     from gaia.approvals.chain import ChainTamperError, verify_fingerprint
     from gaia.approvals.command_set import command_fingerprint
+    from gaia.approvals.script_grant import record_signed_scripts
     from gaia.store import writer
 
     if not isinstance(approval_id, str) or re.fullmatch(
@@ -1207,6 +1208,10 @@ def activate_approval_atomically(
                 binding=binding,
                 con=connection,
             )
+            record_signed_scripts(
+                approval_id, normalized_set, agent_id=effective_agent,
+                session_id=stored_session or approver_session, con=connection,
+            )
             return finish(
                 ApprovalActivationResult(
                     True,
@@ -1262,6 +1267,10 @@ def activate_approval_atomically(
                 session_id=stored_session or approver_session,
                 ttl_minutes=writer.APPROVAL_WINDOW_MINUTES if ttl_minutes is None else ttl_minutes,
                 con=connection,
+            )
+            record_signed_scripts(
+                approval_id, [{"command": command, "cwd": sealed_cwd}], agent_id=effective_agent,
+                session_id=stored_session or approver_session, con=connection,
             )
         if grant_result.get("status") != "applied":
             raise ValueError(grant_result.get("reason", "Grant creation failed"))
