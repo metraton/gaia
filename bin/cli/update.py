@@ -101,6 +101,7 @@ def _legacy_symlinks_shape(helper_res: dict, dry_run: bool) -> dict:
         "fixed": helper_res.get("fixed", []),
         "valid": helper_res.get("valid", []),
         "failed": helper_res.get("failed", []),
+        "unmanaged": helper_res.get("unmanaged", []),
         "dry_run": dry_run,
     }
 
@@ -354,7 +355,7 @@ def _preview(args) -> int:
     def _fmt(name: str, helper_res: dict) -> None:
         action = helper_res.get("action", "?")
         details = helper_res.get("details", "")
-        if action == "noop" and not verbose:
+        if action == "noop" and not verbose and not helper_res.get("unmanaged"):
             return
         icon = {"created": "+", "updated": "~", "migrated": "~", "noop": "=",
                 "skipped": "-", "error": "!"}.get(action, "?")

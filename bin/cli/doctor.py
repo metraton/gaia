@@ -249,7 +249,7 @@ def _package_root() -> Path:
 # The schema version this CLI build expects to find in gaia.db. Adding
 # scripts/migrations/v<PREV>_to_v<N>.sql bumps this constant in the same commit
 # (tests/cli/test_schema_version_lockstep.py enforces it). A database behind
-# this number makes `check_schema_version` warn and point at `gaia migrate apply`.
+# this number makes `check_schema_version` an error naming `gaia migrate apply`.
 EXPECTED_SCHEMA_VERSION = 75
 
 # Locations the doctor reads outside the workspace, module-level so tests can
@@ -1003,8 +1003,8 @@ def check_plugin_mode(project_root: Path) -> dict:
 def check_schema_version() -> dict:
     """Check that gaia.db schema matches the CLI's EXPECTED_SCHEMA_VERSION.
 
-    MAX(version) below EXPECTED_SCHEMA_VERSION is a warning that points at
-    `gaia migrate plan` and `gaia migrate apply`.
+    MAX(version) below EXPECTED_SCHEMA_VERSION is an error that names the
+    `gaia migrate apply` chain closing it.
 
     A DB newer than the code is judged by its compatibility window
     (``gaia.store.writer.writes_refused``): inside it is a warning, past it an
@@ -1061,14 +1061,15 @@ def check_schema_version() -> dict:
         con.close()
 
     if live < EXPECTED_SCHEMA_VERSION:
-        # Code AHEAD of the DB -- the forward direction. `gaia migrate apply`
-        # moves the DB forward; `gaia doctor` only reports.
+        from gaia.store.writer import schema_behind_route  # noqa: PLC0415
+
         return _result(
             "Schema version",
-            "warning",
+            "error",
             f"DB schema_version={live}, code expects {EXPECTED_SCHEMA_VERSION} "
-            f"(code ahead of DB -- forward migration pending)",
-            "Run `gaia migrate plan` to see the chain, then `gaia migrate apply`.",
+            f"(code ahead of DB: grant lookups and contract closes that read the newer "
+            f"structure fail until it is migrated)",
+            f"{schema_behind_route(live, EXPECTED_SCHEMA_VERSION)}.",
         )
     if live > EXPECTED_SCHEMA_VERSION:
         from gaia.store.writer import (  # noqa: PLC0415
@@ -1821,6 +1822,23 @@ def check_symlinks_freshness(project_root: Path) -> dict:
                 f".claude copies of gaia {stamped_ver}, not links: {copies}",
                 "Allow symbolic links (Windows Developer Mode, or the Create symbolic links privilege), "
                 "then run `gaia update` to turn the copies into links",
+            )
+        hooks_content_hash = _load_hooks_content_hash()
+        copy_hash = hooks_content_hash(hooks_link) if hooks_content_hash else ""
+        installed_hash = hooks_content_hash(nm_gaia / "hooks") if hooks_content_hash else ""
+        if copy_hash and installed_hash:
+            if copy_hash == installed_hash:
+                return _result(
+                    name, "info",
+                    f".claude/hooks is an unstamped copy of the installed gaia {installed_ver}",
+                    "Run `gaia update` to stamp it, so later updates refresh it",
+                )
+            return _result(
+                name, "warning",
+                f".claude/hooks is a copy with no version stamp and its content differs from "
+                f"the installed gaia {installed_ver} (hooks {copy_hash}, installed {installed_hash})",
+                "Run `gaia update` to refresh it; the old copy is kept beside it. "
+                "A folder with few of Gaia's files is left as it is and reported",
             )
 
     try:

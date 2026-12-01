@@ -1894,6 +1894,14 @@ def cmd_finalize(args) -> int:
     reached a mutating verb first, so the link already exists by the time this
     follows the chain to it.
     """
+    from gaia.paths import db_path
+    from gaia.store.writer import schema_behind_message
+
+    gap = schema_behind_message(db_path())
+    if gap:
+        _print_error(f"finalize writes nothing to a store behind this code. {gap}",
+                     bool(getattr(args, "json", False)))
+        return 1
     draft_id, envelope, as_json, _continuation = _load_target_draft(
         args, chain="follow", sanitize=True
     )
