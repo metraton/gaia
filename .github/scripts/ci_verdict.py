@@ -10,7 +10,9 @@ head commit is, in order of preference:
      (the chore(release) commit).
 
 Everything is read through the GitHub API with `gh api`, so the answer does not
-depend on how much history the caller's checkout holds.
+depend on how much history the caller's checkout holds; only a SHA GitHub does
+not know, such as an unpushed merge, has its tree read from the checkout and
+can match by tree alone.
 
 Exit status: 0 a verdict is reusable, 1 none is, 2 the API could not answer.
 """
@@ -92,11 +94,40 @@ def _verdict_is_green(repo, run_id, api):
     return any(job["name"] == VERDICT_JOB and job["conclusion"] == "success" for job in jobs)
 
 
+def local_tree(sha):
+    """Return the tree of SHA in the checkout of the current directory, or None when git cannot read it."""
+    result = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"{sha}^{{tree}}"], capture_output=True, text=True
+    )
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
 def find_reusable_verdict(repo, sha, workflow="ci.yml", api=gh_api):
     """Return the Verdict SHA can reuse, or None when its tree still needs testing."""
-    commit = api(f"repos/{repo}/commits/{sha}")
-    tree = commit["commit"]["tree"]["sha"]
+    try:
+        commit = api(f"repos/{repo}/commits/{sha}")
+    except ApiError:
+        tree = local_tree(sha)
+        if tree is None:
+            raise
+        rules = [(lambda run: run["head_commit"]["tree_id"] == tree, "same tree, read from the local checkout")]
+    else:
+        rules = _commit_rules(repo, sha, commit, api)
 
+    runs = [
+        run
+        for run in api(runs_path(repo, workflow))["workflow_runs"]
+        if run["status"] == "completed" and run["conclusion"] == "success"
+    ]
+    for matches, reason in rules:
+        for run in runs:
+            if matches(run) and _verdict_is_green(repo, run["id"], api):
+                return Verdict(run["id"], run["html_url"], run["head_sha"], reason)
+    return None
+
+
+def _commit_rules(repo, sha, commit, api):
+    tree = commit["commit"]["tree"]["sha"]
     rules = [
         (lambda run: run["head_sha"] == sha, "same commit"),
         (lambda run: run["head_commit"]["tree_id"] == tree, "same tree"),
@@ -113,17 +144,7 @@ def find_reusable_verdict(repo, sha, workflow="ci.yml", api=gh_api):
                 f"parent {parent_sha} differs only in version sources ({', '.join(changed)})",
             )
         )
-
-    runs = [
-        run
-        for run in api(runs_path(repo, workflow))["workflow_runs"]
-        if run["status"] == "completed" and run["conclusion"] == "success"
-    ]
-    for matches, reason in rules:
-        for run in runs:
-            if matches(run) and _verdict_is_green(repo, run["id"], api):
-                return Verdict(run["id"], run["html_url"], run["head_sha"], reason)
-    return None
+    return rules
 
 
 def _write_outputs(path, verdict):

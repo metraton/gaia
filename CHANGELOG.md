@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **`gaia doctor --target` names the step for a `gaia` on PATH that runs an older plugin folder.** The plan used to skip a launcher in Claude Code's plugin cache and print "nothing to change" while its own report failed that launcher as stale. It now names the new plugin copy's `gaia` with `install --path --workspace <workspace>`, spelled to run on the machine (`python "<copy>\bin\gaia" ...` on Windows, where `bin\gaia` has no extension), and a report that holds an error no step closes no longer reads "nothing to change".
+- **Promoting to stable reuses a green CI run again.** The promotion merges the release branch into `main` locally and publishes from that merge, which GitHub has never seen, so the CI lookup failed on it and `gaia release publish` fell back to the local `npm test`. A commit GitHub does not know now has its tree read from the checkout and reuses a green CI run with that same tree; a different tree still runs the suite.
 
 ## [5.8.0] - 2026-12-01
 

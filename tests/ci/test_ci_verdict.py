@@ -6,6 +6,7 @@ helper's own decision over a fixed repository history.
 
 import importlib.util
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -80,8 +81,10 @@ def _jobs(verdict_conclusion="success"):
 class FakeApi:
     """Answers `gh api` paths from a dict, failing loudly on an unexpected path."""
 
-    def __init__(self, commits, runs, jobs=None):
+    def __init__(self, commits, runs, jobs=None, unknown=()):
         self.routes = {f"repos/{REPO}/commits/{c['sha']}": c for c in commits}
+        for sha in unknown:
+            self.routes[f"repos/{REPO}/commits/{sha}"] = ci_verdict.ApiError("HTTP 422: No commit found for SHA")
         self.routes[ci_verdict.runs_path(REPO, "ci.yml")] = {"workflow_runs": runs}
         for run in runs:
             verdict = (jobs or {}).get(run["id"], "success")
@@ -90,6 +93,8 @@ class FakeApi:
     def __call__(self, path, gh="gh"):
         if path not in self.routes:
             raise AssertionError(f"unexpected API path: {path}")
+        if isinstance(self.routes[path], ci_verdict.ApiError):
+            raise self.routes[path]
         return self.routes[path]
 
 
@@ -238,6 +243,23 @@ def test_same_commit_outranks_same_tree_and_red_candidates_are_passed_over():
         jobs={802: "failure"},
     )
     assert _find(api, "s1").run_id == 801
+
+
+@pytest.mark.parametrize("same_tree", [True, False], ids=["same-tree", "other-tree"])
+def test_a_local_merge_github_does_not_know_is_matched_by_the_tree_in_the_checkout(
+    tmp_path, monkeypatch, same_tree
+):
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "merge"], check=True)
+    sha = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    tree = subprocess.run([*git, "rev-parse", "HEAD^{tree}"], check=True, capture_output=True, text=True).stdout.strip()
+    monkeypatch.chdir(tmp_path)
+    api = FakeApi(commits=[], runs=[_run(1001, "promote", tree if same_tree else "t-other")], unknown=[sha])
+
+    verdict = _find(api, sha)
+
+    assert (verdict.run_id if verdict else None) == (1001 if same_tree else None)
 
 
 def test_cli_reports_the_source_run_and_writes_github_outputs(monkeypatch, tmp_path, capsys):
