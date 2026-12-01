@@ -65,8 +65,6 @@ def split_assignment_prefix(command: str) -> tuple[list[str], str]:
             if not match:
                 return bodies, rest
         rest = rest[match.end():].lstrip(" \t")
-# The trailing lookahead rejects a hyphen where `\b` accepted one: a hyphen
-# starts a different program's name (`top-x`), never the same one's arguments.
 _INTERACTIVE = re.compile(
     r"^(?:sudo\s+)?(?:vim?|nano|emacs|less|more|top|htop|watch|mysql|psql)(?![-\w])"
 )
