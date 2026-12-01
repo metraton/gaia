@@ -147,6 +147,50 @@ def _backtick_end(text: str, i: int) -> Optional[int]:
     return None
 
 
+def arithmetic_end(text: str, i: int) -> Optional[int]:
+    """Index after the `$(( ))`, `$[ ]` or command-position `(( ))` arithmetic opening at *i*, or None when bash reads none there.
+
+    `((a) > f)` is a subshell to bash: arithmetic needs its body's parentheses
+    balanced and the two closers adjacent.
+    """
+    if text.startswith("$[", i):
+        return _arithmetic_end(text, i + 2, "[")
+    start = i + 1 if text.startswith("$((", i) else i
+    if start == i and not (text.startswith("((", i) and (i == 0 or text[i - 1] in _WORD_START_BEFORE)):
+        return None
+    end = _arithmetic_end(text, start + 2, "(")
+    if end is None or text[end - 2:end] != "))":
+        return None
+    depth = 0
+    for ch in text[start + 2:end - 2]:
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+        if depth < 0:
+            return None
+    return end
+
+
+def without_arithmetic(command: str) -> str:
+    """*command* with each unquoted arithmetic span replaced by `0`, so a `<` or `>` inside one is not read as a redirection; from an unproven span on, the text is kept."""
+    out: List[str] = []
+    i, word_start = 0, True
+    while i < len(command):
+        ch = command[i]
+        if ch == "#" and word_start:
+            break
+        end = arithmetic_end(command, i)
+        if end is not None:
+            out.append("0")
+            i, word_start = end, False
+            continue
+        end = _construct_end(command, i, word_start)
+        if end is None:
+            break
+        out.append(command[i:end])
+        word_start = end == i + 1 and ch in _WORD_START_BEFORE
+        i = end
+    return "".join(out) + command[i:]
+
+
 def _arithmetic_end(text: str, i: int, opener: str) -> Optional[int]:
     closer = ")" if opener == "(" else "]"
     depth = 2 if opener == "(" else 1

@@ -361,16 +361,23 @@ def _classify_target(token: str, cwd: Optional[str]) -> Optional[str]:
     return resolved
 
 
+def _components(command: str) -> List[str]:
+    """The command's components and those of its substitutions, each with its arithmetic spans neutralized."""
+    from ..tools.shell_parser import without_arithmetic
+
+    command = without_arithmetic(command)
+    components = _split_components(command)
+    for inner in extract_substitutions(command):
+        components.extend(_split_components(without_arithmetic(inner)))
+    return components
+
+
 def targets_working_tree(command: str, cwd: Optional[str] = None) -> Optional[str]:
     """Return the first working-tree path this command writes via the shell."""
     if not command:
         return None
 
-    components = _split_components(command)
-    for inner in extract_substitutions(command):
-        components.extend(_split_components(inner))
-
-    for component in components:
+    for component in _components(command):
         component = component.strip()
         if not component:
             continue
@@ -388,10 +395,7 @@ def system_path_target(command: str, cwd: Optional[str] = None) -> Optional[str]
     """The first destination a shell writer in *command* resolves to under /etc, /usr or /boot, which signs (D198 point 5), else None."""
     if not command:
         return None
-    components = _split_components(command)
-    for inner in extract_substitutions(command):
-        components.extend(_split_components(inner))
-    for component in components:
+    for component in _components(command):
         for token in _writer_targets(component.strip()):
             cleaned = token.strip("'\"")
             if not cleaned or cleaned.startswith("-") or cleaned.startswith("$"):
