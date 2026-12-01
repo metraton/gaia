@@ -110,6 +110,62 @@ def claim_dispatch_kernel(
         return None
 
 
+def open_resumed_turn(*, host_agent_id: Optional[str]) -> Optional[str]:
+    """Give a resumed turn the live contract it writes, born at its start.
+
+    A start whose ``host_agent_id`` already owns a row is a resumption: the
+    host reuses the run id. When the chain's live link is closed, the
+    continuation the CLI would otherwise mint on the first write is opened here,
+    so a turn that runs a signed command before writing anything still has a
+    row of its own and the stop gate reads that row, never the closed one.
+    Returns the ``# Your Contract (resumed)`` block, or None for a fresh start,
+    an ambiguous harness id, a legacy row keyed by agent name, or a store error.
+    """
+    if not host_agent_id:
+        return None
+    try:
+        import json
+        import re
+
+        from gaia.contract.drafts import continuation_seed, mint_draft_id
+        from gaia.contract.validator import AGENT_ID_PATTERN_TEXT
+        from gaia.state import CLOSED_TURN_PLAN_STATUSES
+        from gaia.store.writer import (
+            find_dispatch_row_by_harness_agent_id,
+            open_contract_continuation,
+        )
+        from ..context.kernel_builder import build_resumed_contract_block
+
+        live = find_dispatch_row_by_harness_agent_id(str(host_agent_id))
+        if live is None:
+            return None
+        if live.get("agent_state") not in CLOSED_TURN_PLAN_STATUSES:
+            return build_resumed_contract_block(live, None)
+        agent_id = str(live.get("agent_id") or "")
+        if not re.match(AGENT_ID_PATTERN_TEXT, agent_id):
+            return None
+        parent_id = str(live["contract_id"])
+        outcome = open_contract_continuation(
+            parent_id,
+            mint_draft_id(agent_id),
+            raw_handoff_json=json.dumps(
+                continuation_seed(agent_id, parent_id, live.get("raw_handoff_json"))
+            ),
+        )
+        if outcome.get("status") != "opened":
+            return None
+        logger.info(
+            "Resumed turn born into continuation %s of %s (harness_agent_id=%s)",
+            outcome["contract_id"], parent_id, host_agent_id,
+        )
+        return build_resumed_contract_block(
+            {"contract_id": outcome["contract_id"], "agent_id": agent_id}, live,
+        )
+    except Exception as exc:
+        logger.warning("resumed-turn birth failed (non-fatal): %s", exc)
+        return None
+
+
 def reap_stale_turn(
     *,
     older_than_seconds: int,
