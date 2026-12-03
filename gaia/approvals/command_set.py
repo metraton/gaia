@@ -37,20 +37,27 @@ _CHAIN = re.compile(r"(?:&&|\|\||;|\n)")
 _SUBSTITUTION = re.compile(r"(?:`|\$\()")
 _NAME = r"[A-Za-z_][A-Za-z0-9_]*="
 _PLAIN_ASSIGNMENT = re.compile(_NAME + r"(?:\$\{?\w+\}?|[^\s$`'\"\\;&|<>()]*)(?=[ \t])")
-_SUBSTITUTION_ASSIGNMENT = re.compile(_NAME + r"\$\(([^$`'\"\\;&|<>()\n]+)\)(?=[ \t])")
+_BODY = r"\$\(([^$`'\"\\;&|<>()\n]+)\)"
+_SUBSTITUTION_ASSIGNMENT = re.compile(_NAME + _BODY + r"(?=[ \t])")
+_QUOTED_SUBSTITUTION_ASSIGNMENT = re.compile(_NAME + '"' + _BODY + '"' + r"(?=[ \t])")
+_ENV = re.compile(r"env[ \t]+")
 
 
 def split_assignment_prefix(command: str) -> tuple[list[str], str]:
-    """Split the leading ``NAME=value`` words off ``command``: (substitution bodies, remainder).
+    """Split the leading ``NAME=value`` words off ``command``, past a bare ``env``: (substitution bodies, remainder).
 
-    A value is a plain word, ``$VAR`` or ``$(body)`` with a body that is one
-    simple command. Anything else stops the split and stays in the remainder,
-    where the chain and substitution checks refuse it.
+    A value is a plain word, ``$VAR`` or ``$(body)``, bare or double-quoted, with a body that is one
+    simple command; under ``env`` only quoted, since the shell splits it into words there. Anything
+    else stops the split and stays in the remainder, where the chain and substitution checks refuse it.
     """
     bodies: list[str] = []
-    rest = command
+    under_env = _ENV.match(command)
+    rest = command[under_env.end():] if under_env else command
+    shapes = (_QUOTED_SUBSTITUTION_ASSIGNMENT,) if under_env else (
+        _QUOTED_SUBSTITUTION_ASSIGNMENT, _SUBSTITUTION_ASSIGNMENT,
+    )
     while True:
-        match = _SUBSTITUTION_ASSIGNMENT.match(rest)
+        match = next((found for found in (shape.match(rest) for shape in shapes) if found), None)
         if match:
             bodies.append(match.group(1).strip())
         else:
@@ -58,13 +65,11 @@ def split_assignment_prefix(command: str) -> tuple[list[str], str]:
             if not match:
                 return bodies, rest
         rest = rest[match.end():].lstrip(" \t")
-# The trailing lookahead rejects a hyphen where `\b` accepted one: `ssh\b`
-# matched `ssh-keygen`, a batch tool that never prompts, and refused it as
-# interactive. Every alternative here names a program, and a hyphen starts a
-# different program's name, never the same one's arguments.
 _INTERACTIVE = re.compile(
-    r"^(?:sudo\s+)?(?:vim?|nano|emacs|less|more|top|htop|watch|ssh|mysql|psql)(?![-\w])"
+    r"^(?:sudo\s+)?(?:vim?|nano|emacs|less|more|top|htop|watch|mysql|psql)(?![-\w])"
 )
+_SSH_VALUE_LETTERS = frozenset("BbcDEeFIiJLlmOoPpQRSWw")
+_REQUESTS_TTY = re.compile(r"(?i)^\s*requesttty\s*(?:=|\s)\s*(?:yes|force)\b")
 # An interpreter is interactive only when it is left to open its REPL: no
 # program argument (script, -c/-e/-p code, -m module) or an explicit -i.
 _INTERPRETER = re.compile(r"^(?:python(?:\d+(?:\.\d+)*)?|node)$")
@@ -143,6 +148,39 @@ def _opens_repl(stage: str) -> bool:
         if token in _PROGRAM_FLAGS or not token.startswith("-"):
             return False
     return True
+
+
+def _opens_remote_session(stage: str) -> bool:
+    """True when an ssh stage runs no remote command, or asks for a terminal by an option read before that command."""
+    tokens = shlex.split(stage)
+    if tokens and tokens[0] == "sudo":
+        tokens = tokens[1:]
+    if not tokens or Path(tokens[0]).name != "ssh":
+        return False
+    destination, index = None, 1
+    while index < len(tokens):
+        token = tokens[index]
+        index += 1
+        if token == "--":
+            break
+        if not token.startswith("-") or token == "-":
+            if destination is not None:
+                return False
+            destination = token
+            continue
+        for position, letter in enumerate(token[1:], start=1):
+            if letter == "t":
+                return True
+            if letter in _SSH_VALUE_LETTERS:
+                value = token[position + 1:]
+                if not value and index < len(tokens):
+                    value, index = tokens[index], index + 1
+                if letter == "o" and _REQUESTS_TTY.match(value):
+                    return True
+                break
+    if destination is None and index < len(tokens):
+        index += 1
+    return index >= len(tokens)
 
 
 #: The largest file sealed by its content. Hashing streams, so the bound is not
@@ -377,7 +415,9 @@ def validate_request_set(
             stages = pipe_stages(program)
             if any(not stage for stage in stages):
                 raise CommandSetValidationError("has an empty pipeline stage")
-            interactive = any(_INTERACTIVE.search(s) or _opens_repl(s) for s in stages)
+            interactive = any(
+                _INTERACTIVE.search(s) or _opens_repl(s) or _opens_remote_session(s) for s in stages
+            )
         except (CommandSetValidationError, ValueError) as exc:
             raise CommandSetValidationError(f"command[{index}] {exc}") from exc
         if parenthesized:

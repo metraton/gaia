@@ -747,7 +747,7 @@ def build_schema_direction_block() -> str:
     """
     try:
         from gaia.paths import db_path as _db_path
-        from gaia.store.writer import schema_versions, writes_refused
+        from gaia.store.writer import schema_behind_route, schema_versions, writes_refused
 
         db_file = _db_path()
         if not db_file.exists():
@@ -762,8 +762,7 @@ def build_schema_direction_block() -> str:
                 f"gaia.db at {db_file} is at schema v{live}; this Gaia expects "
                 f"v{expected}. Writes that need the newer structure will fail "
                 f"until it is migrated. {_cli_module('migrate').MIGRATION_RULE} "
-                f"Here: `gaia migrate plan` shows the chain and what it reaches, then "
-                f"`gaia migrate apply --consent-chain v{live}..v{expected}` applies it. "
+                f"Here: {schema_behind_route(live, expected)}. "
                 f"If that fails, `gaia migrate diagnose` names the failing step and the route left."
             )
         else:

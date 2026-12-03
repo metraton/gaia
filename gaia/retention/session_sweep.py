@@ -88,7 +88,7 @@ def _turn_scoped(kind: str, root: Path, sizes: bool) -> List[Dict[str, object]]:
 
     return [
         _item(kind, v["path"], v["verdict"], v["reason"], sizes)
-        for v in judge_turn_scoped(root, spare_live_sessions=True)
+        for v in judge_turn_scoped(root, spare_live_sessions=kind == "scratch")
     ]
 
 

@@ -27,6 +27,7 @@ _PYTHON_MODULE_FLAG = re.compile(r"^-[bBdEIiOPqRsSuvx]*m(?P<module>.*)$")
 _CLI_MODULE = re.compile(r"^(?:bin\.)?cli\.(?P<group>\w+)$")
 _DISPATCHER_SIGNATURE = ("Unified Gaia CLI", "_discover_plugins")
 _SIGNATURE_READ_LIMIT = 64 * 1024
+_WIRING_GROUPS = ("install", "update")
 
 
 def is_shell_resolved(word: str) -> bool:
@@ -392,6 +393,28 @@ def _env_touch(args: Sequence[Tuple[str, bool]]) -> Optional[str]:
         if not _ASSIGNMENT.match(word):
             return None
         index += 1
+    return None
+
+
+def other_install_entry(command: str, cwd: Optional[str]) -> Optional[Tuple[str, Path]]:
+    """``(word, install root)`` for the first Gaia CLI entry point *command* starts by the path of an installed Gaia other than the one this hook runs from, for any group but the self-wiring ``install``/``update``, else None."""
+    from .canonical_path import native_path
+    from .mutative_verbs import _HOOK_ROOT
+    from .protected_paths import _install_root
+
+    if not any(sep in command for sep in "/\\"):
+        return None
+    for reading, _ in _programs_started(command):
+        words = _words(reading)
+        index = _program_index(words)
+        if index is None or not any(sep in words[index] for sep in "/\\"):
+            continue
+        if not _is_gaia_entry(words, index) or (_entry_argv(words) or [""])[0] in _WIRING_GROUPS:
+            continue
+        path = Path(cwd or os.getcwd(), os.path.expanduser(native_path(words[index])))
+        root = _install_root(Path(os.path.realpath(path)))
+        if root is not None and root != _HOOK_ROOT:
+            return words[index], root
     return None
 
 

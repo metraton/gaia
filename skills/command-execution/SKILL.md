@@ -93,8 +93,9 @@ instruction to use one and record the refusal, as rule 6 below does for writes.
    task-derived name: that is the identifier Gaia's own retention rule reads
    back to attribute the entry to its turn and reclaim it once the contract
    closes. Every session start reclaims it on its own once the session that
-   owned it has ended and it has been quiet 24 hours, and tmp folders the same
-   way (`gaia/retention/session_sweep.py`); an entry no turn owns is only listed
+   owned it has ended and it has been quiet 24 hours; a tmp folder goes once
+   its turn closed `COMPLETE` and nothing inside it changed for 24 hours, even
+   while the session runs (`gaia/retention/session_sweep.py`); an entry no turn owns is only listed
    there, and `gaia cleanup --prune` reclaims it after 7 untouched days
    (`GAIA_FS_RETENTION_STALE_DAYS`). `gaia cleanup --sweep --dry-run` shows what
    the next sweep would take. A scratch database `<contract_id>.db` keeps its
@@ -213,6 +214,13 @@ shows the gate where it reads and writes runs free; reach for these first
   (cases `uv-directory-pytest-gaia-test`, `pytest-rootdir-pythonpath-from-outside`).
   Only a bare `pytest` anchors at `--rootdir`; `python3 -m pytest` puts its
   starting folder on `sys.path`, so it anchors only at the repository it starts in.
+- Run a probe test you wrote in your own scratch entry against a repository:
+  `pytest --rootdir /abs/repo -c /abs/repo/pyproject.toml -o pythonpath=/abs/repo ~/.gaia/scratch/<contract_id>/test_probe.py`.
+  The `-c` configuration pins pytest inside the repository; the probe, and any
+  conftest in your entry, is judged as `python3 <file>`, so a probe that changes
+  state still signs, and so does one in another agent's entry or beside an
+  `__init__.py`
+  (`tests/hooks/modules/security/test_scratch_probe_pytest_run.py::test_scratch_probe_pytest_run_under_the_real_payload`).
 - Inspect the host's persisted tool output (`~/.claude/projects/*/tool-results`)
   with `grep`, `rg`, `head`, `tail`, `cat`, `wc` or the Read tool. Copying it out
   or handing it to a program as input (`jq`, a script) is refused; regenerate

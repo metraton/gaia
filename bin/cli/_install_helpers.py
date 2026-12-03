@@ -41,6 +41,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -822,6 +823,39 @@ _SYMLINK_FILES = ["CHANGELOG.md"]
 _FALLBACK_STAMP_FILE = ".gaia-symlink-fallback.json"
 
 
+def _unstamped_copy_state(source: Path, copy: Path) -> str:
+    """Class of an unstamped `.claude/<name>` against the package: same, older (most files shared) or foreign."""
+    if not source.is_dir() or not copy.is_dir():
+        same = source.is_file() and copy.is_file() and source.read_bytes() == copy.read_bytes()
+        return "same" if same else "older"
+    shipped = _tree_files_without_bytecode(source)
+    mine = _tree_files_without_bytecode(copy)
+    if mine == shipped:
+        return "same"
+    if not mine:
+        return "older"
+    shared = sum(1 for rel in mine if rel in shipped)
+    return "older" if shared * 2 > len(mine) else "foreign"
+
+
+def _tree_files_without_bytecode(root: Path) -> dict[str, bytes]:
+    return {
+        rel: data for rel, data in _tree_files(root).items()
+        if "__pycache__" not in rel.split("/")
+    }
+
+
+def _move_copy_aside(link: Path) -> Path:
+    stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
+    aside = link.with_name(f"{link.name}.unstamped-{stamp}")
+    counter = 1
+    while aside.exists() or aside.is_symlink():
+        counter += 1
+        aside = link.with_name(f"{link.name}.unstamped-{stamp}-{counter}")
+    link.rename(aside)
+    return aside
+
+
 def _read_stamps(claude_dir: Path) -> dict:
     """Read the fallback-copy stamp registry ({} when absent/invalid)."""
     data = _read_json(claude_dir / _FALLBACK_STAMP_FILE)
@@ -984,7 +1018,7 @@ def manage_symlinks(
     with the package version (see _FALLBACK_STAMP_FILE). Such a copy is NOT
     treated as an immutable user-managed file -- it is refreshed on a reinstall/
     update whenever the stamped version drifts from the package version, exactly
-    as a stale symlink is repaired.
+    as a stale symlink is repaired. An unstamped entry is classed by content.
     """
     claude_dir = workspace / ".claude"
     pkg_root = plugin_root or _PACKAGE_ROOT
@@ -997,6 +1031,7 @@ def manage_symlinks(
     fixed: list[str] = []
     valid: list[str] = []
     failed: list[dict] = []
+    unmanaged: list[str] = []
     can_link: bool | None = None
 
     for name in _SYMLINK_NAMES + _SYMLINK_FILES:
@@ -1040,33 +1075,53 @@ def manage_symlinks(
                 valid.append(name)
             continue
 
-        # Regular file/dir already exists. Distinguish a Gaia-materialized
-        # fallback copy (has a version stamp) from a genuinely user-managed
-        # entry (no stamp -- left untouched).
+        # Regular file/dir already exists. A stamp marks a Gaia-materialized
+        # fallback copy; without one the content decides (_unstamped_copy_state).
         stamp = _read_stamps(claude_dir).get(name)
-        if stamp is None:
-            valid.append(name)
-            continue
+        unstamped = stamp is None
+        if unstamped:
+            state = _unstamped_copy_state(target, link)
+            if state == "foreign":
+                valid.append(name)
+                unmanaged.append(name)
+                continue
+            drifted = state == "older"
+            if state == "same" and not dry_run:
+                _set_stamp(claude_dir, name, version)
+        else:
+            drifted = stamp.get("version") != version
 
-        drifted = stamp.get("version") != version
         if not drifted:
             if can_link is None:
                 can_link = _can_create_link(claude_dir, target)
             if not can_link:
-                valid.append(name)
+                if unstamped:
+                    fixed.append(f"{name} (adopted copy)")
+                else:
+                    valid.append(name)
                 continue
 
         if dry_run:
-            fixed.append(f"{name} ({'stale copy' if drifted else 'copy to link'})")
+            if drifted:
+                fixed.append(f"{name} ({'unstamped older copy' if unstamped else 'stale copy'})")
+            else:
+                fixed.append(f"{name} (copy to link)")
             continue
         try:
-            _remove_link_entry(link)
+            if unstamped and drifted:
+                aside = _move_copy_aside(link)
+            else:
+                _remove_link_entry(link)
         except OSError as exc:
             failed.append({"name": name, "error": str(exc)})
             continue
         kind, err = _create_link_or_copy(target, link, claude_dir, version)
-        if err:
+        if err and unstamped and drifted:
+            failed.append({"name": name, "error": f"{err}; previous copy kept as {aside.name}"})
+        elif err:
             failed.append({"name": name, "error": err})
+        elif unstamped and drifted:
+            fixed.append(f"{name} (refreshed unstamped copy; previous kept as {aside.name})")
         elif drifted or kind == "copy":
             fixed.append(f"{name} (refreshed copy)")
         else:
@@ -1083,10 +1138,16 @@ def manage_symlinks(
         details = f"{total} valid"
         action = "noop"
 
+    if unmanaged:
+        details += (
+            f"; kept, not a Gaia tree and no stamp: {', '.join(unmanaged)}"
+            " (move it aside and run `gaia update` to let Gaia manage it)"
+        )
     out = _result(action, claude_dir, details)
     out["fixed"] = fixed
     out["valid"] = valid
     out["failed"] = failed
+    out["unmanaged"] = unmanaged
     return out
 
 

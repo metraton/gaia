@@ -103,6 +103,12 @@ suggestion block carries `slug`, `type`, `class`, `description`, `body` and
 writer from the table above, which is exactly what keeps two promotions from
 two different agents landing in the same shape.
 
+The orchestrator lands a proposal that does name `initiative: "gaia_system"` with
+`gaia contract proposals accept <id>`, with no `--project` or `--workspace`: the
+verb writes it host-scoped, as the command below does
+(`bin/cli/contract_proposals.py::_accept_memory`). A proposal for a project still
+needs its project.
+
 The write, identical for both sources:
 
 ```bash

@@ -57,7 +57,10 @@ _PREFIX = "[ GAIA-SECURITY ]"
 _TYPED_PREFIX = re.compile(r"\[\s*GAIA-SECURITY\s*\]")
 #: The opening of Claude Code's question, however a model worded the count, the earlier Spanish one included.
 _TYPED_REQUEST = re.compile(r"(?i)\b(pide\s+\S+\s+(comandos?|archivos?)|requests\s+\S+\s+(commands?|files?))\b")
-_SIGNATURE_HEADER = re.compile(r"(Signature|Details|Firma|Aprob\.|Detalle)( [A-Z] ?| )\d+/\d+")
+_SIGNATURE_HEADER = re.compile(
+    r"(?i)(Signature|Details|Approval|Firma|Aprob\.|Aprobaci[oó]n|Detalles?)( [A-Z] ?| )\d+/\d+"
+)
+_SIGNATURE_LABELS = (("approve", "reject", "details"), ("aprobar", "rechazar", "detalles"))
 _GIT_IN_FOLDER = re.compile(r"git -C (/[\w./@+,=%-]*) (.+)", re.S)
 _RELATIVE_START = re.compile(r"\.{1,2}(/|$)")
 _FILE_NAME = re.compile(r"[\w-]\.[A-Za-z][A-Za-z0-9]{0,7}$")
@@ -604,14 +607,18 @@ def is_signature_question(question: Mapping[str, Any]) -> bool:
 def looks_like_signature(question: Mapping[str, Any]) -> bool:
     """Whether a question reads as a signature to the user, however it was typed.
 
-    Wider than :func:`is_signature_question`: a model's copy carries a translated
-    header, other option descriptions or only the heading, and the user reads
-    it as Gaia's signature all the same.
+    Wider than :func:`is_signature_question`: a model's copy recases or translates
+    the counted header or the option triple, or types the ``[ GAIA-SECURITY ]``
+    marker. A header that only names approval (``Aprobadores``) does not count.
     """
-    header = str(question.get("header") or "")
+    labels = tuple(
+        str(option.get("label") or "").strip().casefold()
+        for option in question.get("options") or ()
+        if isinstance(option, Mapping)
+    )
     return (
         is_signature_question(question)
-        or re.match(r"(?i)(aprob|approv|firma|signature)", header) is not None
+        or labels in _SIGNATURE_LABELS
         or _TYPED_PREFIX.match(str(question.get("question") or "")) is not None
     )
 

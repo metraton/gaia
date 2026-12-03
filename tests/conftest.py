@@ -496,11 +496,12 @@ def _isolate_claude_session_id(monkeypatch):
     outside monkeypatch, so without this a later test inherits it. A suite run
     from inside Claude Code also inherits CLAUDE_CODE_SESSION_ID, which the
     approvals CLI reads as the requesting session, as it reads the
-    GAIA_HOST_SESSION_ID an OpenCode dispatch exports.
+    GAIA_HOST_SESSION_ID an OpenCode dispatch exports, and the host binary `gaia dev` would run.
     """
     # delenv records nothing for an absent variable, so a write during the test
     # would survive teardown; the setenv first guarantees an undo entry.
-    for name in ("CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "GAIA_HOST_SESSION_ID"):
+    for name in ("CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "GAIA_HOST_SESSION_ID",
+                 "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_EXECPATH"):
         monkeypatch.setenv(name, "")
         monkeypatch.delenv(name)
     yield

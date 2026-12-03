@@ -593,7 +593,7 @@ def _classify_git_tag(semantics: CommandSemantics) -> str:
 CLI_VERB_TIER_EXCEPTIONS: Dict[Tuple[str, str], str] = {
     # Gmail API: "modify" only changes labels/flags on messages — it cannot
     # alter message content, send mail, or delete anything.  Safe as T0 unless
-    # it may remove INBOX (archive), which _may_archive_gmail carves back out.
+    # it may archive, trash or mark spam, which _gmail_modify_signs carves back out.
     ("workspace", "modify"): CATEGORY_READ_ONLY,
     ("docker", "up"): CATEGORY_READ_ONLY,
 }
@@ -839,6 +839,7 @@ _REVIEW_VERDICT_FLAGS: FrozenSet[str] = frozenset({
     "--approve", "--request-changes", "--comment", "-a", "-r", "-c",
 })
 _GMAIL_ARCHIVE_RE = re.compile(r"removelabelids\W[^\]]*\binbox\b", re.DOTALL)
+_GMAIL_DISCARD_RE = re.compile(r"addlabelids\W[^\]]*\b(?:trash|spam)\b", re.DOTALL)
 _GMAIL_HIDDEN_PAYLOAD_RE = re.compile(
     r"--[\w-]*file\b"
     r"|--[\w-]*(?:json|body|data|params)[\w-]*(?:=|\s+)@"
@@ -848,16 +849,28 @@ _GMAIL_HIDDEN_PAYLOAD_RE = re.compile(
 )
 
 
-def _may_archive_gmail(semantics: CommandSemantics) -> bool:
-    """Can this Gmail `modify` remove INBOX, i.e. archive the message?
+def _workspace_method_index(family: str, semantics: CommandSemantics) -> int:
+    """Semantic index of a Google Workspace call's method, the last word before its first flag (`batchModify`); 0 off that family."""
+    if family != "workspace":
+        return 0
+    leading = 0
+    for token in semantics.args:
+        if token.startswith("-"):
+            break
+        leading += 1
+    return leading
 
-    Yes when the inline label payload removes INBOX, and also when the payload
-    comes from a file or stdin: the command text cannot show what it removes,
-    so it asks. An inline payload that names labels without removing INBOX
-    stays free.
+
+def _gmail_modify_signs(semantics: CommandSemantics) -> bool:
+    """Can this Gmail `modify` take a message out of reach: archive it, trash it or mark it spam?
+
+    Yes when the inline label payload removes INBOX or adds TRASH or SPAM, and
+    also when the payload comes from a file or stdin: the command text cannot
+    show what it changes, so it asks. An inline payload that only adds or
+    removes other labels stays free.
     """
     text = semantics.raw_command.lower()
-    if _GMAIL_ARCHIVE_RE.search(text):
+    if _GMAIL_ARCHIVE_RE.search(text) or _GMAIL_DISCARD_RE.search(text):
         return True
     if "labelids" in text:
         return False
@@ -6277,7 +6290,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
 
     # --- Step 1c-py: ``python -m <module>`` re-dispatched as that module's CLI ---
     # Only a mutative verdict is adopted for a non-package-manager module.
-    pytest_result = _check_pytest_run(base_cmd, semantics, cwd)
+    pytest_result = _check_pytest_run(base_cmd, semantics, cwd, caller, _depth)
     if pytest_result is not None:
         return pytest_result
     py_module_result = _check_python_module_runner(base_cmd, semantics, cwd=cwd, _depth=_depth)
@@ -7032,7 +7045,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
             # combos are safe despite the verb being in MUTATIVE_VERBS.
             # Example: Gmail API "modify" only changes labels/flags.
             exception_key = (family, verb)
-            if exception_key in CLI_VERB_TIER_EXCEPTIONS and not _may_archive_gmail(semantics):
+            if exception_key in CLI_VERB_TIER_EXCEPTIONS and not _gmail_modify_signs(semantics):
                 target_category = CLI_VERB_TIER_EXCEPTIONS[exception_key]
                 return MutativeResult(
                     is_mutative=False,
@@ -7094,7 +7107,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
         raw_token = semantics.semantic_head_tokens_raw[semantic_index] if semantic_index < len(semantics.semantic_head_tokens_raw) else token
         camel_parts = split_camel_case(raw_token)
         if (
-            semantic_index == 1
+            (semantic_index == 1 or semantic_index == _workspace_method_index(family, semantics))
             and len(camel_parts) > 1
             and _is_subcommand_identifier(raw_token)
             and not from_source_code
@@ -7113,7 +7126,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
                                 confidence="high",
                                 reason=f"CamelCase verb '{part}' (from '{raw_token}') overridden to read-only by flag",
                             )
-                    if (family, part) in CLI_VERB_TIER_EXCEPTIONS and not _may_archive_gmail(semantics):
+                    if (family, part) in CLI_VERB_TIER_EXCEPTIONS and not _gmail_modify_signs(semantics):
                         target_category = CLI_VERB_TIER_EXCEPTIONS[(family, part)]
                         return MutativeResult(
                             is_mutative=False,
@@ -9752,10 +9765,55 @@ def _check_execution_scan(command: str, result: MutativeResult, cwd: "Optional[s
     )
 
 
+def _scratch_probe_is_clean(
+    probe: Path, top: Path, entry: str, caller: LocalWorkCaller, _depth: int,
+) -> bool:
+    """True when every conftest pytest loads below the ancestors of *top* lies in *entry*, and each loaded file, judged as ``python3``, changes nothing."""
+    if (probe.parent / "__init__.py").exists():
+        return False
+    loaded = [probe]
+    own = Path(entry)
+    for directory in probe.parents:
+        if directory == top or directory in top.parents:
+            break
+        conftest = directory / "conftest.py"
+        if conftest.exists():
+            if directory != own and own not in directory.parents:
+                return False
+            loaded.append(conftest)
+    for path in loaded:
+        command = f"python3 {shlex.quote(str(path))}"
+        result = _detect_mutative_command(command, False, str(path.parent), _depth + 1, caller)
+        if _check_execution_scan(command, result, str(path.parent)).is_mutative:
+            return False
+    return True
+
+
+def _own_scratch_probes(
+    paths: "List[str]", options: "List[Tuple[str, Optional[str]]]", top: Path, base: Path,
+    caller: "Optional[LocalWorkCaller]", _depth: int,
+) -> bool:
+    """True when every *paths* entry is a ``.py`` probe in the caller's own scratch entry, run under a ``-c`` configuration."""
+    if caller is None or not any(name in ("-c", "--config-file") for name, _ in options):
+        return False
+    for path in paths:
+        if any(char in path for char in "$`*?[]{}"):
+            return False
+        real = os.path.realpath(Path(base, Path(path).expanduser()))
+        entry = _scratch_entry(real)
+        probe = Path(real)
+        if not _owned_by(entry, caller) or probe.suffix != ".py" or not probe.is_file():
+            return False
+        if not _scratch_probe_is_clean(probe, top, entry, caller, _depth):
+            return False
+    return True
+
+
 def _check_pytest_run(
     base_cmd: str, semantics: "CommandSemantics", cwd: "Optional[str]",
+    caller: "Optional[LocalWorkCaller]" = None, _depth: int = 0,
 ) -> "Optional[MutativeResult]":
-    """Free a known-shape pytest run inside its repository; ask when it loads or writes outside it; else None."""
+    """Free a known-shape pytest run inside its repository, or of the caller's own scratch probes against it; ask when it loads or writes outside them; else None."""
     args = _pytest_arguments(base_cmd, list(semantics.tokens[1:]))
     if args is None:
         return None
@@ -9765,9 +9823,11 @@ def _check_pytest_run(
     effect = _pytest_outside_effect(options, top, base)
     if effect is not None:
         return effect
-    if top is not None and any(
-        _inside_repository(top, base, positional.split("::")[0]) is None for positional in positionals
-    ):
+    outside = [
+        positional.split("::")[0] for positional in positionals
+        if top is not None and _inside_repository(top, base, positional.split("::")[0]) is None
+    ]
+    if outside and not _own_scratch_probes(outside, options, top, base, caller, _depth):
         return _foreign_code_result("pytest collects tests from outside the repository")
     if not known or top is None:
         return None
@@ -10761,6 +10821,82 @@ def _classify_js_import_closure(
     return None
 
 
+_SCRIPT_ASSIGNMENT_RE = _re.compile(
+    r"^(?:(?:export|readonly|declare|typeset|local)\s+(?:-\w+\s+)*)?([A-Za-z_]\w*)=(.*)$"
+)
+_SCRIPT_BINDERS = r"\b(?:read|for|select|getopts|mapfile|readarray|unset|printf\s+-v|export|readonly|declare|typeset|local)\b"
+_SCRIPT_SOURCING_RE = _re.compile(r"(?:^|[;&|]\s*)(?:source|\.|eval)\s")
+_GRAPHQL_DOCUMENT_WORD_RE = _re.compile(r"(query=@|--input[=\s]\s*)(\S+)")
+_LITERAL_REFERENCE_RE = _re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
+
+
+def _expand_literal_word(word: str, bindings: "Dict[str, str]") -> "Optional[str]":
+    """The text the shell makes of *word* when its only expansions are names in *bindings*, else None."""
+    out, index, quote = [], 0, None
+    while index < len(word):
+        char = word[index]
+        if char == "'" and quote is None:
+            end = word.find("'", index + 1)
+            if end == -1:
+                return None
+            out.append(word[index + 1:end])
+            index = end + 1
+            continue
+        if char == '"':
+            quote = None if quote else '"'
+            index += 1
+            continue
+        if char == "\\" and index + 1 < len(word):
+            out.append(word[index + 1])
+            index += 2
+            continue
+        if char == "$":
+            reference = _LITERAL_REFERENCE_RE.match(word, index)
+            name = reference and (reference.group(1) or reference.group(2))
+            if not name or name not in bindings:
+                return None
+            out.append(bindings[name])
+            index = reference.end()
+            continue
+        if char == "`" or (quote is None and (char.isspace() or char in "*?[~")):
+            return None
+        out.append(char)
+        index += 1
+    return None if quote else "".join(out)
+
+
+def _script_literal_bindings(lines: "List[str]") -> "Dict[str, str]":
+    """Variables a script binds exactly once, to a value built from literals and earlier such variables."""
+    content = "\n".join(lines)
+    if any(_SCRIPT_SOURCING_RE.search(line) for line in lines):
+        return {}
+    bindings: "Dict[str, str]" = {}
+    for position, line in enumerate(lines):
+        match = _SCRIPT_ASSIGNMENT_RE.match(line)
+        if not match:
+            continue
+        name = match.group(1)
+        others = "\n".join(lines[:position] + lines[position + 1:])
+        rebound = len(_re.findall(rf"(?<![\w$]){name}\+?=", content)) > 1 or _re.search(
+            rf"\$\{{{name}:?=|{_SCRIPT_BINDERS}[^\n;|&]*\b{name}\b", others,
+        )
+        value = None if rebound else _expand_literal_word(match.group(2), bindings)
+        if value is None:
+            bindings.pop(name, None)
+        else:
+            bindings[name] = value
+    return bindings
+
+
+def _with_resolved_graphql_documents(line: str, bindings: "Dict[str, str]") -> str:
+    """*line* with each GraphQL document path that *bindings* resolve written as the literal path it names."""
+    def resolve(match: "re.Match[str]") -> str:
+        path = _expand_literal_word(match.group(2), bindings)
+        return match.group(0) if path is None else match.group(1) + shlex.quote(path)
+
+    return _GRAPHQL_DOCUMENT_WORD_RE.sub(resolve, line) if bindings else line
+
+
 def _classify_script_content_by_regex(
     content: str, script_path: str, family: str,
     from_source_code: bool = False, cwd: "Optional[str]" = None,
@@ -10788,10 +10924,11 @@ def _classify_script_content_by_regex(
     another ``npm run`` resolves against the directory the OUTER script was read
     from, not ``os.getcwd()``.
     """
-    for raw_line in content.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
+    code_lines = [line.strip() for line in content.splitlines()]
+    code_lines = [line for line in code_lines if line and not line.startswith("#")]
+    bindings = {} if from_source_code else _script_literal_bindings(code_lines)
+    for line in code_lines:
+        line = _with_resolved_graphql_documents(line, bindings)
 
         if _is_blocked_command is not None:
             blocked = _is_blocked_command(line)
@@ -11265,10 +11402,13 @@ def _check_package_manager(
             return None
         return _classify_package_script(base_cmd, args[0], family, cwd, _depth)
 
-    # Without the script npm falls back to its own default (`node server.js`
-    # for start), which ordinary detection keeps judging as before.
+    # Without the script npm runs its own default (`node server.js` for start), judged as before;
+    # without a package.json here it runs the nearest ancestor's, a body never read.
     npm_script = _NPM_SCRIPT_COMMANDS.get(sub) if base_cmd == "npm" else None
-    if npm_script is not None and _resolve_npm_script_body(npm_script, cwd=cwd) is not None:
+    if npm_script is not None and (
+        _resolve_npm_script_body(npm_script, cwd=cwd) is not None
+        or _read_package_json(cwd if cwd is not None else os.getcwd()) is None
+    ):
         return _classify_package_script(base_cmd, npm_script, family, cwd, _depth)
 
     builtins = _SCRIPT_SHORTHAND_BUILTINS.get(base_cmd)

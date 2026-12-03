@@ -35,13 +35,13 @@ Read the verdict from the exit code and the `[FAIL]`/`[WARN]` lines, never from 
 
 ## What a healthy temp is
 
-**The principle of temporaries: they live where the platform and the host put them, each belongs to the turn that made it, and that turn removes it when it ends. A sweep at session start removes what a dead run left, deciding by owner, never by age alone, and touches nothing of a live session. Gaia never reconfigures the machine's temp; it reports.**
+**The principle of temporaries: they live where the platform and the host put them, each belongs to the turn that made it, and that turn removes it when it ends. A sweep at session start removes what a dead run left, deciding by owner, never by age alone, and touches nothing of a live turn. Gaia never reconfigures the machine's temp; it reports.**
 
 Why each part matters:
 
 - *Where the platform puts them*, because the host spools to its own temp whatever Gaia does, and a dispatched shell's `TMPDIR` is already Gaia's (`~/.gaia/tmp/<id>`). Moving the machine's temp is the user's choice, and the remedy `gaia doctor` names is theirs to apply.
 - *The turn that made it*, because only Gaia knows which turn made a file and whether that turn is over. An age sweep cannot tell a spent scratch from a run that is still writing.
-- *By owner, never by age alone*, because a killed run never cleans up after itself. The session-start sweep (`gaia/retention/session_sweep.py`) removes an entry once its owner's session has ended and the entry has been quiet for the grace window. A worktree with uncommitted or unpushed work is evidence, and an entry whose owner cannot be read is unattributed: both are listed, never removed.
+- *By owner, never by age alone*, because a killed run never cleans up after itself. The session-start sweep (`gaia/retention/session_sweep.py`) removes an entry once its owner's session has ended and the entry has been quiet for the grace window. A tmp folder goes sooner, once its owning turn closed `COMPLETE` and nothing inside it changed for the grace window, even while the session runs: a multi-day session otherwise shielded every subagent's temp (38 GB seen). A worktree with uncommitted or unpushed work is evidence, and an entry whose owner cannot be read is unattributed: both are listed, never removed.
 - *It reports*, because the host's temp may be small or in memory, and that is a machine setting. `gaia doctor` (`Temp space`, `Sweep leftovers`) and one session-start line, shown only when temp space warns, say so.
 
 The instrument is `gaia cleanup --sweep --dry-run`, which prints each item the sweep would remove or refuse, with its size and reason.
