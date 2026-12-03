@@ -999,6 +999,7 @@ def _load_target_draft(
     if draft_id is None:
         return None, None, as_json, None
     continuation = None
+    addressed = draft_id
     if chain == "open":
         draft_id, seed, continuation = _plan_continuation(draft_id)
         if continuation is not None:
@@ -1007,6 +1008,10 @@ def _load_target_draft(
             return draft_id, seed, as_json, continuation
     elif chain == "follow":
         draft_id = _continuation_tip_id(draft_id)
+    if draft_id != addressed:
+        print(_continuation_notice({
+            "created": False, "continues_contract_id": addressed, "contract_id": draft_id,
+        }), file=sys.stderr)
     if allow_adopt and not _draft_exists(draft_id):
         adopted = _maybe_adopt_draft(draft_id)
         if adopted is not None:

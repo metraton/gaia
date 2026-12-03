@@ -159,6 +159,7 @@ The orchestrator's tools are the `tools:` list of `agents/gaia-orchestrator.md`:
 SendMessage is validated as a PreToolUse event (not a separate hook event):
 - Agent ID format check (must match `/^a[0-9a-f]{16,}$/`, imported from `gaia.contract.validator.AGENT_ID_PATTERN_TEXT` via `agents/response_contract.py` -- never re-spelled inline)
 - Non-empty message required
+- A resume of a turn whose contract closed opens its continuation and appends `# Your Contract (resumed)` to the message through `updatedInput` (`agents/dispatch_lifecycle.py::open_resumed_continuation`), because Claude Code gives a resumed run no SubagentStart context
 - Grant activation is not part of this validation. It happens on PostToolUse, when the `AskUserQuestion` matcher reaches `adapters/claude_code.py::_handle_ask_user_question_result`, which decides each signature shown in that call by the option chosen at its own position; an Approve that activates no grant is named back to the orchestrator in the same response
 
 ### Context Enforcement

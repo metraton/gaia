@@ -112,6 +112,26 @@ def claim_dispatch_kernel(
 
 def open_resumed_turn(*, host_agent_id: Optional[str]) -> Optional[str]:
     """The ``# Your Contract (resumed)`` block for a start whose host id owns a row, opening the continuation when the live link closed; None otherwise."""
+    links = _resumed_links(host_agent_id)
+    if links is None:
+        return None
+    from ..context.kernel_builder import build_resumed_contract_block
+
+    return build_resumed_contract_block(*links)
+
+
+def open_resumed_continuation(*, host_agent_id: Optional[str]) -> Optional[str]:
+    """``open_resumed_turn``'s block when the live contract continues a closed one, else None: a turn still on its own contract already holds its id."""
+    links = _resumed_links(host_agent_id)
+    if links is None or links[1] is None:
+        return None
+    from ..context.kernel_builder import build_resumed_contract_block
+
+    return build_resumed_contract_block(*links)
+
+
+def _resumed_links(host_agent_id: Optional[str]) -> Optional[tuple]:
+    """``(live, continued)`` for a resumed host id, opening the live link when the last one closed and reading an open link's parent."""
     if not host_agent_id:
         return None
     try:
@@ -122,16 +142,19 @@ def open_resumed_turn(*, host_agent_id: Optional[str]) -> Optional[str]:
         from gaia.contract.validator import AGENT_ID_PATTERN_TEXT
         from gaia.state import CLOSED_TURN_PLAN_STATUSES
         from gaia.store.writer import (
+            continuation_chain,
             find_dispatch_row_by_harness_agent_id,
             open_contract_continuation,
         )
-        from ..context.kernel_builder import build_resumed_contract_block
 
         live = find_dispatch_row_by_harness_agent_id(str(host_agent_id))
         if live is None:
             return None
         if live.get("agent_state") not in CLOSED_TURN_PLAN_STATUSES:
-            return build_resumed_contract_block(live, None)
+            if live.get("continues_handoff_id") is None:
+                return live, None
+            chain = continuation_chain(str(live["contract_id"]))
+            return live, (chain[-2] if len(chain) > 1 else None)
         agent_id = str(live.get("agent_id") or "")
         if not re.match(AGENT_ID_PATTERN_TEXT, agent_id):
             return None
@@ -149,9 +172,7 @@ def open_resumed_turn(*, host_agent_id: Optional[str]) -> Optional[str]:
             "Resumed turn born into continuation %s of %s (harness_agent_id=%s)",
             outcome["contract_id"], parent_id, host_agent_id,
         )
-        return build_resumed_contract_block(
-            {"contract_id": outcome["contract_id"], "agent_id": agent_id}, live,
-        )
+        return {"contract_id": outcome["contract_id"], "agent_id": agent_id}, live
     except Exception as exc:
         logger.warning("resumed-turn birth failed (non-fatal): %s", exc)
         return None

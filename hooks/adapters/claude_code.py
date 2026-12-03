@@ -870,8 +870,9 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
 
         An accepted call records which agent_id this session resumes, the
         mapping ``adapt_subagent_start`` reads to hand the resumed agent its
-        own draft back. ``agent_id`` is the identifier ``gaia.contract.drafts``
-        keys a draft by.
+        own draft back. When the resumed turn's last contract closed, the
+        message also carries ``# Your Contract (resumed)`` through
+        ``updatedInput``: this host drops SubagentStart context on a resume.
         """
         from modules.core.state import create_pre_hook_state, save_hook_state
         # The agent_id shape is owned by gaia.contract.validator and re-exported
@@ -925,7 +926,20 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         save_hook_state(state)
 
         logger.info("ALLOWED SendMessage: agent %s - message length: %d", agent_id, len(message))
-        return HookResponse(output={}, exit_code=0)
+        from modules.agents.dispatch_lifecycle import open_resumed_continuation
+
+        resumed_contract = open_resumed_continuation(host_agent_id=agent_id)
+        if not resumed_contract:
+            return HookResponse(output={}, exit_code=0)
+        return HookResponse(
+            output={_HOOK_SPECIFIC_OUTPUT: {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": PermissionDecision.ALLOW.value,
+                "permissionDecisionReason": f"Resume of {agent_id} names its live contract",
+                "updatedInput": {**parameters, "message": f"{message}\n\n{resumed_contract}"},
+            }},
+            exit_code=0,
+        )
 
     def adapt_post_tool_use(self, event: HookEvent) -> HookResponse:
         """Record the call through the shared policy, or decide an AskUserQuestion answer.

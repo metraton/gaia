@@ -401,7 +401,8 @@ def build_resumed_contract_block(live: Mapping[str, Any], continued: Optional[Ma
         "",
         f"This resumption writes to {contract_id} and closes it with "
         f"`gaia contract finalize --draft-id {contract_id}` in the state it ends in. "
-        "What an earlier contract recorded, an approval it requested included, stays on it.",
+        "What an earlier contract recorded, an approval it requested included, stays on it; "
+        "a write addressed to it lands here and says so.",
     ])
     return "\n".join(lines)
 

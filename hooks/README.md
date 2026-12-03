@@ -57,6 +57,8 @@ Orchestrator dispatches agent (Task/Agent tool call)
         |        production targets can only add a signature
         |  Task/Agent calls: validates the dispatch and births its contract row; the context
         |        kernel is injected later, at SubagentStart
+        |  SendMessage calls: a resume whose contract closed opens the continuation and appends
+        |        `# Your Contract (resumed)` to the message (dispatch_lifecycle.open_resumed_continuation)
         |  Write/Edit calls: protected path validation (protected_paths.is_protected_hook_path)
         |  NOTE: .claude/ tree is protected on BOTH surfaces -- is_protected_hook_path for Write/Edit
         |        file_path, protected_path_guard.py for Bash command strings (categorical deny)
@@ -85,7 +87,8 @@ Tool executes
         v
 [subagent_start.py] <- fires on SubagentStart for all agents, a resumption included
         |  Injects the kernel; on a resumption whose contract closed, opens the
-        |  continuation it writes (modules/agents/dispatch_lifecycle.py::open_resumed_turn)
+        |  continuation it writes (modules/agents/dispatch_lifecycle.py::open_resumed_turn),
+        |  unless the SendMessage hook already did; Claude Code shows a resumed run none of it
 ```
 
 ## The birth block and the kernel
