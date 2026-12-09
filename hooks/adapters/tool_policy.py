@@ -9,6 +9,7 @@ SendMessage and AskUserQuestion) stay in that host's adapter.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -491,22 +492,15 @@ class ToolPolicy:
         # terminal event, so (session_id, tool_use_id) keys the hook state per call.
         tool_use_id = (hook_data or {}).get("tool_use_id", "")
 
-        if is_subagent and session_id and agent_type:
-            try:
-                from gaia.approvals.core import reopen_for_retry
-
-                reopen_for_retry(
-                    command, cwd=(hook_data or {}).get("cwd") or os.getcwd(),
-                    session_id=session_id, agent_id=agent_type, turn=hook_data["agent_id"],
-                )
-            except Exception as exc:
-                logger.warning("retry reopen failed (the command asks instead): %s", exc)
-
         validator = BashValidator(agent_names_scratch=self.AGENT_ID_NAMES_SCRATCH)
         result = validator.validate(
             command, is_subagent=is_subagent, session_id=session_id,
             agent_type=agent_type, hook_payload=hook_data,
         )
+        if not result.allowed and is_subagent and result.approval_id:
+            result = self._retry_under_spent_signature(
+                validator, result, command, hook_data, session_id, agent_type,
+            )
 
         if not result.allowed:
             logger.warning("BLOCKED: %s - %s", command[:100], result.reason)
@@ -588,6 +582,33 @@ class ToolPolicy:
 
         logger.info("ALLOWED: %s - tier=%s", command[:100], result.tier)
         return PolicyVerdict(context=validator.last_warning)
+
+    @staticmethod
+    def _retry_under_spent_signature(validator, blocked, command, hook_data, session_id, agent_type):
+        """Validate again once the turn's failed or never-run grant for ``command`` reopens, withdrawing the block's request; else ``blocked``."""
+        from gaia.approvals.core import reopen_for_retry, withdraw
+
+        try:
+            reopened = reopen_for_retry(
+                command, cwd=hook_data.get("cwd") or os.getcwd(),
+                session_id=session_id, agent_id=agent_type, turn=hook_data["agent_id"],
+            )
+        except Exception as exc:
+            logger.warning("retry reopen failed (the command asks instead): %s", exc)
+            return blocked
+        if reopened is None:
+            return blocked
+        result = validator.validate(
+            command, is_subagent=True, session_id=session_id,
+            agent_type=agent_type, hook_payload=hook_data,
+        )
+        if result.allowed:
+            with contextlib.suppress(Exception):
+                withdraw(
+                    blocked.approval_id, action="revoke", session_id=session_id, agent_id=agent_type,
+                    reason=f"the retry ran under {reopened}", source="retry_under_spent_signature",
+                )
+        return result
 
     @staticmethod
     def _verdict_from_block_response(result) -> PolicyVerdict:

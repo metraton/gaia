@@ -69,6 +69,10 @@ def test_a_retry_after_a_non_zero_exit_runs_free_and_finishes_the_set(host):
         _post_success(adapter, ran, f"toolu_retry_{position}", repo)
 
     assert _grant(host["db"], approval_id)["status"] == "CONSUMED"
+    con = sqlite3.connect(host["db"])
+    pending = con.execute("SELECT COUNT(*) FROM approvals WHERE status = 'pending'").fetchone()[0]
+    con.close()
+    assert pending == 0, "the request the first block sealed is withdrawn once the retry runs"
 
 
 def test_a_retry_after_a_successful_run_asks_again(host):
