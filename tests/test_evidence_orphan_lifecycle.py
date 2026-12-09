@@ -40,7 +40,8 @@ def test_deleting_brief_removes_its_blob_backed_evidence():
 
     workspace = "me"
     brief_name = "brief-evidence-retire-test"
-    upsert_brief(workspace, brief_name, {"title": "t", "objective": "o"})
+    upsert_brief(workspace, brief_name, {"title": "t", "objective": "o",
+                                         "acceptance_criteria": [{"ac_id": "AC-1"}]})
 
     from gaia.briefs.store import get_brief
     brief = get_brief(workspace, brief_name)
@@ -142,7 +143,8 @@ def test_find_orphan_blobs_reports_every_unreferenced_file_and_only_those():
 
     workspace = "me"
     brief_name = "brief-evidence-orphan-sweep-test"
-    upsert_brief(workspace, brief_name, {"title": "t", "objective": "o"})
+    upsert_brief(workspace, brief_name, {"title": "t", "objective": "o", "acceptance_criteria": [
+        {"ac_id": ac} for ac in ("AC-1", "AC-2", "AC-3", "AC-4")]})
     brief_id = get_brief(workspace, brief_name)["id"]
 
     # Two REFERENCED blobs: written and then recorded in a row.

@@ -18,6 +18,7 @@ Subcommands:
                                           verify_brief, and closes only when it finds
                                           no inconsistencies (exit 2 otherwise)
     gaia brief retire <name> --reason=... Archive an overtaken brief, closing its plan
+                  [--descope-open]        (first skip open tasks, descope open ACs)
     gaia brief set-status <name> <status> Validated state-machine transition
     gaia brief set-project <name> <project> Tag a brief so it moves with its project
                                           (DB-only)
@@ -235,7 +236,10 @@ def _cmd_new(args) -> int:
         # Strip None values so DEFAULTs in upsert_brief / NULL columns stay clean.
         fields = {k: v for k, v in fields.items() if v is not None}
 
-        res = upsert_brief(workspace, name, fields)
+        try:
+            res = upsert_brief(workspace, name, fields)
+        except PermissionError as exc:
+            return _err(f"forbidden: {exc}", as_json=as_json)
         brief = get_brief(workspace, name)
 
         if as_json:
@@ -269,7 +273,10 @@ def _cmd_new(args) -> int:
 
     if project_identity:
         parsed["project"] = project_identity
-    res = upsert_brief(workspace, name, parsed)
+    try:
+        res = upsert_brief(workspace, name, parsed)
+    except PermissionError as exc:
+        return _err(f"forbidden: {exc}", as_json=as_json)
     print(f"Created brief '{name}' (id={res['brief_id']}, "
           f"acs={res['acs']}, milestones={res['milestones']})")
     return 0
@@ -612,12 +619,19 @@ def _cmd_retire(args) -> int:
     name = args.name
     as_json = getattr(args, "json", False)
     try:
-        result = retire_brief(workspace, name, args.reason)
+        result = retire_brief(workspace, name, args.reason,
+                              descope_open=getattr(args, "descope_open", False))
     except (ValueError, StateTransitionForbidden) as exc:
         return _err(str(exc), as_json=as_json)
     if as_json:
         print(json.dumps({"brief": name, "workspace": workspace, **result}, indent=2))
         return 0 if result["retired"] else 2
+    if result["resumed_plan_pause"] is not None:
+        print(f"Resumed the plan (was paused: {result['resumed_plan_pause']})")
+    if result["skipped_tasks"]:
+        print("Skipped tasks " + ", ".join(f"T{o}" for o in result["skipped_tasks"]))
+    if result["descoped_acs"]:
+        print("Descoped ACs " + ", ".join(result["descoped_acs"]))
     for ac_id in result["synced"]:
         print(f"Synced AC '{ac_id}' to done (computed from its tasks and evidence)")
     if result["retired"]:
@@ -928,19 +942,27 @@ def register(subparsers) -> None:
             "pending AC that computes done is synced to done; it refuses (exit "
             "2, nothing written) while a task is not done or skipped, another AC "
             "is not done or descoped, or the plan is paused, and names each "
-            "blocker. Curator only. A finished brief is closed with "
-            "'gaia brief close', which verifies."
+            "blocker. With --descope-open those are settled in the same "
+            "transaction instead: a paused plan is resumed, every open task "
+            "skipped and every open AC that does not compute done descoped, "
+            "each recorded as a brief decision with the reason. Curator only. "
+            "A finished brief is closed with 'gaia brief close', which verifies."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Examples:\n"
             "  gaia brief retire my-feature --reason 'superseded by the app team's suite'\n"
+            "  gaia brief retire my-feature --descope-open --reason 'overtaken by 5.8.0'\n"
             "  gaia brief retire my-feature --reason 'dropped by the user' --workspace=me --json\n"
         ),
     )
     retire_p.add_argument("name", help="Brief slug.")
     retire_p.add_argument("--reason", required=True,
                           help="Why the work is not finished; stored as a brief decision.")
+    retire_p.add_argument("--descope-open", dest="descope_open", action="store_true",
+                          default=False,
+                          help="Skip the open tasks, descope the open ACs and resume a "
+                               "paused plan before retiring, each recorded with the reason.")
     retire_p.add_argument("--workspace", default=None, help="Workspace identity.")
     retire_p.add_argument("--json", action="store_true", default=False,
                           help="Emit JSON. bool.")

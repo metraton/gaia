@@ -30,6 +30,8 @@ _ASCII_DIGITS = re.compile(r"[0-9]+")
 _TOKEN = re.compile(r"[^\W\d_]+|\d+")
 _NON_ALNUM = re.compile(r"[\W_]")
 SEGMENT_LIMIT = 160
+RAN_HINT_LIMIT = 10
+_SHELL_OPERATOR_CHARS = frozenset("();<>|&")
 
 Run = Tuple[str, bool, Optional[int]]
 Binding = Mapping[str, frozenset]
@@ -37,6 +39,31 @@ Binding = Mapping[str, frozenset]
 
 def _norm(text: str) -> str:
     return " ".join(text.split())
+
+
+def _command_key(command: str) -> str:
+    """``command`` as shell words re-quoted one way; a quoted operator reads as a bare one, an accepted residual."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        words = list(lexer)
+    except ValueError:
+        return _norm(command)
+    return " ".join(
+        word if word and set(word) <= _SHELL_OPERATOR_CHARS else shlex.quote(word) for word in words
+    )
+
+
+def _ran_commands_hint(command: str, recorded: Dict[str, List[Run]]) -> str:
+    """The commands this turn ran, as compared, those with the same program as ``command`` first, at most RAN_HINT_LIMIT."""
+    program = command.split(" ", 1)[0]
+    ran = sorted(recorded, key=lambda key: key.split(" ", 1)[0] != program)
+    if not ran:
+        return " This turn's record holds no command."
+    shown = "; ".join(repr(redact_text(key)) for key in ran[:RAN_HINT_LIMIT])
+    more = f" (and {len(ran) - RAN_HINT_LIMIT} more)" if len(ran) > RAN_HINT_LIMIT else ""
+    return f" Commands this turn ran, as compared: {shown}{more}."
 
 
 def _mark_word(char: str) -> str:
@@ -97,7 +124,7 @@ def _recorded_runs(records: List[Mapping[str, Any]]) -> Dict[str, List[Run]]:
         excerpt = record.get("excerpt") if isinstance(record.get("excerpt"), str) else ""
         truncated = excerpt.endswith(TRUNCATION_SUFFIX)
         output = _norm(excerpt[: -len(TRUNCATION_SUFFIX)] if truncated else excerpt)
-        runs.setdefault(_norm(command), []).append((output, truncated, record.get("exit_code")))
+        runs.setdefault(_command_key(command), []).append((output, truncated, record.get("exit_code")))
     return runs
 
 
@@ -212,7 +239,7 @@ def _command_errors(
             f"evidence_report.verification.command {command!r} is a verdict, not a check: name the "
             "command a verifier re-runs, as this turn ran it"
         ], []
-    runs = recorded.get(_norm(redact_text(command)))
+    runs = recorded.get(_command_key(redact_text(command)))
     if runs is not None:
         return _exit_errors(verification, command, runs)
     if proven:
@@ -226,8 +253,9 @@ def _command_errors(
     if not bound:
         return [], ["evidence_report.verification.command not compared: no tool record is bound to this turn"]
     return [
-        f"evidence_report.verification.command {command!r} is not a command this turn ran: run it "
-        "and name it exactly as run, or cite verification.evidence_ids"
+        f"evidence_report.verification.command {command!r} is not a command this turn ran (compared as "
+        "shell words, so quoting and spacing do not matter): run it and name it as run, or cite "
+        "verification.evidence_ids." + _ran_commands_hint(_command_key(redact_text(command)), recorded)
     ], []
 
 
@@ -320,7 +348,7 @@ def _excerpt_finding(
     path: str, command: str, excerpt: str, recorded: Dict[str, List[Run]], *, bound: bool, cited: bool,
 ) -> Tuple[Optional[str], Optional[str]]:
     fragments = _fragments(excerpt)
-    runs = recorded.get(_norm(redact_text(command)))
+    runs = recorded.get(_command_key(redact_text(command)))
     held = [(output, truncated) for output, truncated, _ in runs or [] if output]
     if not fragments:
         return f"{path}: the excerpt quotes nothing: quote the output lines it attests", None

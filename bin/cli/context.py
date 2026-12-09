@@ -825,6 +825,12 @@ def _cmd_project(args) -> int:
     con = _store_connect()
     try:
         resolution = _resolve_project(con, name, workspace)
+        qualifier, slash, bare = name.partition("/")
+        if (resolution["status"] == "not_found" and slash and bare and "/" not in bare
+                and workspace in (None, qualifier)):
+            qualified = _resolve_project(con, bare, qualifier)
+            if qualified["status"] != "not_found":
+                resolution, workspace, name = qualified, qualifier, bare
 
         if resolution["status"] == "ambiguous":
             candidates = resolution["candidates"]

@@ -23,7 +23,8 @@ Storage format:
                 "last_heartbeat": <float epoch seconds>,
                 "pinned_build": {              # optional; added by session_start
                     "hooks_path": "<realpath of the running .claude/hooks>",
-                    "hooks_hash": "<8-hex content digest of that hooks tree>"
+                    "hooks_hash": "<8-hex content digest of that hooks tree>",
+                    "build_hash": "<8-hex digest of hooks, skills and gaia/ beside it>"
                 }
             }
         }
@@ -186,6 +187,8 @@ def register_session(
             "hooks_path": str(pinned_build.get("hooks_path", "")),
             "hooks_hash": str(pinned_build["hooks_hash"]),
         }
+        if pinned_build.get("build_hash"):
+            entry["pinned_build"]["build_hash"] = str(pinned_build["build_hash"])
 
     data = _load_registry()
     data["sessions"][session_id] = entry
