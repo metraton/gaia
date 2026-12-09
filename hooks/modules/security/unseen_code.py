@@ -23,9 +23,9 @@ from .shell_substitution import extract_substitutions
 from .shell_unwrapper import LONG_VALUE_OPTIONS, SHELLS
 
 # ..tools stays a call-time import: tools/__init__.py imports bash_validator, which imports this module.
-UNSEEN, STRING, INLINE = "unseen", "string", "inline"
+UNSEEN, STRING, INLINE, SHOWN_FILE = "unseen", "string", "inline", "shown-file"
 _HEREDOC_OPENER = re.compile(r"<<(?!<)")
-_STRENGTH = {INLINE: 1, STRING: 2, UNSEEN: 3}
+_STRENGTH = {SHOWN_FILE: 0, INLINE: 1, STRING: 2, UNSEEN: 3}
 _SOURCE_BUILTINS = frozenset({"source", "."})
 _STREAM_PATHS = ("/dev/stdin", "/dev/fd/", "/proc/self/fd/", "/dev/tcp/", "/dev/udp/")
 _MAX_DEPTH = 64
@@ -238,7 +238,9 @@ def _stdin_source(runner: str, feeder: str, stdin: dict) -> Optional[ProgramSour
         return _code_source(runner, stdin["<<<"], INLINE) if _streamed(stdin["<<<"]) is not None else None
     if "<" in stdin:
         producer = _streamed(stdin["<"])
-        return ProgramSource(UNSEEN, runner, stdin["<"], producer or "")
+        if producer is None:
+            return ProgramSource(SHOWN_FILE, runner, _unquoted(stdin["<"]))
+        return ProgramSource(UNSEEN, runner, stdin["<"], producer)
     if feeder:
         return ProgramSource(UNSEEN, runner, producer=feeder)
     return None

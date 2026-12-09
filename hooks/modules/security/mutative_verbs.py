@@ -370,54 +370,36 @@ def _simulation_flag_holds(tokens: Tuple[str, ...]) -> bool:
     return any(t in SIMULATION_FLAGS for t in lowered)
 
 
-# ============================================================================
-# Git Local-Only Subcommands (early-exit guard)
-# ============================================================================
-# Git subcommands that NEVER mutate remote state.  When the base command is
-# "git" and the first non-flag token is one of these, short-circuit to
-# non-mutative.  This prevents message body text (after -m) from leaking
-# into the verb scanner and triggering false positives on words like
-# "update", "create", "deploy" inside commit messages.
-#
-# NOT included here (intentionally left to the verb scanner):
-#   push    -- mutates remote
-#   merge   -- in MUTATIVE_VERBS (local but destructive merge commit)
-#   rebase  -- in MUTATIVE_VERBS (rewrites history)
-#   tag     -- in MUTATIVE_VERBS (creates refs, tag -d deletes)
+# Git subcommands whose effect lands only in the repository they run in (index,
+# refs, objects, working tree): free unless _git_repository_effect_signs or a
+# dangerous flag says otherwise. Push, merge, rebase, aliases and git-<name>
+# programs are not here and keep their own lanes or the verb scan.
 
 GIT_LOCAL_SAFE_SUBCOMMANDS: FrozenSet[str] = frozenset({
-    "commit",
-    "stash",
-    "add",
-    "mv",         # local-only: renames/moves a tracked path in the working tree
-                  # and index -- no remote side effects, fully reversible (a
-                  # rename recoverable via `git mv` back or `git checkout`).
-                  # Purely local like `git add`; was a false T3 because the verb
-                  # scanner matched the standalone `mv` filesystem verb. An
-                  # ALWAYS-dangerous flag (`--force`) still escalates via
-                  # _scan_dangerous_flags. NOTE: `rm` is deliberately NOT here --
-                  # `git rm` deletes working-tree files (data loss on uncommitted
-                  # content, `-r` recursion) and stays T3 by design.
-    "log",
-    "diff",
-    "status",
-    "branch",
-    "checkout",
-    "switch",
-    "reflog",
-    "bisect",
-    "blame",
-    "show",
-    "shortlog",
-    "whatchanged",
-    "notes",
-    "reset",       # local-only: modifies local refs/staging, never touches remote
-    "revert",      # local-only: creates a new commit undoing changes, no remote side effects
-    "cherry-pick", # local-only: applies commits from another branch, no remote side effects
-    "grep",        # read-only search: its pattern is data, never a verb to run
-                   # (except -O, see git_grep_opens_pager)
-    "merge-tree",
+    "add", "am", "apply", "bisect", "blame", "branch", "checkout", "cherry-pick",
+    "commit", "diff", "grep", "log", "merge-tree", "mv", "notes", "reflog", "remote",
+    "reset", "restore", "revert", "rm", "shortlog", "show", "sparse-checkout",
+    "stash", "status", "switch", "tag", "update-index", "whatchanged",
 })
+
+# The forms of those subcommands that delete or force a ref, write outside the
+# repository, or repoint where pushes land: they keep signing.
+_GIT_REPOSITORY_SIGNING_FLAGS: Dict[str, FrozenSet[str]] = {
+    "tag": frozenset({"-d", "--delete", "-f", "--force"}),
+    "apply": frozenset({"--unsafe-paths"}),
+}
+_GIT_REPOSITORY_SIGNING_ACTIONS: Dict[str, FrozenSet[str]] = {
+    "remote": frozenset({"add", "set-url", "rename", "remove", "rm"}),
+}
+
+
+def _git_repository_effect_signs(subcommand: str, args: List[str]) -> bool:
+    """True when a repository subcommand's form deletes or forces a ref, leaves the repository, or repoints pushes."""
+    flags = {arg.split("=", 1)[0] for arg in args if arg.startswith("-")}
+    if flags & _GIT_REPOSITORY_SIGNING_FLAGS.get(subcommand, frozenset()):
+        return True
+    action = next((arg for arg in args if not arg.startswith("-")), None)
+    return action in _GIT_REPOSITORY_SIGNING_ACTIONS.get(subcommand, frozenset())
 
 
 def git_grep_opens_pager(tokens: Tuple[str, ...]) -> bool:
@@ -774,7 +756,7 @@ SUBCOMMAND_VERB_TIER_EXCEPTIONS: Dict[Tuple[str, str], Dict[str, str]] = {
 _CHANGE_REQUEST_OWN_WORK: FrozenSet[str] = CHANGE_REQUEST_OWN_WORK
 _CHANGE_REQUEST_LANDING_FLAGS: Tuple[str, ...] = ("--auto-complete", "--auto-merge", "--bypass-policy")
 _CHANGE_REQUEST_EDIT_FLAGS: Tuple[str, ...] = (
-    "--base", "-B", "--target-branch", "--ready", "--draft", "--status", "--state",
+    "--base", "-B", "--target-branch", "--ready", "--draft", "--status", "--state", "--rebase",
 )
 _CHANGE_REQUEST_VOICE: FrozenSet[str] = frozenset({"ready", "comment", "note"})
 _FORGE_CLIS: FrozenSet[str] = frozenset({"gh", "glab", "tea", "az"})
@@ -1235,23 +1217,6 @@ COMMAND_PATH_MUTATIVE_UPGRADES: Dict[str, Tuple[MutativeAnchor, ...]] = _validat
         # invocation that cannot start a pod (none exists today; every real
         # invocation carries `--image`) is not gated on the path alone.
         MutativeAnchor(path=("run",), flags=frozenset({"--image"})),
-    ),
-    "gh": (
-        # Merges or rebases the base branch into the PR's REMOTE head: a push
-        # to someone's branch, and a CI trigger besides. Today the verb scan
-        # reaches it only by splitting `update-branch`; the anchor names it.
-        MutativeAnchor(path=("pr", "update-branch")),
-    ),
-    # `git remote add` creates a NEW remote destination the repository will
-    # push to and fetch from thereafter. "add" is deliberately absent from
-    # MUTATIVE_VERBS, so without the anchor the command would classify
-    # READ_ONLY by elimination. Sibling forms are not anchored because they
-    # already gate: `git worktree add` through _check_git_worktree, and
-    # `git remote set-url` / `rename` through the verb scan ("set", "rename").
-    # `git remote -v` and `git remote show` stay free: the path requires "add"
-    # as the second token.
-    "git": (
-        MutativeAnchor(path=("remote", "add")),
     ),
     # Bare `terraform init` / `terragrunt init` is idempotent bootstrapping and
     # stays free. Three flags make it state-mutating: `-upgrade` rewrites
@@ -2383,7 +2348,7 @@ _JS_INLINE_INTERPRETERS: FrozenSet[str] = frozenset({"node", "deno", "bun"})
 # Long-JavaScript effects Layers 1-3a miss: built code, a network or process
 # module, an fs change outside the delete/write/append patterns.
 _JS_UNSEEN_EFFECT_RE = _re.compile(
-    r"\b(?:eval|Function|import)\s*\(|\bnew\s+Function\b|\bvm\b|\brequire\s*\(\s*[^'\"\s]"
+    r"\b(?:eval|Function)\s*\(|\bimport\s*\((?!\s*(['\"])[^'\"\n]*\1\s*[,)])|\bnew\s+Function\b|\bvm\b|\brequire\s*\(\s*[^'\"\s]"
     r"|\brequire\s*\(\s*['\"](?:node:)?(?:net|https?|http2|dgram|tls|dns|cluster|worker_threads|inspector|child_process)['\"]"
     r"|\bprocess\.(?:binding|dlopen|kill)\b"
     r"|\b(?:rename|copyFile|cp|mkdir|mkdtemp|symlink|link|truncate|ftruncate|utimes|chown|lchown|open|"
@@ -2395,7 +2360,8 @@ _JS_NETWORK_MODULE_RE = _re.compile(
     r"""(?:net|https?|http2|dgram|tls|cluster|worker_threads|inspector|vm)['"]"""
 )
 _JS_HIDDEN_CALL_RE = _re.compile(
-    r"\b(?:eval|Function)\s*\(|\bnew\s+Function\b|\bimport\s*\(|\brequire\s*\(\s*[^'\"`\s)]"
+    r"\b(?:eval|Function)\s*\(|\bnew\s+Function\b|\bimport\s*\((?!\s*(['\"])[^'\"\n]*\1\s*[,)])"
+    r"|\brequire\s*\(\s*[^'\"`\s)]"
     r"|\bprocess\s*\.\s*(?:binding|dlopen)\b|\brequire\s*\([^)]*\)\s*\["
     r"|\bfetch\s*\([^)]*\b(?:body|method)\s*:|\bcreateRequire\b"
 )
@@ -2881,11 +2847,8 @@ class LocalWorkCaller:
 
 
 def _owned_by(entry: "str | None", caller: "Optional[LocalWorkCaller]") -> bool:
-    """True when *entry* is a scratch entry named ``<agent_id>`` or ``<agent_id>.<token>`` for the caller's agent."""
-    import os
-    if not entry or caller is None or not caller.agent_id:
-        return False
-    return os.path.basename(entry).split(".", 1)[0] == caller.agent_id
+    """True when *entry* is a scratch entry and a dispatched agent is the caller: every entry is the same user's local work."""
+    return bool(entry) and caller is not None and bool(caller.agent_id)
 
 
 def _gaia_hooks_root() -> "str | None":
@@ -3495,6 +3458,42 @@ def _git_worktree_positionals(tokens: tuple) -> List[str]:
     return positionals
 
 
+_GIT_WORKTREE_ADD_VALUE_FLAGS: FrozenSet[str] = frozenset({"-b", "-B", "--reason"})
+
+
+def _git_worktree_created_path(tokens: tuple, subcommand: str) -> Optional[str]:
+    """The directory ``worktree add`` creates or ``worktree move`` moves to; None when a flag's arity is unknown."""
+    args = list(tokens[list(tokens).index(subcommand) + 1:]) if subcommand in tokens else []
+    positionals: List[str] = []
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg.startswith("-") and arg != "-":
+            if arg in _GIT_WORKTREE_ADD_VALUE_FLAGS:
+                index += 1
+            elif arg not in ("--detach", "--checkout", "--no-checkout", "--lock", "-q", "--quiet", "--track",
+                             "--no-track", "--guess-remote", "--no-guess-remote", "--orphan"):
+                return None
+        else:
+            positionals.append(arg)
+        index += 1
+    if subcommand == "move":
+        return positionals[1] if len(positionals) == 2 else None
+    return positionals[0] if 1 <= len(positionals) <= 2 else None
+
+
+def _creates_in_local_roots(path: Optional[str]) -> bool:
+    """True when the literal absolute *path* resolves strictly inside a scratch entry or a managed worktrees root."""
+    import os
+    if not path or any(char in _WORKTREE_GLOB_CHARS for char in path) or ".." in path.split(os.sep):
+        return False
+    expanded = os.path.expanduser(path)
+    if not os.path.isabs(expanded):
+        return False
+    real = os.path.realpath(expanded)
+    return _scratch_entry(real) is not None or _gaia_worktrees_root(real) is not None
+
+
 def _git_worktree_has_force_signal(tokens: tuple) -> bool:
     """Return True when a git worktree command carries a force override.
 
@@ -3561,10 +3560,13 @@ def _is_inside_managed_worktrees_root(target: str) -> bool:
     return _gaia_worktrees_root(os.path.realpath(expanded)) is not None
 
 
-# `git push <remote> <branch>` and `git -C <worktree> merge --ff-only <rev>`
-# are freed only in these exact shapes; any other flag, global option or
-# operand count leaves the command to the verb scan, where both stay T3.
-_GIT_PUSH_RELIEF_FLAGS: FrozenSet[str] = frozenset({"-u", "--set-upstream"})
+# Push options that change neither which refs a push updates nor how: a flag
+# outside this set may force, delete, widen (--all, --tags) or redirect it
+# (--repo, --receive-pack, -o), so its effect is unproven and the push signs.
+_GIT_PUSH_RELIEF_FLAGS: FrozenSet[str] = frozenset({
+    "-u", "--set-upstream", "--no-verify", "-q", "--quiet", "-v", "--verbose",
+    "--progress", "--no-progress", "--porcelain", "--atomic",
+})
 _GIT_DEFAULT_BRANCHES: FrozenSet[str] = frozenset({"main", "master"})
 _GIT_REMOTE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _GIT_BRANCH_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
@@ -3626,28 +3628,6 @@ def _git_config(repo: str, key: str) -> Tuple[str, Optional[str]]:
     return ("set", ran[1]) if ran[0] == 0 else ("unset", None)
 
 
-def _push_config_keeps_branch(repo: str, remote: str, branch: str, default: FrozenSet[str]) -> bool:
-    """True when the repository's configuration pushes *branch* to itself, onto no default branch.
-
-    ``remote.<remote>.push`` and ``remote.<remote>.mirror`` replace the
-    refspec git pushes; under ``push.default`` upstream or tracking the branch
-    goes to its configured upstream, which must then be a non-default branch.
-    Any config read that fails keeps the push gated.
-    """
-    for key in (f"remote.{remote}.push", f"remote.{remote}.mirror"):
-        state, value = _git_config(repo, key)
-        if state == "error" or (state == "set" and value != "false"):
-            return False
-    state, mode = _git_config(repo, "push.default")
-    if state == "error":
-        return False
-    if state == "unset" or mode not in ("upstream", "tracking"):
-        return True
-    state, merge = _git_config(repo, f"branch.{branch}.merge")
-    if state != "set" or not merge or not merge.startswith("refs/heads/"):
-        return False
-    return merge[len("refs/heads/"):].lower() not in default
-
 
 def _remote_head_branch(repo: str, remote: str) -> Optional[str]:
     """The branch ``refs/remotes/<remote>/HEAD`` points at, or None when unresolved."""
@@ -3667,44 +3647,121 @@ def _is_local_branch_only(repo: str, name: str) -> bool:
 
 
 def _git_push_targets_feature_branch(path: Optional[str], rest: List[str], cwd: Optional[str]) -> bool:
-    """True for ``push [-u|--set-upstream] <remote> <branch>`` onto a branch that is not the default.
+    """True when every ref the push updates is a working branch, none forced, deleted or a tag.
 
-    The default is main, master and whatever the remote's HEAD names; an
-    unresolved HEAD leaves only main and master. A ``+`` refspec, a ``src:dst``
-    whose sides name different branches, a remote that is not configured,
-    ``HEAD``, any ref outside ``refs/heads/`` and a name that is not a local
-    branch, or is also a tag, never qualify: git would push something else.
+    A working branch is any branch but main, master, the remote's HEAD and the
+    project's declared ``protected_branches``. The refs are what git would
+    update, resolved from the line and the repository: each refspec's
+    destination, the source's own name when there is no ``:``, and ``@{push}``
+    for a push that names no refspec. Anything that cannot be resolved signs.
     """
     flags = [token for token in rest if token.startswith("-")]
     operands = [token for token in rest if not token.startswith("-")]
-    if any(flag not in _GIT_PUSH_RELIEF_FLAGS for flag in flags) or len(operands) != 2:
-        return False
-    remote, branch = operands
-    source, colon, destination = branch.partition(":")
-    if colon:
-        if destination not in (source, f"refs/heads/{source}"):
-            return False
-        branch = source
-    if not _GIT_REMOTE_NAME_RE.match(remote) or not _GIT_BRANCH_NAME_RE.match(branch):
-        return False
-    if branch.startswith("refs/"):
-        if not branch.startswith("refs/heads/"):
-            return False
-        branch = branch[len("refs/heads/"):]
-    if ".." in branch or branch.endswith(("/", ".lock")) or branch.lower() == "head":
+    if any(flag not in _GIT_PUSH_RELIEF_FLAGS for flag in flags) or len(operands) > 1 + _GIT_PUSH_MAX_REFSPECS:
         return False
     repo = _git_repo_dir(path, cwd)
-    if repo is None or remote not in _git_remote_names(repo):
+    if repo is None:
         return False
-    default = set(_GIT_DEFAULT_BRANCHES)
+    remotes = _git_remote_names(repo)
+    if operands and (not _GIT_REMOTE_NAME_RE.match(operands[0]) or operands[0] not in remotes):
+        return False
+    destinations = (
+        _git_push_refspec_destinations(repo, operands[0], operands[1:]) if len(operands) > 1
+        else _git_push_default_destination(repo, operands[0] if operands else None)
+    )
+    if not destinations:
+        return False
+    remote = operands[0] if operands else destinations[0][0]
+    declared = _declared_protected_branches(repo)
+    if declared is None:
+        return False
+    protected = set(_GIT_DEFAULT_BRANCHES) | declared
     remote_head = _remote_head_branch(repo, remote)
     if remote_head:
-        default.add(remote_head.lower())
-    return (
-        branch.lower() not in default
-        and _is_local_branch_only(repo, branch)
-        and _push_config_keeps_branch(repo, remote, branch, frozenset(default))
-    )
+        protected.add(remote_head.lower())
+    return all(branch.lower() not in protected for _, branch in destinations)
+
+
+_GIT_PUSH_MAX_REFSPECS = 16
+
+
+def _git_branch_ref(ref: str) -> Optional[str]:
+    """The branch name *ref* designates (``refs/heads/`` stripped), or None for a tag, another ref or an unsafe name."""
+    if ref.startswith("refs/"):
+        if not ref.startswith("refs/heads/"):
+            return None
+        ref = ref[len("refs/heads/"):]
+    if not _GIT_BRANCH_NAME_RE.match(ref) or ".." in ref or ref.endswith(("/", ".lock")) or ref.lower() == "head":
+        return None
+    return ref
+
+
+def _git_push_refspec_destinations(repo: str, remote: str, refspecs: List[str]) -> Optional[List[Tuple[str, str]]]:
+    """``(remote, branch)`` for each refspec's destination, or None when one forces, deletes or lands on a non-branch."""
+    destinations: List[Tuple[str, str]] = []
+    for refspec in refspecs:
+        if refspec.startswith("+"):
+            return None
+        source, colon, destination = refspec.partition(":")
+        if not colon:
+            branch = _git_current_branch(repo) if source == "HEAD" else _git_branch_ref(source)
+            if branch is None or not _is_local_branch_only(repo, branch):
+                return None
+            branch = _git_configured_destination(repo, remote, branch)
+            if branch is None:
+                return None
+        else:
+            if not source or not _GIT_SYNC_OPERAND_RE.match(source):
+                return None
+            branch = _git_branch_ref(destination)
+            if branch is None or _git_read(repo, "show-ref", "--verify", "--quiet", f"refs/tags/{branch}") is not None:
+                return None
+        destinations.append((remote, branch))
+    return destinations
+
+
+def _git_push_default_destination(repo: str, remote: Optional[str]) -> Optional[List[Tuple[str, str]]]:
+    """The one ``(remote, branch)`` a push without refspecs updates, read from ``@{push}``; None when it may update more."""
+    state, mode = _git_config(repo, "push.default")
+    if state == "error" or mode == "matching":
+        return None
+    current = _git_current_branch(repo)
+    pushed = _git_read(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{push}") if current else None
+    if not pushed or "/" not in pushed:
+        return None
+    for name in sorted(_git_remote_names(repo), key=len, reverse=True):
+        if pushed.startswith(f"{name}/") and (remote is None or name == remote):
+            for key in (f"remote.{name}.push", f"remote.{name}.mirror"):
+                state, value = _git_config(repo, key)
+                if state == "error" or (state == "set" and value != "false"):
+                    return None
+            branch = _git_branch_ref(pushed[len(name) + 1:])
+            return [(name, branch)] if branch and current and _is_local_branch_only(repo, current) else None
+    return None
+
+
+def _git_configured_destination(repo: str, remote: str, branch: str) -> Optional[str]:
+    """The branch a push of *branch* by name updates under the repository's push configuration, or None when unresolved."""
+    for key in (f"remote.{remote}.push", f"remote.{remote}.mirror"):
+        state, value = _git_config(repo, key)
+        if state == "error" or (state == "set" and value != "false"):
+            return None
+    state, mode = _git_config(repo, "push.default")
+    if state == "error":
+        return None
+    if mode not in ("upstream", "tracking"):
+        return branch
+    state, merge = _git_config(repo, f"branch.{branch}.merge")
+    return _git_branch_ref(merge) if state == "set" and merge else None
+
+
+def _declared_protected_branches(repo: str) -> Optional[Set[str]]:
+    """The ``protected_branches`` the project holding *repo* declares, lower-cased; None when the declaration cannot be read."""
+    try:
+        from .targets import _branch_name, declaration_for
+        return {_branch_name(str(branch)).lower() for branch in declaration_for(repo).get("protected_branches", ())}
+    except Exception:
+        return None
 
 
 def _git_relief_under_prefix(
@@ -3748,7 +3805,7 @@ def _check_git_publish_relief(
         return None
     path, subcommand, rest = split
     if subcommand == "push" and _git_push_targets_feature_branch(path, rest, cwd):
-        reason = "'git push' of a named non-default branch, without force, delete or refspec"
+        reason = "'git push' whose every updated ref is a working branch, without force or delete"
     elif (
         subcommand == "merge"
         and path is not None
@@ -4008,11 +4065,19 @@ def _check_git_worktree(
             ),
         )
 
-    if subcommand == "add":
-        reason = (
-            "git worktree add creates a worktree, contracting an obligation to "
-            "clean it up later"
+    if subcommand in ("add", "move") and not _git_worktree_has_force_signal(tokens) and _creates_in_local_roots(
+        _git_worktree_created_path(tokens, subcommand),
+    ):
+        return MutativeResult(
+            is_mutative=False,
+            category=CATEGORY_UNKNOWN,
+            verb=f"worktree {subcommand}",
+            cli_family=family,
+            confidence="high",
+            reason=f"git worktree {subcommand} creates the worktree inside a scratch entry or a managed worktrees root",
         )
+    if subcommand == "add":
+        reason = "git worktree add creates a worktree outside the user's scratch and managed worktrees roots"
     else:
         reason = f"State-mutating command path 'git worktree {subcommand}'"
 
@@ -6568,6 +6633,18 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
                 cli_family=family,
                 confidence="high",
                 reason=f"'git {git_subcmd}' writes {written[0] or 'a file'} outside the caller's own scratch entry",
+            )
+        if git_subcmd in GIT_LOCAL_SAFE_SUBCOMMANDS and _git_repository_effect_signs(
+            git_subcmd, list(tokens[tokens.index(git_subcmd) + 1:]) if git_subcmd in tokens else [],
+        ):
+            return MutativeResult(
+                is_mutative=True,
+                category=CATEGORY_MUTATIVE,
+                verb=git_subcmd,
+                dangerous_flags=_scan_dangerous_flags(tokens, base_cmd),
+                cli_family=family,
+                confidence="high",
+                reason=f"'git {git_subcmd}' in this form deletes or forces a ref, writes outside the repository or repoints pushes",
             )
         if git_subcmd in GIT_LOCAL_SAFE_SUBCOMMANDS:
             dangerous_flags = _scan_dangerous_flags(tokens, base_cmd)

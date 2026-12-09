@@ -10,10 +10,26 @@ from typing import Any, Iterable, Mapping, Optional
 from gaia.approvals.command_set import CommandSetValidationError, _file_seal, _hooks_importable
 
 _SHELL_COMPUTED = re.compile(r"[$`<>|;&(){}*?\[\]~\\!#\n]")
+_SCRATCH_REDIRECT = re.compile(r"\s+(?:&>>?|>>?|1>>?)\s*(?P<path>/[^\s$`<>|;&(){}*?\[\]~\\!#]+)(?:\s+2>&1)?\s*$")
+
+
+def _without_scratch_redirect(command: str) -> str:
+    """*command* without a trailing output redirect onto a scratch entry, which writes only the user's local work."""
+    found = _SCRATCH_REDIRECT.search(command)
+    if found is None:
+        return command
+    from gaia.paths.resolver import scratch_dir
+
+    scratch = os.path.realpath(str(scratch_dir()))
+    target = os.path.realpath(found.group("path"))
+    if not target.startswith(scratch + os.sep):
+        return command
+    return command[:found.start()]
 
 
 def script_seal(command: str, cwd: str) -> Optional[dict]:
-    """What a signature of ``command`` binds when it runs a script file with literal arguments, else None."""
+    """What a signature of ``command`` binds when it runs a script file: the code it runs, never its literal arguments or a scratch log."""
+    command = _without_scratch_redirect(command)
     if _SHELL_COMPUTED.search(command):
         return None
     _hooks_importable()

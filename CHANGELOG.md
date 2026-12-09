@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Signatures follow five principles by effect and target instead of shape lists.** From the audit of all 5689 signed commands (decision `decision_gaia_cinco_principios_de_firma_y_agrupar_20261209`):
+  - A push is judged by the refs it updates. A refspec (`a:b`, `HEAD:b`), a bare `git push` with a working upstream, `--no-verify` and `gh pr update-branch` run free. A default, declared protected, tag, forced or deleted ref still signs.
+  - A git command that writes no remote is local: `apply`, `am`, `rm`, `tag` create, `update-index`, `sparse-checkout`, and `worktree add` into scratch or a managed root run free. `tag -d/-f`, `apply --unsafe-paths`, `remote add|set-url|rename|remove` and forced destroys still sign.
+  - Your own code is judged by what it reaches: a literal `import('./x')` is a closure edge, not hidden code. A script grant binds the code, so it survives other arguments and `&> <scratch file>`.
+  - Every scratch entry is the user's local work, whichever agent named it.
+  - A runner reading its program through `<` from a literal file (`bash -s < script.sh`) signs as `cat script.sh | bash` does, instead of being refused. A stream or a computed feeder stays refused.
 - **A Claude Code signature carries up to 10 commands, so one task asks for one signature.** Claude Code lists a signature's commands one per line in a single question, so the 4-command cap OpenCode needs (one question per command, 4 questions per call) no longer applies there; `gaia approvals request-set` takes the cap of the shell's host, and OpenCode keeps 4. Every command is still shown exactly, the grant still binds each command's bytes and folder in order, nothing runs before Approve, and Reject still rejects the whole signature. The `subagent-request-approval` skill now asks a specialist to request its task's whole known route up front, and `orchestrator-present-approval` to ask every pending signature together. In the approval history, 1544 of the 3350 signatures that came within 30 minutes of another in the same session were the same specialist asking its next step, and 81 more were a set split at 4 commands.
 
 ### Fixed

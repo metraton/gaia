@@ -44,14 +44,15 @@ CHANGE_VERB_CLASSES: Dict[str, FrozenSet[str]] = {
 AMBIGUOUS_VERBS: FrozenSet[str] = frozenset({"set", "copy", "start", "tag", "label", "annotate"})
 LOCAL_FAMILIES: FrozenSet[str] = frozenset({"docker"})
 
-CHANGE_REQUEST_OWN_WORK: FrozenSet[str] = frozenset({"create", "edit", "update"})
+# `update-branch` lands only on the change request's own head, the working branch under review.
+CHANGE_REQUEST_OWN_WORK: FrozenSet[str] = frozenset({"create", "edit", "update", "update-branch"})
 CONSENT_REDUCING_VERBS: Dict[Tuple[str, str], FrozenSet[str]] = {
     ("gaia", "approvals"): frozenset({"revoke", "reject", "reject-all", "clean"}),
 }
 
 EFFECT_OVER_VERB_EXCEPTIONS: Dict[str, Tuple[str, str]] = {
     "own-branch-push": (
-        "git push [-u] <remote> <own non-default branch>",
+        "git push whose every updated ref (refspec destination, or @{push}) is a working branch, no force or delete",
         "mutative_verbs._check_git_publish_relief",
     ),
     "managed-worktree-ff-merge": (
