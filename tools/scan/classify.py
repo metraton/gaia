@@ -352,6 +352,24 @@ def _identity_exists(project_identity: Optional[str], db_path: Path | None) -> b
     return row is not None
 
 
+def _active_rows_outside(workspace: str, root: Path, *, db_path: Path | None) -> list[str]:
+    """Names of ``workspace``'s active rows whose path does not lie under ``root``."""
+    if not _db_file_exists(db_path):
+        return []
+    from gaia.store.writer import _connect
+    con = _connect(db_path)
+    try:
+        rows = con.execute(
+            "SELECT name, path FROM projects WHERE workspace = ? AND status = 'active'",
+            (workspace,),
+        ).fetchall()
+    finally:
+        con.close()
+    walked = root.resolve()
+    return [row["name"] for row in rows
+            if not row["path"] or not Path(row["path"]).resolve().is_relative_to(walked)]
+
+
 def _compute_vanished(
     workspace: str,
     surviving_projects: list[str],
@@ -903,9 +921,12 @@ def scan(
             _record_copy(target, copy, agent=agent, db_path=db_path)
         report.warnings.append(_copy_warning(copy, target))
 
-    # Only a whole-workspace scan can tell a gone repo from one outside root.
+    # A scan judges only what it walked: a row outside a partial root survives.
     if covers_workspace:
         surviving_by_ws.setdefault(W, [])
+    else:
+        for ws, projects in surviving_by_ws.items():
+            projects += _active_rows_outside(ws, Path(root), db_path=db_path)
 
     # vanished, move_candidates (vanished here -> active elsewhere) and
     # orphaned_autored, computed before _reconcile writes so dry-run and apply
