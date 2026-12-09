@@ -5,8 +5,8 @@ is the only moment it can notice new code over an old database. It does what
 those commands do, with their rules: a structure-only chain is applied by
 `gaia migrate apply` (backup first, one transaction), a chain that reaches
 existing rows is left for the user's consent, a database newer than this code
-is never moved, and a new package version re-runs install's permission and
-routing seeds. Hooks are not written: the plugin registers them itself.
+is never moved, and a new build (version or content) re-runs install's
+permission and routing seeds. Hooks are not written: the plugin registers them itself.
 """
 
 from __future__ import annotations
@@ -39,6 +39,15 @@ def package_version() -> str | None:
         return json.loads((_PACKAGE_ROOT / "package.json").read_text(encoding="utf-8"))["version"]
     except (OSError, ValueError, KeyError):
         return None
+
+
+def build_identity() -> str | None:
+    """``<version>+<build digest>``: a dev build that keeps the version string still re-seeds."""
+    from gaia.hooks_build import build_content_hash
+
+    version = package_version()
+    build = build_content_hash(_PACKAGE_ROOT) if version else ""
+    return f"{version}+{build}" if build else version
 
 
 def _ledger_version(db_file: Path) -> int | None:
@@ -95,7 +104,7 @@ def _reseed(db_file: Path) -> list[str]:
 def reconcile(db_file: Path, expected: int, marker: Path, version: str | None) -> str:
     """Migrate and re-seed *db_file* for this code; the session notice, "" when silent.
 
-    *marker* holds the package version the seeds last ran for and is rewritten
+    *marker* holds the build identity the seeds last ran for and is rewritten
     only after they succeed, so a failed re-seed is retried next session.
     """
     if not db_file.is_file():
@@ -139,5 +148,5 @@ def reconcile_plugin_install(workspace: Path) -> str:
         db_path(),
         expected,
         get_plugin_data_dir() / SEEDED_VERSION_FILE,
-        package_version(),
+        build_identity(),
     )
