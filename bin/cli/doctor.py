@@ -6,8 +6,9 @@ The checks are the functions registered with ``@register_check(name, order)``;
 
 Severity: pass / info / warning / error (error = Gaia is broken for the user,
 warning = degraded but usable, info = advisory).
-Exit codes: 0=healthy, 1=warnings, 2=errors; with --channels or --target the
-same three codes carry the install verdict alone (aligned, residue, split).
+Exit codes: 2 when a check errors, else 0 (warnings are degraded but usable,
+read from the summary or --json status); with --channels or --target 0/1/2
+carry the install verdict alone (aligned, residue, split).
 
 A warning or error prints its ``fix`` hint inline. Checks only report; the one
 exception is ``--fix``, which repairs the orchestrator ``agent`` field in
@@ -1582,6 +1583,7 @@ def check_schema_ddl_consistency() -> dict:
         )
 
     drifts: list[str] = []
+    compared = 0
     try:
         cur = con.cursor()
         for table, column in _DDL_TARGETS:
@@ -1601,6 +1603,7 @@ def check_schema_ddl_consistency() -> dict:
                 # fires when we can actually prove drift.
                 continue
 
+            compared += 1
             if live_values != source_values:
                 missing = source_values - live_values
                 extra = live_values - source_values
@@ -1631,10 +1634,13 @@ def check_schema_ddl_consistency() -> dict:
             "lying. Run `gaia install --skip-workspace` to apply pending migrations.",
         )
 
+    if not compared:
+        return _result("Schema DDL consistency", "info",
+                       f"Not verified (none of {len(_DDL_TARGETS)} CHECK constraints could be read)")
     return _result(
         "Schema DDL consistency",
         "pass",
-        f"{len(_DDL_TARGETS)}/{len(_DDL_TARGETS)} CHECK constraints in sync",
+        f"{compared}/{len(_DDL_TARGETS)} CHECK constraints in sync",
     )
 
 
@@ -2511,6 +2517,8 @@ def check_component_naming(project_root: Path) -> dict:
             f"name: {', '.join(missing_name)}",
             "Add a `name:` field to the component's frontmatter.",
         )
+    if not checked:
+        return _result("Component naming", "info", "Not verified (no agents or skills found)")
     return _result("Component naming", "pass", f"{checked} components name-matched")
 
 
@@ -3138,16 +3146,16 @@ def check_project_dirs(project_root: Path) -> dict:
             ).fetchone()
         finally:
             con.close()
-    except Exception:
-        return _result("Project dirs", "pass", "Skipped (DB read error)")
+    except Exception as exc:
+        return _result("Project dirs", "info", f"Not verified (DB read error: {exc})")
 
     if not row:
-        return _result("Project dirs", "pass", "Skipped (no infrastructure contract)")
+        return _result("Project dirs", "info", "Not verified (no infrastructure contract)")
 
     try:
         payload = _json.loads(row[0]) if isinstance(row[0], str) else row[0]
     except Exception:
-        return _result("Project dirs", "pass", "Skipped (parse error)")
+        return _result("Project dirs", "info", "Not verified (infrastructure contract does not parse)")
 
     paths = (payload or {}).get("paths") or {}
     issues = []
@@ -3171,7 +3179,8 @@ def check_project_dirs(project_root: Path) -> dict:
 
     if issues:
         return _result("Project dirs", "warning", "; ".join(issues), "Create missing directories or update paths")
-
+    if not verified:
+        return _result("Project dirs", "info", "Not verified (the infrastructure contract declares no paths)")
     return _result("Project dirs", "pass", f"{verified} paths verified")
 
 
@@ -3204,7 +3213,7 @@ def check_memory_fts5_db(project_root: Path) -> dict:
             "memory_fts5_db",
             "warning",
             f"episodes_fts not accessible in gaia.db: {exc}",
-            "Run: gaia doctor --fix",
+            "Run: gaia install --skip-workspace",
         )
 
     if count > 0:
@@ -3249,7 +3258,7 @@ def check_memory_fts5_count(project_root: Path) -> dict:
         return _result("memory_fts5_count", "info", f"Could not query FTS5 count from gaia.db: {exc}")
 
     if total == 0:
-        return _result("memory_fts5_count", "pass", "No episodes to index")
+        return _result("memory_fts5_count", "info", "Not verified (no episodes to index)")
 
     pct = indexed / total
     if pct < 0.90:
@@ -3450,7 +3459,7 @@ def check_memory_dirs(project_root: Path) -> dict:
             "Memory store",
             "warning",
             f"episodes table not accessible in gaia.db: {exc}",
-            "Run: gaia doctor --fix",
+            "Run: gaia install --skip-workspace",
         )
 
     if row is not None:
@@ -3752,8 +3761,4 @@ def cmd_doctor(args) -> int:
                 print(f"    [{fix['status'].upper()}] {fix['name']}: {fix['detail']}")
             print()
 
-    if has_errors:
-        return 2
-    if has_warnings:
-        return 1
-    return 0
+    return 2 if has_errors else 0

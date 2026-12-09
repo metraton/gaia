@@ -1174,15 +1174,21 @@ class TestCmdDoctorJson:
 # ---------------------------------------------------------------------------
 
 class TestExitCodes:
-    """Test exit code semantics: 0=healthy, 1=warnings, 2=errors."""
+    """Test exit code semantics: 2 when a check errors, else 0 -- warnings included."""
 
     def test_exit_0_healthy(self, healthy_project, monkeypatch, capsys):
         """Healthy project should exit 0."""
         args = SimpleNamespace(json=False, fix=False, workspace=str(healthy_project), subcommand="doctor")
-        rc = doctor_mod.cmd_doctor(args)
-        # May be 0 or 1 depending on claude-code being installed
-        # but should not be 2 for a healthy project
-        assert rc in (0, 1)
+        assert doctor_mod.cmd_doctor(args) == 0
+
+    def test_warnings_only_exit_0_and_report_degraded(self, healthy_project, monkeypatch, capsys):
+        monkeypatch.setattr(doctor_mod, "_CHECKS", [
+            (1, "a", lambda: doctor_mod._result("a", "warning", "degraded", "fix it")),
+            (2, "b", lambda: doctor_mod._result("b", "pass", "fine")),
+        ])
+        args = SimpleNamespace(json=True, fix=False, workspace=str(healthy_project), subcommand="doctor")
+        assert doctor_mod.cmd_doctor(args) == 0
+        assert json.loads(capsys.readouterr().out)["status"] == "degraded"
 
     def test_exit_2_errors(self, broken_project, monkeypatch, capsys):
         """Broken project should exit 2."""
@@ -1562,12 +1568,21 @@ class TestCheckMemoryFts5Count:
 
         monkeypatch.setattr(_writer_mod, "_connect", lambda: _FakeConn())
 
-    def test_no_index_returns_pass(self, tmp_path, monkeypatch):
-        """No episodes in gaia.db (total=0) should return pass."""
+    def test_project_dirs_that_verify_nothing_are_not_a_pass(self, tmp_path, monkeypatch):
+        import gaia.project as _project
+
+        def _unreadable(**_kw):
+            raise RuntimeError("database is locked")
+
+        monkeypatch.setattr(_project, "current", _unreadable)
+        r = doctor_mod.check_project_dirs(tmp_path)
+        assert (r["severity"], r["detail"]) == ("info", "Not verified (DB read error: database is locked)")
+
+    def test_no_episodes_is_not_a_pass(self, tmp_path, monkeypatch):
         self._patch_connect(monkeypatch, indexed=0, total=0)
         r = doctor_mod.check_memory_fts5_count(tmp_path)
-        assert r["severity"] == "pass"
-        assert "No episodes to index" in r["detail"]
+        assert r["severity"] == "info"
+        assert "Not verified (no episodes to index)" in r["detail"]
 
     def test_indexed_gte_90pct_returns_pass(self, tmp_path, monkeypatch):
         """indexed >= 90% of total should return pass."""
