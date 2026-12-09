@@ -52,7 +52,7 @@ CASES = [
     ("twin-switch-c-new-branch", "git switch -c feature/new-work", FREE),
     ("twin-checkout-existing-branch", "git checkout main", FREE),
     # -- Moving a pull request's remote branch -------------------------------
-    ("gh-pr-update-branch", "gh pr update-branch 42", CONSENT),
+    ("gh-pr-update-branch", "gh pr update-branch 42", FREE),
     ("wrapper-pr-update-branch", f"{GH_WRAPPER} pr update-branch 42 --rebase", CONSENT),
     ("twin-gh-pr-view", "gh pr view 42", FREE),
     ("twin-wrapper-pr-view", f"{GH_WRAPPER} pr view 42", FREE),

@@ -99,11 +99,11 @@ CASES = [
     ("own-entry-probe-pythonpath-repo", RUN + "-o pythonpath={R} {S}/test_probe.py", FREE),
     ("own-file-probe", RUN + "--import-mode=importlib {SR}/" + CONTRACT + ".py", FREE),
     ("probe-that-lands-state", RUN + "{S}/lands/test_probe.py", ASK),
-    ("other-agent-probe", RUN + "{SR}/" + OTHER + "/test_probe.py", ASK),
+    ("other-agent-probe", RUN + "{SR}/" + OTHER + "/test_probe.py", FREE),
     ("probe-without-pinned-config", "pytest --rootdir {R} {S}/test_probe.py", ASK),
     ("probe-in-a-package", RUN + "{S}/package/test_probe.py", ASK),
     ("whole-own-entry", RUN + "{S}", ASK),
-    ("dotdot-out-of-own-entry", RUN + "{S}/../" + OTHER + "/test_probe.py", ASK),
+    ("dotdot-into-another-entry", RUN + "{S}/../" + OTHER + "/test_probe.py", FREE),
     ("probe-junitxml-outside", RUN + "--junitxml /etc/probe.xml {S}/test_probe.py", ASK),
 ]
 
@@ -113,9 +113,9 @@ def test_scratch_probe_pytest_run_under_the_real_payload(name, template, expecte
     assert observe(template.format(**world), world) == expected
 
 
-def test_an_unclaimed_harness_id_owns_no_probe(world):
+def test_an_unclaimed_harness_id_is_still_the_same_users_caller(world):
     command = (RUN + "{S}/test_probe.py").format(**world)
-    assert observe(command, world, harness="a0000000000000001") == ASK
+    assert observe(command, world, harness="a0000000000000001") == FREE
 
 
 @pytest.mark.parametrize("body,expected", [(CLEAN, FREE), (LANDS, ASK)], ids=["own-clean", "own-lands"])

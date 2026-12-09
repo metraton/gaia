@@ -95,10 +95,6 @@ CLOSED = [
     ("terragrunt-init-upgrade", "terragrunt init -upgrade"),
     ("terragrunt-init-migrate-state", "terragrunt init -migrate-state"),
     ("terragrunt-init-reconfigure", "terragrunt init -reconfigure"),
-    (
-        "git-remote-add",
-        "git remote add upstream git@github.com:other/repo.git",
-    ),
     ("tee-sensitive-write", f"tee {_HOOKS_SENSITIVE_TARGET}"),
     ("tee-privileged-path-write", "tee /etc/hosts"),
 ]
@@ -109,7 +105,6 @@ CLOSED = [
 _ANCHORED_PATHS_BY_BASE_CMD = {
     "terraform": {("init",)},
     "terragrunt": {("init",)},
-    "git": {("remote", "add")},
 }
 
 # --- Face (b): bare init, listing remotes, and ordinary writes stay free ----

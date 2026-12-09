@@ -6658,9 +6658,10 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
                     confidence="high",
                     reason=f"Git local subcommand '{git_subcmd}' with dangerous flags {dangerous_flags}",
                 )
+            listing = git_subcmd == "tag" and _classify_git_tag(semantics) == CATEGORY_READ_ONLY
             return MutativeResult(
                 is_mutative=False,
-                category=CATEGORY_SIMULATION if git_subcmd in SIMULATION_VERBS else CATEGORY_READ_ONLY if git_subcmd in READ_ONLY_VERBS else CATEGORY_UNKNOWN,
+                category=CATEGORY_SIMULATION if git_subcmd in SIMULATION_VERBS else CATEGORY_READ_ONLY if listing or git_subcmd in READ_ONLY_VERBS else CATEGORY_UNKNOWN,
                 verb=git_subcmd,
                 cli_family=family,
                 confidence="high",

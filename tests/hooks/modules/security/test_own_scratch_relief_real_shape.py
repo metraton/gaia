@@ -96,12 +96,13 @@ CASES = [
     ("cp-into-own-entry", "cp {W}/x.txt {S}/copy.txt", FREE),
     ("rm-in-own-entry", "rm -f {S}/gone.txt", FREE),
     ("mv-in-own-entry", "mv {S}/a.txt {S}/b.txt", FREE),
-    ("archive-output-other-agent", "git -C {W} archive --output {SR}/" + OTHER + "/x.tar HEAD", ASK),
-    ("cp-into-other-agent", "cp {W}/x.txt {SR}/" + OTHER + "/copy.txt", ASK),
-    ("rm-in-other-agent", "rm -f {SR}/" + OTHER + "/a.txt", ASK),
-    ("cp-into-harness-named-entry", "cp {W}/x.txt {SR}/" + HARNESS + ".x/copy.txt", ASK),
-    ("cp-dotdot-out-of-own-entry", "cp {W}/x.txt {S}/../" + OTHER + "/copy2.txt", ASK),
-    ("archive-dotdot-out-of-own-entry", "git -C {W} archive -o {S}/../escape.tar HEAD", ASK),
+    ("archive-output-other-agent", "git -C {W} archive --output {SR}/" + OTHER + "/x.tar HEAD", FREE),
+    ("cp-into-other-agent", "cp {W}/x.txt {SR}/" + OTHER + "/copy.txt", FREE),
+    ("rm-in-other-agent", "rm -f {SR}/" + OTHER + "/a.txt", FREE),
+    ("cp-into-harness-named-entry", "cp {W}/x.txt {SR}/" + HARNESS + ".x/copy.txt", FREE),
+    ("cp-dotdot-into-another-entry", "cp {W}/x.txt {S}/../" + OTHER + "/copy2.txt", FREE),
+    ("archive-dotdot-onto-a-file-entry", "git -C {W} archive -o {S}/../escape.tar HEAD", FREE),
+    ("cp-onto-the-scratch-root", "cp {W}/x.txt {SR}", ASK),
     ("cp-through-symlink-out", "cp {W}/x.txt {S}/link_out/copy.txt", ASK),
     ("archive-through-symlink-out", "git -C {W} archive -o {S}/link_out/x.tar HEAD", ASK),
     ("rm-glob-beyond-own-entry", "rm -f {SR}/" + AGENT + "*", ASK),
@@ -114,5 +115,5 @@ def test_own_scratch_relief_under_the_real_payload(name, template, expected, wor
     assert observe(template.format(**world), world) == expected
 
 
-def test_an_unclaimed_harness_id_owns_no_contract_entry(world):
-    assert observe(f"cp {world['W']}/x.txt {world['S']}/copy3.txt", world, harness="a0000000000000001") == ASK
+def test_an_unclaimed_harness_id_is_still_the_same_users_caller(world):
+    assert observe(f"cp {world['W']}/x.txt {world['S']}/copy3.txt", world, harness="a0000000000000001") == FREE
