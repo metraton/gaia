@@ -1197,7 +1197,12 @@ def _projects_has_identity_column(con: sqlite3.Connection) -> bool:
     return any(r[1] == "project_identity" for r in rows)
 
 
-def upsert_project(
+def upsert_project(*args, **kwargs) -> dict:
+    """``_upsert_project_once`` retried with bounded backoff while another session holds the database."""
+    return _retry_on_locked(lambda: _upsert_project_once(*args, **kwargs))
+
+
+def _upsert_project_once(
     workspace: str,
     name: str,
     fields: Mapping[str, Any],
