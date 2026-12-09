@@ -27,7 +27,8 @@ A signature is approved only when its question gets Approve (in OpenCode,
 every one of its questions); a Reject rejects the whole signature. Every
 signature in a call is decided on its own. One call asks at most 4 questions:
 4 signatures in Claude Code, 4 commands in OpenCode. A signature carries at
-most 4 commands either way, enforced when it is requested.
+most 10 commands in Claude Code and 4 in OpenCode, enforced when it is
+requested.
 
 In Claude Code, any question you type that reads as a signature -- a
 `Signature N/M`, `Firma N/M` or `Aprobación` header, Approve / Reject / Details
@@ -48,17 +49,26 @@ carries `--agent-id` so the request is yours, then present the
 `approval_id` it prints like any other. A protected write you attempt is
 refused outright: dispatch a specialist for it.
 
-1. Run `gaia approvals question <approval_id> [<approval_id> ...]` with the
-   pending ids -- up to 4 questions in all: one per signature in Claude Code,
-   one per command in OpenCode.
+1. Ask every signature that is pending at once, never one by one: each
+   separate question interrupts the user again. In Claude Code run
+   `gaia approvals question` with no ids: it asks the pending signatures this
+   session's specialists requested, oldest first, 4 per call, and says on
+   stderr how many are left for the next call. When a specialist returns
+   `APPROVAL_REQUEST` while others you dispatched with it are still running
+   and the user is not waiting on that one, let them return first and ask
+   their signatures together. In OpenCode, and to ask particular signatures
+   only, run `gaia approvals question <approval_id> [<approval_id> ...]` --
+   up to 4 questions in all: one per signature in Claude Code, one per
+   command in OpenCode.
 2. Call your question tool (AskUserQuestion in Claude Code, question in
    OpenCode) with that output unchanged, and print nothing about the
    signature. Gaia checks the call before the questions open -- the hook in
    Claude Code, the plugin in OpenCode, which fills the call with every
    signature's questions -- and ties each answer to its own signature. In
    Claude Code any pending approval is accepted by its id, whichever session
-   requested it (`gaia/approvals/core.py::question_batch`): pass only the ids
-   your own specialists returned. In OpenCode, ask two signatures of the same
+   requested it (`gaia/approvals/core.py::question_batch`): name only the ids
+   your own specialists returned; with no ids Gaia keeps to this session
+   (`gaia/approvals/core.py::pending_in_session`). In OpenCode, ask two signatures of the same
    specialist in separate calls: that specialist runs one approval at a time.
 3. Details: Gaia names the command to run -- the hook's message in Claude
    Code, your call's result in OpenCode --

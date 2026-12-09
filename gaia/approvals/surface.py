@@ -32,6 +32,7 @@ HEADER_MAX = 12
 #: ``Signature N/M``: Claude Code's schema describes 12 header characters but does not enforce it.
 SIGNATURE_HEADER_MAX = 13
 BATCH_MAX = 4
+SIGNATURE_COMMANDS_MAX = 10
 OPTION_WORDS_MAX = 10
 
 #: The earlier surface's headers, still recognised on a question a model copied, and OpenCode's options.
@@ -115,16 +116,22 @@ def _check_line(name: str, value: Optional[str], limit: int) -> None:
         )
 
 
+def command_cap(opencode: bool) -> int:
+    """Signed commands per signature: OpenCode asks each as a question, Claude Code lists them in one."""
+    return BATCH_MAX if opencode else SIGNATURE_COMMANDS_MAX
+
+
 def check_phrases(
-    *, title: str, question: Optional[str], items: Sequence[Mapping[str, Any]]
+    *, title: str, question: Optional[str], items: Sequence[Mapping[str, Any]],
+    command_cap: int = BATCH_MAX,
 ) -> None:
     """Reject a request whose phrases or command count would not fit the surface as written."""
     asked = [item for item in items if is_signed(item)]
-    if len(asked) > BATCH_MAX:
+    if len(asked) > command_cap:
         raise SurfaceLimitError(
-            f"a signature covers at most {BATCH_MAX} commands, one question each, "
+            f"a signature covers at most {command_cap} commands on this host, "
             f"and this request carries {len(asked)}; split it into signatures of "
-            f"up to {BATCH_MAX} commands and request each one"
+            f"up to {command_cap} commands and request each one"
         )
     _check_line("title (what)", title, TITLE_MAX)
     _check_line("question", question, QUESTION_MAX)
@@ -543,10 +550,10 @@ def render_signature(
     asked = [item for item in items if is_signed(item)]
     if not asked:
         raise SurfaceLimitError(f"approval {approval_id} seals nothing to present")
-    if len(asked) > BATCH_MAX:
+    if len(asked) > SIGNATURE_COMMANDS_MAX:
         raise SurfaceLimitError(
             f"approval {approval_id} seals {len(asked)} commands; a signature is "
-            f"asked with at most {BATCH_MAX}"
+            f"asked with at most {SIGNATURE_COMMANDS_MAX}"
         )
     header = signature_header(position, total)
     details_header = signature_header(position, total, details=True)
