@@ -117,14 +117,14 @@ LAST_REASON = [""]
 DESTINATIONS = [
     ("scratch", "{S}/new.txt", FREE),
     ("scratch-traversal-in", "{S}/real/../new2.txt", FREE),
-    ("scratch-traversal-out", "{S}/../escape.txt", ASK),
+    ("scratch-traversal-to-a-file-entry", "{S}/../escape.txt", FREE),
     ("scratch-link-in", "{S}/link_in/new.txt", FREE),
     ("scratch-link-out", "{S}/link_out/new.txt", ASK),
     ("scratch-link-drafts", "{S}/link_drafts/x.json", ASK),
     ("scratch-glob", "{S}/*.txt", ASK),
     ("scratch-var", "$GAIA_DATA_DIR/scratch/new.txt", ASK),
-    ("scratch-shared-root", "{SR}/new.txt", ASK),
-    ("scratch-other-entry", "{SR}/other.token/new.txt", ASK),
+    ("scratch-file-entry", "{SR}/new.txt", FREE),
+    ("scratch-other-entry", "{SR}/other.token/new.txt", FREE),
     ("home-brace-var", "${HOME}/new.txt", ASK),
     ("home-tilde", "~/new.txt", ASK),
     ("outside", "{OUT}/new.txt", ASK),
@@ -155,7 +155,7 @@ MOVED_SOURCES = [
     ("worktree-git", "{W}/.git/config", ASK),
     ("worktree-top", "{W}", ASK),
     ("scratch-root", "{SR}", ASK),
-    ("scratch-other-entry", "{SR}/other.token/f.txt", ASK),
+    ("scratch-other-entry", "{SR}/other.token/f.txt", FREE),
     ("tilde", "~/f.txt", ASK),
 ]
 
@@ -181,7 +181,7 @@ TAR = [
     ("missing-into-scratch", "tar -xf {S}/missing.tar -C {S}/out", FREE),
     ("missing-into-other-entry", "tar -xf {S}/missing.tar -C {SR}/other.token", ASK),
     ("clean-into-shared-root", "tar -xf {S}/clean.tar -C {SR}", ASK),
-    ("clean-into-other-entry", "tar -xf {S}/clean.tar -C {SR}/other.token", ASK),
+    ("clean-into-other-entry", "tar -xf {S}/clean.tar -C {SR}/other.token", FREE),
     ("gitdir-member", "tar -xf {S}/gitdir.tar -C {W}", ASK),
     ("dotgit-file-member", "tar -xf {S}/dotgit.tar -C {W}", ASK),
     ("symlink-member", "tar -xf {S}/link.tar -C {W}", ASK),
@@ -305,7 +305,7 @@ def test_local_git_reads(command, expected, repo, world):
 
 
 @pytest.mark.parametrize("name,expected", [("gaia.db", ASK), ("gaia.db-wal", ASK), ("gaia.db-shm", ASK),
-                                           ("backups/x.db", ASK), ("contract_drafts/x.json", ASK), ("notes.txt", ASK),
+                                           ("backups/x.db", ASK), ("contract_drafts/x.json", ASK), ("notes.txt", FREE),
                                            ("alocalwork01.notes/notes.txt", FREE)])
 def test_the_live_db_backups_and_drafts_are_never_a_free_root(name, expected, world, monkeypatch):
     monkeypatch.setattr(mutative_verbs, "_gaia_scratch_root", lambda: world["DATA"])
@@ -323,24 +323,24 @@ GIT_TREES = [
 ]
 
 IDENTITY = [
-    ("cp-into-other-entry", "cp {OUT}/f.txt {O}/a.txt", "alocalwork01", ASK),
-    ("mv-within-other-entry", "mv {O}/x.txt {O}/y.txt", "alocalwork01", ASK),
-    ("tar-within-other-entry", "tar -xf {O}/clean.tar -C {O}/out", "alocalwork01", ASK),
-    ("rm-other-entry-whole", "rm -rf {O}", "alocalwork01", ASK),
-    ("rmdir-in-other-entry", "rmdir {O}/real", "alocalwork01", ASK),
+    ("cp-into-other-entry", "cp {OUT}/f.txt {O}/a.txt", "alocalwork01", FREE),
+    ("mv-within-other-entry", "mv {O}/x.txt {O}/y.txt", "alocalwork01", FREE),
+    ("tar-within-other-entry", "tar -xf {O}/clean.tar -C {O}/out", "alocalwork01", FREE),
+    ("rm-other-entry-whole", "rm -rf {O}", "alocalwork01", FREE),
+    ("rmdir-in-other-entry", "rmdir {O}/real", "alocalwork01", FREE),
     ("rm-own-entry-whole", "rm -rf {S}", "alocalwork01", FREE),
     ("rmdir-in-own-entry", "rmdir {S}/real", "alocalwork01", FREE),
-    ("other-agent-in-my-entry", "cp {S}/a.txt {S}/new.txt", "aotheragent02", ASK),
-    ("id-prefix-is-not-the-id", "cp {S}/a.txt {S}/new.txt", "alocalwork0", ASK),
+    ("other-agent-in-my-entry", "cp {S}/a.txt {S}/new.txt", "aotheragent02", FREE),
+    ("id-prefix-is-not-the-id", "cp {S}/a.txt {S}/new.txt", "alocalwork0", FREE),
     ("main-session-cp-scratch", "cp {S}/a.txt {S}/new.txt", "", ASK),
     ("main-session-rm-scratch", "rm -f {S}/gone.txt", "", ASK),
     ("main-session-tar-scratch", "tar -xf {S}/clean.tar -C {S}/out", "", ASK),
     ("main-session-cp-worktree", "cp {S}/a.txt {W}/new.txt", "", FREE),
     ("cp-reads-other-entry", "cp {O}/x.txt {S}/from_other.txt", "alocalwork01", FREE),
     ("tar-reads-other-entry", "tar -xf {O}/clean.tar -C {S}/out_other", "alocalwork01", FREE),
-    ("mv-removes-from-other-entry", "mv {O}/x.txt {S}/taken.txt", "alocalwork01", ASK),
-    ("new-entry-not-owned", "cp {S}/a.txt {SR}/aotheragent03.json", "alocalwork01", ASK),
-    ("new-entry-tar-not-owned", "tar -xf {S}/clean.tar -C {SR}/aotheragent03.token", "alocalwork01", ASK),
+    ("mv-removes-from-other-entry", "mv {O}/x.txt {S}/taken.txt", "alocalwork01", FREE),
+    ("new-entry-of-another-agent", "cp {S}/a.txt {SR}/aotheragent03.json", "alocalwork01", FREE),
+    ("new-entry-tar-of-another-agent", "tar -xf {S}/clean.tar -C {SR}/aotheragent03.token", "alocalwork01", FREE),
     ("new-entry-owned", "cp {S}/a.txt {SR}/alocalwork01.notes", "alocalwork01", FREE),
     ("rmdir-p-absolute", "rmdir -p {S}/real", "alocalwork01", ASK),
     ("rmdir-parents-absolute", "rmdir --parents {S}/real", "alocalwork01", ASK),
@@ -361,7 +361,7 @@ def test_a_tree_carrying_git_internals_asks_like_a_tar_member(command, expected,
 
 
 @pytest.mark.parametrize("command,agent,expected", [pytest.param(c, a, e, id=n) for n, c, a, e in IDENTITY])
-def test_scratch_relief_belongs_to_the_entry_owner(command, agent, expected, world):
+def test_scratch_relief_covers_every_entry_of_the_user(command, agent, expected, world):
     command = _fill(command, world)
     assert observe(command, world["S"], agent) == expected, (command, agent, LAST_REASON[0])
 

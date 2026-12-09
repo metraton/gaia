@@ -93,7 +93,7 @@ from ..security.approval_messages import (
 from ..security.fail_open import clear_classification, note_mutative_classification
 from ..security.verdict import COMPOSITION_RULES, UNDETERMINED, UNKNOWN_SPAN, blocked_rule, render, signing_rule
 from ..security.shell_unwrapper import SHELLS, ShellUnwrapper
-from ..security.unseen_code import INLINE, STRING, UNSEEN, program_source
+from ..security.unseen_code import INLINE, SHOWN_FILE, STRING, UNSEEN, program_source
 from ..security.data_heredoc import data_heredoc_header
 from ..security.program_heredoc import heredoc_program
 from ..security.shell_substitution import (
@@ -138,6 +138,7 @@ from ..security.composition_rules import (
     fed_unknown_program,
     redirected_into_unknown,
     CompositionDecision,
+    CompositionResult,
     StageType,
 )
 from .shell_parser import arithmetic_end, get_shell_parser, shell_split, strip_comment
@@ -610,8 +611,8 @@ class BashValidator:
         source = program_source(f"{piped_from} | {unheredoc}" if piped_from else unheredoc)
         evaluates = _mutative_verbs.unquoted_expansion(unheredoc, _PROMPT_EXPANSION_RE) is not None \
             or _evaluates_subscript_substitution(unheredoc)
-        if not evaluates and (source is None or source.kind == INLINE):
-            blocked = is_blocked_command(source.code) if source is not None else None
+        if not evaluates and (source is None or source.kind in (INLINE, SHOWN_FILE)):
+            blocked = is_blocked_command(source.code) if source is not None and source.kind == INLINE else None
             if blocked is None or not blocked.is_blocked:
                 return None
             return BashValidationResult(
@@ -1275,6 +1276,7 @@ class BashValidator:
             cwd=(hook_payload or {}).get("cwd") or None,
             run_form=run_command,
             turn=turn,
+            as_written=as_written,
         )
         if _composition_result is not None:
             return self._runs(_composition_result, run_command, submitted)
@@ -1867,8 +1869,11 @@ class BashValidator:
         cwd: Optional[str] = None,
         run_form: Optional[str] = None,
         turn: str = "",
+        as_written: Optional[str] = None,
     ) -> Optional[BashValidationResult]:
         """Check cross-stage composition patterns (Phase 4); an escalation is matched and sealed as *run_form*, the bytes the host runs, under *turn*.
+
+        A runner reading its program through ``<`` from a literal file is judged as that file piped into it.
 
         Detects dangerous pipe compositions:
         - Exfiltration: sensitive_read | network_write  -> permanent block
@@ -1882,15 +1887,16 @@ class BashValidator:
         Returns:
             BashValidationResult if a composition rule fires, else None.
         """
-        if not decomposed.stages or len(decomposed.stages) < 2:
+        shown = program_source(_scan_heredocs(as_written or decomposed.raw)[0])
+        if shown is not None and shown.kind == SHOWN_FILE:
+            result = CompositionResult(
+                decision=CompositionDecision.ESCALATE, pattern="file_to_exec",
+                reason=f"'{shown.runner}' runs the program redirected from '{shown.code}', as a file piped into it does",
+            )
+        elif not decomposed.stages or len(decomposed.stages) < 2 or not any(s.operator == "|" for s in decomposed.stages):
             return None
-
-        has_pipe = any(s.operator == "|" for s in decomposed.stages)
-        if not has_pipe:
-            return None
-
-        comp_stages = build_composition_stages(decomposed.stages)
-        result = check_composition(comp_stages)
+        else:
+            result = check_composition(build_composition_stages(decomposed.stages))
 
         if result.decision == CompositionDecision.BLOCK:
             return BashValidationResult(

@@ -93,6 +93,9 @@ def _build_context(spec: dict, root: Path, name: str, managed_root: Path) -> Pat
         git("add", "-A")
         git("commit", "-q", "-m", branch)
         git("checkout", "-q", "main")
+    if spec.get("track"):
+        git("checkout", "-q", spec["track"])
+        git("branch", "-q", f"--set-upstream-to=origin/{spec['track']}")
     for rel, text in spec.get("files", {}).items():
         target = base / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -130,6 +133,7 @@ def _nested_shells(depth: int) -> str:
 
 def observe(command: str, context: str, world: dict, role: str = "subagent", session: bool = True) -> tuple:
     for key, value in (("{CWD}", str(world["dirs"][context])), ("{SCRATCH}", world["SCRATCH"]), ("{WORKTREES}", world["WORKTREES"]),
+                       ("{SCRATCH_ROOT}", os.path.dirname(world["SCRATCH"])),
                        ("{NEST5}", _nested_shells(5)), ("{GAIA}", str(_REPO_ROOT / "bin" / "gaia"))):
         command = command.replace(key, value)
     detect_mutative_command.cache_clear()

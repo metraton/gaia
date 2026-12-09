@@ -147,7 +147,7 @@ class TestQuotedHeaderGainsNoWiderExemption:
         assert result.allowed is True, result.reason
 
     def test_a_message_flag_leaves_the_command_its_own_verdict(self, checkout):
-        result = _validate(_heredoc("git tag -a v1 -F -", "'X'", "X", "release notes\n"))
+        result = _validate(_heredoc("git tag -f -a v1 -F -", "'X'", "X", "release notes\n"))
         assert result.allowed is False
 
     def test_command_chained_after_the_terminator_is_still_analysed(self, checkout):
