@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Iterator, List, Optional, Tuple
 
 from .canonical_path import program_identity
+from .composition_rules import StageType, classify_stage
 from .mutative_verbs import (
     COMMAND_EXECUTORS,
     INLINE_CODE_MAP,
@@ -65,13 +66,18 @@ def _sources(command: str, depth: int) -> Iterator[ProgramSource]:
     for index, stage in enumerate(stages):
         previous = stages[index - 1] if index else None
         piped = previous is not None and previous.operator == "|"
-        feeder = previous.command if piped and not _HEREDOC_OPENER.search(previous.command) else ""
+        feeder = previous.command if piped and not _shown_feeder(previous.command) else ""
         for argv, behind_executor in _argv_readings(stage.command, depth):
             found = _argv_source(argv, feeder)
             if found is not None and (found.kind == UNSEEN or not (behind_executor or depth)):
                 yield found
     for body in extract_substitutions(command, top_level_only=True):
         yield from _sources(body, depth + 1)
+
+
+def _shown_feeder(stage: str) -> bool:
+    # A heredoc body or a literal file the line names is shown; their lanes judge it (file_to_exec signs).
+    return bool(_HEREDOC_OPENER.search(stage)) or classify_stage(stage) == StageType.FILE_READ
 
 
 def _raw_words(text: str) -> List[str]:

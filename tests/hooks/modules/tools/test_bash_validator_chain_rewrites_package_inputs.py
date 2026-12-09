@@ -54,8 +54,11 @@ def test_script_run_after_a_stage_that_rewrites_its_inputs_asks_a_signature(
     project, earlier, later,
 ):
     result = _validate(f"{earlier} && {later}", project)
+    alone = _validate(earlier, project)
     assert result.allowed is False, result.reason
-    assert "Compound T3" in result.reason, result.reason
+    # A stage refused on its own keeps that refusal in the chain (never weaker than its strongest part).
+    refused_alone = not alone.allowed and alone.approval_id is None and "Compound T3" not in alone.reason
+    assert ("Compound command blocked" if refused_alone else "Compound T3") in result.reason, result.reason
 
 
 @pytest.mark.parametrize("later", ["bun run build", "npm run build", "npm test"])
