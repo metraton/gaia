@@ -35,6 +35,7 @@ REMEDIATION: Dict[str, str] = {
     UNKNOWN_TARGET: "Name the target literally, with no variable or substitution, or request a signature naming it.",
     "floor.gaia-cli-only": "Run only Gaia CLI commands from this role, and dispatch a specialist for anything else.",
     "floor.empty-command": "Send the command you meant to run.",
+    "floor.unjudgeable": "Put the long content in a file with the Write tool and pass its path, or split the work into shorter commands.",
     "floor.host-consent-verb": "Leave recording and applying consent to the host plugin; it is never run from a shell.",
     "floor.other-gaia-copy": "Run the command with the current Gaia CLI the refusal names, or with the bare word gaia.",
     "floor.publish-attribution": "Remove the AI attribution from the published text and run the command again.",

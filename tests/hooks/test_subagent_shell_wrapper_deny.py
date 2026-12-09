@@ -101,8 +101,8 @@ def test_orchestrator_mutative_wrapper_is_denied_with_its_approval_id(command):
     assert result.approval_id is not None
 
 
-# A wrapper behind a chain reaches the compound-T3 deny before the wrapper
-# refusal, so that message has to name the correct form on its own.
+# A chain is never weaker than its strongest part: the wrapper's own refusal
+# wins over the compound-T3 deny its mutative payload would otherwise get.
 COMPOUND_MUTATIVE_WRAPPERS = [
     "cd /tmp && bash -c 'git push origin x'",
     "cd /tmp && sh -c 'git push origin x'",
@@ -114,12 +114,12 @@ COMPOUND_MUTATIVE_WRAPPERS = [
 def test_subagent_compound_mutative_wrapper_deny_names_the_correct_form(command):
     result = _validate(command, is_subagent=True)
 
-    assert not result.allowed
+    assert not result.allowed and result.approval_id is None
     assert read_permission_decision(result.block_response) == "deny"
+    assert result.rule == "floor.indirect-execution"
 
     reason = read_permission_reason(result.block_response).lower()
-    assert "each command directly" in reason
-    assert "no wrapper" in reason
+    assert "directly" in reason and "script" in reason
 
 
 # Every spelling that hands an sh-family shell a string as its program meets

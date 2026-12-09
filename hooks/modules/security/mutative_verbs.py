@@ -2980,9 +2980,9 @@ def _rm_scratch_confined_targets(tokens: tuple, caller: "Optional[LocalWorkCalle
     return tuple(resolved)
 
 
-def _owned_local_work_root(real: str, caller: "Optional[LocalWorkCaller]") -> "str | None":
-    """The caller's own scratch entry or managed worktree holding *real*: a worktree counts only when its recorded agent is the caller."""
-    root = _local_work_root(real, caller)
+def _owned_local_work_root(real: str, caller: "Optional[LocalWorkCaller]", allow_top: bool = False) -> "str | None":
+    """The caller's own scratch entry or managed worktree holding *real* (or being it, with *allow_top*): a worktree counts only when its recorded agent is the caller."""
+    root = _local_work_root(real, caller, allow_top)
     if root is None or _scratch_entry(real) is not None:
         return root
     try:
@@ -6351,7 +6351,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
     # dependency is T3; a lockfile-frozen install is classified by the project's
     # install lifecycle scripts.  Returns None for other forms.
     package_result = _check_package_manager(
-        base_cmd, family, semantics, cwd=cwd, _depth=_depth,
+        base_cmd, family, semantics, cwd=cwd, _depth=_depth, caller=caller,
     )
     if package_result is not None:
         return package_result
@@ -11281,9 +11281,14 @@ def _classify_package_script(
 
 def _classify_frozen_install(
     manager: str, family: str, cwd: "Optional[str]", _depth: int,
+    caller: "Optional[LocalWorkCaller]" = None,
 ) -> MutativeResult:
-    """Classify a lockfile-frozen install by the project's install lifecycle
-    scripts; with no readable package.json it is T3."""
+    """Classify a lockfile-frozen install by where it writes and the project's install lifecycle scripts.
+
+    It rewrites the project's dependency tree, so it is local only inside the
+    caller's own worktree or scratch entry; anywhere else, or in a directory
+    the line does not prove, it signs. With no readable package.json it is T3.
+    """
     import os
 
     if _depth >= _MAX_SCRIPT_RECURSION_DEPTH:
@@ -11311,6 +11316,19 @@ def _classify_frozen_install(
         result = _classify_package_script_body(manager, name, body, family, cwd, _depth)
         if result.is_mutative:
             return replace(result, rule="sign.lifecycle-body-verb")
+    if cwd is None or _owned_local_work_root(os.path.realpath(cwd), caller, allow_top=True) is None:
+        return MutativeResult(
+            is_mutative=True,
+            category=CATEGORY_MUTATIVE,
+            verb="frozen-install-outside-own-work",
+            cli_family=family,
+            confidence="medium",
+            reason=(
+                f"`{manager}` frozen install rewrites the dependency tree of "
+                f"{cwd or 'a directory the command does not name'}, which is not the caller's own worktree or scratch entry"
+            ),
+            rule="sign.lands",
+        )
     return MutativeResult(
         is_mutative=False,
         category=CATEGORY_UNKNOWN,
@@ -11326,7 +11344,7 @@ def _classify_frozen_install(
 
 def _check_package_manager(
     base_cmd: str, family: str, semantics: "CommandSemantics",
-    cwd: "Optional[str]" = None, _depth: int = 0,
+    cwd: "Optional[str]" = None, _depth: int = 0, caller: "Optional[LocalWorkCaller]" = None,
 ) -> "Optional[MutativeResult]":
     """Classify npm/bun/pnpm/yarn by where the code they run comes from.
 
@@ -11375,7 +11393,7 @@ def _check_package_manager(
         sub in frozen_subs and not args and not flags & {"-g", "--global"}
         and (not frozen_flags or flags & frozen_flags)
     ):
-        frozen = _classify_frozen_install(base_cmd, family, cwd, _depth)
+        frozen = _classify_frozen_install(base_cmd, family, cwd, _depth, caller)
         if (
             not frozen.is_mutative and base_cmd == "npm" and sub in _NPM_CI_TEST_COMMANDS
             and _resolve_npm_script_body("test", cwd=cwd) is not None

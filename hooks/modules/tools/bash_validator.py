@@ -8,9 +8,9 @@ enforcement layer for dangerous command detection.
 5-Phase Pipeline:
   1. UNWRAP      -- ShellUnwrapper measures wrapper-shell nesting (bash -c,
                     sh -c, ...); depth >= _OBFUSCATION_DEPTH_LIMIT = permanent
-                    block. _detect_indirect_execution() then judges shell
-                    wrappers, eval, python -c, node -e, the rest of
-                    INDIRECT_EXEC_PATTERNS and a ${var@P} expansion.
+                    block. _detect_indirect_execution() then judges every
+                    argv that runs a program the line does not show
+                    (unseen_code.program_source) and a ${var@P} expansion.
   2. DECOMPOSE   -- StageDecomposer splits into operator-linked stages.
   3. CLASSIFY    -- blocked_commands + cloud_pipe_validator + mutative_verbs.
   4. COMPOSITION -- cross-stage composition rules (exfiltration, RCE,
@@ -92,7 +92,8 @@ from ..security.approval_messages import (
 )
 from ..security.fail_open import clear_classification, note_mutative_classification
 from ..security.verdict import COMPOSITION_RULES, UNDETERMINED, UNKNOWN_SPAN, blocked_rule, render, signing_rule
-from ..security.shell_unwrapper import _SHELLS, ShellUnwrapper, shell_command_string
+from ..security.shell_unwrapper import _SHELLS, ShellUnwrapper
+from ..security.unseen_code import INLINE, STRING, UNSEEN, program_source
 from ..security.data_heredoc import data_heredoc_header
 from ..security.program_heredoc import heredoc_program
 from ..security.shell_substitution import (
@@ -133,9 +134,11 @@ from ..security.comment_push_gate import check as check_comment_push
 from ..security.composition_rules import (
     build_composition_stages,
     check_composition,
+    classify_stage,
     fed_unknown_program,
     redirected_into_unknown,
     CompositionDecision,
+    StageType,
 )
 from .shell_parser import arithmetic_end, get_shell_parser, shell_split, strip_comment
 from .cloud_pipe_validator import validate_cloud_pipe, violation_kind
@@ -443,19 +446,9 @@ FORBIDDEN_FOOTER_PATTERNS = [
     r"Co-authored-by:\s+Gemini\b",
 ]
 
-# Indirect execution other than a shell's command string (which
-# shell_command_string recognises): eval, inline interpreter code and a
-# process substitution fed to a shell, matched as written and wrapper-peeled.
-
-INDIRECT_EXEC_PATTERNS = [
-    re.compile(r"^\s*eval\s+", re.IGNORECASE),
-    re.compile(r"^\s*python3?\s+-c\s+", re.IGNORECASE),
-    re.compile(r"^\s*node\s+-e\s+", re.IGNORECASE),
-    re.compile(r"^\s*perl\s+-e\s+", re.IGNORECASE),
-    re.compile(r"^\s*ruby\s+-e\s+", re.IGNORECASE),
-    re.compile(r"^\s*bash\s+<\(", re.IGNORECASE),
-    re.compile(r"^\s*sh\s+<\(", re.IGNORECASE),
-]
+# Parsing cost grows faster than linearly with length, and much of it runs in
+# regex calls a deadline cannot interrupt, so length is the bound on the cost.
+MAX_JUDGED_COMMAND_CHARS = 65_536
 
 _PROMPT_EXPANSION_RE = re.compile(r"\$\{[^}]*@P\}")
 # Arithmetic evaluates a variable's value as an expression and expands an array
@@ -604,28 +597,45 @@ class BashValidator:
         return "".join(pieces)
 
     def _detect_indirect_execution(
-        self, command: str, is_subagent: bool = False,
+        self, command: str, is_subagent: bool = False, piped_from: Optional[str] = None,
     ) -> Optional[BashValidationResult]:
-        """Judge indirect execution wrappers, which hide the real command in a string.
+        """Judge a command that runs a program its text does not show, or a shell handed one as a string.
 
-        A wrapped command that is blocked is denied. A subagent's wrapper is
-        refused with the correct form; for the main session a mutative one
-        returns None and reaches the T3 gate, and any other asks the host.
-        Inline interpreter code (python3 -c, ...) also returns None, to its own
-        scanner in mutative_verbs. None as well when no wrapper is present.
+        *piped_from* is the stage feeding the command's stdin, when it was
+        split out of a pipeline. Code fed from the network is refused for every
+        role. Otherwise a wrapped command that is blocked is denied, a
+        subagent's is refused with the correct form, and for the main session a
+        mutative one returns None and reaches the T3 gate while any other asks
+        the host. Literal inline interpreter code returns None to its content
+        lanes in mutative_verbs, once its text clears the blocked floor.
         """
-        shell_string = shell_command_string(command)
-        peeled = _peel_leading_command_wrappers(command)[0]
         unheredoc = _scan_heredocs(command)[0]
-        if shell_string is None and not any(
-            pattern.search(text) for pattern in INDIRECT_EXEC_PATTERNS for text in (command, peeled)
-        ) and _mutative_verbs._unquoted_expansion(unheredoc, _PROMPT_EXPANSION_RE) is None \
-                and not _evaluates_subscript_substitution(unheredoc):
-            return None
+        source = program_source(f"{piped_from} | {unheredoc}" if piped_from else unheredoc)
+        evaluates = _mutative_verbs._unquoted_expansion(unheredoc, _PROMPT_EXPANSION_RE) is not None \
+            or _evaluates_subscript_substitution(unheredoc)
+        if not evaluates and (source is None or source.kind == INLINE):
+            blocked = is_blocked_command(source.code) if source is not None else None
+            if blocked is None or not blocked.is_blocked:
+                return None
+            return BashValidationResult(
+                allowed=False, tier=SecurityTier.T3_BLOCKED,
+                reason=f"Indirect execution of blocked command detected: {blocked.category} (inline code)",
+                suggestions=[blocked.suggestion] if blocked.suggestion else [],
+                rule="floor.indirect-execution",
+            )
+        producer_rule = {
+            StageType.NETWORK_READ: "floor.composition-network-to-exec",
+            StageType.NETWORK_WRITE: "floor.composition-network-to-exec",
+            StageType.DECODE: "floor.composition-decode-to-exec",
+        }.get(classify_stage(source.producer)) if source is not None and source.producer else None
+        if producer_rule is not None:
+            return BashValidationResult(
+                allowed=False, tier=SecurityTier.T3_BLOCKED,
+                reason=f"'{source.runner}' runs code produced by '{source.producer[:80]}' that the command does not show",
+                rule=producer_rule,
+            )
 
-        inner = shell_string
-        if inner is None:
-            inner = self._extract_inner_command(command)
+        inner = None if source is None else (source.code if source.kind == STRING else source.producer)
         if inner:
             blocked = is_blocked_command(inner)
             if blocked.is_blocked:
@@ -645,17 +655,6 @@ class BashValidator:
         logger.info("Indirect execution detected: %s", command[:80])
         result = detect_mutative_command(command)
 
-        # Inline interpreter code (python3 -c) has its own scanner in
-        # mutative_verbs, whose verdict is trusted over this generic dialog.
-        from ..security.mutative_verbs import _INLINE_CODE_CLIS
-        base_cmd = command.strip().split()[0].rsplit("/", 1)[-1].lower()
-        if base_cmd in _INLINE_CODE_CLIS:
-            logger.info(
-                "Inline code classified by pattern scanner: %s",
-                command[:80],
-            )
-            return None
-
         # A mutative shell wrapper reaches mutative_verbs' T3 gate for the
         # orchestrator. A subagent never signs a wrapped command: it is
         # refused below so the inner command runs directly and gets its own
@@ -672,8 +671,13 @@ class BashValidator:
                     f"'{inner_result.verb}' — requires confirmation"
                 )
         if is_subagent:
+            shown = (
+                "" if source is None or source.kind != UNSEEN else
+                f"'{source.runner}' would run code the command does not show "
+                "(a stream, a process substitution or a computed word). "
+            )
             deny_msg = (
-                "Shell wrapper refused (bash -c, sh -c, eval). Run the "
+                f"{shown}Shell wrapper refused (bash -c, sh -c, eval). Run the "
                 "command directly as one command; the Bash tool reports "
                 "its exit code itself, so do not wrap it in a shell to "
                 "capture it. For multi-step logic, commit a script file "
@@ -703,21 +707,6 @@ class BashValidator:
             block_response=hook_block,
             rule="floor.indirect-execution",
         )
-
-    def _extract_inner_command(self, command: str) -> Optional[str]:
-        """Extract the inner command from an indirect execution wrapper.
-
-        E.g., 'bash -c "az group delete --name foo"' → 'az group delete --name foo'
-        """
-        # Match: shell -c "..." or shell -c '...'
-        match = re.search(r"""-[ce]\s+(['"])(.*?)\1""", command, re.DOTALL)
-        if match:
-            return match.group(2).strip()
-        # Match: shell -c ... (unquoted, take rest of line)
-        match = re.search(r"-[ce]\s+(\S+.*)", command)
-        if match:
-            return match.group(1).strip()
-        return None
 
     def _has_operators(self, command: str) -> bool:
         """Quick check if command has operators (before parsing).
@@ -911,6 +900,16 @@ class BashValidator:
         # phase 0, which can return early. See modules.security.fail_open.
         clear_classification()
         self.last_warning = ""
+        if len(command or "") > MAX_JUDGED_COMMAND_CHARS:
+            return BashValidationResult(
+                allowed=False,
+                tier=SecurityTier.T3_BLOCKED,
+                reason=(
+                    f"The command is {len(command)} characters long; the validator judges at most "
+                    f"{MAX_JUDGED_COMMAND_CHARS}, and a command it cannot judge does not run."
+                ),
+                rule="floor.unjudgeable",
+            )
         cwd = (hook_payload or {}).get("cwd") or cwd
         turn = str((hook_payload or {}).get("agent_id") or "")
 
@@ -1182,6 +1181,9 @@ class BashValidator:
         # It runs after the write guards, which must see a redirect into a
         # guarded target, and returns no verdict: the cleaned command flows
         # into classification only (tests/hooks/test_sanitizer_redirect_t3_evasion.py).
+        # A stdin redirect decides the program a shell or interpreter runs, so
+        # the program source is read before the sanitizer strips it.
+        as_written = command
         sanitize_result = self._try_sanitize_command(command)
         if sanitize_result is not None:
             cleaned_command, stripped_parts = sanitize_result
@@ -1206,7 +1208,7 @@ class BashValidator:
             )
 
         indirect_result = self._detect_indirect_execution(
-            command, is_subagent=is_subagent,
+            as_written, is_subagent=is_subagent,
         )
         if indirect_result is not None:
             return indirect_result
@@ -1487,6 +1489,38 @@ class BashValidator:
             }
         return result
 
+    def _command_floor(
+        self,
+        command: str,
+        *,
+        is_subagent: bool,
+        caller: Optional[LocalWorkCaller],
+        piped_from: Optional[str],
+        cwd: Optional[str],
+    ) -> Optional[BashValidationResult]:
+        """The refusal one operator-free command gets on its own, or None; a chain applies it to every component.
+
+        A mutative command meets its T3 gate before the flag classifier, so
+        only a command the verb ladder leaves free can be refused by flags.
+        """
+        indirect_result = self._detect_indirect_execution(
+            command, is_subagent=is_subagent, piped_from=piped_from,
+        )
+        if indirect_result is not None:
+            return indirect_result
+        if detect_mutative_command(command, cwd=cwd, caller=caller).is_mutative:
+            return None
+        flag_result = classify_by_flags(command, caller, piped_from=piped_from)
+        if flag_result is not None and flag_result.outcome == FLAG_BLOCKED:
+            return BashValidationResult(
+                allowed=False,
+                tier=SecurityTier.T3_BLOCKED,
+                reason=f"Command blocked by flag classifier: {flag_result.reason}",
+                suggestions=[],
+                rule=blocked_rule(flag_result.command_family),
+            )
+        return None
+
     def _validate_single_command(
         self,
         command: str,
@@ -1520,13 +1554,9 @@ class BashValidator:
         the deny list before dispatching to this method.
         """
 
-        # A component of a split chain ("cd /tmp && python3 -c ...") gets the same
-        # indirect-execution gate as the whole command.
-        indirect_result = self._detect_indirect_execution(
-            command, is_subagent=is_subagent,
-        )
-        if indirect_result is not None:
-            return indirect_result
+        floor = self._command_floor(command, is_subagent=is_subagent, caller=caller, piped_from=piped_from, cwd=cwd)
+        if floor is not None:
+            return floor
 
         # ``cwd`` is the directory folded from a preceding ``cd`` component (see
         # _validate_compound_command), against which a relative script resolves.
@@ -1562,17 +1592,9 @@ class BashValidator:
 
         # Flag-dependent mutations a verb scan misses ("sed" has no mutative verb,
         # "sed -i" is). Git is excluded from the MUTATIVE path, since
-        # detect_mutative_command() handles git deliberately; a git BLOCKED
-        # result still stops the command.
+        # detect_mutative_command() handles git deliberately.
         flag_result = classify_by_flags(command, caller, piped_from=piped_from)
         if flag_result is not None:
-            if flag_result.outcome == FLAG_BLOCKED:
-                return BashValidationResult(
-                    allowed=False,
-                    tier=SecurityTier.T3_BLOCKED,
-                    reason=f"Command blocked by flag classifier: {flag_result.reason}",
-                    suggestions=[],
-                )
             if flag_result.outcome == FLAG_MUTATIVE:
                 # Skip git commands -- mutative_verbs already handles them.
                 if flag_result.command_family.startswith("git_"):
@@ -1657,6 +1679,14 @@ class BashValidator:
         tripped, tripped_command = None, command
         callers = local_work_callers(command, components, cwd, agent_id)
         feeders = self._decomposer.pipe_feeders(command or "", components)
+        # A chain is never weaker than its strongest part: every component's
+        # floor is read before a T3 anywhere turns the chain into a signature.
+        floor_cwd = cwd
+        for index, (comp, caller, feeder) in enumerate(zip(components, callers, feeders), 1):
+            floor = self._command_floor(comp, is_subagent=is_subagent, caller=caller, piped_from=feeder, cwd=floor_cwd)
+            if floor is not None:
+                return self._blocked_component(floor, index, components)
+            floor_cwd = cwd_after_component(comp, floor_cwd)
         for comp, caller, feeder in zip(components, callers, feeders):
             detected = detect_mutative_command(comp, cwd=scan_cwd, caller=caller)
             if package_inputs_rewritten and runs_package_script(comp):
@@ -1728,17 +1758,7 @@ class BashValidator:
             running_cwd = cwd_after_component(component, running_cwd)
 
             if not result.allowed:
-                return BashValidationResult(
-                    allowed=False,
-                    tier=SecurityTier.T3_BLOCKED,
-                    reason=(
-                        f"Compound command blocked: component {i}/{len(components)} "
-                        f"'{component[:50]}' is not allowed\n"
-                        f"Reason: {result.reason}"
-                    ),
-                    suggestions=result.suggestions,
-                    block_response=result.block_response,
-                )
+                return self._blocked_component(result, i, components)
             component_results.append(result)
 
         # All components validated -- derive highest tier from results already
@@ -1761,6 +1781,24 @@ class BashValidator:
             tier=highest_tier,
             reason=f"All {len(components)} components validated",
             consumed_approval_id=consumed_approval_id,
+        )
+
+    @staticmethod
+    def _blocked_component(result: BashValidationResult, index: int, components: List[str]) -> BashValidationResult:
+        """The chain's verdict when component *index* is refused on its own: that refusal, its rule kept, named by position."""
+        component = components[index - 1]
+        return BashValidationResult(
+            allowed=False,
+            tier=SecurityTier.T3_BLOCKED,
+            reason=(
+                f"Compound command blocked: component {index}/{len(components)} "
+                f"'{component[:50]}' is not allowed\n"
+                f"Reason: {result.reason}"
+            ),
+            suggestions=result.suggestions,
+            block_response=result.block_response,
+            rule=result.rule,
+            undetermined=result.undetermined,
         )
 
     @staticmethod

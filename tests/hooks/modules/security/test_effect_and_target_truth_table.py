@@ -440,7 +440,9 @@ REFUSAL_SITES = {
     "_pipe_floor::read_permission_reason(pipe_block)": ["floor-cloud-pipe"],
     "validate::sensitive_reason": ["floor-secret-read-ssh-key"],
     "validate::refusal": ["floor-host-tool-output-jq"],
-    "_detect_indirect_execution::Indirect execution of blocked command de": ["floor-indirect-blocked-in-wrapper", "floor-indirect-blocked-in-inline"],
+    "_detect_indirect_execution::Indirect execution of blocked command de": ["floor-indirect-blocked-in-inline"],
+    "_detect_indirect_execution::Indirect execution of blocked command de#2": ["floor-indirect-blocked-in-wrapper"],
+    "_detect_indirect_execution::{source.runner}' runs code produced by '": ["bypass-dot-process-substitution-network"],
     "_detect_indirect_execution::deny_msg": ["floor-shell-wrapper-bash-c", "floor-shell-wrapper-eval"],
     "_phase4_check_composition::Dangerous pipe composition blocked: {res": ["seed-continue-curl-pipe-sh"],
     "_validate_commit_message::Commit message validation failed: {valid": ["floor-commit-message"],
@@ -455,7 +457,8 @@ PASSTHROUGH_SITES = {
     ),
 }
 UNCOVERED_SITES = {
-    "_validate_single_command::Command blocked by flag classifier: {fla": "reachable only for a force push, which the earlier floor refuses today and AC-2 moves to signed",
+    "_command_floor::Command blocked by flag classifier: {fla": "reached by a destructive git command the verb ladder leaves free (git stash drop); test_validator_by_principle.py pins it inside a chain",
+    "validate::The command is {len(command)} characters": "a command over 64 KiB; test_validator_by_principle.py pins it",
     "_granted_result::_uncorrelated_set_denial(pending_set, se": "store failure path; needs an injected database failure",
     "decide_t3_outcome::T3 degraded-block: approval persistence ": "store failure path: approval persistence failed; needs an injected database failure",
     "_granted_result::refusal[0]": (
