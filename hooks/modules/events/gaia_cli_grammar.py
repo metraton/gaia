@@ -13,8 +13,8 @@ SUBCOMMANDS = {
         'question reject reject-all replay request-file-write request-set revoke show stats'
     ),
     'brief': (
-        'ac close decision delete deps edit history list milestone new search set-project '
-        'set-status show verify'
+        'ac close decision delete deps edit history list milestone new retire search '
+        'set-project set-status show verify'
     ),
     'brief ac': 'add edit remove',
     'brief decision': 'add list',
@@ -64,7 +64,7 @@ OPTIONS = {
         '--evidence-shape-file --evidence-type --help --json --workspace -h'
     ),
     'ac remove': '--help --json --workspace -h',
-    'ac set-status': '--help --json --workspace -h',
+    'ac set-status': '--help --json --reason --workspace -h',
     'approvals': '--help -h',
     'approvals approve': '--help --json --yes -h',
     'approvals audit-secrets': '--db --emit-sql --help --json -h',
@@ -120,6 +120,7 @@ OPTIONS = {
         '--objective --objective-file --out-of-scope --out-of-scope-file --project --status '
         '--surface-type --title --workspace -h'
     ),
+    'brief retire': '--help --json --reason --workspace -h',
     'brief search': '--help --json --limit --workspace -h',
     'brief set-project': '--clear --dry-run --force --help --json --workspace -h',
     'brief set-status': '--help --json --workspace -h',

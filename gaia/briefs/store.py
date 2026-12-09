@@ -592,6 +592,96 @@ def close_brief_verified(
     return {"closed": True, "synced": verdict["synced"], "inconsistencies": []}
 
 
+_RETIRABLE_STATUSES = ("draft", "open", "in-progress")
+
+
+def retire_brief(
+    workspace: str,
+    name: str,
+    reason: str,
+    *,
+    db_path: Path | None = None,
+) -> dict:
+    """Archive an overtaken brief and close its plan, ``reason`` recorded as a decision, not a handoff."""
+    from gaia.state.permissions import _assert_dispatch_can_advance_state
+    _assert_dispatch_can_advance_state("briefs")
+
+    if not reason or not reason.strip():
+        raise ValueError("a retirement needs a reason (--reason); it is recorded as a brief decision")
+
+    con = _connect(db_path)
+    try:
+        brief = con.execute(
+            "SELECT id, status FROM briefs WHERE workspace = ? AND name = ?",
+            (workspace, name),
+        ).fetchone()
+        if brief is None:
+            raise ValueError(f"brief '{name}' not found in workspace '{workspace}'")
+        old_status = brief["status"] or "draft"
+        if old_status not in _RETIRABLE_STATUSES:
+            hint = (
+                f"use 'gaia brief set-status {name} archived'"
+                if old_status == "closed" else "nothing to retire"
+            )
+            raise ValueError(
+                f"brief '{name}' is '{old_status}'; only {list(_RETIRABLE_STATUSES)} "
+                f"briefs are retired -- {hint}"
+            )
+
+        plan = con.execute(
+            "SELECT id, status, pause_reason FROM plans WHERE brief_id = ?", (brief["id"],)
+        ).fetchone()
+        blockers = []
+        if plan is not None and plan["pause_reason"] is not None:
+            blockers.append(
+                f"plan is paused ({plan['pause_reason']}) -- 'gaia plan resume {name}' first"
+            )
+        if plan is not None:
+            for task in con.execute(
+                "SELECT order_num, status FROM tasks WHERE plan_id = ? "
+                "AND status NOT IN ('done', 'skipped') ORDER BY order_num",
+                (plan["id"],),
+            ):
+                blockers.append(
+                    f"task order_num={task['order_num']} is '{task['status']}' "
+                    f"-- mark it done or skipped"
+                )
+        for ac in con.execute(
+            "SELECT ac_id, status FROM acceptance_criteria WHERE brief_id = ? "
+            "AND status NOT IN ('done', 'descoped') ORDER BY id",
+            (brief["id"],),
+        ):
+            blockers.append(f"AC '{ac['ac_id']}' is '{ac['status']}' -- mark it done or descoped")
+        result = {
+            "retired": False,
+            "blockers": blockers,
+            "old_status": old_status,
+            "plan_old_status": plan["status"] if plan is not None else None,
+            "decision_id": None,
+        }
+        if blockers:
+            return result
+
+        cur = con.execute(
+            "INSERT INTO brief_decisions (brief_id, decision) VALUES (?, ?)",
+            (brief["id"], f"Retired without completion: {reason.strip()}"),
+        )
+        now = _now_iso()
+        if plan is not None and plan["status"] != "closed":
+            con.execute(
+                "UPDATE plans SET status = 'closed', updated_at = ? WHERE id = ?",
+                (now, plan["id"]),
+            )
+        con.execute(
+            "UPDATE briefs SET status = 'archived', updated_at = ? WHERE id = ?",
+            (now, brief["id"]),
+        )
+        con.commit()
+        return {**result, "retired": True, "decision_id": cur.lastrowid}
+    finally:
+        con.close()
+
+
 # Legal brief status transitions; the statuses are gaia.state.VALID_BRIEF_STATUSES.
 _LEGAL_TRANSITIONS: dict[str, set[str]] = {
     # draft -> closed/archived: real-world shortcut for briefs implemented
@@ -737,10 +827,15 @@ def set_status_brief(
 
         allowed = _LEGAL_TRANSITIONS.get(old_status, set())
         if new_status not in allowed:
+            retire = (
+                f"; a brief whose work was overtaken is archived with "
+                f"'gaia brief retire {name} --reason <why>'"
+                if new_status == "archived" and old_status in _RETIRABLE_STATUSES else ""
+            )
             raise ValueError(
                 f"illegal transition '{old_status}' -> '{new_status}' for "
                 f"brief '{name}'; allowed from '{old_status}': "
-                f"{sorted(allowed) or '(none)'}"
+                f"{sorted(allowed) or '(none)'}{retire}"
             )
 
         con.execute(
@@ -1635,8 +1730,8 @@ def verify_brief(
 
         # Invariant 5: if a plan is closed, at least one agent_contract_handoffs
         # row with agent_state='COMPLETE' must exist for this brief.
-        # Catches plans manually forced-closed without any agent completing them.
-        if plan_id is not None:
+        # Exempt for an archived brief: retire_brief closes its plan with a decision.
+        if plan_id is not None and brief_status != "archived":
             plan_status_row = con.execute(
                 "SELECT status FROM plans WHERE id = ?", (plan_id,)
             ).fetchone()

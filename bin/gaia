@@ -267,10 +267,13 @@ READ -- changes nothing. The orchestrator runs these itself.
                  code); run it on a diff before presenting its push.
 
 WRITE the orchestrator owns -- coordination state, in bounded shapes.
-  brief          new | edit | set-status (not closed) | close | set-project |
+  brief          new | edit | set-status (not closed) | close | retire | set-project |
                  ac add|edit|remove | decision add
                  close verifies first, syncs the ACs that compute done and
                  closes the plan and the brief, or refuses and writes nothing.
+                 retire archives a brief whose work was overtaken, once every
+                 task is done or skipped and every AC done or descoped; its
+                 --reason is recorded as a brief decision.
   plan           set-status (not closed) | pause | resume | change request|approve
                  steer the plan without judging or authoring it: the planner
                  proposes and applies a change, a verifier records verdicts.

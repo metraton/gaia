@@ -1,0 +1,148 @@
+"""`gaia brief retire` archives overtaken work without a completion handoff, never live work."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+
+@pytest.fixture()
+def tmp_db(tmp_path, monkeypatch, bootstrapped_db_template):
+    from tests.conftest import copy_bootstrapped_db
+
+    db_path = tmp_path / "gaia.db"
+    copy_bootstrapped_db(bootstrapped_db_template, db_path)
+    monkeypatch.setenv("GAIA_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("GAIA_DISPATCH_AGENT", raising=False)
+    return db_path
+
+
+def _seed(db_path: Path, name: str, brief_status: str, plan_status: str,
+          tasks: tuple[str, ...], acs: tuple[str, ...]) -> None:
+    con = sqlite3.connect(str(db_path))
+    try:
+        con.execute("INSERT OR IGNORE INTO workspaces (name) VALUES ('me')")
+        brief_id = con.execute(
+            "INSERT INTO briefs (workspace, name, status) VALUES ('me', ?, ?)",
+            (name, brief_status),
+        ).lastrowid
+        plan_id = con.execute(
+            "INSERT INTO plans (brief_id, status, content) VALUES (?, ?, 'p')",
+            (brief_id, plan_status),
+        ).lastrowid
+        for order, status in enumerate(tasks, start=1):
+            con.execute(
+                "INSERT INTO tasks (plan_id, order_num, status) VALUES (?, ?, ?)",
+                (plan_id, order, status),
+            )
+        for index, status in enumerate(acs, start=1):
+            con.execute(
+                "INSERT INTO acceptance_criteria (brief_id, ac_id, status) VALUES (?, ?, ?)",
+                (brief_id, f"AC-{index}", status),
+            )
+        con.commit()
+    finally:
+        con.close()
+
+
+def _statuses(db_path: Path, name: str) -> tuple[str, str, list[str]]:
+    con = sqlite3.connect(str(db_path))
+    try:
+        brief_id, brief_status = con.execute(
+            "SELECT id, status FROM briefs WHERE name = ?", (name,)
+        ).fetchone()
+        plan_status = con.execute(
+            "SELECT status FROM plans WHERE brief_id = ?", (brief_id,)
+        ).fetchone()[0]
+        decisions = [r[0] for r in con.execute(
+            "SELECT decision FROM brief_decisions WHERE brief_id = ? ORDER BY id", (brief_id,)
+        )]
+        return brief_status, plan_status, decisions
+    finally:
+        con.close()
+
+
+def _retire(tmp_path: Path, name: str, dispatch_agent: str | None = None):
+    env = {k: v for k, v in os.environ.items() if k != "GAIA_DISPATCH_AGENT"}
+    env["GAIA_DB"] = str(tmp_path / "gaia.db")
+    if dispatch_agent is not None:
+        env["GAIA_DISPATCH_AGENT"] = dispatch_agent
+    argv = ["brief", "retire", name, "--reason", "overtaken by the app team's suite",
+            "--workspace", "me"]
+    result = subprocess.run(
+        [sys.executable, str(_REPO_ROOT / "bin" / "gaia"), *argv],
+        env=env, cwd=str(tmp_path), capture_output=True, text=True, check=False, timeout=60,
+    )
+    print(f"$ gaia {' '.join(argv)}\n{result.stdout}{result.stderr}exit={result.returncode}")
+    return result
+
+
+@pytest.mark.parametrize("brief_status, plan_status", [
+    ("open", "draft"),
+    ("in-progress", "active"),
+])
+def test_overtaken_brief_ends_archived_with_its_plan_closed_and_reason_recorded(
+    tmp_db, tmp_path, brief_status, plan_status
+):
+    from gaia.briefs.store import verify_brief
+
+    _seed(tmp_db, "overtaken", brief_status, plan_status,
+          tasks=("done", "skipped"), acs=("done", "descoped"))
+
+    result = _retire(tmp_path, "overtaken")
+    assert result.returncode == 0, result.stderr
+    assert f"{brief_status} -> archived" in result.stdout
+    assert _statuses(tmp_db, "overtaken") == (
+        "archived", "closed", ["Retired without completion: overtaken by the app team's suite"],
+    )
+    kinds = {i["kind"] for i in verify_brief("me", "overtaken", db_path=tmp_db)["inconsistencies"]}
+    assert "closed_plan_without_completion_handoff" not in kinds
+
+
+@pytest.mark.parametrize("tasks, acs, agent, blocker", [
+    (("skipped", "pending"), ("descoped",), None, "task order_num=2 is 'pending'"),
+    (("skipped",), ("descoped", "pending"), None, "AC 'AC-2' is 'pending'"),
+    (("skipped",), ("descoped",), "developer", "restricted to curator agents"),
+])
+def test_live_work_or_a_non_curator_is_refused_by_name_and_nothing_is_written(
+    tmp_db, tmp_path, tasks, acs, agent, blocker
+):
+    _seed(tmp_db, "live", "in-progress", "active", tasks=tasks, acs=acs)
+
+    result = _retire(tmp_path, "live", dispatch_agent=agent)
+    assert result.returncode != 0
+    assert blocker in result.stderr
+    assert _statuses(tmp_db, "live") == ("in-progress", "active", [])
+
+
+def test_a_retirement_needs_a_reason_and_a_finished_brief_is_not_retired(tmp_db):
+    from gaia.briefs.store import retire_brief
+
+    _seed(tmp_db, "no-reason", "open", "draft", tasks=("skipped",), acs=("descoped",))
+    _seed(tmp_db, "finished", "closed", "closed", tasks=("done",), acs=("done",))
+
+    with pytest.raises(ValueError, match="needs a reason"):
+        retire_brief("me", "no-reason", "  ", db_path=tmp_db)
+    with pytest.raises(ValueError, match="set-status finished archived"):
+        retire_brief("me", "finished", "r", db_path=tmp_db)
+
+
+def test_an_ac_status_reason_is_recorded_as_a_brief_decision(tmp_db):
+    from gaia.store.writer import set_ac_status
+
+    _seed(tmp_db, "descope", "open", "draft", tasks=("pending",), acs=("pending",))
+
+    result = set_ac_status("me", "descope", "AC-1", "descoped",
+                           reason="covered by the app suite", db_path=tmp_db)
+
+    assert result["decision_id"] is not None
+    assert _statuses(tmp_db, "descope")[2] == ["AC-1 pending -> descoped: covered by the app suite"]

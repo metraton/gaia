@@ -5374,6 +5374,7 @@ def set_ac_status(
     ac_id: str,
     new_status: str,
     *,
+    reason: str | None = None,
     db_path: Path | None = None,
 ) -> dict:
     """Transition an acceptance criterion's ``status`` after validating the move.
@@ -5381,7 +5382,7 @@ def set_ac_status(
     Navigates workspace -> brief_name -> brief_id -> AC row by (brief_id, ac_id).
 
     Returns a dict with keys: status, action, brief_name, entity_id,
-    old_status, new_status, updated_at.
+    old_status, new_status, updated_at, decision_id (the ``reason`` decision).
 
     Raises ValueError on illegal transition, missing entity, or a move to
     'done' with no positive evidence row for the AC.
@@ -5444,6 +5445,12 @@ def set_ac_status(
             "UPDATE acceptance_criteria SET status = ? WHERE id = ?",
             (new_status, ac_row["id"]),
         )
+        decision_id = None
+        if reason and reason.strip():
+            decision_id = con.execute(
+                "INSERT INTO brief_decisions (brief_id, decision) VALUES (?, ?)",
+                (brief_id, f"{ac_id} {old_status} -> {new_status}: {reason.strip()}"),
+            ).lastrowid
         con.commit()
         return {
             "status": "applied",
@@ -5453,6 +5460,7 @@ def set_ac_status(
             "old_status": old_status,
             "new_status": new_status,
             "updated_at": now,
+            "decision_id": decision_id,
         }
     finally:
         con.close()

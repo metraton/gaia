@@ -512,6 +512,7 @@ ALLOWED_WRITE_PHRASES: FrozenSet[Tuple[str, ...]] = frozenset({
     # Unlike set-status, close verifies before closing and syncs the stored AC
     # status that computes done; the store refuses non-curator callers.
     ("brief", "close"),
+    ("brief", "retire"),
     ("brief", "set-project"),
     ("brief", "ac", "add"),
     ("brief", "ac", "edit"),
@@ -1107,6 +1108,7 @@ _FLAG_GRAMMAR: Dict[Tuple[str, ...], _FlagGrammar] = {
         "--workspace --field --content --content-file", "--headless --append --json"),
     ("brief", "history"): _flags("--workspace", "--json"),
     ("brief", "list"): _flags("--status --format --workspace", "--json"),
+    ("brief", "retire"): _flags("--reason --workspace", "--json"),
     ("brief", "new"): _flags(
         "--workspace --project --title --objective --objective-file "
         "--context --context-file --approach --approach-file --out-of-scope "
@@ -1238,7 +1240,8 @@ _FIXED_POSITIONALS: Dict[Tuple[str, ...], int] = {
         ("approvals", "revoke"), ("approvals", "show"), ("brief", "ac", "add"),
         ("brief", "ac", "edit"), ("brief", "ac", "remove"), ("brief", "close"),
         ("brief", "decision", "add"), ("brief", "decision", "list"), ("brief", "deps"),
-        ("brief", "edit"), ("brief", "history"), ("brief", "search"), ("brief", "show"),
+        ("brief", "edit"), ("brief", "history"), ("brief", "retire"), ("brief", "search"),
+        ("brief", "show"),
         ("brief", "verify"), ("context", "accept"), ("context", "project"),
         ("contract", "proposals", "accept"), ("contract", "proposals", "dismiss"),
         ("evidence", "show"), ("memory", "append"), ("memory", "episode-show"),
@@ -1441,8 +1444,9 @@ def _validate_orchestrator_write(
         return (
             f"GAIA CLI ONLY: 'gaia {' '.join(candidate)}' would close without "
             f"verify. Use 'gaia brief close {args[0]}': it verifies, syncs the "
-            f"ACs that compute done and closes the plan and the brief. "
-            f"Denied outright, not approvable."
+            f"ACs that compute done and closes the plan and the brief. A brief "
+            f"whose work was overtaken is archived with 'gaia brief retire "
+            f"{args[0]} --reason <why>'. Denied outright, not approvable."
         )
 
     if phrase == ("brief", "new"):
@@ -1453,6 +1457,8 @@ def _validate_orchestrator_write(
         valid = len(args) >= 2 and not args[0].startswith("-") and args[1] in _BRIEF_STATUSES
     elif phrase in (("brief", "set-project"), ("brief", "close")):
         valid = bool(args) and not args[0].startswith("-")
+    elif phrase == ("brief", "retire"):
+        valid = bool(args) and not args[0].startswith("-") and _has_value(args, "--reason")
     elif phrase[:2] == ("brief", "ac"):
         valid = bool(args) and not args[0].startswith("-") and _has_value(args[1:], "--id")
     elif phrase == ("brief", "decision", "add"):

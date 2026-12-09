@@ -332,6 +332,7 @@ then are the parts lost. These earn a curated row:
    | `add --replace`/`delete`/`link --delete` | Outside the orchestrator's lane (`hooks/modules/security/gaia_cli_only_guard.py::ALLOWED_WRITE_PHRASES` admits no `memory delete`, and `add --replace` is denied by name): dispatched to a specialist, who requests the signature. The lane, not the tier, is why; `memory_links` keeps no history, so removing an edge is as unrecoverable as a delete |
    | `checkpoint` | autonomous after the milestone test; it is one atomic operation and remains all-or-nothing |
    | closing an objectively verifiable brief/plan | autonomous, report; prefer `gaia brief close`, which verifies before closing and syncs the stored AC status (`bin/cli/brief.py::_cmd_close`); both `close` and `set-status` are on the orchestrator's `gaia` CLI lane (`hooks/modules/security/gaia_cli_only_guard.py::ALLOWED_WRITE_PHRASES`) |
+   | retiring a brief whose work was overtaken or abandoned | the user's call, then `gaia brief retire <name> --reason <why>`: it archives the brief and closes its plan with no completion handoff, records the reason as a brief decision, and refuses while a task is not done or skipped or an AC not done or descoped (`gaia/briefs/store.py::retire_brief`) |
    | promoting a TASK | never direct — dispatch `gaia-verifier` |
    | approvals | read/report only |
 
