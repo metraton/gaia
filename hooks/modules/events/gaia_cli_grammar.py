@@ -40,7 +40,7 @@ SUBCOMMANDS = {
     'notifications': 'ack add cancel list show snooze',
     'paths': 'data db',
     'plan': 'change delete history list pause resume save set-status show',
-    'plan change': 'apply approve list propose request',
+    'plan change': 'apply approve list propose request withdraw',
     'project': 'move',
     'release': 'check publish smoke',
     'session': 'preview resume-point snapshot',
@@ -120,7 +120,7 @@ OPTIONS = {
         '--objective --objective-file --out-of-scope --out-of-scope-file --project --status '
         '--surface-type --title --workspace -h'
     ),
-    'brief retire': '--help --json --reason --workspace -h',
+    'brief retire': '--descope-open --help --json --reason --workspace -h',
     'brief search': '--help --json --limit --workspace -h',
     'brief set-project': '--clear --dry-run --force --help --json --workspace -h',
     'brief set-status': '--help --json --workspace -h',
@@ -201,7 +201,7 @@ OPTIONS = {
         '--measured-at --method --name --project --project-ref --replace --replaces --status '
         '--supersedes --surface --type --until --workspace -h'
     ),
-    'memory append': '--body --body-file --help --json --workspace -h',
+    'memory append': '--body --body-file --description --help --json --workspace -h',
     'memory checkpoint': '--file --help --initiative --json --project --project-ref --workspace -h',
     'memory conflicts': '--exclude-class --help --json --limit --owner --threshold -h',
     'memory declare': '--binary --command --effect --help --json --project --withdraw --workspace -h',
@@ -263,6 +263,7 @@ OPTIONS = {
     'plan change list': '--help --json --workspace -h',
     'plan change propose': '--affects --help --json --summary --workspace -h',
     'plan change request': '--help --json --reason --workspace -h',
+    'plan change withdraw': '--help --json --reason --workspace -h',
     'plan delete': '--help --json --workspace --yes -h',
     'plan history': '--content --help --json --workspace -h',
     'plan list': '--brief --format --help --json --status --workspace -h',

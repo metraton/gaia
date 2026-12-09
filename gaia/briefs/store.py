@@ -717,11 +717,8 @@ def retire_brief(
                     "WHERE id = ?",
                     (now, plan["id"]),
                 )
-            for order, _ in open_tasks:
-                con.execute(
-                    "UPDATE tasks SET status = 'skipped' WHERE plan_id = ? AND order_num = ?",
-                    (plan["id"], order),
-                )
+            from gaia.store.writer import skip_tasks_in_transaction
+            skip_tasks_in_transaction(con, plan["id"], [order for order, _ in open_tasks])
             if open_tasks:
                 con.execute(
                     "INSERT INTO brief_decisions (brief_id, decision) VALUES (?, ?)",

@@ -5488,6 +5488,14 @@ def set_task_status(
         con.close()
 
 
+def skip_tasks_in_transaction(con: sqlite3.Connection, plan_id: int, order_nums: list[int]) -> None:
+    """Skip ``order_nums`` of the plan on the caller's connection, which commits; a skip carries no gate condition."""
+    con.executemany(
+        "UPDATE tasks SET status = 'skipped' WHERE plan_id = ? AND order_num = ?",
+        [(plan_id, order) for order in order_nums],
+    )
+
+
 def set_ac_status(
     workspace: str,
     brief_name: str,
