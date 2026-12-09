@@ -488,6 +488,7 @@ def _cmd_gate_list(args) -> int:
                 print(f"  gate id={g['id']} type={g['verification_type']} "
                       f"status={g['status']} evidence_type={g['evidence_type']}"
                       f"{_gate_state_suffix(g)}")
+                print(f"    evidence_shape: {g.get('evidence_shape') or '(none)'}")
     return 0
 
 
@@ -963,6 +964,11 @@ def register(subparsers) -> None:
 
     gate_list_p = gate_actions.add_parser(
         "list", help="List a task's gates",
+        description=(
+            "One line per gate (id, verification type, status, evidence type, "
+            "stale or fail state), then its evidence_shape: what the gate "
+            "checks, the line a verifier runs or judges."
+        ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     gate_list_p.add_argument("brief", metavar="BRIEF", help="Parent brief slug.")

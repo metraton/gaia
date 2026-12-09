@@ -6,7 +6,7 @@ gaia.db; larger ones, and binary files, are written to the filesystem at
 ~/.gaia/evidence/{workspace}/{brief_slug}/{ac_id}/{uuid}.{ext}.
 
 Subcommands:
-    gaia evidence add   --brief <slug> --ac <ac_id> --type <type>
+    gaia evidence add   --brief <slug> (--ac <ac_id> | --gate <id>) --type <type>
                         [--text "..."] [--artifact-file <path>]
                         [--task <task_id>] [--created-by <agent>]
                         [--workspace W] [--json]
@@ -105,6 +105,7 @@ def _cmd_add(args) -> int:
         EVIDENCE_INLINE_MAX_BYTES,
         EvidenceWriteForbidden,
         insert_evidence,
+        resolve_evidence_ac,
     )
 
     workspace = _resolve_workspace(getattr(args, "workspace", None))
@@ -130,6 +131,7 @@ def _cmd_add(args) -> int:
 
     try:
         brief_id = _resolve_brief_id(workspace, brief_name)
+        ac_id = resolve_evidence_ac(brief_id, ac_id, getattr(args, "gate", None))
     except ValueError as exc:
         return _err(str(exc), as_json)
 
@@ -344,19 +346,26 @@ def register(subparsers) -> None:
     add_p = actions.add_parser(
         "add",
         help="Record a new evidence entry",
-        description="Insert evidence for an acceptance criterion.",
+        description=(
+            "Insert evidence for an acceptance criterion of the brief. The AC "
+            "must exist on the brief. With --gate, the gate must be one of the "
+            "brief's plan, and --ac may be omitted: the AC is the one the gate's "
+            "task covers (refused, naming them, when it covers several or none). "
+            "Given both, --ac must be one the gate's task covers."
+        ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Examples:\n"
             "  gaia evidence add --brief my-brief --ac AC-1 --type text --text 'All tests pass'\n"
+            "  gaia evidence add --brief my-brief --gate 1289 --type command_output --text 'CI run 123 green'\n"
             "  gaia evidence add --brief my-brief --ac AC-1 --type file --artifact-file ~/.gaia/scratch/report.html\n"
             "  gaia evidence add --brief my-brief --ac AC-2 --type command_output --text 'exit 0' --task T1\n"
         ),
     )
     add_p.add_argument("--brief", required=True, metavar="BRIEF",
                        help="Parent brief slug.")
-    add_p.add_argument("--ac", required=True, metavar="AC_ID",
-                       help="Acceptance-criteria identifier (e.g. AC-1).")
+    add_p.add_argument("--ac", default=None, metavar="AC_ID",
+                       help="An AC of the brief (e.g. AC-1). Optional with --gate.")
     add_p.add_argument(
         "--type", required=True,
         choices=("text", "file", "command_output", "url", "screenshot"),

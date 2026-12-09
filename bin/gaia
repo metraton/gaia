@@ -273,11 +273,14 @@ WRITE the orchestrator owns -- coordination state, in bounded shapes.
                  close verifies first, syncs the ACs that compute done and
                  closes the plan and the brief, or refuses and writes nothing.
                  retire archives a brief whose work was overtaken, once every
-                 task is done or skipped and every AC done or descoped; its
+                 task is done or skipped and every AC done or descoped
+                 (--descope-open skips and descopes what is still open); its
                  --reason is recorded as a brief decision.
-  plan           set-status (not closed) | pause | resume | change request|approve
+  plan           set-status (not closed) | pause | resume |
+                 change request|approve|withdraw
                  steer the plan without judging or authoring it: the planner
-                 proposes and applies a change, a verifier records verdicts.
+                 proposes and applies a change, a verifier records verdicts;
+                 withdraw drops an open change that will not be applied.
   task           set-status (no --override) | gate reverify
   session        resume-point set
   notifications  ack | add | snooze | cancel

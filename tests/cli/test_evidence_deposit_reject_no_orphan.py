@@ -62,7 +62,10 @@ def _seed_brief(workspace: str = "me", name: str = "brief-evidence-reject-test")
     permitted -- it is not part of what this test exercises.
     """
     from gaia.briefs.store import upsert_brief
-    upsert_brief(workspace, name, {"title": "seed", "objective": "seed"})
+    upsert_brief(workspace, name, {
+        "title": "seed", "objective": "seed",
+        "acceptance_criteria": [{"ac_id": "AC-1", "description": "seed"}],
+    })
 
 
 def _snapshot_evidence_root() -> set[tuple[str, int]]:
