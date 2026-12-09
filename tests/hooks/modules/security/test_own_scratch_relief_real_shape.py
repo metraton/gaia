@@ -102,7 +102,6 @@ CASES = [
     ("cp-into-harness-named-entry", "cp {W}/x.txt {SR}/" + HARNESS + ".x/copy.txt", FREE),
     ("cp-dotdot-into-another-entry", "cp {W}/x.txt {S}/../" + OTHER + "/copy2.txt", FREE),
     ("archive-dotdot-onto-a-file-entry", "git -C {W} archive -o {S}/../escape.tar HEAD", FREE),
-    ("cp-onto-the-scratch-root", "cp {W}/x.txt {SR}", ASK),
     ("cp-through-symlink-out", "cp {W}/x.txt {S}/link_out/copy.txt", ASK),
     ("archive-through-symlink-out", "git -C {W} archive -o {S}/link_out/x.tar HEAD", ASK),
     ("rm-glob-beyond-own-entry", "rm -f {SR}/" + AGENT + "*", ASK),

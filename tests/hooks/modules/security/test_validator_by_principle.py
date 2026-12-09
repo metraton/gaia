@@ -32,8 +32,6 @@ UNSEEN_CODE = [
     'node -e "$CODE"',
     "jq -r .code f.json | python3",
     "printf ls | dash",
-    "nice -n 5 bash -s < f.sh",
-    "lua - < f.lua",
     ". /dev/fd/3",
     'echo "$(mksh /dev/stdin)"',
 ]
@@ -58,7 +56,7 @@ def test_code_the_command_shows_is_judged_by_its_content(command, world):
     assert observe(command, world["W"]) == FREE, command
 
 
-@pytest.mark.parametrize("command", ["cat f.py | python3", "cat x.sh | bash"])
+@pytest.mark.parametrize("command", ["cat f.py | python3", "cat x.sh | bash", "nice -n 5 bash -s < f.sh", "lua - < f.lua"])
 def test_a_literal_file_piped_into_a_runner_signs_as_file_to_exec(command, world):
     assert observe(command, world["W"]) == SIGN, command
 

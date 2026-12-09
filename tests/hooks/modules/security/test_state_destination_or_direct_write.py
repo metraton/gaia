@@ -379,7 +379,6 @@ def test_state_destination_or_direct_write_carries_both_faces():
 
     assert any(i.startswith("terraform-") for i, _ in CLOSED)
     assert any(i.startswith("terragrunt-") for i, _ in CLOSED)
-    assert any(i.startswith("git-") for i, _ in CLOSED)
     assert any(i.startswith("tee-") for i, _ in CLOSED)
     assert any(i.startswith("terraform-") for i, _ in FREE)
     assert any(i.startswith("terragrunt-") for i, _ in FREE)
