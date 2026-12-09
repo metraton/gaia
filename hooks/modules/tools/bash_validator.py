@@ -1174,11 +1174,9 @@ class BashValidator:
         if data_heredoc_result is not None:
             return data_heredoc_result
 
-        # SMART SANITIZATION strips nohup, a trailing `&` or a trailing redirect.
-        # It runs after the write guards, which must see a redirect into a
-        # guarded target, and returns no verdict: the cleaned command flows
-        # into classification only (tests/hooks/test_sanitizer_redirect_t3_evasion.py).
-        # The sanitizer strips a stdin redirect, which can be a runner's program.
+        # SMART SANITIZATION strips nohup, a trailing `&` or a trailing redirect
+        # (a stdin one can be a runner's program, so as_written keeps it). It runs
+        # after the write guards and returns no verdict (test_sanitizer_redirect_t3_evasion.py).
         as_written = command
         sanitize_result = self._try_sanitize_command(command)
         if sanitize_result is not None:
