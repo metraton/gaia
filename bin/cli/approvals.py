@@ -1355,6 +1355,34 @@ def _opencode_question(approval_id: str, details: bool) -> dict:
     }
 
 
+def _in_opencode() -> bool:
+    return bool(os.environ.get("GAIA_HOST_SESSION_ID"))
+
+
+def _session_pending_ids(args) -> list[str] | None:
+    from gaia.approvals import core
+    from gaia.approvals.surface import BATCH_MAX
+
+    if _in_opencode():
+        _print_error("in OpenCode, name the approval ids your specialists returned", args)
+        return None
+    session_id = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CLAUDE_SESSION_ID")
+    if not session_id:
+        _print_error("no Claude Code session in this shell; name the approval ids to ask", args)
+        return None
+    pending = core.pending_in_session(session_id)
+    if not pending:
+        _print_error(f"no pending signature in session {session_id}", args)
+        return None
+    if len(pending) > BATCH_MAX:
+        print(
+            f"{len(pending) - BATCH_MAX} more signatures stay pending; "
+            "run gaia approvals question again after this answer",
+            file=sys.stderr,
+        )
+    return pending[:BATCH_MAX]
+
+
 def cmd_question(args) -> int:
     """Print the question-tool input that asks pending signatures, and nothing else.
 
@@ -1370,13 +1398,17 @@ def cmd_question(args) -> int:
     """
     from gaia.approvals import core
 
-    opencode = bool(os.environ.get("GAIA_HOST_SESSION_ID"))
+    opencode = _in_opencode()
     approval_ids = []
     for raw_id in args.approval_ids:
         approval_id = _require_canonical_approval_id(raw_id, args)
         if approval_id is None:
             return 1
         approval_ids.append(approval_id)
+    if not approval_ids:
+        approval_ids = _session_pending_ids(args)
+        if approval_ids is None:
+            return 1
     try:
         if opencode:
             surfaces = core.question_batch(approval_ids, one_per_session=True, per_command=True)
@@ -1756,6 +1788,7 @@ def cmd_request_set(args) -> int:
     """
     try:
         from gaia.approvals import core
+        from gaia.approvals.surface import command_cap
         session_id, agent_id = _requester_identity(args)
         items = _request_set_items(args)
         approval_id = core.request_command_set(
@@ -1770,6 +1803,7 @@ def cmd_request_set(args) -> int:
             rationale=args.rationale,
             requested_from=os.getcwd(),
             turn=_requesting_turn(),
+            command_cap=command_cap(_in_opencode()),
         )
         sealed = json.loads(_import_approval_store().get_by_id(approval_id)["payload_json"])
         replaced = core.replaced_by(approval_id)
@@ -2467,12 +2501,15 @@ def register(subparsers) -> None:
             "approvals, in the order given, with Approve / Reject / Details. In\n"
             "Claude Code each signature is one question listing its commands;\n"
             "in OpenCode each command is one question. Pass it unchanged: Gaia\n"
-            "checks it and binds each answer."
+            "checks it and binds each answer.\n\n"
+            "With no ids, in Claude Code, it asks every pending signature this\n"
+            "session's specialists requested, oldest first, 4 per call, and says\n"
+            "on stderr how many stay pending for the next call."
         ),
     )
     p_question.add_argument(
-        "approval_ids", nargs="+", metavar="APPROVAL_ID",
-        help="Full canonical approval_id P-<32 lowercase hex>, 1 to 4",
+        "approval_ids", nargs="*", metavar="APPROVAL_ID",
+        help="Full canonical approval_id P-<32 lowercase hex>, 0 to 4",
     )
     p_question.add_argument(
         "--details", action="store_true",
