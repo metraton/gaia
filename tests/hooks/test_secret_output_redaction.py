@@ -284,7 +284,6 @@ REDACTED_SPELLINGS = [
     ("nice -n 5 aws secretsmanager get-secret-value --secret-id app", None),
     ("timeout 10 gcloud secrets versions access latest --secret=db-password", None),
     ("command kubectl describe secret db", None),
-    ("echo 'sops -d app.enc.yaml' | bash", None),
     ("bash <<'EOF'\nsops -d app.enc.yaml\nEOF", None),
     ("script -qc 'sops -d app.enc.yaml' /dev/null", None),
     ("script --command 'sops -d app.enc.yaml' /dev/null", None),

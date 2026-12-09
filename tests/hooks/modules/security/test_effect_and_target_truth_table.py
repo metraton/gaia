@@ -453,7 +453,7 @@ REFUSAL_SITES = {
     "decide_t3_outcome::reason#2": ["floor-no-requester"],
 }
 PASSTHROUGH_SITES = {
-    "_validate_compound_command::Compound command blocked: component {i}/": (
+    "_blocked_component::Compound command blocked: component {ind": (
         "wraps the refusal of whichever component failed, categorical or approvable alike; each categorical component has its own row"
     ),
 }

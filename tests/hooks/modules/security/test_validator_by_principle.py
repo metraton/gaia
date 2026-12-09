@@ -35,7 +35,7 @@ UNSEEN_CODE = [
     "nice -n 5 bash -s < f.sh",
     "lua - < f.lua",
     ". /dev/fd/3",
-    'echo "$(mksh -c x)"',
+    'echo "$(mksh /dev/stdin)"',
 ]
 
 SHOWN_CODE = [
