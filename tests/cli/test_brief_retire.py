@@ -71,13 +71,13 @@ def _statuses(db_path: Path, name: str) -> tuple[str, str, list[str]]:
         con.close()
 
 
-def _retire(tmp_path: Path, name: str, dispatch_agent: str | None = None):
+def _retire(tmp_path: Path, name: str, dispatch_agent: str | None = None, *extra: str):
     env = {k: v for k, v in os.environ.items() if k != "GAIA_DISPATCH_AGENT"}
     env["GAIA_DB"] = str(tmp_path / "gaia.db")
     if dispatch_agent is not None:
         env["GAIA_DISPATCH_AGENT"] = dispatch_agent
     argv = ["brief", "retire", name, "--reason", "overtaken by the app team's suite",
-            "--workspace", "me"]
+            "--workspace", "me", *extra]
     result = subprocess.run(
         [sys.executable, str(_REPO_ROOT / "bin" / "gaia"), *argv],
         env=env, cwd=str(tmp_path), capture_output=True, text=True, check=False, timeout=60,
@@ -150,6 +150,56 @@ def test_a_pending_ac_that_computes_done_is_synced_not_a_blocker(tmp_db):
     try:
         assert con.execute("SELECT status FROM acceptance_criteria WHERE ac_id = 'AC-1' "
                            "AND brief_id = ?", (brief_id,)).fetchone()[0] == "done"
+    finally:
+        con.close()
+
+
+def test_descope_open_settles_open_work_and_retires_in_one_command(tmp_db, tmp_path):
+    _seed(tmp_db, "overtaken", "in-progress", "active",
+          tasks=("done", "pending", "pending"), acs=("pending", "pending", "blocked", "descoped"))
+    con = sqlite3.connect(str(tmp_db))
+    try:
+        brief_id, plan_id = con.execute(
+            "SELECT b.id, p.id FROM briefs b JOIN plans p ON p.brief_id = b.id "
+            "WHERE b.name = 'overtaken'").fetchone()
+        done_task, open_task = (con.execute(
+            "SELECT id FROM tasks WHERE plan_id = ? AND order_num = ?", (plan_id, order)
+        ).fetchone()[0] for order in (1, 2))
+        con.execute("UPDATE plans SET pause_reason = 'waiting on the vendor', "
+                    "paused_at = '2026-12-01T00:00:00Z' WHERE id = ?", (plan_id,))
+        con.execute("INSERT INTO task_gates (task_id, verification_type, status) "
+                    "VALUES (?, 'self_review', 'pass')", (done_task,))
+        con.executemany("INSERT INTO task_acceptance_criteria (task_id, ac_id) VALUES (?, 'AC-1')",
+                        [(done_task,), (open_task,)])
+        con.execute("INSERT INTO evidence (brief_id, ac_id, type, text) VALUES (?, 'AC-1', 'text', 'ok')",
+                    (brief_id,))
+        con.commit()
+    finally:
+        con.close()
+
+    refused = _retire(tmp_path, "overtaken", "developer", "--descope-open")
+    assert refused.returncode != 0 and "restricted to curator agents" in refused.stderr
+    assert _statuses(tmp_db, "overtaken") == ("in-progress", "active", [])
+
+    result = _retire(tmp_path, "overtaken", None, "--descope-open")
+    assert result.returncode == 0, result.stderr
+
+    reason = "overtaken by the app team's suite"
+    assert _statuses(tmp_db, "overtaken") == ("archived", "closed", [
+        f"Tasks T2, T3 pending -> skipped at retirement: {reason}",
+        f"AC-2 pending -> descoped at retirement: {reason}",
+        f"AC-3 blocked -> descoped at retirement: {reason}",
+        f"Retired without completion: {reason}",
+    ])
+    con = sqlite3.connect(str(tmp_db))
+    try:
+        assert [r[0] for r in con.execute(
+            "SELECT status FROM tasks WHERE plan_id = ? ORDER BY order_num", (plan_id,))] == [
+            "done", "skipped", "skipped"]
+        assert [r[0] for r in con.execute(
+            "SELECT status FROM acceptance_criteria WHERE brief_id = ? ORDER BY id", (brief_id,))] == [
+            "done", "descoped", "descoped", "descoped"], "AC-1 computes done once T2 is skipped"
+        assert con.execute("SELECT pause_reason FROM plans WHERE id = ?", (plan_id,)).fetchone()[0] is None
     finally:
         con.close()
 

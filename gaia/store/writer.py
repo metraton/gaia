@@ -5034,13 +5034,30 @@ def request_plan_change(
             "status": "requested"}
 
 
+# A proposal that names gates of an affected task stores them at the head of
+# plan_change_tasks.reason ("gates 12,13: why"): apply stales only those gates.
+_GATE_SCOPE = re.compile(r"\Agates (\d+(?:,\d+)*): ")
+
+
+def _gate_scoped_reason(gate_ids: list[int], why: str) -> str:
+    return f"gates {','.join(str(g) for g in gate_ids)}: {why}" if gate_ids else why
+
+
+def _gate_scope(reason: str) -> list[int]:
+    """The gate ids a stored affected-task reason is scoped to; empty means every gate of the task."""
+    match = _GATE_SCOPE.match(reason)
+    return [int(g) for g in match.group(1).split(",")] if match else []
+
+
 def propose_plan_change(
     workspace: str, brief_name: str, change_id: int, summary: str,
-    affected: list[tuple[int, str]], *, db_path: Path | None = None,
+    affected: list[tuple], *, db_path: Path | None = None,
 ) -> dict:
     """The planner's delta for a requested change: a summary and, per
-    affected task (by order_num), why it is affected. Only those tasks'
-    verdicts go stale when the change is applied."""
+    affected task (by order_num), why it is affected. Each entry is
+    ``(order_num, why)`` or ``(order_num, why, gate_ids)``; with gate ids only
+    those gates' verdicts go stale when the change is applied, otherwise every
+    verdict of the task does."""
     from gaia.state.permissions import _assert_dispatch_can_write_content
     _assert_dispatch_can_write_content("plans")
     summary = _required_text(summary, "proposal summary")
@@ -5050,11 +5067,30 @@ def propose_plan_change(
         plan = _plan_row(con, workspace, brief_name)
         _change_row(con, plan["id"], change_id, "requested")
         rows = []
-        for order_num, why in affected:
+        for order_num, why, *scope in affected:
+            gate_ids = list(scope[0]) if scope else []
+            task_id = _resolve_task_id_by_order(con, workspace, brief_name, order_num)
+            if any(row[1] == task_id for row in rows):
+                raise ValueError(
+                    f"task {order_num} is named twice; name it once, its gates "
+                    f"comma-separated ({order_num}/G1,G2:why)"
+                )
+            foreign = [
+                g for g in gate_ids
+                if con.execute(
+                    "SELECT 1 FROM task_gates WHERE id = ? AND task_id = ?", (g, task_id)
+                ).fetchone() is None
+            ]
+            if foreign:
+                raise ValueError(
+                    f"gate id(s) {', '.join(map(str, foreign))} are not gates of task {order_num}"
+                )
             rows.append((
                 change_id,
-                _resolve_task_id_by_order(con, workspace, brief_name, order_num),
-                _required_text(why, f"reason for affecting task {order_num}"),
+                task_id,
+                _gate_scoped_reason(
+                    gate_ids, _required_text(why, f"reason for affecting task {order_num}")
+                ),
             ))
         con.executemany(
             "INSERT INTO plan_change_tasks (change_id, task_id, reason) "
@@ -5070,7 +5106,7 @@ def propose_plan_change(
     finally:
         con.close()
     return {"brief_name": brief_name, "change_id": change_id,
-            "status": "proposed", "affected_tasks": [o for o, _ in affected]}
+            "status": "proposed", "affected_tasks": [entry[0] for entry in affected]}
 
 
 def approve_plan_change(
@@ -5103,8 +5139,9 @@ def apply_plan_change(
 ) -> dict:
     """Apply an approved change: keep the current plan version with the
     change's justification, install ``content`` (if given) as the new version,
-    and mark stale the verdicts of the proposed tasks only. Each of those
-    tasks then follows from its gates through the derived closure."""
+    and mark stale the verdicts of the proposed tasks only -- of the gates the
+    proposal names for a task, when it names any. Each of those tasks then
+    follows from its gates through the derived closure."""
     from gaia.state.permissions import _assert_dispatch_can_write_content
     _assert_dispatch_can_write_content("plans")
 
@@ -5130,11 +5167,22 @@ def apply_plan_change(
         ).fetchall()
         staled = []
         for row in affected:
-            if _mark_verdicts_stale(
-                con, [row["task_id"]],
-                f"plan change #{change_id}: {row['reason']}",
-            ):
-                staled.append((row["task_id"], row["order_num"]))
+            scope = _gate_scope(row["reason"])
+            gate_ids = [
+                g["id"] for g in con.execute(
+                    "SELECT id FROM task_gates WHERE task_id = ? AND status != 'pending' "
+                    "AND stale_at IS NULL ORDER BY id",
+                    (row["task_id"],),
+                )
+                if not scope or g["id"] in scope
+            ]
+            for gate_id in gate_ids:
+                _mark_verdicts_stale(
+                    con, [row["task_id"]],
+                    f"plan change #{change_id}: {row['reason']}", gate_id=gate_id,
+                )
+            if gate_ids:
+                staled.append((row["task_id"], row["order_num"], gate_ids))
         con.execute(
             "UPDATE plan_changes SET status = 'applied', applied_at = ? "
             "WHERE id = ?",
@@ -5151,13 +5199,68 @@ def apply_plan_change(
         "stale_tasks": [
             {
                 "order_num": order_num,
+                "stale_gates": gate_ids,
                 DERIVED_CLOSURE_RESULT_KEY: _rederive_task_closure(
                     workspace, brief_name, order_num, task_id, db_path=db_path
                 ),
             }
-            for task_id, order_num in staled
+            for task_id, order_num, gate_ids in staled
         ],
     }
+
+
+def withdraw_plan_change(
+    workspace: str, brief_name: str, change_id: int, reason: str, *,
+    db_path: Path | None = None,
+) -> dict:
+    """Withdraw an open (requested, proposed or approved) change so the plan can take another.
+
+    The change and its affected tasks are recorded whole in a brief decision
+    with ``reason``, then the change row is removed: plan_changes.status has no
+    withdrawn value, and an open row would keep blocking the next request.
+    """
+    from gaia.state.permissions import _assert_dispatch_can_advance_state
+    _assert_dispatch_can_advance_state("plans")
+    reason = _required_text(reason, "withdrawal reason")
+
+    con = _connect(db_path)
+    try:
+        plan = _plan_row(con, workspace, brief_name)
+        change = con.execute(
+            "SELECT * FROM plan_changes WHERE id = ? AND plan_id = ?",
+            (change_id, plan["id"]),
+        ).fetchone()
+        if change is None:
+            raise ValueError(f"plan change #{change_id} not found on this plan")
+        if change["status"] not in _OPEN_CHANGE_STATUSES:
+            raise ValueError(
+                f"plan change #{change_id} is '{change['status']}'; only an open change "
+                f"({', '.join(_OPEN_CHANGE_STATUSES)}) is withdrawn"
+            )
+        tasks = [
+            f"T{r['order_num']} ({r['reason']})" for r in con.execute(
+                "SELECT t.order_num, ct.reason FROM plan_change_tasks ct "
+                "JOIN tasks t ON t.id = ct.task_id WHERE ct.change_id = ? ORDER BY t.order_num",
+                (change_id,),
+            )
+        ]
+        record = (
+            f"Plan change #{change_id} withdrawn while {change['status']}: {reason}. "
+            f"It requested: {change['justification']}"
+            + (f"; proposed: {change['proposal']}" if change["proposal"] else "")
+            + (f"; affecting {', '.join(tasks)}" if tasks else "")
+        )
+        decision_id = con.execute(
+            "INSERT INTO brief_decisions (brief_id, decision) VALUES (?, ?)",
+            (plan["brief_id"], record),
+        ).lastrowid
+        con.execute("DELETE FROM plan_change_tasks WHERE change_id = ?", (change_id,))
+        con.execute("DELETE FROM plan_changes WHERE id = ?", (change_id,))
+        con.commit()
+    finally:
+        con.close()
+    return {"brief_name": brief_name, "change_id": change_id, "status": "withdrawn",
+            "was": change["status"], "decision_id": decision_id}
 
 
 def list_plan_changes(

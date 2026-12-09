@@ -58,6 +58,7 @@ BASELINES = {
     ("plan", "resume"): "plan resume demo",
     ("plan", "change", "request"): "plan change request demo --reason=r",
     ("plan", "change", "approve"): "plan change approve demo 1",
+    ("plan", "change", "withdraw"): "plan change withdraw demo 1 --reason=r",
     ("task", "gate", "reverify"): "task gate reverify demo 1 2 --reason=r",
     ("task", "set-status"): "task set-status demo 1 done",
     ("session", "resume-point", "set"): "session resume-point set --session-id=s --text=t",

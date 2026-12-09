@@ -13,8 +13,9 @@ Subcommands:
     gaia plan pause <brief-name> --reason=... | resume <brief-name>
     gaia plan history <brief-name> [--content]
     gaia plan change request <brief-name> --reason=...
-    gaia plan change propose <brief-name> <id> --summary=... [--affects=N:WHY ...]
+    gaia plan change propose <brief-name> <id> --summary=... [--affects=N[/G,G]:WHY ...]
     gaia plan change approve|apply <brief-name> <id> [--content-file=PATH]
+    gaia plan change withdraw <brief-name> <id> --reason=...
     gaia plan change list <brief-name>
 """
 
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -358,13 +360,20 @@ def _cmd_history(args) -> int:
     return 0
 
 
-def _parse_affects(values: list[str]) -> list[tuple[int, str]]:
+_AFFECTS = re.compile(r"\A\s*(\d+)\s*(?:/\s*(\d+(?:\s*,\s*\d+)*)\s*)?\Z")
+
+
+def _parse_affects(values: list[str]) -> list[tuple[int, str, list[int]]]:
     affected = []
     for value in values or []:
-        order, sep, why = value.partition(":")
-        if not sep or not order.strip().isdigit():
-            raise ValueError(f"--affects expects ORDER:REASON, got {value!r}")
-        affected.append((int(order), why))
+        target, sep, why = value.partition(":")
+        match = _AFFECTS.match(target)
+        if not sep or match is None:
+            raise ValueError(
+                f"--affects expects ORDER:REASON or ORDER/GATE[,GATE]:REASON, got {value!r}"
+            )
+        gates = [int(g) for g in re.split(r"\s*,\s*", match.group(2))] if match.group(2) else []
+        affected.append((int(match.group(1)), why, gates))
     return affected
 
 
@@ -401,6 +410,8 @@ def _cmd_change(args) -> int:
             ws, brief, args.change_id, args.summary, affected)
     elif action == "approve":
         call = lambda ws: writer.approve_plan_change(ws, brief, args.change_id)
+    elif action == "withdraw":
+        call = lambda ws: writer.withdraw_plan_change(ws, brief, args.change_id, args.reason)
     elif action == "apply":
         content = None
         if args.content_file is not None:
@@ -412,7 +423,7 @@ def _cmd_change(args) -> int:
         call = lambda ws: writer.apply_plan_change(
             ws, brief, args.change_id, content=content)
     else:
-        print("Usage: gaia plan change <request|propose|approve|apply|list>",
+        print("Usage: gaia plan change <request|propose|approve|apply|withdraw|list>",
               file=sys.stderr)
         return 0
 
@@ -424,8 +435,11 @@ def _cmd_change(args) -> int:
         line += f" -> plan version {res['version']}"
         for t in res["stale_tasks"]:
             derived = t.get("derived_closure") or {}
-            line += (f"\n  task {t['order_num']}: verdicts stale"
+            gates = ", ".join(str(g) for g in t["stale_gates"])
+            line += (f"\n  task {t['order_num']}: gate {gates} stale"
                      f" ({derived.get('action') or 'no transition'})")
+    elif action == "withdraw":
+        line += f" (was {res['was']}); recorded as decision D{res['decision_id']}"
     return _emit(args, res, line)
 
 
@@ -596,21 +610,28 @@ def register(subparsers) -> None:
 
     # -- change <request|propose|approve|apply|list> ---------------------------
     change_p = actions.add_parser(
-        "change", help="Managed plan change: request, propose, approve, apply",
+        "change", help="Managed plan change: request, propose, approve, apply, withdraw",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description=(
             "The orchestrator requests a change with its justification; the "
-            "planner proposes which tasks it affects and why; the orchestrator "
-            "approves; the planner applies it as a new plan version, which "
-            "marks stale only the affected tasks' verdicts."
+            "planner proposes which tasks it affects and why, naming the gates "
+            "of a task when only those change; the orchestrator approves; the "
+            "planner applies it as a new plan version, which marks stale only "
+            "the verdicts of the named gates, or of every gate of an affected "
+            "task named without gates. One change is open per plan: an open "
+            "change that will not be applied is withdrawn, which records it "
+            "whole as a brief decision and frees the plan for the next request."
         ),
         epilog=(
             "Examples:\n"
             "  gaia plan change request my-brief --reason='the API moved to v2'\n"
             "  gaia plan change propose my-brief 4 --summary='re-point task 2' "
             "--affects='2:calls the old endpoint'\n"
+            "  gaia plan change propose my-brief 4 --summary='tighten one check' "
+            "--affects='3/1289:criterion 1 rewritten'\n"
             "  gaia plan change approve my-brief 4\n"
             "  gaia plan change apply my-brief 4 --content-file=- <<'PLAN'\n"
+            "  gaia plan change withdraw my-brief 4 --reason='the user dropped task 13'\n"
         ),
     )
     c_actions = change_p.add_subparsers(dest="change_action", metavar="<action>")
@@ -624,8 +645,9 @@ def register(subparsers) -> None:
     c_propose.add_argument("change_id", type=int, help="Plan change id.")
     c_propose.add_argument("--summary", required=True, help="What changes.")
     c_propose.add_argument("--affects", action="append", default=[],
-                           metavar="ORDER:REASON",
-                           help="An affected task and why. Repeatable.")
+                           metavar="ORDER[/GATE,...]:REASON",
+                           help="An affected task and why; with /GATE,... only those of "
+                                "its gates go stale on apply. One per task. Repeatable.")
     _common(c_propose)
     c_approve = c_actions.add_parser("approve", help="Approve the proposal (orchestrator)")
     c_approve.add_argument("brief_name", help="Parent brief slug.")
@@ -638,6 +660,20 @@ def register(subparsers) -> None:
                          metavar="PATH",
                          help="New plan content ('-' reads stdin). Omit to keep it.")
     _common(c_apply)
+    c_withdraw = c_actions.add_parser(
+        "withdraw", help="Withdraw an open change that will not be applied (orchestrator)",
+        description=(
+            "Withdraw a requested, proposed or approved change: it is recorded "
+            "whole (justification, proposal, affected tasks) as a brief "
+            "decision with the reason, then removed, so the plan can take "
+            "another request. An applied change is not withdrawn."
+        ),
+    )
+    c_withdraw.add_argument("brief_name", help="Parent brief slug.")
+    c_withdraw.add_argument("change_id", type=int, help="Plan change id.")
+    c_withdraw.add_argument("--reason", required=True,
+                            help="Why the change is withdrawn; stored in the decision.")
+    _common(c_withdraw)
     c_list = c_actions.add_parser("list", help="List the plan's changes")
     c_list.add_argument("brief_name", help="Parent brief slug.")
     _common(c_list)

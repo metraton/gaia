@@ -56,7 +56,10 @@ def _init_repo(tmp_path: Path) -> Path:
 def _seed_brief(workspace: str = "me", name: str = "wt-reclaim-test") -> int:
     from gaia.briefs.store import upsert_brief
 
-    return upsert_brief(workspace, name, {"title": "seed", "objective": "seed"})["brief_id"]
+    return upsert_brief(workspace, name, {
+        "title": "seed", "objective": "seed",
+        "acceptance_criteria": [{"ac_id": "AC-9", "description": "the work is captured"}],
+    })["brief_id"]
 
 
 def _dirty_agentic_worktree(repo_path: Path, branch: str) -> Path:

@@ -522,12 +522,13 @@ ALLOWED_WRITE_PHRASES: FrozenSet[Tuple[str, ...]] = frozenset({
     ("brief", "decision", "add"),
     ("plan", "set-status"),
     # Managing the plan's course without judging or authoring it: pause and
-    # resume, ask a verifier to check a passed gate again, and request and
-    # approve a change whose delta the planner proposes and applies.
+    # resume, ask a verifier to check a passed gate again, and request,
+    # approve or withdraw a change whose delta the planner proposes and applies.
     ("plan", "pause"),
     ("plan", "resume"),
     ("plan", "change", "request"),
     ("plan", "change", "approve"),
+    ("plan", "change", "withdraw"),
     ("task", "gate", "reverify"),
     ("task", "set-status"),
     # The orchestrator's own resume point for a compaction; it replaces one
@@ -1108,7 +1109,7 @@ _FLAG_GRAMMAR: Dict[Tuple[str, ...], _FlagGrammar] = {
         "--workspace --field --content --content-file", "--headless --append --json"),
     ("brief", "history"): _flags("--workspace", "--json"),
     ("brief", "list"): _flags("--status --format --workspace", "--json"),
-    ("brief", "retire"): _flags("--reason --workspace", "--json"),
+    ("brief", "retire"): _flags("--reason --workspace", "--descope-open --json"),
     ("brief", "new"): _flags(
         "--workspace --project --title --objective --objective-file "
         "--context --context-file --approach --approach-file --out-of-scope "
@@ -1186,6 +1187,7 @@ _FLAG_GRAMMAR: Dict[Tuple[str, ...], _FlagGrammar] = {
     ("plan", "change", "approve"): _flags("--workspace", "--json"),
     ("plan", "change", "list"): _flags("--workspace", "--json"),
     ("plan", "change", "request"): _flags("--reason --workspace", "--json"),
+    ("plan", "change", "withdraw"): _flags("--reason --workspace", "--json"),
     ("plan", "history"): _flags("--workspace", "--content --json"),
     ("plan", "list"): _flags("--brief --status --format --workspace", "--json"),
     ("plan", "pause"): _flags("--reason --workspace", "--json"),
@@ -1253,8 +1255,8 @@ _FIXED_POSITIONALS: Dict[Tuple[str, ...], int] = {
         ("worktree", "show-capture"),
     ], 1),
     **dict.fromkeys([
-        ("brief", "set-status"), ("plan", "change", "approve"), ("plan", "set-status"),
-        ("task", "gate", "list"),
+        ("brief", "set-status"), ("plan", "change", "approve"), ("plan", "change", "withdraw"),
+        ("plan", "set-status"), ("task", "gate", "list"),
     ], 2),
     **dict.fromkeys([("task", "gate", "reverify"), ("task", "set-status")], 3),
 }
@@ -1471,6 +1473,11 @@ def _validate_orchestrator_write(
         valid = bool(args) and not args[0].startswith("-")
     elif phrase == ("plan", "change", "approve"):
         valid = len(args) >= 2 and not args[0].startswith("-") and args[1].isdigit()
+    elif phrase == ("plan", "change", "withdraw"):
+        valid = (
+            len(args) >= 2 and not args[0].startswith("-") and args[1].isdigit()
+            and _has_value(args, "--reason")
+        )
     elif phrase in _WITHDRAW_FLAGS:
         # One approval by id. `reject --all` (or any abbreviation argparse
         # expands to it) is the reject-all sweep and gets that verdict.

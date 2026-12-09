@@ -28,6 +28,7 @@ Public API::
                     created_by_agent=None, gate_id=None, polarity="positive",
                     db_path=None, bypass_dispatch_guard=False) -> dict
     get_evidence(evidence_id, *, db_path=None) -> dict | None
+    resolve_evidence_ac(brief_id, ac_id, gate_id, *, db_path=None) -> str
     list_evidence_for_ac(brief_id, ac_id, *, db_path=None) -> list[dict]
     delete_evidence(evidence_id, *, db_path=None) -> bool
 """
@@ -136,6 +137,68 @@ def _row_to_dict(row) -> dict:
     return {k: row[k] for k in row.keys()}
 
 
+def _resolve_evidence_ac(con, brief_id: int, ac_id: str | None, gate_id: int | None) -> str:
+    """The AC an evidence row is filed under, checked against the brief and the gate.
+
+    The AC must be one of the brief's. With ``gate_id`` the gate must belong to
+    the brief's plan, and when its task covers ACs the AC must be one of them;
+    with no ``ac_id`` it is the task's only covered AC.
+    """
+    ac_id = (ac_id or "").strip() or None
+    if ac_id is None and gate_id is None:
+        raise ValueError("name the AC (--ac) or the gate it came from (--gate)")
+    known = [r["ac_id"] for r in con.execute(
+        "SELECT ac_id FROM acceptance_criteria WHERE brief_id = ? ORDER BY id", (brief_id,)
+    )]
+    if ac_id is not None and ac_id not in known:
+        raise ValueError(
+            f"AC '{ac_id}' is not an AC of this brief; its ACs are: "
+            f"{', '.join(known) or '(none)'}"
+        )
+    if gate_id is None:
+        return ac_id
+    task = con.execute(
+        "SELECT t.id, t.order_num FROM task_gates g JOIN tasks t ON t.id = g.task_id "
+        "JOIN plans p ON p.id = t.plan_id WHERE g.id = ? AND p.brief_id = ?",
+        (gate_id, brief_id),
+    ).fetchone()
+    if task is None:
+        raise ValueError(f"gate id={gate_id} is not a gate of a task in this brief's plan")
+    covers = [r["ac_id"] for r in con.execute(
+        "SELECT ac_id FROM task_acceptance_criteria WHERE task_id = ? ORDER BY ac_id",
+        (task["id"],),
+    )]
+    if ac_id is not None:
+        if covers and ac_id not in covers:
+            raise ValueError(
+                f"gate id={gate_id} belongs to task {task['order_num']}, which covers "
+                f"{', '.join(covers)}, not '{ac_id}'"
+            )
+        return ac_id
+    if len(covers) == 1:
+        return covers[0]
+    if not covers:
+        raise ValueError(
+            f"gate id={gate_id} belongs to task {task['order_num']}, which covers no AC; "
+            f"name the AC with --ac"
+        )
+    raise ValueError(
+        f"gate id={gate_id} belongs to task {task['order_num']}, which covers "
+        f"{', '.join(covers)}; name one with --ac"
+    )
+
+
+def resolve_evidence_ac(
+    brief_id: int, ac_id: str | None, gate_id: int | None, *, db_path: Path | None = None,
+) -> str:
+    """Public form of the AC resolution ``insert_evidence`` applies; raises ValueError."""
+    con = _connect(db_path)
+    try:
+        return _resolve_evidence_ac(con, brief_id, ac_id, gate_id)
+    finally:
+        con.close()
+
+
 # ---------------------------------------------------------------------------
 # insert_evidence
 # ---------------------------------------------------------------------------
@@ -148,7 +211,7 @@ _VALID_EVIDENCE_TYPES = frozenset({
 def insert_evidence(
     workspace: str,
     brief_id: int,
-    ac_id: str,
+    ac_id: str | None,
     *,
     type: str,
     text: str | None = None,
@@ -165,12 +228,13 @@ def insert_evidence(
 
     ``gate_id`` names the task gate the evidence came from and must belong to a
     task of this brief's plan. ``polarity='negative'`` records evidence that
-    refutes; only positive evidence can accept an AC.
+    refutes; only positive evidence can accept an AC. The AC is resolved by
+    :func:`resolve_evidence_ac`.
 
     Args:
         workspace:        Workspace slug; not read by this function.
         brief_id:         FK to briefs.id (must exist; CASCADE on delete).
-        ac_id:            Acceptance-criteria identifier (TEXT, no FK).
+        ac_id:            An AC of this brief, or None to take it from ``gate_id``.
         type:             Evidence type; one of VALID_EVIDENCE_TYPES.
         text:             Inline payload. Mutually exclusive with artifact_path.
         artifact_path:    Filesystem path to a blob. Mutually exclusive with text.
@@ -190,7 +254,8 @@ def insert_evidence(
         EvidenceWriteForbidden: when dispatched from a subagent that is
                                 neither a curator nor a producer identity
                                 (only when bypass_dispatch_guard is False).
-        ValueError: on type mismatch, missing payload, or mutex violation.
+        ValueError: on type mismatch, missing payload, mutex violation, or an
+                    AC that is not the brief's or the gate's.
     """
     if not bypass_dispatch_guard:
         _assert_dispatch_can_write_evidence()
@@ -208,8 +273,6 @@ def insert_evidence(
         raise ValueError(
             "one of text or artifact_path must be provided."
         )
-    if not ac_id or not ac_id.strip():
-        raise ValueError("ac_id cannot be empty")
     from gaia.state import VALID_EVIDENCE_POLARITIES
 
     if polarity not in VALID_EVIDENCE_POLARITIES:
@@ -219,14 +282,7 @@ def insert_evidence(
 
     con = _connect(db_path)
     try:
-        if gate_id is not None and con.execute(
-            "SELECT 1 FROM task_gates g JOIN tasks t ON t.id = g.task_id "
-            "JOIN plans p ON p.id = t.plan_id WHERE g.id = ? AND p.brief_id = ?",
-            (gate_id, brief_id),
-        ).fetchone() is None:
-            raise ValueError(
-                f"gate id={gate_id} is not a gate of a task in this brief's plan"
-            )
+        ac_id = _resolve_evidence_ac(con, brief_id, ac_id, gate_id)
         # The v56 columns are named only when set, so a row that uses neither
         # still inserts into an evidence table predating them.
         values = {
