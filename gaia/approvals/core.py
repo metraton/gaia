@@ -219,11 +219,12 @@ def seal_request(
     risk_level: str = "medium",
     requested_from: Optional[str] = None,
     turn: Optional[str] = None,
+    command_cap: Optional[int] = None,
 ) -> dict:
     """Build the sealed payload for any request kind: ``command``, ``command_set`` or ``file_write``.
 
     ``what`` is the signature's title and ``question`` its question; each item
-    may carry ``does`` and ``impact``. All four are checked against the
+    may carry ``does`` and ``impact``. They and ``command_cap`` are checked against the
     signature surface limits here, when the request is made
     (``surface.SurfaceLimitError``). ``requested_from`` is the requester's shell
     folder: the surface names an item's folder only when it differs. ``turn``
@@ -234,7 +235,7 @@ def seal_request(
     rebuild the semantic signature.
     """
     from gaia.approvals.command_set import request_fingerprint
-    from gaia.approvals.surface import check_phrases
+    from gaia.approvals.surface import BATCH_MAX, check_phrases
 
     if kind not in _COMMAND_KINDS and kind != _FILE_KIND:
         raise SealError(f"unknown request kind {kind!r}")
@@ -242,7 +243,9 @@ def seal_request(
     question_text = _optional_text(question)
     requester = resolve_requester(session_id, agent_id)
     sealed = _seal_items(kind, items)
-    check_phrases(title=what_text, question=question_text, items=sealed)
+    check_phrases(
+        title=what_text, question=question_text, items=sealed, command_cap=command_cap or BATCH_MAX,
+    )
     targets = [item.get("command") or item["path"] for item in sealed]
     request_key = request_fingerprint(targets)
 
@@ -541,6 +544,7 @@ def request_command_set(
     rationale: Optional[str] = None,
     requested_from: Optional[str] = None,
     turn: Optional[str] = None,
+    command_cap: Optional[int] = None,
 ) -> str:
     """Validate a plan-first set, seal it and persist the pending request; return its approval_id.
 
@@ -574,6 +578,7 @@ def request_command_set(
         "command_set", sealed_items, what=what, session_id=session_id, agent_id=agent_id,
         question=question, rollback=rollback, verification=verification, rationale=rationale,
         shared_state=shared_state, requested_from=requested_from, turn=turn,
+        command_cap=command_cap,
     )
     return _persist_replacing(payload)
 
@@ -758,6 +763,17 @@ def question_batch(
         check_presentable(payload)
         requests.append((payload, approval_id))
     return surface.render_batch(requests) if per_command else surface.render_signatures(requests)
+
+
+def pending_in_session(session_id: str) -> list[str]:
+    """The ids of every pending signature ``session_id`` requested with all its phrases, oldest first."""
+    from gaia.approvals.store import list_pending
+
+    return [
+        row["id"]
+        for row in list_pending(session_id=_required_text(session_id, "session_id"))
+        if not missing_phrases(_row_payload(row))
+    ]
 
 
 #: ``metadata_json.kind`` of the NOOP event recording that ``gaia approvals

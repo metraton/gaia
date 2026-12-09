@@ -80,10 +80,11 @@ prefix) and numbers each command without its `-C <folder>`; Details still
 shows every full command. Any other block is shown verbatim. Only the display
 changes: the signature binds each full command and its sealed folder.
 
-One request holds at most 4 signed commands (`surface.check_phrases` refuses
-more when you request), because OpenCode asks each signed command as its own
-question and a host shows at most 4 at a time. More than that goes in another
-request.
+One request holds at most 10 signed commands in Claude Code, which lists them
+one per line in a single question, and at most 4 in OpenCode, which asks each
+signed command as its own question and shows at most 4 at a time
+(`gaia/approvals/surface.py::command_cap`, applied by `surface.check_phrases`
+when you request). More than that goes in another request.
 
 A step of the same plan that is not T3 -- a local `git commit` between two
 pushes, a test run -- goes in the request in its position, with its own
@@ -194,10 +195,15 @@ reject the other. Gaia does not detect a mixed set for you: the grouping is
 yours.
 
 Within one purpose, ask for the fewest signatures your knowledge allows.
-Everything you already know exactly goes into one request, in the order it
-must run; anything whose exact form depends on a result you have not seen yet
-waits for a later request. Never request a command you cannot yet write byte
-for byte.
+Before the first step runs, write down the whole route of your task and put
+every T3 step you can already write byte for byte into one request, in the
+order it must run, with the free steps between them as unsigned steps: a
+step you know now never waits for the one before it to finish. Only a step
+whose exact form depends on a result you have not seen yet -- a commit hash,
+an id a command prints -- waits for a later request. Never request a command
+you cannot yet write byte for byte. Asking step by step is what makes the
+user sign over and over: in Gaia's 2026 history, most signatures that came
+within 30 minutes of another were the same specialist asking its next step.
 
 ### One T3 alone
 

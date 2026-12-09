@@ -627,7 +627,7 @@ def get_pending(
             cur = _con.execute(
                 "SELECT id, agent_id, session_id, status, fingerprint, "
                 "payload_json, created_at, decided_at "
-                "FROM approvals WHERE status = 'pending' ORDER BY created_at ASC"
+                "FROM approvals WHERE status = 'pending' ORDER BY created_at ASC, rowid ASC"
             )
         else:
             cur = _con.execute(
@@ -635,7 +635,7 @@ def get_pending(
                 "payload_json, created_at, decided_at "
                 "FROM approvals "
                 "WHERE status = 'pending' AND session_id = ? "
-                "ORDER BY created_at ASC",
+                "ORDER BY created_at ASC, rowid ASC",
                 (session_id,),
             )
         rows = cur.fetchall()
