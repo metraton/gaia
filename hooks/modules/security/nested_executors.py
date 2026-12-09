@@ -221,9 +221,9 @@ def _parse(executor: str, args: Sequence[str], grammar: _Grammar) -> Optional[Ne
 
 
 def _parse_generic(program: str, args: Sequence[str]) -> Optional[NestedRun]:
-    from .mutative_verbs import CATEGORY_MUTATIVE, _is_unmodelled_cli, _verb_word_effect
+    from .mutative_verbs import CATEGORY_MUTATIVE, is_unmodelled_cli, _verb_word_effect
 
-    if not args or args[0] not in _GENERIC_VERBS or "--" not in args or not _is_unmodelled_cli(program):
+    if not args or args[0] not in _GENERIC_VERBS or "--" not in args or not is_unmodelled_cli(program):
         return None
     prefix, after = args[1:args.index("--")], list(args[args.index("--") + 1:])
     if not after:

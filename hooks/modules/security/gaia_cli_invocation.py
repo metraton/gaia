@@ -210,11 +210,11 @@ def _words(text: str) -> List[str]:
 def _program_index(words: Sequence[str]) -> Optional[int]:
     """Index of the word naming what *words* run: the command word, or the script or ``-m`` flag a Python interpreter is handed."""
     from .canonical_path import program_identity
-    from .mutative_verbs import _interpreter_family
+    from .mutative_verbs import interpreter_family
 
     if not words:
         return None
-    if not _interpreter_family(program_identity(words[0]).lower()).startswith("python"):
+    if not interpreter_family(program_identity(words[0]).lower()).startswith("python"):
         return 0
     index = 1
     while index < len(words):
@@ -271,12 +271,12 @@ def _commands_run(component: str) -> List[Tuple[str, bool]]:
 def _may_start_command(words: Sequence[str], index: int) -> bool:
     """True when a command begun at ``words[index]`` can touch the identity or reach the CLI by more than the tails its caller already offers."""
     from .canonical_path import program_identity
-    from .mutative_verbs import _interpreter_family, starts_carrier
+    from .mutative_verbs import interpreter_family, starts_carrier
 
     word, name = words[index], program_identity(words[index])
     respelled = name != word and _is_gaia_entry([name, *words[index + 1:index + 2]], 0)
     return (starts_carrier(words, index) or bool(_ASSIGNMENT.match(word)) or word in _DECLARERS
-            or _interpreter_family(name.lower()).startswith("python") or _is_gaia_entry(words, index) or respelled)
+            or interpreter_family(name.lower()).startswith("python") or _is_gaia_entry(words, index) or respelled)
 
 
 def _programs_started(component: str) -> List[Tuple[str, bool]]:

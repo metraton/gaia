@@ -182,10 +182,10 @@ def classifier_models_cli(name: str) -> bool:
     if str(hooks) not in sys.path:
         sys.path.insert(0, str(hooks))
     try:
-        from modules.security.mutative_verbs import _is_unmodelled_cli
+        from modules.security.mutative_verbs import is_unmodelled_cli
     except ImportError:
         return False
-    return not _is_unmodelled_cli(name)
+    return not is_unmodelled_cli(name)
 
 
 def tool_refusal(

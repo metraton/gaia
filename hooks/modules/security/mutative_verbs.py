@@ -1313,7 +1313,7 @@ import re as _re
 # ---------------------------------------------------------------------------
 # CLI → inline-code flag mapping (Step 3b)
 # ---------------------------------------------------------------------------
-_INLINE_CODE_MAP: Dict[str, FrozenSet[str]] = {
+INLINE_CODE_MAP: Dict[str, FrozenSet[str]] = {
     "python": frozenset({"-c"}),
     "python3": frozenset({"-c"}),
     "python3.10": frozenset({"-c"}),
@@ -1331,7 +1331,7 @@ _INLINE_CODE_MAP: Dict[str, FrozenSet[str]] = {
     "deno": frozenset({"eval"}),
     "bun": frozenset({"-e", "--eval", "-p", "--print"}),
 }
-_INLINE_CODE_CLIS: FrozenSet[str] = frozenset(_INLINE_CODE_MAP.keys())
+_INLINE_CODE_CLIS: FrozenSet[str] = frozenset(INLINE_CODE_MAP.keys())
 
 # Python interpreters whose ``-c`` payload is parsed by the AST analyzer.
 _PYTHON_INTERPRETERS: FrozenSet[str] = frozenset({
@@ -1350,8 +1350,8 @@ _INTERPRETER_FAMILY_SHAPES: Tuple[Tuple["re.Pattern[str]", str], ...] = (
 )
 
 
-def _interpreter_family(program: str) -> str:
-    if program in _INLINE_CODE_CLIS or program in _SCRIPT_FILE_INTERPRETERS:
+def interpreter_family(program: str) -> str:
+    if program in _INLINE_CODE_CLIS or program in SCRIPT_FILE_INTERPRETERS:
         return program
     for shape, family in _INTERPRETER_FAMILY_SHAPES:
         if shape.fullmatch(program):
@@ -1368,7 +1368,7 @@ def _interpreter_family(program: str) -> str:
 # rejected as a non-subcommand -- so the file is read and classified by its
 # REAL invocations: AST for Python, the source lexer for node/ruby/perl/php,
 # the blocked/mutative regex layer for shells and the rest (``_check_script_file``).
-_SCRIPT_FILE_INTERPRETERS: FrozenSet[str] = frozenset({
+SCRIPT_FILE_INTERPRETERS: FrozenSet[str] = frozenset({
     "python", "python3",
     "python3.10", "python3.11", "python3.12", "python3.13",
     "bash", "sh", "zsh", "dash", "ksh",
@@ -1739,7 +1739,7 @@ _STDIN_SCRIPT_SENTINEL = "-"
 # ---------------------------------------------------------------------------
 # The POSIX verb scanner is blind to PowerShell: `powershell.exe -Command
 # "<script>"` collapses the payload into one opaque token, so a mutative
-# `Remove-Item` inside it would never be seen.  This lane mirrors `_INLINE_CODE_MAP`/`_check_script_file`
+# `Remove-Item` inside it would never be seen.  This lane mirrors `INLINE_CODE_MAP`/`_check_script_file`
 # for the Windows shell: it introspects the payload and classifies each cmdlet
 # by its Verb-Noun VERB (the part before the hyphen) against PowerShell's own
 # approved-verb taxonomy -- so a never-seen cmdlet classifies correctly by its
@@ -1872,7 +1872,7 @@ def _powershell_floor_readings(command: str) -> "Tuple[str, ...]":
     ``-Command`` script is split, or is itself PowerShell-shaped: led by a
     cmdlet, a keyword, a script-block invoker, a call operator or an expression.
     """
-    head = command[:_consume_shell_word(command, 0)].strip("\"'")
+    head = command[:consume_shell_word(command, 0)].strip("\"'")
     if program_identity(head) in _POWERSHELL_INTERPRETERS:
         command = _powershell_payload(command)[1]
     elif not (
@@ -2266,7 +2266,7 @@ def _scan_exec_sink_argv(
 ) -> "Optional[MutativeResult]":
     """Judge ``spawn``/``execFile`` calls by the argv they run; a shell handed a computed argv asks."""
     import os
-    from .shell_unwrapper import _SHELLS
+    from .shell_unwrapper import SHELLS
     for match in _EXEC_SINK_ARGV_RE.finditer(code):
         program = match.group("prog")
         items = [part for part in match.group("args").split(",") if part.strip()]
@@ -2278,7 +2278,7 @@ def _scan_exec_sink_argv(
             reason = f"exec-sink argv runs a mutative command: {shlex.join(argv)}"
         else:
             name = os.path.basename(program.replace("\\", "/")).lower().removesuffix(".exe")
-            if name not in _SHELLS and name not in _ARGV_SHELL_PROGRAMS:
+            if name not in SHELLS and name not in _ARGV_SHELL_PROGRAMS:
                 continue
             reason = f"exec-sink hands shell '{program}' an argv computed at runtime"
         return MutativeResult(
@@ -3915,7 +3915,7 @@ def _change_request_elsewhere(command: str, cwd: Optional[str]) -> "Optional[Mut
         except ValueError:
             continue
         base = tokens[0].rsplit("/", 1)[-1] if tokens else ""
-        if base not in _FORGE_CLIS and not _is_unmodelled_cli(base):
+        if base not in _FORGE_CLIS and not is_unmodelled_cli(base):
             continue
         args = tokens[1:]
         directory = args[1] if args[:1] == ["-C"] and len(args) > 1 else None
@@ -4727,7 +4727,7 @@ def _extract_command_substitutions(text: str) -> "Optional[List[str]]":
     """Extract the top-level ``$(...)`` / backtick bodies from *text*.
 
     Uses a balanced-paren scanner (the same conventions as
-    ``_consume_shell_word``) so a NESTED substitution such as
+    ``consume_shell_word``) so a NESTED substitution such as
     ``$(rm -rf $(pwd))`` yields its full OUTER body -- a flat regex stops at
     the first ``)`` and hands the classifier only the innermost (often
     read-only) command, hiding the mutative outer one.  Single-quoted spans
@@ -4825,7 +4825,7 @@ def _classify_leading_shell_assignments(
         if _ENV_ASSIGN_PREFIX_RE.match(command, cursor) is None:
             break
         saw_assignment = True
-        end = _consume_shell_word(command, cursor)
+        end = consume_shell_word(command, cursor)
         assignment = command[cursor:end]
         # ``$((1 + 2))`` is arithmetic expansion, not command execution.
         # Remove simple arithmetic forms before looking for ``$(...)``.
@@ -4927,7 +4927,7 @@ def _resolve_executor_payload(
 
         <shell> -c "<command>"      the payload is a program
         eval <words>                the words are re-parsed as a command
-        a ``_COMMAND_EXECUTORS`` line  its ``-c`` option or trailing words
+        a ``COMMAND_EXECUTORS`` line  its ``-c`` option or trailing words
 
     Returns:
         The payload as a command string, or ``None`` when this command is not
@@ -4955,7 +4955,7 @@ def _resolve_executor_payload(
     if base_cmd == "eval":
         return " ".join(tokens[1:]).strip() or None
 
-    grammar = _COMMAND_EXECUTORS.get(base_cmd)
+    grammar = COMMAND_EXECUTORS.get(base_cmd)
     if grammar is not None:
         return _executor_grammar_payload(tokens[1:], grammar)
 
@@ -4980,7 +4980,7 @@ class _ExecutorGrammar:
 
 # Executors that take the command to run as a quoted string or trailing words.
 # `ssh` runs the payload on another host; the effect is the same mutation.
-_COMMAND_EXECUTORS: Dict[str, _ExecutorGrammar] = {
+COMMAND_EXECUTORS: Dict[str, _ExecutorGrammar] = {
     "xargs": _ExecutorGrammar(
         value_flags=frozenset({
             "-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s",
@@ -5342,7 +5342,7 @@ _EXECUTOR_BOOLEAN_FLAGS: Dict[str, FrozenSet[str]] = {
 
 def _executor_unparsed_flag(base_cmd: str, args: "List[str]") -> "Optional[str]":
     """Return the first option before an executor's payload that its grammar does not name, or None."""
-    grammar, boolean = _COMMAND_EXECUTORS.get(base_cmd), _EXECUTOR_BOOLEAN_FLAGS.get(base_cmd)
+    grammar, boolean = COMMAND_EXECUTORS.get(base_cmd), _EXECUTOR_BOOLEAN_FLAGS.get(base_cmd)
     if grammar is None or boolean is None:
         return None
     index = 0
@@ -5428,7 +5428,7 @@ _EXPANSION_START_RE = re.compile(r"`|\$(?:[({@*#?!$\-]|\w)")
 _CALLBACK_BUILTINS: FrozenSet[str] = frozenset({"mapfile", "readarray"})
 
 
-def _unquoted_expansion(text: str, pattern: "re.Pattern[str]" = _EXPANSION_START_RE) -> "Optional[str]":
+def unquoted_expansion(text: str, pattern: "re.Pattern[str]" = _EXPANSION_START_RE) -> "Optional[str]":
     """Return the first expansion *pattern* matches where the shell performs it in *text*, or None."""
     index, in_double = 0, False
     while index < len(text):
@@ -5470,7 +5470,7 @@ def _names_a_program(word: str) -> bool:
 
 def _arguments_are_data(base_cmd: str, semantics: "CommandSemantics") -> bool:
     """True when a classifier rule models *base_cmd* and it is no executor, so none of its arguments is a command it may start."""
-    return base_cmd not in _COMMAND_EXECUTORS and bool(
+    return base_cmd not in COMMAND_EXECUTORS and bool(
         _classifier_rule_names(base_cmd)
         or base_cmd in _EXPRESSION_FIRST_TOOLS
         or (_is_capability_verb is not None and _is_capability_verb(base_cmd))
@@ -5482,7 +5482,7 @@ def starts_carrier(tokens: Sequence[str], index: int) -> bool:
     """True when a command begun at ``tokens[index]`` derives a command beyond its own tail: it names every program ``handed_commands`` and ``_peel_wrapper_readings`` read a payload from."""
     name = program_identity(tokens[index])
     return name in {"find", "git"} or any(name in table for table in (
-        _COMMAND_WRAPPERS, _COMMAND_EXECUTORS, _PREFIX_RUNNER_SUBCOMMANDS, READER_GRAMMARS, NESTED_EXECUTOR_PROGRAMS))
+        _COMMAND_WRAPPERS, COMMAND_EXECUTORS, _PREFIX_RUNNER_SUBCOMMANDS, READER_GRAMMARS, NESTED_EXECUTOR_PROGRAMS))
 
 
 def handed_commands(
@@ -5523,7 +5523,7 @@ def _check_launched_payload(
         token.startswith("-") and not token.startswith("--") and "C" in token for token in semantics.tokens[1:]
     )
     pattern = _EXPANSION_START_RE if names_a_callback else _SUBSTITUTION_START_RE
-    expansion = _unquoted_expansion(raw[_consume_shell_word(raw, 0):], pattern)
+    expansion = unquoted_expansion(raw[consume_shell_word(raw, 0):], pattern)
     if expansion is not None:
         return MutativeResult(
             is_mutative=True,
@@ -5651,7 +5651,7 @@ _NEVER_INHERITING_PROGRAMS: FrozenSet[str] = frozenset({
 })
 
 
-def _is_unmodelled_cli(name: str) -> bool:
+def is_unmodelled_cli(name: str) -> bool:
     """True when no rule of the classifier, nor its destructive-program list, names the program *name*."""
     return not _classifier_rule_names(name) and name not in _NEVER_INHERITING_PROGRAMS
 
@@ -5659,26 +5659,26 @@ def _is_unmodelled_cli(name: str) -> bool:
 def _classifier_rule_names(name: str, *, programs_only: bool = False) -> bool:
     """True when a rule of the classifier keys on the program *name*: a table, a PowerShell verb, an uppercase spelling; ``programs_only`` leaves out the verb tables."""
     from .flag_classifiers import _CLASSIFIER_REGISTRY
-    from .shell_unwrapper import _SHELLS
+    from .shell_unwrapper import SHELLS
     from .command_semantics import LONG_VALUE_FLAGS
 
     base = name.lower()
-    if base != name or base.startswith("mkfs") or _interpreter_family(base) != base:
+    if base != name or base.startswith("mkfs") or interpreter_family(base) != base:
         return True
     if "-" in base and base.split("-", 1)[0] in _PS_ALL_VERBS:
         return True
     name_keyed_tables = (
         CLI_FAMILY_LOOKUP, COMMAND_ALIASES, READ_ONLY_BASE_CMDS,
-        _SCRIPT_FILE_INTERPRETERS, _INLINE_CODE_MAP, _POWERSHELL_INTERPRETERS,
+        SCRIPT_FILE_INTERPRETERS, INLINE_CODE_MAP, _POWERSHELL_INTERPRETERS,
         COMMAND_PATH_MUTATIVE_UPGRADES, COMMAND_PATH_ALWAYS_FLAG_EXEMPTIONS,
-        CLI_MUTATIVE_PATH_PREFIXES, _COMMAND_EXECUTORS, _COMMAND_WRAPPERS,
+        CLI_MUTATIVE_PATH_PREFIXES, COMMAND_EXECUTORS, _COMMAND_WRAPPERS,
         _PREFIX_RUNNER_SUBCOMMANDS, _PACKAGE_TOOL_COMMANDS, _PACKAGE_MANAGERS,
         _CMD_MUTATIVE_BUILTINS, _CMD_READ_BUILTINS, _CMD_SUBCOMMAND_BUILTINS,
         _PS_ALIASES, _PS_BARE_OBFUSCATION_ALIASES, F_FLAG_MEANS_FORCE,
         R_FLAG_MEANS_RECURSIVE_DELETE, D_FLAG_MEANS_FORCE_DELETE,
         M_FLAG_MEANS_FORCE_MOVE, DELETE_FLAG_IS_DESTRUCTIVE,
         HARD_FLAG_IS_DESTRUCTIVE, BOOLEAN_SHORT_FLAGS, LONG_VALUE_FLAGS,
-        _CLASSIFIER_REGISTRY, _SHELLS,
+        _CLASSIFIER_REGISTRY, SHELLS,
     )
     if not programs_only:
         name_keyed_tables += (MUTATIVE_VERBS, SIMULATION_VERBS, READ_ONLY_VERBS)
@@ -5794,7 +5794,7 @@ def detect_mutative_command(
                 wrapped_result,
                 reason=f"{wrapped_result.reason} (a tool row declares {wrapper} replaces this CLI)",
             )
-        if result.is_mutative and not wrapped_result.is_mutative and _is_unmodelled_cli(wrapper):
+        if result.is_mutative and not wrapped_result.is_mutative and is_unmodelled_cli(wrapper):
             command = wrapped
             result = replace(
                 wrapped_result,
@@ -6040,7 +6040,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
     )
     unmodelled_program = (
         "/" not in tokens[0] and base_cmd not in _OPERAND_ONLY_BUILTINS | _EXPRESSION_FIRST_TOOLS
-        and _is_unmodelled_cli(base_cmd) and not _scan_dangerous_flags(tokens, base_cmd)
+        and is_unmodelled_cli(base_cmd) and not _scan_dangerous_flags(tokens, base_cmd)
     )
     if program_is_dynamic:
         dynamic_word = tokens[0]
@@ -6458,7 +6458,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
     # For runtime interpreters with inline code flags, scan the code string
     # using the 3-layer approach instead of verb-matching tokens (which would
     # false-positive on generic keywords like "import", "create", etc.).
-    cli_flags = _INLINE_CODE_MAP.get(base_cmd, frozenset())
+    cli_flags = INLINE_CODE_MAP.get(base_cmd, frozenset())
     if base_cmd in _PYTHON_INTERPRETERS:
         runs_inline_code = _python_program(list(semantics.tokens[1:]))[0] == "-c"
     else:
@@ -6776,7 +6776,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
         cr_revoking = _CHANGE_REQUEST_LANDING_FLAGS + (_CHANGE_REQUEST_EDIT_FLAGS if cr_action != "create" else ())
         if (
             cr_action in _CHANGE_REQUEST_OWN_WORK
-            and (base_cmd in _FORGE_CLIS or _is_unmodelled_cli(base_cmd))
+            and (base_cmd in _FORGE_CLIS or is_unmodelled_cli(base_cmd))
             and not _scan_dangerous_flags(tokens, base_cmd)
             and not _carries_revoking_flag(tokens, cr_revoking)
         ):
@@ -8127,7 +8127,7 @@ _STRING_PAYLOAD_SWITCH_RE = _re.compile(r"(?:^|\s)/[ckr]\s*$", _re.IGNORECASE)
 _PY_LAUNCHER_SELECTOR_RE = _re.compile(r"-(?:\d+(?:\.\d+)?(?:-(?:32|64|arm64))?|V:\S+)")
 
 
-def _consume_shell_word(s: str, i: int) -> int:
+def consume_shell_word(s: str, i: int) -> int:
     """Return the index just past the shell word beginning at ``s[i]``.
 
     Scans a single unquoted-whitespace-delimited word, but treats quotes and
@@ -8228,7 +8228,7 @@ def _skip_wrapper_arguments(s: str, i: int, grammar: _WrapperGrammar) -> "Option
             i += 1
         if i >= n:
             break
-        tok_end = _consume_shell_word(s, i)
+        tok_end = consume_shell_word(s, i)
         tok = s[i:tok_end]
         if grammar.windows_switches:
             tok = tok.lower()
@@ -8255,7 +8255,7 @@ def _skip_wrapper_arguments(s: str, i: int, grammar: _WrapperGrammar) -> "Option
             ):
                 while i < n and s[i].isspace():
                     i += 1
-                i = _consume_shell_word(s, i)
+                i = consume_shell_word(s, i)
             continue
         if positionals and not _ENV_ASSIGN_PREFIX_RE.match(tok):
             positionals -= 1
@@ -8284,7 +8284,7 @@ def _wrapper_chain(s: str, i: int) -> "Tuple[int, Tuple[_WrapperGrammar, ...]]":
     while True:
         while i < n and s[i].isspace():
             i += 1
-        word_end = _consume_shell_word(s, i)
+        word_end = consume_shell_word(s, i)
         grammar = _COMMAND_WRAPPERS.get(program_identity(s[i:word_end].strip("\"'")))
         wrapped_start = None if grammar is None else _skip_wrapper_arguments(s, word_end, grammar)
         if wrapped_start is None:
@@ -8293,7 +8293,7 @@ def _wrapper_chain(s: str, i: int) -> "Tuple[int, Tuple[_WrapperGrammar, ...]]":
         i = wrapped_start
 
 
-def _peel_leading_command_wrappers(command: str) -> "Tuple[str, bool]":
+def peel_leading_command_wrappers(command: str) -> "Tuple[str, bool]":
     """Peel leading wrappers (``_COMMAND_WRAPPERS``) and ``NAME=value`` assignments off *command*.
 
     Returns ``(remainder, peeled)``, the remainder's head respelled by
@@ -8333,7 +8333,7 @@ def _peel_wrapper_readings(command: str) -> "Tuple[Tuple[str, ...], bool]":
         stages = parse_command(payload)
         readings = [payload, *stages] if len(stages) > 1 else [payload]
     elif innermost is not None and innermost.window_title:
-        words_end = _consume_shell_word(remainder, 0)
+        words_end = consume_shell_word(remainder, 0)
         after_title = remainder[words_end:].strip()
         if after_title:
             readings.append(after_title)
@@ -8375,7 +8375,7 @@ def _peel_prefix(s: str) -> "Tuple[int, Optional[_WrapperGrammar]]":
             m = _ENV_ASSIGN_PREFIX_RE.match(s, i)
             if not m:
                 break
-            i = _consume_shell_word(s, m.end())
+            i = consume_shell_word(s, m.end())
         if i == start:
             return i, innermost
 
@@ -8384,7 +8384,7 @@ def _expand_split_string(rest: str, grammar: "Optional[_WrapperGrammar]") -> "Op
     """Rewrite ``env -S STRING ARGS`` as ``env STRING ARGS``, and ``env -iS STRING`` as ``env -i STRING``: env reads the split words as its own arguments."""
     if grammar is None or not grammar.split_string_flags:
         return None
-    tok_end = _consume_shell_word(rest, 0)
+    tok_end = consume_shell_word(rest, 0)
     tok = rest[:tok_end]
     if not tok.startswith("-") or not _split_string_flag(tok, grammar):
         return None
@@ -8397,7 +8397,7 @@ def _expand_split_string(rest: str, grammar: "Optional[_WrapperGrammar]") -> "Op
         value = attached or None
     if value is None:
         value_start = len(rest) - len(rest[tok_end:].lstrip())
-        tok_end = _consume_shell_word(rest, value_start)
+        tok_end = consume_shell_word(rest, value_start)
         value = rest[value_start:tok_end]
     try:
         words = shlex.split(value)
@@ -8535,14 +8535,14 @@ def _name_program_head(command: str) -> "Tuple[str, bool]":
     spelling their lanes key on. ``py``'s version selector (``-3``,
     ``-3.12-64``, ``-V:3.12``) picks an interpreter and is dropped with it.
     """
-    head_end = _consume_shell_word(command, 0)
+    head_end = consume_shell_word(command, 0)
     word = command[:head_end].strip("\"'")
-    program = _interpreter_family(program_identity(word))
+    program = interpreter_family(program_identity(word))
     if "\\" not in word and program == word.rsplit("/", 1)[-1].lower():
         return command, False
     if is_launcher(word):
         selector_start = len(command) - len(command[head_end:].lstrip())
-        selector_end = _consume_shell_word(command, selector_start)
+        selector_end = consume_shell_word(command, selector_start)
         if _PY_LAUNCHER_SELECTOR_RE.fullmatch(command[selector_start:selector_end]):
             head_end = selector_end
     return program + command[head_end:], True
@@ -8664,7 +8664,7 @@ def _js_runtime_script(runtime: str, arguments: List[str]) -> Optional[str]:
     for token in arguments:
         if skip_value:
             skip_value = False
-        elif token in _INLINE_CODE_MAP[runtime]:
+        elif token in INLINE_CODE_MAP[runtime]:
             return None
         elif token in value_flags:
             skip_value = True
@@ -8700,7 +8700,7 @@ def _resolve_script_argument(
     if not raw_tokens:
         return None
 
-    if base_cmd in _SCRIPT_FILE_INTERPRETERS:
+    if base_cmd in SCRIPT_FILE_INTERPRETERS:
         if base_cmd in _PYTHON_INTERPRETERS:
             lane = "python"
         elif base_cmd in _NON_SHELL_SCRIPT_INTERPRETERS:
@@ -9173,7 +9173,7 @@ def _check_stdin_script_payload(
 
     Returns ``None`` for every other shape, so ordinary detection continues.
     """
-    if base_cmd not in _SCRIPT_FILE_INTERPRETERS and base_cmd not in _INLINE_CODE_CLIS:
+    if base_cmd not in SCRIPT_FILE_INTERPRETERS and base_cmd not in _INLINE_CODE_CLIS:
         return None
     if not semantics.non_flag_tokens:
         return None
@@ -9185,7 +9185,7 @@ def _check_stdin_script_payload(
     flag_set = set(semantics.flag_tokens)
     if _INTERP_NON_SCRIPT_VALUE_FLAGS.get(base_cmd, frozenset()) & flag_set:
         return None
-    if _INLINE_CODE_MAP.get(base_cmd, frozenset()) & flag_set:
+    if INLINE_CODE_MAP.get(base_cmd, frozenset()) & flag_set:
         return None
     if _INTERP_SYNTAX_CHECK_FLAGS.get(base_cmd, frozenset()) & flag_set:
         return None
@@ -10127,7 +10127,7 @@ def _check_inline_code_shape(
     base_cmd: str, family: str, tokens: "List[str]",
 ) -> "Optional[MutativeResult]":
     """Ask for an unmodelled program whose inline-code flag carries code (whitespace, a call or a block), never a bare word."""
-    if not _is_unmodelled_cli(base_cmd):
+    if not is_unmodelled_cli(base_cmd):
         return None
     valueless = _INLINE_SHAPE_VALUELESS_FLAGS.get(base_cmd, frozenset())
     for index, token in enumerate(tokens[1:], start=1):
@@ -10164,8 +10164,8 @@ def _check_script_by_shebang(
     words = first_line[2:].split() if first_line.startswith("#!") else ["sh"]
     if words and program_identity(words[0]) == "env":
         words = [word for word in words[1:] if not word.startswith("-") and "=" not in word]
-    interpreter = _interpreter_family(program_identity(words[0])) if words else ""
-    if interpreter not in _SCRIPT_FILE_INTERPRETERS:
+    interpreter = interpreter_family(program_identity(words[0])) if words else ""
+    if interpreter not in SCRIPT_FILE_INTERPRETERS:
         return _unrecognised_interpreter(interpreter or invoked, f"the script '{invoked}'", family)
     return detect_mutative_command(f"{interpreter} {command.strip()}", cwd=cwd, _depth=_depth + 1)
 
@@ -10410,7 +10410,7 @@ def _check_script_file(
 # A process inherits the script's stdin, so an interpreter started without a
 # program in its argv runs whatever arrives there: the argv names no effect to
 # judge.  The program is named by a script positional or by the interpreter's
-# own inline-code flag (``_INLINE_CODE_MAP``; ``-c`` for a shell).
+# own inline-code flag (``INLINE_CODE_MAP``; ``-c`` for a shell).
 _ARGV_STDIN_PROGRAM_FLAGS: FrozenSet[str] = frozenset({"-", "-s", "--stdin"})
 _ARGV_PYTHON_RE = _re.compile(r"python\d*(\.\d+)?")
 
@@ -10418,13 +10418,13 @@ _ARGV_PYTHON_RE = _re.compile(r"python\d*(\.\d+)?")
 def _argv_runs_unnamed_program(argv: Tuple[str, ...]) -> bool:
     """True when *argv* starts an interpreter or shell with no program named in it."""
     import os
-    from .shell_unwrapper import _SHELLS
+    from .shell_unwrapper import SHELLS
     base = os.path.basename(argv[0])
     if _ARGV_PYTHON_RE.fullmatch(base):
         program_flags = frozenset({"-c", "-m"})
-    elif base in _INLINE_CODE_MAP:
-        program_flags = _INLINE_CODE_MAP[base]
-    elif base in _SCRIPT_FILE_INTERPRETERS or base in _SHELLS:
+    elif base in INLINE_CODE_MAP:
+        program_flags = INLINE_CODE_MAP[base]
+    elif base in SCRIPT_FILE_INTERPRETERS or base in SHELLS:
         program_flags = frozenset({"-c"})
     else:
         return False
@@ -11731,7 +11731,7 @@ def _inline_code_text(command: str, base_cmd: str, fallback: str) -> str:
     from ..tools.shell_parser import program_argv
 
     words = program_argv(command)
-    flags = _INLINE_CODE_MAP.get(base_cmd, frozenset())
+    flags = INLINE_CODE_MAP.get(base_cmd, frozenset())
     for index, word in enumerate(words[:-1]):
         if word in flags:
             return words[index + 1]
@@ -11760,7 +11760,7 @@ def _layer3_length_check(
 ) -> MutativeResult:
     """Run only the length heuristic (3b), which yields to a content judgment that finds no effect."""
     code_portion = command
-    cli_flag_tokens = _INLINE_CODE_MAP.get(base_cmd, frozenset())
+    cli_flag_tokens = INLINE_CODE_MAP.get(base_cmd, frozenset())
     for flag in cli_flag_tokens:
         idx = command.find(f" {flag} ")
         if idx != -1:

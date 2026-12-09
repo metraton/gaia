@@ -57,7 +57,7 @@ from ..security.blocked_commands import is_blocked_command
 from ..security.kubectl_secret_output import check_kubectl_secret_output
 from ..security import mutative_verbs as _mutative_verbs
 from ..security.mutative_verbs import (
-    _peel_leading_command_wrappers,
+    peel_leading_command_wrappers,
     detect_mutative_command,
     build_t3_block_response,
     LocalWorkCaller,
@@ -92,7 +92,7 @@ from ..security.approval_messages import (
 )
 from ..security.fail_open import clear_classification, note_mutative_classification
 from ..security.verdict import COMPOSITION_RULES, UNDETERMINED, UNKNOWN_SPAN, blocked_rule, render, signing_rule
-from ..security.shell_unwrapper import _SHELLS, ShellUnwrapper
+from ..security.shell_unwrapper import SHELLS, ShellUnwrapper
 from ..security.unseen_code import INLINE, STRING, UNSEEN, program_source
 from ..security.data_heredoc import data_heredoc_header
 from ..security.program_heredoc import heredoc_program
@@ -275,7 +275,7 @@ def _reads_message_from_stdin(program: str, args: List[str]) -> bool:
 
 
 def _xargs_payload(reader: str) -> Optional[str]:
-    words = _peel_leading_command_wrappers(reader)[0].split()
+    words = peel_leading_command_wrappers(reader)[0].split()
     if not words or os.path.basename(words[0]) != "xargs":
         return None
     return " ".join(_xargs_target(words[1:])) or "echo"
@@ -291,7 +291,7 @@ def _xargs_target(args: List[str]) -> List[str]:
 
 
 def _heredoc_reader(head: str) -> bool:
-    words = _peel_leading_command_wrappers(head)[0].split()
+    words = peel_leading_command_wrappers(head)[0].split()
     if not words:
         return False
     program, args = os.path.basename(words[0]), words[1:]
@@ -368,10 +368,10 @@ def _xargs_line_is_argument(heredoc: _Heredoc, line: str) -> bool:
     target = _xargs_payload(heredoc.reader)
     if heredoc.piped or target is None or (heredoc.expands and set("$`") & set(line)):
         return False
-    words = _peel_leading_command_wrappers(heredoc.reader)[0].split()
+    words = peel_leading_command_wrappers(heredoc.reader)[0].split()
     replaces = any(word.startswith(("-I", "-i", "-J", "--replace")) for word in words[1:])
-    program = _peel_leading_command_wrappers(target)[0].split()
-    return not replaces and bool(program) and os.path.basename(program[0]) not in _SHELLS
+    program = peel_leading_command_wrappers(target)[0].split()
+    return not replaces and bool(program) and os.path.basename(program[0]) not in SHELLS
 
 
 def _heredoc_lines(body: List[str]) -> List[str]:
@@ -461,7 +461,7 @@ _SUBSCRIPT_SUBSTITUTION_RE = re.compile(r"[A-Za-z_]\w*\[[^\]]*(?:\$\(|`)")
 
 def _evaluates_subscript_substitution(command: str) -> bool:
     """True when *command* carries a subscript holding a command substitution and an arithmetic context the shell performs."""
-    if _mutative_verbs._unquoted_expansion(command, _ARITHMETIC_CONTEXT_RE) is None:
+    if _mutative_verbs.unquoted_expansion(command, _ARITHMETIC_CONTEXT_RE) is None:
         return False
     try:
         texts = [command, *shell_split(command)]
@@ -611,7 +611,7 @@ class BashValidator:
         """
         unheredoc = _scan_heredocs(command)[0]
         source = program_source(f"{piped_from} | {unheredoc}" if piped_from else unheredoc)
-        evaluates = _mutative_verbs._unquoted_expansion(unheredoc, _PROMPT_EXPANSION_RE) is not None \
+        evaluates = _mutative_verbs.unquoted_expansion(unheredoc, _PROMPT_EXPANSION_RE) is not None \
             or _evaluates_subscript_substitution(unheredoc)
         if not evaluates and (source is None or source.kind == INLINE):
             blocked = is_blocked_command(source.code) if source is not None else None

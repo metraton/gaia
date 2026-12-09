@@ -24,30 +24,33 @@ from typing import Iterator, List, Optional, Tuple
 
 from .canonical_path import program_identity
 from .mutative_verbs import (
-    _COMMAND_EXECUTORS,
-    _INLINE_CODE_MAP,
-    _SCRIPT_FILE_INTERPRETERS,
-    _consume_shell_word,
-    _interpreter_family,
-    _is_unmodelled_cli,
-    _peel_leading_command_wrappers,
-    _unquoted_expansion,
+    COMMAND_EXECUTORS,
+    INLINE_CODE_MAP,
+    SCRIPT_FILE_INTERPRETERS,
+    consume_shell_word,
+    interpreter_family,
+    is_unmodelled_cli,
+    peel_leading_command_wrappers,
+    unquoted_expansion,
 )
 from .nested_executors import EXECUTOR_PROGRAMS as NESTED_EXECUTOR_PROGRAMS
 from .shell_substitution import extract_substitutions
-from .shell_unwrapper import _LONG_VALUE_OPTIONS, _SHELLS
+from .shell_unwrapper import LONG_VALUE_OPTIONS, SHELLS
+
+# ..tools is imported inside the functions that use it: modules/tools/__init__.py
+# imports bash_validator, which imports this module, so a top-level import cycles.
 
 UNSEEN, STRING, INLINE = "unseen", "string", "inline"
 _HEREDOC_OPENER = re.compile(r"<<(?!<)")
 _STRENGTH = {INLINE: 1, STRING: 2, UNSEEN: 3}
 _SOURCE_BUILTINS = frozenset({"source", "."})
 _STREAM_PATHS = ("/dev/stdin", "/dev/fd/", "/proc/self/fd/", "/dev/tcp/", "/dev/udp/")
-_MAX_DEPTH = 4
+_MAX_DEPTH = 64
 
 
 @dataclass(frozen=True)
 class ProgramSource:
-    """The program one argv of the line executes: *kind*, the *runner* that executes it, its *code* word, and the *producer* command whose output it is, when the line names one."""
+    """One argv's program: its kind, runner, code word and producing command."""
 
     kind: str
     runner: str
@@ -84,7 +87,8 @@ def _sources(command: str, depth: int) -> Iterator[ProgramSource]:
         feeder = previous.command if piped and not _HEREDOC_OPENER.search(previous.command) else ""
         for argv, behind_executor in _argv_readings(stage.command, depth):
             found = _argv_source(argv, feeder)
-            if found is not None and (found.kind == UNSEEN or not behind_executor):
+            # A shown string inside a substitution or behind an executor is judged by that lane.
+            if found is not None and (found.kind == UNSEEN or not (behind_executor or depth)):
                 yield found
     for body in extract_substitutions(command, top_level_only=True):
         yield from _sources(body, depth + 1)
@@ -102,7 +106,7 @@ def _raw_words(text: str) -> List[str]:
             if text[i] in "<>" and text[i + 1:i + 2] == "(":
                 i = _past_group(text, i + 1)
             else:
-                end = _consume_shell_word(text, i)
+                end = consume_shell_word(text, i)
                 resume = _past_attached_group(text, start, end)
                 if resume <= end:
                     i = end
@@ -154,15 +158,15 @@ def _runner(word: str) -> str:
     if not word or word[0] in "-<>$`":
         return ""
     name = program_identity(_unquoted(word))
-    if name in _SOURCE_BUILTINS or name == "eval" or name in _SHELLS:
+    if name in _SOURCE_BUILTINS or name == "eval" or name in SHELLS:
         return name
-    family = _interpreter_family(name)
-    return family if family in _INLINE_CODE_MAP or family in _SCRIPT_FILE_INTERPRETERS else ""
+    family = interpreter_family(name)
+    return family if family in INLINE_CODE_MAP or family in SCRIPT_FILE_INTERPRETERS else ""
 
 
 def _executes_by_grammar(name: str) -> bool:
     """True when a lane with its own grammar judges the command *name* runs (xargs, op run, kubectl exec, ...)."""
-    return name in _COMMAND_EXECUTORS or name in NESTED_EXECUTOR_PROGRAMS
+    return name in COMMAND_EXECUTORS or name in NESTED_EXECUTOR_PROGRAMS
 
 
 def _argv_readings(text: str, depth: int, behind_executor: bool = False) -> Iterator[Tuple[List[str], bool]]:
@@ -174,14 +178,14 @@ def _argv_readings(text: str, depth: int, behind_executor: bool = False) -> Iter
     line does not show is this module's: the executor's lane judges a
     literal command string.
     """
-    peeled = _peel_leading_command_wrappers(text.strip())[0]
+    peeled = peel_leading_command_wrappers(text.strip())[0]
     words = _raw_words(peeled)
     if not words:
         return
     yield words, behind_executor
     name = program_identity(_unquoted(words[0]))
     if depth > _MAX_DEPTH or _runner(words[0]) or not name or not (
-        _executes_by_grammar(name) or _is_unmodelled_cli(name)
+        _executes_by_grammar(name) or is_unmodelled_cli(name)
     ):
         return
     for index in range(1, len(words)):
@@ -215,7 +219,7 @@ def _streamed(word: str) -> Optional[str]:
     """The producer of a program-designating *word* the line does not show (``""`` when none is named); None when the word is literal text or a literal file."""
     if word[:2] in ("<(", ">("):
         return word[2:-1] if word.endswith(")") else word[2:]
-    if _unquoted_expansion(word) is not None:
+    if unquoted_expansion(word) is not None:
         bodies = extract_substitutions(word, top_level_only=True)
         return bodies[0] if bodies else ""
     value = _unquoted(word)
@@ -234,7 +238,7 @@ def _argv_source(words: List[str], feeder: str) -> Optional[ProgramSource]:
         return ProgramSource(UNSEEN if computed is not None else STRING, runner, " ".join(operands), computed or "")
     if runner in _SOURCE_BUILTINS:
         return _file_source(runner, operands[0], feeder, stdin) if operands else None
-    if runner in _SHELLS:
+    if runner in SHELLS:
         return _shell_source(runner, operands, feeder, stdin)
     return _interpreter_source(runner, operands, feeder, stdin)
 
@@ -283,7 +287,7 @@ def _shell_source(runner: str, operands: List[str], feeder: str, stdin: dict) ->
             if name == "--command":
                 return _code_source(runner, value, STRING) if value else (
                     _code_source(runner, operands[i + 1], STRING) if i + 1 < len(operands) else None)
-            if name in _LONG_VALUE_OPTIONS and not value:
+            if name in LONG_VALUE_OPTIONS and not value:
                 i += 1
         else:
             runs_string = runs_string or "c" in word[1:]
@@ -301,7 +305,7 @@ def _shell_source(runner: str, operands: List[str], feeder: str, stdin: dict) ->
 
 def _interpreter_source(runner: str, operands: List[str], feeder: str, stdin: dict) -> Optional[ProgramSource]:
     """Read *operands* the way an interpreter does: its inline-code flag takes the program as a word, ``-m`` names an installed module, else the first operand is the script."""
-    inline_flags = _INLINE_CODE_MAP.get(runner, frozenset())
+    inline_flags = INLINE_CODE_MAP.get(runner, frozenset())
     for index, operand in enumerate(operands):
         word = _unquoted(operand)
         if word in inline_flags:

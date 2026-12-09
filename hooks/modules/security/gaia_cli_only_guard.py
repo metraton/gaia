@@ -109,7 +109,7 @@ module itself ships in, by name -- declares as its own ``gaia`` executable.*
   Requiring an absolute path at the binary position also rejects the
   env-prefix vector (``VAR=value gaia ...``, ``env VAR=value gaia ...``) with
   no peel step: the assignment sits at position 0 and is not a path.
-  ``mutative_verbs._peel_leading_command_wrappers`` peels such prefixes because
+  ``mutative_verbs.peel_leading_command_wrappers`` peels such prefixes because
   the classifier must see past them; this guard admits nothing before the
   trusted binary.
 

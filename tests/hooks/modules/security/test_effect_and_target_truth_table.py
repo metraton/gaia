@@ -114,6 +114,7 @@ def world(tmp_path_factory):
     dirs = {name: _build_context(spec, root, name, managed_root) for name, spec in HEADER["contexts"].items()}
     turn_entry = os.path.join(os.path.realpath(str(scratch_dir())), "atruthtable01.token")
     os.makedirs(turn_entry)
+    Path(turn_entry, "package.json").write_text('{"name": "own", "scripts": {}}', encoding="utf-8")
     with tarfile.open(os.path.join(turn_entry, "a.tar"), "w") as archive:
         archive.addfile(tarfile.TarInfo("pkg/empty.txt"))
     yield {"root": root, "dirs": dirs, "SCRATCH": turn_entry, "WORKTREES": str(managed_root)}
@@ -303,7 +304,7 @@ def test_every_brief_criterion_has_rows_and_every_tightening_has_a_free_twin():
 
 TWINS = [
     ("ctl-push-feature", "mined-push-default-twin"),
-    ("ctl-npm-ci-no-lifecycle", "ctl-npm-ci-postinstall"),
+    ("ctl-npm-ci-own-scratch", "ctl-npm-ci-no-lifecycle"),
     ("mined-scratch-tar-x", "mined-tar-x-root-twin"),
     ("forge-gh-edit", "forge-gh-retarget"),
     ("ctl-gcloud-login-no-activate", "ctl-gcloud-login"),

@@ -443,7 +443,7 @@ def _unmodelled_program(command: str) -> str:
     """The program *command* runs when no classifier rule and no declared tool row names it, else ""."""
     from ..tools.shell_parser import shell_split
     from .cli_aliases import aliased_cli
-    from .mutative_verbs import _is_unmodelled_cli
+    from .mutative_verbs import is_unmodelled_cli
 
     try:
         tokens = _strip_transparent_prefixes(shell_split(command))
@@ -454,7 +454,7 @@ def _unmodelled_program(command: str) -> str:
     program = tokens[0].rsplit("/", 1)[-1] if tokens else ""
     if (
         _LITERAL_PROGRAM.fullmatch(program) and program not in _INPUT_BUILTINS
-        and _is_unmodelled_cli(program) and aliased_cli(program) is None
+        and is_unmodelled_cli(program) and aliased_cli(program) is None
     ):
         return program
     return ""

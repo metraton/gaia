@@ -35,7 +35,7 @@ from .data_heredoc import data_heredoc_header
 from .mutative_verbs import (
     _executor_floor_payloads,
     _never_free_paths,
-    _peel_leading_command_wrappers,
+    peel_leading_command_wrappers,
     _peel_wrapper_readings,
     detect_mutative_command,
 )
@@ -814,7 +814,7 @@ def _component_writes_db(component: str) -> bool:
     Keyed on the DESTINATION: a component that only reads the file (``ls``,
     ``cp gaia.db /tmp/x``) or only names it in quoted text is not a write.
     """
-    peeled, _ = _peel_leading_command_wrappers(component)
+    peeled, _ = peel_leading_command_wrappers(component)
     if any(_is_gaia_db_file(t) for t in _writer_targets(peeled)):
         return True
 
@@ -878,7 +878,7 @@ def _sql_scope(command: str) -> str:
     components = [c for c in _split_components(command) if c.strip()]
     if len(components) != 1:
         return command
-    peeled, _ = _peel_leading_command_wrappers(components[0].strip())
+    peeled, _ = peel_leading_command_wrappers(components[0].strip())
     tokens = _tokenize(peeled)
     if not tokens or os.path.basename(tokens[0]) != "gaia":
         return command
