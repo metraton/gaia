@@ -595,3 +595,41 @@ def test_reclaiming_absent_worktree_is_idempotent(repo, tmp_path):
         "evidence_id": None,
         "reason": "worktree is already absent",
     }
+
+
+def _release_args(path: str, repo: Path) -> "object":
+    import argparse
+
+    return argparse.Namespace(
+        path=path, repo=str(repo), json=True, created_by=None, contract_id=None,
+        workspace=None, brief=None, ac=None, task_id=None, keep_branch=[],
+    )
+
+
+def test_release_by_bare_id_releases_the_live_worktree(repo, tmp_path, monkeypatch, capsys):
+    import json
+
+    sys.path.insert(0, str(_REPO_ROOT / "bin"))
+    from cli import worktree as worktree_cli
+    from gaia.worktree import create_canonical_worktree
+
+    metadata = create_canonical_worktree(repo, "gaia", "cB.bare", "aBbare", base="HEAD", branch="wt-bare")
+    worktree = Path(metadata.path)
+    monkeypatch.chdir(tmp_path)
+
+    assert worktree_cli._cmd_release(_release_args(worktree.name, repo)) == 0
+
+    assert json.loads(capsys.readouterr().out)["reason"] is None
+    assert not worktree.exists()
+
+
+def test_release_by_unknown_bare_id_refuses_instead_of_reporting_absent(repo, tmp_path, monkeypatch, capsys):
+    import json
+
+    sys.path.insert(0, str(_REPO_ROOT / "bin"))
+    from cli import worktree as worktree_cli
+
+    monkeypatch.chdir(tmp_path)
+
+    assert worktree_cli._cmd_release(_release_args("0123456789abcdef", repo)) == 1
+    assert "no worktree of" in json.loads(capsys.readouterr().out)["error"]
