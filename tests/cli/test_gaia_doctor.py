@@ -2247,11 +2247,13 @@ class TestCheckSymlinksFreshnessContentHash:
 class TestCheckHooksActiveFresh:
     """Order-150: is the RUNNING session's hooks the currently wired build?"""
 
-    def _write_registry(self, session_id: str, pinned_hash) -> None:
+    def _write_registry(self, session_id: str, pinned_hash, hooks_path="/x", build_hash=None) -> None:
         entry = {"started_at": "2026-01-01T00:00:00Z", "is_headless": False,
                  "last_heartbeat": 9999999999.0}
         if pinned_hash is not None:
-            entry["pinned_build"] = {"hooks_path": "/x", "hooks_hash": pinned_hash}
+            entry["pinned_build"] = {"hooks_path": str(hooks_path), "hooks_hash": pinned_hash}
+            if build_hash:
+                entry["pinned_build"]["build_hash"] = build_hash
         doctor_mod._SESSION_REGISTRY_PATH.write_text(
             json.dumps({"sessions": {session_id: entry}})
         )
@@ -2268,7 +2270,7 @@ class TestCheckHooksActiveFresh:
         )
         wired = self._wired_hash(ws)
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-active")
-        self._write_registry("sess-active", wired)
+        self._write_registry("sess-active", wired, (ws / ".claude" / "hooks").resolve())
         r = doctor_mod.check_hooks_active_fresh(ws)
         assert r["severity"] == "pass"
         assert "ACTIVE" in r["detail"]
@@ -2280,11 +2282,27 @@ class TestCheckHooksActiveFresh:
             ws, wired_body="# build B\n", installed_body="# build B\n"
         )
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-stale")
-        self._write_registry("sess-stale", "deadbeef")  # an old, different build
+        self._write_registry("sess-stale", "deadbeef", (ws / ".claude" / "hooks").resolve())
         r = doctor_mod.check_hooks_active_fresh(ws)
         assert r["severity"] == "warning"
         assert "STALE" in r["detail"]
         assert "restart Claude Code" in r["fix"]
+
+    def test_plugin_session_is_judged_by_the_tree_it_runs_not_the_npm_copy(self, tmp_path, monkeypatch):
+        from gaia.hooks_build import build_content_hash
+        ws = tmp_path / "ws"
+        _mk_local_gaia_workspace(ws, wired_body="# old npm\n", installed_body="# old npm\n")
+        plugin = tmp_path / "dev-plugin"
+        (plugin / "hooks").mkdir(parents=True)
+        (plugin / "hooks" / "session_start.py").write_text("# plugin build\n")
+        (plugin / "skills" / "x").mkdir(parents=True)
+        (plugin / "skills" / "x" / "SKILL.md").write_text("v1\n")
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-plugin")
+        self._write_registry("sess-plugin", "ffffffff", plugin / "hooks", build_content_hash(plugin))
+
+        assert doctor_mod.check_hooks_active_fresh(ws)["severity"] == "pass"
+        (plugin / "skills" / "x" / "SKILL.md").write_text("v2\n")
+        assert "STALE" in doctor_mod.check_hooks_active_fresh(ws)["detail"]
 
     def test_misconfigured_when_wired_differs_from_installed(self, tmp_path, monkeypatch):
         ws = tmp_path / "ws"
