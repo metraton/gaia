@@ -1,10 +1,4 @@
-"""What lets a brief, a plan change and a gate's evidence reach an honest close.
-
-A skipped task gives up its AC coverage; an open plan change can be withdrawn;
-apply stales only the gates the proposal names; evidence is filed under an AC
-of the brief, taken from the gate when not named; and the orchestrator's lane
-admits the new shapes.
-"""
+"""What lets a brief, a plan change and a gate's evidence reach an honest close."""
 
 from __future__ import annotations
 
@@ -79,10 +73,6 @@ def test_an_ac_covered_only_by_skipped_tasks_does_not_compute_done(db):
     assert (ac["done"], ac["covered_by"], ac["skipped_cover"]) == (False, [], [1])
 
 
-# ---------------------------------------------------------------------------
-# Plan change: withdraw, and gate-scoped staleness on apply.
-# ---------------------------------------------------------------------------
-
 def test_an_open_change_is_withdrawn_into_a_decision_and_frees_the_plan(db):
     from gaia.store.writer import (
         apply_plan_change, approve_plan_change, list_plan_changes,
@@ -99,12 +89,15 @@ def test_an_open_change_is_withdrawn_into_a_decision_and_frees_the_plan(db):
     assert _cli("plan", ["plan", "change", "withdraw", _BRIEF, str(change_id),
                          "--reason", "the user discarded task 13"]) == 0
 
-    assert list_plan_changes(_WS, _BRIEF, db_path=db) == []
-    (record,) = _decisions(db)
-    assert record.startswith(
-        f"Plan change #{change_id} withdrawn while approved: the user discarded task 13")
-    assert "add task 13 after task 1" in record and "T1 (feeds task 13)" in record
+    (change,) = list_plan_changes(_WS, _BRIEF, db_path=db)
+    assert (change["status"], change["withdrawn_reason"], change["proposal"]) == (
+        "withdrawn", "the user discarded task 13", "add task 13 after task 1")
+    assert change["tasks"] == [{"order_num": 1, "reason": "feeds task 13", "gates": []}]
+    assert _decisions(db) == [
+        f"Plan change #{change_id} withdrawn while approved: the user discarded task 13"]
     assert _gate(db, gate_1)["stale_at"] is None, "a withdrawn change stales nothing"
+    with pytest.raises(ValueError, match="'withdrawn'; this step needs it 'approved'"):
+        apply_plan_change(_WS, _BRIEF, change_id, db_path=db)
 
     next_id = request_plan_change(_WS, _BRIEF, "something else", db_path=db)["change_id"]
     propose_plan_change(_WS, _BRIEF, next_id, "x", [], db_path=db)
@@ -144,12 +137,24 @@ def test_apply_stales_only_the_gates_the_proposal_names(db, capsys):
     assert _gate(db, gate_b)["stale_at"] is None, "a gate the proposal did not name keeps its verdict"
     assert _gate(db, gate_x)["stale_at"] is not None, "a task named without gates stales them all"
     (change,) = list_plan_changes(_WS, _BRIEF, db_path=db)
-    assert change["tasks"][0]["reason"] == f"gates {gate_a}: criterion 1 rewritten"
+    assert change["tasks"] == [
+        {"order_num": 1, "reason": "criterion 1 rewritten", "gates": [gate_a]},
+        {"order_num": 2, "reason": "its input moved", "gates": []},
+    ]
 
 
-# ---------------------------------------------------------------------------
-# Evidence is filed under an AC of the brief, taken from the gate when unnamed.
-# ---------------------------------------------------------------------------
+def test_the_v76_migration_keeps_open_changes_open():
+    con = sqlite3.connect(":memory:")
+    con.executescript(
+        "CREATE TABLE task_gates (id INTEGER PRIMARY KEY);"
+        "CREATE TABLE plan_changes (id INTEGER PRIMARY KEY, plan_id INTEGER, status TEXT);"
+        "INSERT INTO plan_changes VALUES (1, 1, 'proposed');"
+    )
+    con.executescript((_REPO_ROOT / "scripts" / "migrations" / "v75_to_v76.sql").read_text())
+
+    assert con.execute("SELECT status, withdrawn_at FROM plan_changes").fetchone() == ("proposed", None)
+    assert con.execute("SELECT COUNT(*) FROM plan_change_gates").fetchone() == (0,)
+
 
 def test_evidence_refuses_an_ac_the_brief_does_not_have(db):
     from gaia.evidence.store import insert_evidence
@@ -182,10 +187,6 @@ def test_evidence_takes_its_ac_from_the_gate_and_refuses_an_ambiguous_or_foreign
                              "--text", "x"]) == 1
     assert "name the AC (--ac) or the gate" in capsys.readouterr().err
 
-
-# ---------------------------------------------------------------------------
-# Text surfaces and the orchestrator's lane.
-# ---------------------------------------------------------------------------
 
 def test_gate_list_text_shows_each_gates_evidence_shape(db, capsys):
     _seed(db)

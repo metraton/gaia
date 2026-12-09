@@ -596,7 +596,6 @@ _RETIRABLE_STATUSES = ("draft", "open", "in-progress")
 
 
 def _ac_computes_done(status: str, covering: list[dict], has_positive_evidence: bool) -> bool:
-    """An AC is done when it is not descoped, live tasks cover it, all of them are done, and positive evidence exists."""
     return (
         status != "descoped"
         and bool(covering)
@@ -629,13 +628,7 @@ def retire_brief(
     descope_open: bool = False,
     db_path: Path | None = None,
 ) -> dict:
-    """Archive an overtaken brief and close its plan, ``reason`` recorded as a decision, not a handoff.
-
-    With ``descope_open`` what would block the retirement is settled in the same
-    transaction instead: a paused plan is resumed, every open task skipped and
-    every open AC that does not compute done (once those skips are counted)
-    descoped, each recorded as a decision carrying ``reason``.
-    """
+    """Archive an overtaken brief and close its plan, ``reason`` recorded as a decision; ``descope_open`` first settles what would block it."""
     from gaia.state.permissions import _assert_dispatch_can_advance_state
     _assert_dispatch_can_advance_state("briefs")
     if descope_open:
@@ -1548,10 +1541,8 @@ def derive_brief_state(
     * task ``blocked``: open and waiting on a task that is neither done nor
       skipped (a skipped task was deliberately set aside and does not hold
       others back).
-    * AC ``done``: not descoped, covered by at least one task that is not
-      skipped, every such task done, and at least one positive evidence row. A
-      skipped task gives up its coverage, so it neither satisfies nor holds back
-      an AC.
+    * AC ``done``: not descoped, covered by at least one task not skipped,
+      every such task done, and at least one positive evidence row.
     * ``ready_to_close``: every AC done or descoped (a brief with no AC is not).
     """
     from gaia.state.task_closure import derive_gate_verdict

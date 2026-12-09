@@ -393,10 +393,13 @@ def _cmd_change(args) -> int:
             print("No plan changes recorded.")
         for c in changes:
             print(f"#{c['id']} {c['status']}: {c['justification']}")
+            if c["withdrawn_at"]:
+                print(f"    withdrawn: {c['withdrawn_reason']}")
             if c["proposal"]:
                 print(f"    proposal: {c['proposal']}")
             for t in c["tasks"]:
-                print(f"    task {t['order_num']}: {t['reason']}")
+                gates = f" (gates {', '.join(map(str, t['gates']))})" if t["gates"] else ""
+                print(f"    task {t['order_num']}{gates}: {t['reason']}")
         return 0
 
     if action == "request":
@@ -619,8 +622,8 @@ def register(subparsers) -> None:
             "planner applies it as a new plan version, which marks stale only "
             "the verdicts of the named gates, or of every gate of an affected "
             "task named without gates. One change is open per plan: an open "
-            "change that will not be applied is withdrawn, which records it "
-            "whole as a brief decision and frees the plan for the next request."
+            "change that will not be applied is withdrawn, which keeps it with "
+            "its reason and frees the plan for the next request."
         ),
         epilog=(
             "Examples:\n"
@@ -663,16 +666,16 @@ def register(subparsers) -> None:
     c_withdraw = c_actions.add_parser(
         "withdraw", help="Withdraw an open change that will not be applied (orchestrator)",
         description=(
-            "Withdraw a requested, proposed or approved change: it is recorded "
-            "whole (justification, proposal, affected tasks) as a brief "
-            "decision with the reason, then removed, so the plan can take "
-            "another request. An applied change is not withdrawn."
+            "Withdraw a requested, proposed or approved change: it stays in "
+            "'plan change list' as withdrawn, with the reason, a brief decision "
+            "records it, and the plan can take another request. An applied "
+            "change is not withdrawn."
         ),
     )
     c_withdraw.add_argument("brief_name", help="Parent brief slug.")
     c_withdraw.add_argument("change_id", type=int, help="Plan change id.")
     c_withdraw.add_argument("--reason", required=True,
-                            help="Why the change is withdrawn; stored in the decision.")
+                            help="Why the change is withdrawn; stored on the change.")
     _common(c_withdraw)
     c_list = c_actions.add_parser("list", help="List the plan's changes")
     c_list.add_argument("brief_name", help="Parent brief slug.")

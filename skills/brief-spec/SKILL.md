@@ -166,7 +166,7 @@ justification (`gaia plan change request <slug> --reason="..."`); the planner
 proposes which tasks the change touches and why; review the proposal
 (`gaia plan change list <slug>`) and approve it (`gaia plan change approve`),
 or withdraw a change that will not be applied (`gaia plan change withdraw <slug>
-<id> --reason="..."`, recorded whole as a brief decision, freeing the plan),
+<id> --reason="..."`, kept as withdrawn with its reason, freeing the plan),
 taking it to the user first when it changes *what* is delivered. Verified tasks
 the change does not touch stay as they are, and a task already in flight
 receives the change at its next dispatch (`dispatch` principle 8). To stop

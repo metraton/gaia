@@ -42,11 +42,7 @@ def _norm(text: str) -> str:
 
 
 def _command_key(command: str) -> str:
-    """``command`` as the words a shell reads, re-quoted one canonical way, so spellings that differ only in quoting or spacing compare equal.
-
-    Text a shell could not split (an unclosed quote) falls back to its whitespace-collapsed form.
-    A quoted operator (``'|'``) reads like a bare one here; that residual is accepted.
-    """
+    """``command`` as shell words re-quoted one way; a quoted operator reads as a bare one, an accepted residual."""
     lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     lexer.commenters = ""

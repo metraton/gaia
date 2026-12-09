@@ -28,7 +28,6 @@ Public API::
                     created_by_agent=None, gate_id=None, polarity="positive",
                     db_path=None, bypass_dispatch_guard=False) -> dict
     get_evidence(evidence_id, *, db_path=None) -> dict | None
-    resolve_evidence_ac(brief_id, ac_id, gate_id, *, db_path=None) -> str
     list_evidence_for_ac(brief_id, ac_id, *, db_path=None) -> list[dict]
     delete_evidence(evidence_id, *, db_path=None) -> bool
 """
@@ -138,12 +137,7 @@ def _row_to_dict(row) -> dict:
 
 
 def _resolve_evidence_ac(con, brief_id: int, ac_id: str | None, gate_id: int | None) -> str:
-    """The AC an evidence row is filed under, checked against the brief and the gate.
-
-    The AC must be one of the brief's. With ``gate_id`` the gate must belong to
-    the brief's plan, and when its task covers ACs the AC must be one of them;
-    with no ``ac_id`` it is the task's only covered AC.
-    """
+    """An AC of the brief, one the gate's task covers when it covers any, or that task's only AC when unnamed."""
     ac_id = (ac_id or "").strip() or None
     if ac_id is None and gate_id is None:
         raise ValueError("name the AC (--ac) or the gate it came from (--gate)")
@@ -228,8 +222,7 @@ def insert_evidence(
 
     ``gate_id`` names the task gate the evidence came from and must belong to a
     task of this brief's plan. ``polarity='negative'`` records evidence that
-    refutes; only positive evidence can accept an AC. The AC is resolved by
-    :func:`resolve_evidence_ac`.
+    refutes; only positive evidence can accept an AC.
 
     Args:
         workspace:        Workspace slug; not read by this function.
@@ -254,8 +247,7 @@ def insert_evidence(
         EvidenceWriteForbidden: when dispatched from a subagent that is
                                 neither a curator nor a producer identity
                                 (only when bypass_dispatch_guard is False).
-        ValueError: on type mismatch, missing payload, mutex violation, or an
-                    AC that is not the brief's or the gate's.
+        ValueError: on type mismatch, missing payload, mutex violation or a foreign AC.
     """
     if not bypass_dispatch_guard:
         _assert_dispatch_can_write_evidence()

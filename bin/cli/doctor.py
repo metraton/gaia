@@ -250,7 +250,7 @@ def _package_root() -> Path:
 # scripts/migrations/v<PREV>_to_v<N>.sql bumps this constant in the same commit
 # (tests/cli/test_schema_version_lockstep.py enforces it). A database behind
 # this number makes `check_schema_version` an error naming `gaia migrate apply`.
-EXPECTED_SCHEMA_VERSION = 75
+EXPECTED_SCHEMA_VERSION = 76
 
 # Locations the doctor reads outside the workspace, module-level so tests can
 # redirect them to a tmp path.
