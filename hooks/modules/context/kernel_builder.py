@@ -67,6 +67,7 @@ logger = logging.getLogger(__name__)
 
 KERNEL_HEADING = "# Your Contract"
 UNRESOLVED_HEADING = "# Your Contract (unresolved)"
+RESUMED_HEADING = "# Your Contract (resumed)"
 CLI_HEADING = "# Your CLI"
 PREFERENCES_HEADING = "# Scope preferences"
 MEMORY_HEADING = "# Scope memory"
@@ -378,6 +379,30 @@ def build_unresolved_contract_block(agent_name: str, candidates: list) -> str:
         f"`{KERNEL_HEADING}`: make that call a read and adopt the contract it names. "
         "Never run a bare `gaia contract init`: it mints a second identity and leaves "
         "your born row unfinalized.",
+    ])
+    return "\n".join(lines)
+
+
+def build_resumed_contract_block(live: Mapping[str, Any], continued: Optional[Mapping[str, Any]]) -> str:
+    """The block a resumed turn starts with: the live contract it writes, and the closed one it continues, if any."""
+    contract_id = live.get("contract_id")
+    lines = [
+        RESUMED_HEADING,
+        "",
+        f"contract_id: {contract_id}",
+        f"agent_id:    {live.get('agent_id')}",
+    ]
+    if continued is not None:
+        lines.append(
+            f"continues:   {continued.get('contract_id')} "
+            f"(closed {continued.get('agent_state')}, never modified)"
+        )
+    lines.extend([
+        "",
+        f"This resumption writes to {contract_id} and closes it with "
+        f"`gaia contract finalize --draft-id {contract_id}` in the state it ends in. "
+        "What an earlier contract recorded, an approval it requested included, stays on it; "
+        "a write addressed to it lands here and says so.",
     ])
     return "\n".join(lines)
 

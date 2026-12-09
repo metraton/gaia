@@ -9,8 +9,8 @@ enforcement layer for dangerous command detection.
   1. UNWRAP      -- ShellUnwrapper measures wrapper-shell nesting (bash -c,
                     sh -c, ...); depth >= _OBFUSCATION_DEPTH_LIMIT = permanent
                     block. _detect_indirect_execution() then judges shell
-                    wrappers, eval, python -c, node -e and the rest of
-                    INDIRECT_EXEC_PATTERNS.
+                    wrappers, eval, python -c, node -e, the rest of
+                    INDIRECT_EXEC_PATTERNS and a ${var@P} expansion.
   2. DECOMPOSE   -- StageDecomposer splits into operator-linked stages.
   3. CLASSIFY    -- blocked_commands + cloud_pipe_validator + mutative_verbs.
   4. COMPOSITION -- cross-stage composition rules (exfiltration, RCE,
@@ -113,10 +113,12 @@ _MEMORY_GUARD_RULES = {
     COMPUTED_WORDS_REJECTION: "floor.computed-gaia-words",
 }
 from ..security.contract_ownership_guard import check as check_contract_ownership
+from ..security.gaia_cli_invocation import other_install_entry
 from ..security.protected_path_guard import check as check_protected_path_write
 from ..security.shell_write_guard import check as check_shell_write
 from ..security.host_output_guard import RULE as HOST_OUTPUT_RULE, check as check_host_tool_output
 from ..security.signing_guards import signing_guard
+from ..security.store_behind import lookup_refusal
 from ..security.privilege_guard import privilege_verdict
 from ..security.sensitive_read_guard import check as check_sensitive_read
 from ..security.publish_attribution_guard import check as check_publish_attribution
@@ -135,7 +137,7 @@ from ..security.composition_rules import (
     redirected_into_unknown,
     CompositionDecision,
 )
-from .shell_parser import get_shell_parser, shell_split, strip_comment
+from .shell_parser import arithmetic_end, get_shell_parser, shell_split, strip_comment
 from .cloud_pipe_validator import validate_cloud_pipe, violation_kind
 from .hook_response import (
     build_hook_permission_response,
@@ -332,6 +334,9 @@ def _heredoc_openers(line: str) -> List[_Heredoc]:
         elif line.startswith(("||", "&&"), index):
             index = start = index + 2
             continue
+        elif (arithmetic := arithmetic_end(line, index)) is not None:
+            index = arithmetic
+            continue
         elif _starts_command(line, index):
             for heredoc in openers:
                 heredoc.piped = heredoc.piped or (char == "|" and heredoc.segment == start)
@@ -451,6 +456,25 @@ INDIRECT_EXEC_PATTERNS = [
     re.compile(r"^\s*bash\s+<\(", re.IGNORECASE),
     re.compile(r"^\s*sh\s+<\(", re.IGNORECASE),
 ]
+
+_PROMPT_EXPANSION_RE = re.compile(r"\$\{[^}]*@P\}")
+# Arithmetic evaluates a variable's value as an expression and expands an array
+# subscript inside it, so `x='a[$(id)]'; echo $((x))` runs id as eval would.
+_ARITHMETIC_CONTEXT_RE = re.compile(
+    r"\(\(|\$\[|\$\{!|\$\{\w+\[|(?<![\w-])let\s|\[\[[^\]]*\s-(?:eq|ne|lt|le|gt|ge)\s"
+)
+_SUBSCRIPT_SUBSTITUTION_RE = re.compile(r"[A-Za-z_]\w*\[[^\]]*(?:\$\(|`)")
+
+
+def _evaluates_subscript_substitution(command: str) -> bool:
+    """True when *command* carries a subscript holding a command substitution and an arithmetic context the shell performs."""
+    if _mutative_verbs._unquoted_expansion(command, _ARITHMETIC_CONTEXT_RE) is None:
+        return False
+    try:
+        texts = [command, *shell_split(command)]
+    except ValueError:
+        texts = [command]
+    return any(_SUBSCRIPT_SUBSTITUTION_RE.search(text) for text in texts)
 
 def _plan_grant_for_denial(command: str) -> Optional[dict]:
     """Identify the plan-first grant a refused command belongs to, or None."""
@@ -592,9 +616,11 @@ class BashValidator:
         """
         shell_string = shell_command_string(command)
         peeled = _peel_leading_command_wrappers(command)[0]
+        unheredoc = _scan_heredocs(command)[0]
         if shell_string is None and not any(
             pattern.search(text) for pattern in INDIRECT_EXEC_PATTERNS for text in (command, peeled)
-        ):
+        ) and _mutative_verbs._unquoted_expansion(unheredoc, _PROMPT_EXPANSION_RE) is None \
+                and not _evaluates_subscript_substitution(unheredoc):
             return None
 
         inner = shell_string
@@ -930,6 +956,12 @@ class BashValidator:
                 reason=consent_verb_reason,
                 rule="floor.host-consent-verb",
             )
+
+        # Ahead of the memory guards and every lane that can ask, whatever the verb.
+        other_copy = _other_gaia_copy_refusal(command, cwd)
+        if other_copy is not None:
+            logger.warning("BLOCKED Gaia CLI of another install: %s", command[:120])
+            return other_copy
 
         sealed = self._sealed_elsewhere(command, session_id, agent_type, hook_payload)
         if sealed is not None:
@@ -1784,9 +1816,11 @@ class BashValidator:
                 agent_id=agent_type or None, tool_use_id=tool_use_id,
             )
         except Exception as exc:
+            refusal = lookup_refusal(command, exc)
+            if refusal is None:
+                return None
             return BashValidationResult(
-                allowed=False, tier=SecurityTier.T3_BLOCKED,
-                reason=f"COMMAND_SET persistence failed closed: {exc}", rule="floor.approval-store",
+                allowed=False, tier=SecurityTier.T3_BLOCKED, reason=refusal[0], rule=refusal[1],
             )
         if cs_match is None:
             return None
@@ -2100,9 +2134,29 @@ def _pipe_floor(classified: str) -> Optional[BashValidationResult]:
     )
 
 
+def _other_gaia_copy_refusal(command: str, cwd: Optional[str]) -> Optional[BashValidationResult]:
+    """Refuse a Gaia CLI started by the path of another install (stale code after an upgrade), naming this session's CLI."""
+    found = other_install_entry(command, cwd)
+    if found is None:
+        return None
+    word, root = found
+    current = _mutative_verbs._HOOK_ROOT / "bin" / "gaia"
+    return BashValidationResult(
+        allowed=False,
+        tier=SecurityTier.T3_BLOCKED,
+        reason=(
+            f"'{word}' is the Gaia CLI of another install ({root}), not the one this session runs. "
+            f"Run the same command with the current Gaia CLI: {current}"
+        ),
+        rule="floor.other-gaia-copy",
+    )
+
+
 def run_time_floor(command: str, cwd: Optional[str]) -> Optional[BashValidationResult]:
-    """The refusal the gate's shell-write and redirect floors give *command*, in the order validate() applies them, else None."""
-    refusal = _shell_write_floor(data_heredoc_header(command) or command, cwd)
+    """The refusal the gate's other-copy, shell-write and redirect floors give *command*, in that order, else None."""
+    refusal = _other_gaia_copy_refusal(command, cwd) or _shell_write_floor(
+        data_heredoc_header(command) or command, cwd
+    )
     if refusal is not None:
         return refusal
     return _pipe_floor(_scan_heredocs(gate_forms(command)[1])[0])
@@ -2474,10 +2528,12 @@ def _granted_result(
             agent_id=agent_type or None, tool_use_id=tool_use_id,
         )
     except Exception as exc:
-        return BashValidationResult(
-            allowed=False, tier=SecurityTier.T3_BLOCKED,
-            reason=f"COMMAND_SET persistence failed closed: {exc}", rule="floor.approval-store",
-        )
+        refusal = lookup_refusal(command, exc)
+        if refusal is not None:
+            return BashValidationResult(
+                allowed=False, tier=SecurityTier.T3_BLOCKED, reason=refusal[0], rule=refusal[1],
+            )
+        reserved = None
     if reserved is not None:
         return BashValidationResult(
             allowed=True, tier=SecurityTier.T3_BLOCKED,

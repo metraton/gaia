@@ -322,10 +322,12 @@ def test_every_documented_release_command_passes_validate_request_set():
         assert item["signed"] is True, command
 
 
-def test_the_retired_substitution_form_is_extracted_and_refused():
+def test_the_retired_substitution_form_is_extracted_and_seals_like_its_bare_spelling():
+    # d06cfdce seals VAR="$(read)" cmd as it sealed VAR=$(read) cmd; only the next test keeps the form untaught.
     [retired] = _release_commands_in('GH_TOKEN="$(gh auth token --user metraton)" gaia release publish <version>\n')
-    with pytest.raises(CommandSetValidationError, match="not a chain"):
-        validate_request_set([retired])
+    [quoted] = validate_request_set([retired])
+    [bare] = validate_request_set([retired.replace('"', "")])
+    assert quoted["signed"] is bare["signed"] is True
 
 
 def test_release_cli_does_not_teach_the_substitution_form():

@@ -1,5 +1,6 @@
 """`gaia doctor --channels` reads every Gaia channel of a throwaway machine and names where they disagree."""
 
+import dataclasses
 import json
 import subprocess
 import sys
@@ -272,6 +273,52 @@ def test_the_store_is_one_more_row_and_a_copy_it_refuses_is_a_split(tmp_path):
     store = next(c for c in box.read()["channels"] if c["channel"] == "store")
     verdicts = {copy["label"]: copy["verdict"] for copy in store["copies"]}
     assert (verdicts["plugin gaia@gaia-marketplace"], verdicts["npm-local"]) == ("migrates", "writes-ahead")
+
+
+def test_a_launcher_on_an_older_plugin_cache_folder_is_moved_by_the_new_copy(tmp_path):
+    box = Box(tmp_path)
+    ref = {**GITHUB, "ref": "v5.8.0"}
+    box.declare(ref)
+    box.register(ref)
+    box.install_plugin("5.8.0")
+    old = _package(box.plugins / "cache" / MKT / "gaia" / "5.8.0-rc.3", "5.8.0-rc.3")
+    link = box.home / ".local" / "bin" / "gaia"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(_write(old / "bin" / "gaia", "#!/usr/bin/env python3\n"))
+
+    report = state.read(dataclasses.replace(box.machine(), path_gaia=link), store_plan=box.store_plan)
+    plan = state.plan(report, "5.8.0")
+
+    assert any(str(old) in e and "stale" in e for e in _errors(report))
+    new_gaia = box.plugins / "cache" / MKT / "gaia" / "5.8.0" / "bin" / "gaia"
+    assert f"python3 {new_gaia} install --path --workspace {box.ws}" in _commands(plan)
+
+
+def test_the_launcher_step_on_windows_runs_the_extensionless_gaia_through_python():
+    cache = "C:\\Users\\j\\.claude\\plugins\\cache\\gaia-marketplace\\gaia\\"
+    report = {"workspace": "C:\\Users\\j\\ws", "windows": True, "errors": 1, "channels": [
+        {"channel": "launcher", "kind": "plugin-cache",
+         "running": {"version": "5.8.0-rc.3", "root": cache + "5.8.0-rc.3"}}]}
+
+    assert _commands(state.plan(report, "5.8.0")) == [
+        f'python "{cache}5.8.0\\bin\\gaia" install --path --workspace "C:\\Users\\j\\ws"']
+
+
+def test_a_report_with_an_error_no_step_closes_never_reads_as_nothing_to_change(tmp_path):
+    box = Box(tmp_path)
+    ref = {**GITHUB, "ref": "v5.8.0-rc.2"}
+    clone = box.plugins / "marketplaces" / MKT
+    _tagged_clone(clone, "v5.8.0-rc.2")
+    box.declare(ref)
+    box.register(ref, location=clone)
+    box.install_plugin("5.8.0-rc.2", commit="0" * 40)
+
+    report = box.read()
+    plan = state.plan(report, "5.8.0-rc.2")
+    shown = "\n".join(state.format_plan(plan))
+
+    assert (report["errors"], plan["steps"]) == (1, [])
+    assert "nothing to change" not in shown and "1 error(s)" in shown
 
 
 def test_windows_paths_and_sources_are_read_by_their_form():

@@ -419,10 +419,10 @@ def classify_stage(command: str) -> StageType:
 
 def redirected_into_sender(command: str) -> str:
     """The sender in *command* whose stdin a ``<`` redirect or a heredoc feeds, or ""."""
-    from ..tools.shell_parser import parse_command
+    from ..tools.shell_parser import parse_command, without_arithmetic
 
     for component in parse_command(command):
-        lexer = shlex.shlex(component, posix=True, punctuation_chars=True)
+        lexer = shlex.shlex(without_arithmetic(component), posix=True, punctuation_chars=True)
         lexer.whitespace_split = True
         try:
             tokens = list(lexer)
@@ -471,14 +471,14 @@ def _commands_run(command: str, depth: int = 0) -> List[str]:
 
 
 def _input_feed(command: str) -> str:
-    from ..tools.shell_parser import parse_command
+    from ..tools.shell_parser import parse_command, without_arithmetic
     from .shell_substitution import extract_substitutions
 
     for body in extract_substitutions(command):
         feeding = [c for c in parse_command(body) if classify_stage(c) in _FEEDING_STAGES]
         if feeding:
             return feeding[0].strip()
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer = shlex.shlex(without_arithmetic(command), posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     try:
         tokens = list(lexer)

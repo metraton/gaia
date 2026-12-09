@@ -1285,7 +1285,12 @@ def activate_approval_atomically(
         )
     except Exception as exc:
         rollback()
-        return ApprovalActivationResult(False, ActivationStatus.ERROR, str(exc))
+        from gaia.paths import db_path
+
+        gap = writer.schema_behind_message(db_path()) if isinstance(exc, sqlite3.OperationalError) else None
+        reason = (f"{gap} The grant cannot be stored in it, so that migration runs from a terminal "
+                  f"outside the agent session." if gap else str(exc))
+        return ApprovalActivationResult(False, ActivationStatus.ERROR, reason)
     finally:
         if owned:
             connection.close()

@@ -38,7 +38,11 @@ source changes. The same prohibition applies to fixtures and bulk operations.
    `APPROVAL_REQUEST` and the same approval id; the orchestrator asks the
    user and resumes you after the answer. This is the same in Claude Code and
    OpenCode, and nothing is asked in your session.
-3. After every result, checkpoint the exact command, index and exit status.
+3. After every result, checkpoint the exact command, index and exit status
+   on the contract `# Your Contract (resumed)` names, and close that one. In
+   Claude Code that block ends the orchestrator's resume message, not a start
+   block. The contract that requested the approval is closed and keeps it; a
+   write addressed to it lands on the live one and the CLI names that one.
 4. A command that exits with a code its request declared with `--expect-exit`
    has succeeded for the set: continue with the next index. Only a declaration
    made when the set was requested counts; you cannot declare one now. Any other failure
