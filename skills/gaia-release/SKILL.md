@@ -70,7 +70,7 @@ The healthy result is `gaia-verify`'s principle of an installation: one version,
    - Every step changes the user's machine. Request the T3 commands as one set through `subagent-request-approval`; an edit to `~/.claude/settings.json` asks for its own file-write signature.
    - **A signed step the hooks still refuse is not a puzzle to solve.** The denial names the check that refused it: a changed file, the directory, a reused call, a reservation another call holds, or the order of the set. An install step's own files in an installed Gaia are sealed again when the step before it finishes (`subagent-request-approval`), so a refusal there is a real cause or a Gaia defect. Stop there. Do not respell the command or move it into a script (`security-tiers`, no-elusion). Report that cause in `open_gaps`, not the ids, and hand the user the exact command, with the folder to run it from, under `Human steps:`. The steps after it wait until the user has run it.
    - `gaia update` re-wires the channels the folder recorded. For OpenCode that regenerates `opencode.json`'s agent block as well as the plugin entry, so expect a diff wider than one line. `gaia update --dry-run` previews only the Claude Code wiring, so it is no proof of what a real run will do.
-4. **Read the state again.** Run `gaia doctor --channels`. It must exit 0, with every channel at the target and provenance `match`. Exit 1 means leftovers: report them as such. Exit 2 means the install did not come out right. A plain `gaia doctor` is no proof: it exits 1 on unrelated workspace warnings even when every install check passes.
+4. **Read the state again.** Run `gaia doctor --channels`. It must exit 0, with every channel at the target and provenance `match`. Exit 1 means leftovers: report them as such. Exit 2 means the install did not come out right. A plain `gaia doctor` is no proof: its verdict mixes the install with unrelated workspace checks.
 5. **Report the restart step and how to go back.**
    - **Restart.** A plugin change reaches a new session in each install's project folder, or `/reload-plugins`. npm and OpenCode need the host restarted. Until then, a running session keeps the version it loaded; Claude Code keeps that old plugin-cache folder for 14 days so the session does not break.
    - **Going back.** It is the same flow with `--target <previous version>`. When the new version migrated the store past what the previous one writes, put the backup back as well (below).
@@ -205,11 +205,11 @@ python3 <worktree>/bin/gaia release publish <version> --gh <wrapper>
 
 Add `--dry-run` to preview: it names the push target and the gh account. The second form runs the release from a Gaia-managed worktree's own code; `release check`/`publish` resolve their repository from the `bin/gaia` they run from.
 
-`gaia release publish` (`bin/cli/release.py::run_release_publish`) runs steps 1-6 (local) then 7-8 (T3, blocking for approval), stopping at the first failure, because tagging an untested tree or pushing before the tag exists is harmful. `[version]` is a bare semver or `patch`/`minor`/`major` (default `patch`). It never runs npm's publish itself: `publish.yml` publishes through npm trusted publishing (OIDC) with no npm token.
+`gaia release publish` (`bin/cli/release.py::run_release_publish`) runs steps 1-8 in one process, stopping at the first failure: the one signature on `gaia release publish` itself covers the push (7) and `gh release create` (8), which run in-process with no second approval, because tagging an untested tree or pushing before the tag exists is harmful. `[version]` is a bare semver or `patch`/`minor`/`major` (default `patch`). It never runs npm's publish itself: `publish.yml` publishes through npm trusted publishing (OIDC) with no npm token.
 
 **Before step 1, a read-only preconditions gate (`bin/cli/release.py::preflight_publish`) checks six blockers and runs no step if any fails:**
 
-1. The `--gh` program's account has push on `metraton/gaia`, because step 8 is a T3 `gh release create`. A network failure is "could not verify" and does not block.
+1. The `--gh` program's account has push on `metraton/gaia`, because step 8 runs `gh release create`. A network failure is "could not verify" and does not block.
 2. Tag `v<version>` does not exist, locally or on origin.
 3. pytest-xdist is importable, since `npm test` runs with `-n auto`.
 4. The push target resolves and HEAD fast-forwards it -- see "The push target".
@@ -229,8 +229,8 @@ Add `--dry-run` to preview: it names the push target and the gh account. The sec
 | **(c)** | Sandbox install, then tests -- steps 3-4 | The sandbox install of the bumped tree; the CI verdict for HEAD, else `npm test`. |
 | **(d)** | Commit -- step 5 | The version-source paths only; local, not T3. Nothing to commit is a PASS. |
 | **(e)** | Tag, force-free -- step 6 | A new annotated `v<version>`; an existing tag at HEAD is a PASS, at another commit a FAIL. Never moved. See `reference.md` -> "Reconciling a diverged remote". |
-| **(f)** | Push -- step 7, T3 | The atomic push to the push target. |
-| **(g)** | `gh release create v<version>` -- step 8, T3 | Starts `publish.yml`: CI verdict for the tag's commit, pack, validate, sandbox gate, `npm publish --tag <rc or latest>`. Pre-releases get `--prerelease`. |
+| **(f)** | Push -- step 7, under the publish signature | The atomic push to the push target. |
+| **(g)** | `gh release create v<version>` -- step 8, under the publish signature | Starts `publish.yml`: CI verdict for the tag's commit, pack, validate, sandbox gate, `npm publish --tag <rc or latest>`. Pre-releases get `--prerelease`. |
 | **(h)** | Install it everywhere it runs | Watch `publish.yml` to its outcome, run `gaia-verify` mode registry on the exact version, then install it on every machine and channel with "Installing a version on a machine". A publish changes no machine on its own: every install keeps its version until that flow moves it. The release is done when the published version is installed and verified, not when the tag is pushed. |
 
 The raw commands each step wraps, the schema-migration lockstep and the diverged-remote reconciliation are in `reference.md`.

@@ -85,10 +85,13 @@ dependent, unlike `check`'s always-run-all-gates design):
      in `hooks/modules/security/mutative_verbs.py`), not Tier 3.
   6. `git tag -a v<version>` -- a NEW, force-free tag; never moves one.
   7. `git push --atomic origin HEAD:refs/heads/<branch> refs/tags/v<version>`
-     -- Tier 3, mutates the remote; never forced, so a non-fast-forward is
-     refused by git itself.
-  8. `<gh> release create v<version>` -- Tier 3, triggers
+     -- mutates the remote; never forced, so a non-fast-forward is refused
+     by git itself.
+  8. `<gh> release create v<version>` -- triggers
      `.github/workflows/publish.yml` in CI.
+
+Steps 7 and 8 run in-process: the single signature on `gaia release publish`
+is their consent, with no per-step approval.
 
 Every gh call (the push-permission check, the CI-verdict lookup, the release)
 runs through the `--gh` program with the repository as cwd. That is how the
