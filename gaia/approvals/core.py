@@ -1135,9 +1135,9 @@ def close_call(
     Only the host event that reports this ``tool_use_id``'s outcome may call
     this; a turn or session ending is never one. A ``reserved`` set item settles
     through :func:`close_command`; a single-command grant was already spent at
-    its match, so its outcome is exit 0 or not. The first non-zero exit returns
-    it to PENDING for the rest of its window, for one retry of the same signed
-    bytes in the same directory; a second failure leaves it spent.
+    its match, so its outcome is exit 0 or not. The first non-zero exit of a
+    command whose failure proves no effect (``retry.failure_proves_no_effect``) returns
+    it to PENDING for one retry of the same bytes; a second failure leaves it spent.
     ``command`` is the sealed bytes the call matched, which the EXECUTED or
     FAILED event records.
     """
@@ -1151,7 +1151,9 @@ def close_call(
             return outcome
     else:
         outcome = "executed" if exit_code == 0 else "failed"
-        if outcome == "failed":
+        from gaia.approvals.retry import failure_proves_no_effect
+
+        if outcome == "failed" and failure_proves_no_effect(command):
             from gaia.store.writer import retry_db_semantic_grant
 
             retry_db_semantic_grant(approval_id)
@@ -1209,6 +1211,54 @@ def release_call(
         detail=mask_clear_secrets(detail) or None,
     )
     return released
+
+
+REOPENED_KIND = "reopened_for_retry"
+
+
+def reopen_for_retry(
+    command: str, *, cwd: str, session_id: str, agent_id: str, turn: str,
+) -> Optional[str]:
+    """Reopen the grant ``turn`` sealed whose failed or never-run next item is exactly ``command``; return its id."""
+    from gaia.approvals import store
+    from gaia.approvals.command_set import command_fingerprint
+    from gaia.approvals.retry import retry_deadline, retry_reason
+    from gaia.store.writer import _now_iso, reopen_plan_grant, requester_plan_grants
+
+    if not (turn and session_id and agent_id):
+        return None
+    fingerprint = command_fingerprint(command)
+    now_iso = _now_iso()
+    for grant in requester_plan_grants(session_id, agent_id):
+        items = json.loads(grant.get("command_set_json") or "[]")
+        index = int(grant.get("next_index") or 0)
+        if index >= len(items):
+            continue
+        item = items[index]
+        sealed_here = item.get("cwd") == cwd and item.get("command") == command
+        sealed_elsewhere = command == sealed_invocation(item.get("cwd") or "", item.get("command") or "")
+        if not (sealed_here or sealed_elsewhere) or item.get("fingerprint") != command_fingerprint(item.get("command") or ""):
+            continue
+        if sealed_here and item.get("fingerprint") != fingerprint:
+            continue
+        if _row_payload(store.get_by_id(grant["approval_id"]) or {}).get("requested_turn") != turn:
+            continue
+        reason = retry_reason(grant, item, now_iso=now_iso)
+        if reason is None:
+            continue
+        if not reopen_plan_grant(
+            grant["approval_id"], status=grant["status"], next_index=index,
+            expires_at=retry_deadline(grant),
+        ):
+            continue
+        store.record_event(
+            grant["approval_id"], "NOOP", agent_id=agent_id, session_id=session_id,
+            metadata_json=json.dumps(
+                {"kind": REOPENED_KIND, "reason": reason, "index": index}, sort_keys=True,
+            ),
+        )
+        return grant["approval_id"]
+    return None
 
 
 def grant_lookup_filter(*, cwd: str, session_id: object, agent_id: object) -> dict:

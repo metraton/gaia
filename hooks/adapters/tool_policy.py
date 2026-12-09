@@ -491,6 +491,17 @@ class ToolPolicy:
         # terminal event, so (session_id, tool_use_id) keys the hook state per call.
         tool_use_id = (hook_data or {}).get("tool_use_id", "")
 
+        if is_subagent and session_id and agent_type:
+            try:
+                from gaia.approvals.core import reopen_for_retry
+
+                reopen_for_retry(
+                    command, cwd=(hook_data or {}).get("cwd") or os.getcwd(),
+                    session_id=session_id, agent_id=agent_type, turn=hook_data["agent_id"],
+                )
+            except Exception as exc:
+                logger.warning("retry reopen failed (the command asks instead): %s", exc)
+
         validator = BashValidator(agent_names_scratch=self.AGENT_ID_NAMES_SCRATCH)
         result = validator.validate(
             command, is_subagent=is_subagent, session_id=session_id,

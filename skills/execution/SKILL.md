@@ -63,10 +63,21 @@ source changes. The same prohibition applies to fixtures and bulk operations.
    not proof that the command did not run: read the target's state before
    retrying.
    A request made with `request-set` is a set even with one command, so its
-   first undeclared non-zero exit freezes it. Only a signature decided on the
-   request a block sealed by itself -- the user's `gaia approvals approve <id>`
-   from a terminal -- is a single-command one: its command is given back once
-   after a non-zero exit, for the same sealed bytes in the same directory
+   first undeclared non-zero exit freezes it. You may run the frozen command
+   again without a new signature only if its failure proves nothing landed: a
+   `git push` of one ref, or one `gh`/`ghx` call (`pr merge|close|reopen|ready|comment`,
+   `issue close|reopen|comment`, `workflow run`, `run rerun|cancel`) without
+   `--delete-branch` (`gaia/approvals/retry.py::failure_proves_no_effect`). The
+   same applies to a step that never started because the signature expired
+   unused. Either way the retry has to be the same sealed bytes, from your own
+   turn (a resumed turn counts), within 30 minutes after the signature's own
+   30 minutes (`gaia/approvals/core.py::reopen_for_retry`), and the rest of the
+   set then runs in order. Any other failed command -- a script, a test or
+   build runner, a pipeline, an apply, a push of several refs -- and any
+   command that already succeeded needs a new request. A signature decided on
+   the request a block sealed by itself -- the user's
+   `gaia approvals approve <id>` from a terminal -- is a single-command one:
+   under the same rule on what a failure proves, its command is given back once,
    while its window lasts (`gaia/store/writer.py::retry_db_semantic_grant`).
    To leave a stalled set behind, request what still has to run: the new
    request revokes the old signature (`subagent-request-approval`).

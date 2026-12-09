@@ -8757,6 +8757,48 @@ def release_plan_command(
         con.close()
 
 
+def requester_plan_grants(
+    session_id: str, agent_id: str, *, db_path: Path | None = None,
+) -> list[dict]:
+    """The requester's plan-first grants not revoked or fully consumed, oldest first."""
+    con = _connect(db_path)
+    try:
+        return [dict(row) for row in con.execute(
+            "SELECT * FROM approval_grants WHERE scope='COMMAND_SET' AND source='plan-first' "
+            "AND status IN ('PENDING', 'FAILED', 'EXPIRED') AND session_id=? AND agent_id=? "
+            "ORDER BY created_at, approval_id",
+            (session_id, agent_id),
+        ).fetchall()]
+    finally:
+        con.close()
+
+
+def reopen_plan_grant(
+    approval_id: str,
+    *,
+    status: str,
+    next_index: int,
+    expires_at: str,
+    db_path: Path | None = None,
+) -> bool:
+    """Compare-and-set a FAILED or lapsed plan-first grant back to PENDING at ``next_index`` until ``expires_at``."""
+    con = _connect(db_path)
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        changed = con.execute(
+            "UPDATE approval_grants SET status='PENDING', failed_index=NULL, expires_at=? "
+            "WHERE approval_id=? AND status=? AND next_index=? AND reservation_tool_use_id IS NULL",
+            (expires_at, approval_id, status, next_index),
+        ).rowcount
+        con.commit()
+        return changed == 1
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
 def restore_db_semantic_grant(
     approval_id: str,
     *,
