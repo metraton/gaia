@@ -65,7 +65,8 @@ source changes. The same prohibition applies to fixtures and bulk operations.
    A request made with `request-set` is a set even with one command, so its
    first undeclared non-zero exit freezes it. You may run the frozen command
    again without a new signature only if its failure proves nothing landed: a
-   `git push` of one ref, or one `gh`/`ghx` call (`pr merge|close|reopen|ready|comment`,
+   `git push` of one ref, or one `gh` call, by `gh` or a tool declared to
+   replace it (`pr merge|close|reopen|ready|comment`,
    `issue close|reopen|comment`, `workflow run`, `run rerun|cancel`) without
    `--delete-branch` (`gaia/approvals/retry.py::failure_proves_no_effect`). The
    same applies to a step that never started because the signature expired

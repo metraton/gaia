@@ -55,14 +55,19 @@ def _one_forge_call(args: list[str]) -> bool:
 
 def failure_proves_no_effect(command: str) -> bool:
     """Whether a non-zero exit of ``command`` proves nothing landed: only one ``git push`` of one ref, or one forge API call."""
+    from gaia.approvals.core import _ensure_hooks_importable
+
+    _ensure_hooks_importable()
+    from modules.security.cli_aliases import is_cli
+
     words = _words(command)
     if not words:
         return False
     program = words[0].rsplit("/", 1)[-1]
     args = _past_folder_option(words[1:])
-    if program == "git":
+    if is_cli(program, "git"):
         return bool(args) and args[0] == "push" and _one_ref_push(args[1:])
-    if program in ("gh", "ghx"):
+    if is_cli(program, "gh"):
         return _one_forge_call(args)
     return False
 
