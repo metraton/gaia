@@ -2922,9 +2922,10 @@ def update_memory_field(
     field: str,
     content: str,
     *,
+    replace: bool = False,
     db_path: Path | None = None,
 ) -> dict:
-    """Append ``content`` to one text column of a live curated memory row, never overwriting it."""
+    """Append ``content`` to one text column of a live curated memory row, or with ``replace`` restate it; history keeps the prior value."""
     _assert_dispatch_can_write_memory()
     if field not in _MEMORY_PATCHABLE_FIELDS:
         raise ValueError(
@@ -2936,9 +2937,10 @@ def update_memory_field(
 
     con = _connect(db_path)
     try:
-        existing = _live_memory_row(con, workspace, name, field)[field]
-        new_value = f"{existing}\n\n{content}" if existing else content
-        action = "appended"
+        row = _live_memory_row(con, workspace, name, f"{field}, status")
+        existing = row[field]
+        new_value = content if replace or not existing else f"{existing}\n\n{content}"
+        action = "restated" if replace else "appended"
 
         if field == "body" and not new_value.strip():
             raise ValueError("memory body cannot be empty")
@@ -2961,6 +2963,7 @@ def update_memory_field(
             "field": field,
             "action": action,
             "updated_at": now,
+            "row_status": row["status"],
         }
     finally:
         con.close()
