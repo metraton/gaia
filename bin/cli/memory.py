@@ -2880,29 +2880,42 @@ def _cmd_append(args) -> int:
     except ImportError as exc:
         return _err(f"gaia.store.writer not importable: {exc}", as_json)
 
+    description = getattr(args, "description", None)
     try:
         result = update_memory_field(workspace, name, "body", body)
+        if description:
+            update_memory_field(workspace, name, "description", description, replace=True)
     except ValueError as exc:
         return _err(str(exc), as_json)
     except PermissionError as exc:
         # MemoryWriteForbidden -- dispatch enforcement layer.
         return _err(str(exc), as_json)
 
+    warnings = []
+    if result["row_status"] not in _APPENDABLE_STATUSES:
+        warnings.append({"kind": "non_open_thread", "message": (
+            f"'{name}' is {result['row_status']}: the append landed, but readers of open "
+            f"threads will not see it; reopen the row or append to its live successor")})
     if as_json:
         print(json.dumps({
             "name": name,
             "workspace": workspace,
             "field": "body",
             "action": result["action"],
+            "description_restated": bool(description),
             "updated_at": result["updated_at"],
+            "warnings": warnings,
         }, indent=2, default=str))
     else:
         print(
-            f"Appended to memory '{name}' body "
+            f"Appended to memory '{name}' body{' and restated its description' if description else ''} "
             f"(action={result['action']}, workspace={workspace})"
         )
-    _emit_write_warnings([], as_json)
+    _emit_write_warnings(warnings, as_json)
     return 0
+
+
+_APPENDABLE_STATUSES = (None, "", "open", "carry_forward", "active")
 
 
 # ---------------------------------------------------------------------------
@@ -3907,6 +3920,9 @@ def register(subparsers):
             "nested quotes, or markdown code blocks."
         ),
     )
+    append_p.add_argument("--description", default=None, metavar="TEXT",
+                          help="Restate the row's description (the title a thread is read by) "
+                               "in the same write; the old one stays in memory_history.")
     append_p.add_argument("--workspace", default=None, metavar="W",
                           help="Workspace identity.")
     append_p.add_argument("--json", action="store_true", default=False,

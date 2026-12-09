@@ -225,6 +225,23 @@ def test_an_opencode_entry_in_a_swept_plugin_cache_folder_is_stale(tmp_path):
     assert edit["file"] == str(box.ws / "opencode.json") and str(stale / "opencode" / "plugin.ts") in edit["detail"]
 
 
+def test_a_dev_plugin_install_shows_the_source_commit_gaia_dev_recorded(tmp_path, monkeypatch):
+    from gaia.install_provenance import record_install
+
+    monkeypatch.setenv("GAIA_DATA_DIR", str(tmp_path / "gaia-data"))
+    box = Box(tmp_path)
+    dev = _package(tmp_path / "dev-plugin", "5.8.0")
+    box.declare({"source": "directory", "path": str(dev)}, scope="local", name="gaia-dev")
+    box.register({"source": "directory", "path": str(dev)}, name="gaia-dev", location=dev)
+    box.install_plugin("5.8.0", name="gaia-dev", commit=None)
+    record_install(box.ws, {"schema": 1, "commit": "d" * 40}, channel="plugin", destination=dev)
+
+    report = box.read()
+
+    assert report["channels"][0]["installed"][0]["commit"] == "d" * 40
+    assert f"commit {'d' * 12}" in "\n".join(state.format_report(report))
+
+
 @pytest.mark.parametrize("dev_enabled", [True, False])
 def test_a_dev_marketplace_beside_the_real_one(tmp_path, dev_enabled):
     box = Box(tmp_path)

@@ -17,6 +17,7 @@ import codecs
 import importlib
 import locale
 import os
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -490,7 +491,15 @@ def _run_with_plugins(argv, plugins):
             handler = getattr(mod, f"cmd_{name}")
             if name == "contract":
                 _fill_contract_finalize_session_id(args, mod)
-            return handler(args) or 0
+            try:
+                return handler(args) or 0
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                    raise
+                print(f"gaia {name}: the Gaia database stayed locked by another session past the "
+                      f"retry window ({exc}); nothing more was written by this command. "
+                      f"Run it again in a moment.", file=sys.stderr)
+                return 1
 
     # Subcommand registered but handler not found -- should not happen
     print(f"gaia: unknown subcommand '{args.subcommand}'", file=sys.stderr)

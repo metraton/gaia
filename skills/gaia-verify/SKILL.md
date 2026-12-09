@@ -31,7 +31,7 @@ The instrument that reads it is `gaia doctor --channels [--json] [--workspace <f
 | 1 | leftovers | a disabled or unused copy remains; nothing running disagrees |
 | 2 | split | two versions run, a declaration and its registration differ, or a channel points at a copy that is gone or orphaned |
 
-Read the verdict from the exit code and the `[FAIL]`/`[WARN]` lines, never from a plain `gaia doctor` summary. Plain doctor mixes the install verdict with unrelated workspace warnings, so it can exit 1 on a healthy install and once passed a split one.
+Read the verdict from the exit code and the `[FAIL]`/`[WARN]` lines, never from a plain `gaia doctor` summary. Plain doctor mixes the install verdict with unrelated workspace checks: it exits 0 when it finds only warnings (its `--json` status reads `degraded`) and 2 only on an error, and it once passed a split install.
 
 ## What a healthy temp is
 
@@ -135,7 +135,7 @@ If the verdict is split or `gaia doctor` fails, report the exact lines and stop;
 ## Anti-Patterns
 
 - **Picking a mode by habit.** Each mode tests one surface; a green npm sandbox says nothing about the plugin mount or the OpenCode wiring. Match the mode to what changed or what was installed.
-- **Reading the install from a plain `gaia doctor`.** Its exit code mixes unrelated warnings, and a split install once passed it. The verdict is `gaia doctor --channels`.
+- **Reading the install from a plain `gaia doctor`.** It exits 0 with only warnings, whatever they are about, and a split install once passed it. The verdict is `gaia doctor --channels`.
 - **Verifying through a dist-tag.** `@rc` and `@latest` follow the registry, which serves a new version minutes late. The check then validates the previous build and passes.
 - **Continuing after a failed verdict.** A split install or a failing doctor makes every later check a description of one copy. Report and stop.
 - **Assuming a postinstall bootstrapped the store.** There is none. The store is created on the first `gaia` call or by `gaia install`.

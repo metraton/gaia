@@ -212,6 +212,16 @@ def _plugin_channels(m: Machine, findings: list) -> list:
     return [_plugin_channel(m, key, declared, enabled.get(key), known, records, findings) for key in keys]
 
 
+def _dev_source_commit(m, directory: Path) -> "str | None":
+    """The commit `gaia dev` recorded for the plugin directory it serves this workspace from; None when it served another."""
+    from gaia.install_provenance import PLUGIN_CHANNEL, provenance_path  # noqa: PLC0415
+
+    record = _json(provenance_path(Path(m.workspace), PLUGIN_CHANNEL)) or {}
+    if not same_path(record.get("destination") or "", directory, windows=m.windows):
+        return None
+    return record.get("commit")
+
+
 def _plugin_channel(m, key, declared, enabled, known, records, findings) -> dict:
     name = key.partition("@")[2]
     declarations = declared.get(name, [])
@@ -221,6 +231,7 @@ def _plugin_channel(m, key, declared, enabled, known, records, findings) -> dict
     source = (registered or decl or {}).get("source")
     directory = isinstance(source, dict) and source.get("source") in ("directory", "file")
     served_in_place = Path(registered["location"]) if directory and registered and registered.get("location") else None
+    dev_commit = _dev_source_commit(m, served_in_place) if served_in_place else None
 
     installs = []
     for record in records.get(key) or []:
@@ -231,7 +242,7 @@ def _plugin_channel(m, key, declared, enabled, known, records, findings) -> dict
         installs.append({
             "scope": scope, "project": record.get("projectPath"), "path": str(path),
             "recorded_version": record.get("version"), "version": _version(served_in_place or path),
-            "commit": record.get("gitCommitSha"), "exists": path.is_dir(),
+            "commit": record.get("gitCommitSha") or dev_commit, "exists": path.is_dir(),
             "orphaned": (path / ".orphaned_at").exists(),
             "serves_workspace": scope == "user" or same_path(record.get("projectPath") or "", m.workspace,
                                                              windows=m.windows),

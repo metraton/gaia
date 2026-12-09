@@ -6,8 +6,9 @@ The checks are the functions registered with ``@register_check(name, order)``;
 
 Severity: pass / info / warning / error (error = Gaia is broken for the user,
 warning = degraded but usable, info = advisory).
-Exit codes: 0=healthy, 1=warnings, 2=errors; with --channels or --target the
-same three codes carry the install verdict alone (aligned, residue, split).
+Exit codes: 2 when a check errors, else 0 (warnings are degraded but usable,
+read from the summary or --json status); with --channels or --target 0/1/2
+carry the install verdict alone (aligned, residue, split).
 
 A warning or error prints its ``fix`` hint inline. Checks only report; the one
 exception is ``--fix``, which repairs the orchestrator ``agent`` field in
@@ -1582,6 +1583,7 @@ def check_schema_ddl_consistency() -> dict:
         )
 
     drifts: list[str] = []
+    compared = 0
     try:
         cur = con.cursor()
         for table, column in _DDL_TARGETS:
@@ -1601,6 +1603,7 @@ def check_schema_ddl_consistency() -> dict:
                 # fires when we can actually prove drift.
                 continue
 
+            compared += 1
             if live_values != source_values:
                 missing = source_values - live_values
                 extra = live_values - source_values
@@ -1631,10 +1634,13 @@ def check_schema_ddl_consistency() -> dict:
             "lying. Run `gaia install --skip-workspace` to apply pending migrations.",
         )
 
+    if not compared:
+        return _result("Schema DDL consistency", "info",
+                       f"Not verified (none of {len(_DDL_TARGETS)} CHECK constraints could be read)")
     return _result(
         "Schema DDL consistency",
         "pass",
-        f"{len(_DDL_TARGETS)}/{len(_DDL_TARGETS)} CHECK constraints in sync",
+        f"{compared}/{len(_DDL_TARGETS)} CHECK constraints in sync",
     )
 
 
@@ -2511,6 +2517,8 @@ def check_component_naming(project_root: Path) -> dict:
             f"name: {', '.join(missing_name)}",
             "Add a `name:` field to the component's frontmatter.",
         )
+    if not checked:
+        return _result("Component naming", "info", "Not verified (no agents or skills found)")
     return _result("Component naming", "pass", f"{checked} components name-matched")
 
 
@@ -3138,16 +3146,16 @@ def check_project_dirs(project_root: Path) -> dict:
             ).fetchone()
         finally:
             con.close()
-    except Exception:
-        return _result("Project dirs", "pass", "Skipped (DB read error)")
+    except Exception as exc:
+        return _result("Project dirs", "info", f"Not verified (DB read error: {exc})")
 
     if not row:
-        return _result("Project dirs", "pass", "Skipped (no infrastructure contract)")
+        return _result("Project dirs", "info", "Not verified (no infrastructure contract)")
 
     try:
         payload = _json.loads(row[0]) if isinstance(row[0], str) else row[0]
     except Exception:
-        return _result("Project dirs", "pass", "Skipped (parse error)")
+        return _result("Project dirs", "info", "Not verified (infrastructure contract does not parse)")
 
     paths = (payload or {}).get("paths") or {}
     issues = []
@@ -3171,7 +3179,8 @@ def check_project_dirs(project_root: Path) -> dict:
 
     if issues:
         return _result("Project dirs", "warning", "; ".join(issues), "Create missing directories or update paths")
-
+    if not verified:
+        return _result("Project dirs", "info", "Not verified (the infrastructure contract declares no paths)")
     return _result("Project dirs", "pass", f"{verified} paths verified")
 
 
@@ -3204,7 +3213,7 @@ def check_memory_fts5_db(project_root: Path) -> dict:
             "memory_fts5_db",
             "warning",
             f"episodes_fts not accessible in gaia.db: {exc}",
-            "Run: gaia doctor --fix",
+            "Run: gaia install --skip-workspace",
         )
 
     if count > 0:
@@ -3249,7 +3258,7 @@ def check_memory_fts5_count(project_root: Path) -> dict:
         return _result("memory_fts5_count", "info", f"Could not query FTS5 count from gaia.db: {exc}")
 
     if total == 0:
-        return _result("memory_fts5_count", "pass", "No episodes to index")
+        return _result("memory_fts5_count", "info", "Not verified (no episodes to index)")
 
     pct = indexed / total
     if pct < 0.90:
@@ -3450,7 +3459,7 @@ def check_memory_dirs(project_root: Path) -> dict:
             "Memory store",
             "warning",
             f"episodes table not accessible in gaia.db: {exc}",
-            "Run: gaia doctor --fix",
+            "Run: gaia install --skip-workspace",
         )
 
     if row is not None:
@@ -3468,64 +3477,27 @@ def check_memory_dirs(project_root: Path) -> dict:
 
 @register_check("Hooks active & fresh", order=150)
 def check_hooks_active_fresh(project_root: Path) -> dict:
-    """Tell the user whether THIS running session's hooks are the current build.
+    """Tell the user whether THIS running session's build is still the one on disk where it runs.
 
-    The gap this closes: `gaia dev` re-points ``.claude/hooks`` at a freshly
-    packed build, but Claude Code loaded its hooks ONCE at session start and
-    keeps running that in-memory copy until the session restarts. So "the
-    files on disk are fresh" (order 55) does not answer "are the hooks I am
-    running fresh?". This check answers the second question by comparing the
-    build THIS session pinned at start (SessionStart hook -> session_registry
-    ``pinned_build``) against the build ``.claude/hooks`` resolves to NOW.
-
-    Classification:
-      * ACTIVE  (pass)    -- pinned build == currently wired build. The running
-                             hooks ARE the current code.
-      * STALE   (warning) -- pinned build != wired build. A newer build was
-                             installed since this session started; restart
-                             Claude Code to load it.
-      * MISCONFIGURED (warning) -- wired ``.claude/hooks`` != the installed
-                             node_modules package. Independent of the session
-                             marker; surfaced first because it is a wiring
-                             fault, not a staleness one.
-      * UNKNOWN (info)    -- no session id in the env, or no pinned_build marker
-                             for this session (legacy entry / pre-restart). NOT
-                             a false pass: it self-heals on the next SessionStart
-                             fire for this session id, and that includes a plain
-                             `claude --resume`/`--continue` (SessionStart's
-                             matcher is `startup|resume|clear|compact|fork`, so resuming
-                             -- or a `/compact` -- re-reads settings and
-                             re-runs the hook, which re-pins the marker
-                             regardless of `source`) -- not only a brand-new
-                             session.
+    The SessionStart hook pins the tree it runs from and its digest in the
+    session registry (``pinned_build``); this check re-digests that same tree,
+    whatever channel wired it, so a plugin session is never judged against the
+    npm ``.claude/hooks`` copy. ACTIVE when they match, STALE when the tree
+    changed or is gone, MISCONFIGURED when the npm ``.claude/hooks`` is not the
+    installed package, UNKNOWN (info, never a pass) with no session id or marker.
     """
     name = "Hooks active & fresh"
-    hooks_link = project_root / ".claude" / "hooks"
-
-    if not hooks_link.exists():
-        return _result(name, "info", ".claude/hooks not present")
-    try:
-        wired = hooks_link.resolve(strict=True)
-    except OSError:
-        return _result(
-            name, "warning", ".claude/hooks does not resolve",
-            "Run `gaia update` to repair symlinks",
-        )
-
     hooks_content_hash = _load_hooks_content_hash()
     if hooks_content_hash is None:
         return _result(name, "info", "gaia.hooks_build unavailable -- cannot compute hooks hash")
 
-    wired_hash = hooks_content_hash(wired)
-    if not wired_hash:
-        return _result(name, "info", f"could not digest wired hooks at {wired}")
-
-    # MISCONFIGURED: wired hooks are not the installed package's hooks. Only
-    # meaningful when a node_modules install is present (plugin-mode has none).
+    # MISCONFIGURED: the npm channel's .claude/hooks is not the installed package's hooks.
+    hooks_link = project_root / ".claude" / "hooks"
     nm_hooks = project_root / "node_modules" / "@jaguilar87" / "gaia" / "hooks"
-    if nm_hooks.is_dir():
+    if hooks_link.exists() and nm_hooks.is_dir():
+        wired_hash = hooks_content_hash(hooks_link.resolve())
         installed_hash = hooks_content_hash(nm_hooks)
-        if installed_hash and installed_hash != wired_hash:
+        if installed_hash and wired_hash and installed_hash != wired_hash:
             return _result(
                 name, "warning",
                 f".claude/hooks (build {wired_hash}) does not match the installed "
@@ -3533,13 +3505,12 @@ def check_hooks_active_fresh(project_root: Path) -> dict:
                 "Run `gaia update` (or `gaia dev --workspace <ws> --channel npm` from source) to re-point hooks at the installed build",
             )
 
-    # Live-session freshness needs the session id + its pinned marker.
     session_id = _current_session_id()
     if not session_id:
         return _result(
             name, "info",
             f"session id unavailable ({'/'.join(_SESSION_ID_ENV_VARS)} unset) -- "
-            f"cannot verify live freshness; wired build {wired_hash}",
+            f"cannot verify live freshness",
         )
 
     registry = _read_json(_SESSION_REGISTRY_PATH) if _SESSION_REGISTRY_PATH.is_file() else None
@@ -3547,26 +3518,36 @@ def check_hooks_active_fresh(project_root: Path) -> dict:
     if isinstance(registry, dict):
         entry = (registry.get("sessions") or {}).get(session_id)
     marker = entry.get("pinned_build") if isinstance(entry, dict) else None
-    marker_hash = marker.get("hooks_hash") if isinstance(marker, dict) else None
-
-    if not marker_hash:
+    if not isinstance(marker, dict) or not marker.get("hooks_hash"):
         return _result(
             name, "info",
-            f"no pinned build marker for session {session_id[:8]} (wired build "
-            f"{wired_hash}); exit and run `claude --resume` (or start a fresh "
-            f"session) to record it -- resuming re-reads settings and re-runs "
-            f"SessionStart, so it will refresh this marker",
+            f"no pinned build marker for session {session_id[:8]}; exit and run "
+            f"`claude --resume` (or start a fresh session) to record it -- resuming "
+            f"re-reads settings and re-runs SessionStart, so it will refresh this marker",
         )
 
-    if marker_hash == wired_hash:
+    # The session runs the tree it pinned, whichever channel wired it.
+    running = Path(marker.get("hooks_path") or "")
+    if not running.is_dir():
+        return _result(
+            name, "warning",
+            f"STALE -- the hooks tree this session runs ({running}) is gone",
+            "Restart Claude Code to load the installed hooks",
+        )
+    if marker.get("build_hash"):
+        from gaia.hooks_build import build_content_hash  # noqa: PLC0415
+        pinned, current = marker["build_hash"], build_content_hash(running.parent)
+    else:
+        pinned, current = marker["hooks_hash"], hooks_content_hash(running)
+    if pinned == current:
         return _result(
             name, "pass",
-            f"ACTIVE -- running hooks build {wired_hash} is the currently wired build",
+            f"ACTIVE -- running build {current} at {running} is the build on disk",
         )
     return _result(
         name, "warning",
-        f"STALE -- running hooks build {marker_hash} but {wired_hash} is now wired",
-        "Hooks changed since session start; restart Claude Code to load the current code",
+        f"STALE -- running build {pinned} but {running} now holds {current}",
+        "The build changed since session start; restart Claude Code to load the current code",
     )
 
 
@@ -3780,8 +3761,4 @@ def cmd_doctor(args) -> int:
                 print(f"    [{fix['status'].upper()}] {fix['name']}: {fix['detail']}")
             print()
 
-    if has_errors:
-        return 2
-    if has_warnings:
-        return 1
-    return 0
+    return 2 if has_errors else 0

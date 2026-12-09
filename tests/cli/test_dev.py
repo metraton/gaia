@@ -1103,11 +1103,11 @@ class TestRecordDevBuild(unittest.TestCase):
 
     def test_records_the_real_source_hooks_digest(self):
         from gaia.dev_builds import read_record
-        from gaia.hooks_build import hooks_content_hash
+        from gaia.hooks_build import build_content_hash
 
         label = dev_mod.record_dev_build("9.9.9")
 
-        expected = hooks_content_hash(_REPO_ROOT / "hooks")
+        expected = build_content_hash(_REPO_ROOT)
         self.assertTrue(expected)
         self.assertEqual(read_record("9.9.9")["hooks_hash"], expected)
         self.assertEqual(label, f"9.9.9 (dev.1, build {expected})")
@@ -1123,13 +1123,13 @@ class TestRecordDevBuild(unittest.TestCase):
 
     def test_a_hooks_change_advances_by_one(self):
         digests = iter(["aaaaaaaa", "bbbbbbbb"])
-        with patch("gaia.hooks_build.hooks_content_hash", lambda _d: next(digests)):
+        with patch("gaia.hooks_build.build_content_hash", lambda _d: next(digests)):
             self.assertEqual(dev_mod.record_dev_build("9.9.9"), "9.9.9 (dev.1, build aaaaaaaa)")
             self.assertEqual(dev_mod.record_dev_build("9.9.9"), "9.9.9 (dev.2, build bbbbbbbb)")
 
     def test_a_new_base_version_starts_its_own_count(self):
         digests = iter(["aaaaaaaa", "bbbbbbbb", "cccccccc"])
-        with patch("gaia.hooks_build.hooks_content_hash", lambda _d: next(digests)):
+        with patch("gaia.hooks_build.build_content_hash", lambda _d: next(digests)):
             dev_mod.record_dev_build("9.9.9")
             dev_mod.record_dev_build("9.9.9")
             self.assertEqual(dev_mod.record_dev_build("9.9.10"), "9.9.10 (dev.1, build cccccccc)")
@@ -1192,14 +1192,14 @@ class TestPackModeReportsTheDevIteration(unittest.TestCase):
 
     def test_closing_line_carries_the_iteration_and_build(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with patch("gaia.hooks_build.hooks_content_hash", lambda _d: "aaaaaaaa"):
+            with patch("gaia.hooks_build.build_content_hash", lambda _d: "aaaaaaaa"):
                 rc, out = self._run(Path(tmp))
         self.assertEqual(rc, 0)
         self.assertIn("packed @jaguilar87/gaia@9.9.9 (dev.1, build aaaaaaaa)", out)
 
     def test_second_identical_run_reports_the_same_iteration(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with patch("gaia.hooks_build.hooks_content_hash", lambda _d: "aaaaaaaa"):
+            with patch("gaia.hooks_build.build_content_hash", lambda _d: "aaaaaaaa"):
                 self._run(Path(tmp))
                 rc, out = self._run(Path(tmp))
         self.assertEqual(rc, 0)
