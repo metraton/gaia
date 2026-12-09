@@ -141,7 +141,8 @@ def test_a_failed_command_whose_exit_cannot_prove_no_effect_asks_again(host):
 @pytest.mark.parametrize(("command", "proves"), [
     ("git push origin feat/x", True),
     ("git -C /repo push -u origin feat/x", True),
-    ("ghx -C /repo pr merge 7 --squash --repo o/r", True),
+    ("gh pr merge 7 --squash --repo o/r", True),
+    ("mywrapper pr merge 7 --squash", False),
     ("gh workflow run deploy.yml", True),
     ("git push origin feat/x v1.0", False),
     ("git push --tags origin", False),
