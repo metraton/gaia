@@ -210,9 +210,7 @@ def generate_hooks_json(manifest: dict) -> dict:
             # The host runs the tool when a hook cannot start or exits other
             # than 0/2 (missing sh or Python, crash before a verdict); "block"
             # makes those failures deny. Only the gate gets it: on Stop or
-            # SessionStart a blocking failure would trap the session. The
-            # timeout outlasts pre_tool_use.py's own verdict deadline (50s), so
-            # a check that cannot finish is the hook's denial, not a cancellation.
+            # SessionStart a blocking failure would trap the session.
             if event_name == "PreToolUse":
                 handler["onFailure"] = "block"
                 handler["timeout"] = 60

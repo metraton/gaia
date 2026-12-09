@@ -98,15 +98,12 @@ def _stdin_wait_seconds() -> float:
     return _STDIN_WAIT_SECONDS_DEFAULT
 
 
-# The verdict must land before the host's own hook timeout (hooks.json), so a
-# check that cannot finish is a denial this file writes, never a cancellation
-# the host settles. GAIA_HOOK_JUDGE_TIMEOUT overrides it.
+# Shorter than the hooks.json timeout, so a check that cannot finish is this file's denial.
 _JUDGE_SECONDS_DEFAULT = 50.0
 _JUDGE_ENV = "GAIA_HOOK_JUDGE_TIMEOUT"
 
 
 def _judge_seconds() -> float:
-    """Deadline for the verdict, in seconds."""
     raw = os.environ.get(_JUDGE_ENV, "").strip()
     try:
         parsed = float(raw) if raw else _JUDGE_SECONDS_DEFAULT
@@ -116,7 +113,6 @@ def _judge_seconds() -> float:
 
 
 def _judge_within_deadline(adapter: Any, event: Any) -> Any:
-    """The adapter's response to *event*, or a recorded denial when it does not finish within the deadline."""
     import threading
 
     outcome: dict = {}

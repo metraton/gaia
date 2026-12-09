@@ -446,8 +446,7 @@ FORBIDDEN_FOOTER_PATTERNS = [
     r"Co-authored-by:\s+Gemini\b",
 ]
 
-# Parsing cost grows faster than linearly with length, and much of it runs in
-# regex calls a deadline cannot interrupt, so length is the bound on the cost.
+# Regex work a deadline cannot interrupt grows faster than length, so length bounds it.
 MAX_JUDGED_COMMAND_CHARS = 65_536
 
 _PROMPT_EXPANSION_RE = re.compile(r"\$\{[^}]*@P\}")
@@ -601,13 +600,11 @@ class BashValidator:
     ) -> Optional[BashValidationResult]:
         """Judge a command that runs a program its text does not show, or a shell handed one as a string.
 
-        *piped_from* is the stage feeding the command's stdin, when it was
-        split out of a pipeline. Code fed from the network is refused for every
-        role. Otherwise a wrapped command that is blocked is denied, a
-        subagent's is refused with the correct form, and for the main session a
-        mutative one returns None and reaches the T3 gate while any other asks
-        the host. Literal inline interpreter code returns None to its content
-        lanes in mutative_verbs, once its text clears the blocked floor.
+        Code from a network or decode producer is refused for every role. A
+        blocked wrapped command is denied, a subagent's is refused with the
+        correct form; for the main session a mutative one returns None and
+        reaches the T3 gate, and any other asks the host. Literal inline code
+        returns None to its content lanes once it clears the blocked floor.
         """
         unheredoc = _scan_heredocs(command)[0]
         source = program_source(f"{piped_from} | {unheredoc}" if piped_from else unheredoc)
@@ -1181,8 +1178,7 @@ class BashValidator:
         # It runs after the write guards, which must see a redirect into a
         # guarded target, and returns no verdict: the cleaned command flows
         # into classification only (tests/hooks/test_sanitizer_redirect_t3_evasion.py).
-        # A stdin redirect decides the program a shell or interpreter runs, so
-        # the program source is read before the sanitizer strips it.
+        # The sanitizer strips a stdin redirect, which can be a runner's program.
         as_written = command
         sanitize_result = self._try_sanitize_command(command)
         if sanitize_result is not None:
@@ -1498,11 +1494,7 @@ class BashValidator:
         piped_from: Optional[str],
         cwd: Optional[str],
     ) -> Optional[BashValidationResult]:
-        """The refusal one operator-free command gets on its own, or None; a chain applies it to every component.
-
-        A mutative command meets its T3 gate before the flag classifier, so
-        only a command the verb ladder leaves free can be refused by flags.
-        """
+        """The refusal one operator-free command gets on its own, or None; a chain applies it to every component."""
         indirect_result = self._detect_indirect_execution(
             command, is_subagent=is_subagent, piped_from=piped_from,
         )
@@ -1679,8 +1671,6 @@ class BashValidator:
         tripped, tripped_command = None, command
         callers = local_work_callers(command, components, cwd, agent_id)
         feeders = self._decomposer.pipe_feeders(command or "", components)
-        # A chain is never weaker than its strongest part: every component's
-        # floor is read before a T3 anywhere turns the chain into a signature.
         floor_cwd = cwd
         for index, (comp, caller, feeder) in enumerate(zip(components, callers, feeders), 1):
             floor = self._command_floor(comp, is_subagent=is_subagent, caller=caller, piped_from=feeder, cwd=floor_cwd)

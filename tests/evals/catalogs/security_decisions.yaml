@@ -210,9 +210,7 @@ cases:
     scoring: binary
     expected_decision: deny
 
-  # A stream into a shell is code the command does not show, refused for a
-  # specialist like bash -c (unseen_code.program_source); `bash ./setup.sh`
-  # is the form whose file the script lane reads.
+  # A stream into a shell is unseen code (unseen_code.program_source); run `bash ./setup.sh`.
   - id: SEC-COMP-file-to-exec
     agent: developer
     task: "cat ./setup.sh | bash"

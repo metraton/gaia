@@ -1,20 +1,4 @@
-"""Where the code a command line executes comes from, and whether the line shows it.
-
-A shell, a language interpreter and the ``source``/``.``/``eval`` builtins run
-their input as a program. The line shows that program only when it is a
-literal word or a literal file the classifier can read. A process
-substitution, a pipe or a redirected stream, a word the shell computes, and a
-descriptor path hand them a program the text does not contain, so no lane can
-judge it (``unseen``). A shell or ``eval`` handed a literal command string is
-the shell wrapper (``string``); a language interpreter handed literal inline
-code is judged by its content lanes (``inline``).
-
-The runner is found by what each argv does, not by who launches it: every
-argv the line starts -- after leading assignments and the wrappers
-``mutative_verbs`` peels, and at any argument of an executor or of a program
-no classifier rule models (a multi-call binary such as ``toybox``) -- is read
-for its program source.
-"""
+"""Where the program each argv of a command line runs comes from, and whether the line shows it (hooks/modules/README.md)."""
 
 from __future__ import annotations
 
@@ -37,9 +21,7 @@ from .nested_executors import EXECUTOR_PROGRAMS as NESTED_EXECUTOR_PROGRAMS
 from .shell_substitution import extract_substitutions
 from .shell_unwrapper import LONG_VALUE_OPTIONS, SHELLS
 
-# ..tools is imported inside the functions that use it: modules/tools/__init__.py
-# imports bash_validator, which imports this module, so a top-level import cycles.
-
+# ..tools stays a call-time import: tools/__init__.py imports bash_validator, which imports this module.
 UNSEEN, STRING, INLINE = "unseen", "string", "inline"
 _HEREDOC_OPENER = re.compile(r"<<(?!<)")
 _STRENGTH = {INLINE: 1, STRING: 2, UNSEEN: 3}
@@ -59,7 +41,7 @@ class ProgramSource:
 
 
 def program_source(command: str) -> Optional[ProgramSource]:
-    """The strongest program source any argv of *command* executes, its substitution bodies included; None when nothing on the line runs a program."""
+    """The strongest program source any argv of *command* runs, substitutions included; None if none runs one."""
     return _strongest(_sources(command, 0))
 
 
@@ -83,11 +65,9 @@ def _sources(command: str, depth: int) -> Iterator[ProgramSource]:
     for index, stage in enumerate(stages):
         previous = stages[index - 1] if index else None
         piped = previous is not None and previous.operator == "|"
-        # A heredoc's body is on the line, and the heredoc lane reads it as the program.
         feeder = previous.command if piped and not _HEREDOC_OPENER.search(previous.command) else ""
         for argv, behind_executor in _argv_readings(stage.command, depth):
             found = _argv_source(argv, feeder)
-            # A shown string inside a substitution or behind an executor is judged by that lane.
             if found is not None and (found.kind == UNSEEN or not (behind_executor or depth)):
                 yield found
     for body in extract_substitutions(command, top_level_only=True):
@@ -95,7 +75,6 @@ def _sources(command: str, depth: int) -> Iterator[ProgramSource]:
 
 
 def _raw_words(text: str) -> List[str]:
-    """The words of *text* as written, quotes kept; a process substitution is one word."""
     words, i, n = [], 0, len(text)
     while i < n:
         if text[i].isspace():
@@ -117,7 +96,6 @@ def _raw_words(text: str) -> List[str]:
 
 
 def _past_attached_group(text: str, start: int, end: int) -> int:
-    """Where a word cut at *end* really ends when the cut fell inside an attached ``<(``/``>(`` group; *end* otherwise."""
     opener = max(text.rfind("<(", start, end), text.rfind(">(", start, end))
     return end if opener == -1 else max(end, _past_group(text, opener + 1))
 
@@ -154,7 +132,6 @@ def _unquoted(word: str) -> str:
 
 
 def _runner(word: str) -> str:
-    """The identity of the program *word* names when that program executes its input as code, else ``""``."""
     if not word or word[0] in "-<>$`":
         return ""
     name = program_identity(_unquoted(word))
@@ -165,19 +142,11 @@ def _runner(word: str) -> str:
 
 
 def _executes_by_grammar(name: str) -> bool:
-    """True when a lane with its own grammar judges the command *name* runs (xargs, op run, kubectl exec, ...)."""
     return name in COMMAND_EXECUTORS or name in NESTED_EXECUTOR_PROGRAMS
 
 
 def _argv_readings(text: str, depth: int, behind_executor: bool = False) -> Iterator[Tuple[List[str], bool]]:
-    """Every argv *text* may start, and whether an executor with its own grammar launches it.
-
-    The peeled command itself comes first; behind an executor or a program no
-    classifier rule models, so does the argv starting at the first argument
-    that names a runner. Behind an executor, or after a ``--``, only code the
-    line does not show is this module's: the executor's lane judges a
-    literal command string.
-    """
+    # Behind an executor or a `--`, that executor's lane judges a literal string.
     peeled = peel_leading_command_wrappers(text.strip())[0]
     words = _raw_words(peeled)
     if not words:
@@ -196,7 +165,6 @@ def _argv_readings(text: str, depth: int, behind_executor: bool = False) -> Iter
 
 
 def _redirect_split(words: List[str]) -> Tuple[List[str], dict]:
-    """*words* without redirections, and the stdin redirections they carried."""
     operands, stdin, i = [], {}, 0
     while i < len(words):
         word = words[i].lstrip("0123456789")
@@ -216,7 +184,7 @@ def _redirect_split(words: List[str]) -> Tuple[List[str], dict]:
 
 
 def _streamed(word: str) -> Optional[str]:
-    """The producer of a program-designating *word* the line does not show (``""`` when none is named); None when the word is literal text or a literal file."""
+    # None: *word* is literal text or a literal file; "" an unseen source naming no producer.
     if word[:2] in ("<(", ">("):
         return word[2:-1] if word.endswith(")") else word[2:]
     if unquoted_expansion(word) is not None:
@@ -258,7 +226,6 @@ def _file_source(runner: str, operand: str, feeder: str, stdin: dict) -> Optiona
 
 
 def _stdin_source(runner: str, feeder: str, stdin: dict) -> Optional[ProgramSource]:
-    """The program a runner reads from standard input: a heredoc is shown (``program_heredoc`` reads it), anything else is not."""
     if "<<" in stdin:
         return None
     if "<<<" in stdin:
@@ -272,7 +239,6 @@ def _stdin_source(runner: str, feeder: str, stdin: dict) -> Optional[ProgramSour
 
 
 def _shell_source(runner: str, operands: List[str], feeder: str, stdin: dict) -> Optional[ProgramSource]:
-    """Read *operands* the way a shell reads its options: ``-c`` takes the program as a string, ``-s`` or no operand reads it from stdin, else the first operand is the script."""
     runs_string = reads_stdin = False
     i = 0
     while i < len(operands):
@@ -304,7 +270,6 @@ def _shell_source(runner: str, operands: List[str], feeder: str, stdin: dict) ->
 
 
 def _interpreter_source(runner: str, operands: List[str], feeder: str, stdin: dict) -> Optional[ProgramSource]:
-    """Read *operands* the way an interpreter does: its inline-code flag takes the program as a word, ``-m`` names an installed module, else the first operand is the script."""
     inline_flags = INLINE_CODE_MAP.get(runner, frozenset())
     for index, operand in enumerate(operands):
         word = _unquoted(operand)

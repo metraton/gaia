@@ -11283,12 +11283,8 @@ def _classify_frozen_install(
     manager: str, family: str, cwd: "Optional[str]", _depth: int,
     caller: "Optional[LocalWorkCaller]" = None,
 ) -> MutativeResult:
-    """Classify a lockfile-frozen install by where it writes and the project's install lifecycle scripts.
-
-    It rewrites the project's dependency tree, so it is local only inside the
-    caller's own worktree or scratch entry; anywhere else, or in a directory
-    the line does not prove, it signs. With no readable package.json it is T3.
-    """
+    """Classify a lockfile-frozen install by the project's install lifecycle
+    scripts and by whether it writes inside the caller's own work."""
     import os
 
     if _depth >= _MAX_SCRIPT_RECURSION_DEPTH:
