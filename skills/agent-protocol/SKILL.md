@@ -53,9 +53,11 @@ cue to resume you with it (`agent-response`).
 Approval is authority to attempt execution; it is never evidence that execution
 happened. When consuming a failed COMMAND_SET result, reconcile and report the
 completed indexes, the failed index, and untouched indexes as three distinct
-states. A failed COMMAND_SET is terminal/frozen: route any retry or untouched
-work through fresh investigation and the approval branch rather than inferring
-that the original decision still authorizes it.
+states. A failed COMMAND_SET is frozen. Route any retry or untouched work
+through fresh investigation and the approval branch rather than inferring that
+the original decision still authorizes it. The exception is the case Gaia
+itself reopens: a failure whose class proves nothing landed, or a step that
+never started, retried byte for byte by the requesting turn (`execution`, step 5).
 
 ## 5. The record is written in flight, at the cadence of what would hurt to lose
 

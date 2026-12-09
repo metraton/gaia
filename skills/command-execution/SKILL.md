@@ -171,10 +171,13 @@ uncertainty. Do not paraphrase away the failure and do not run a differently
 spelled equivalent.
 
 For a COMMAND_SET, the first non-zero or mismatched result ends execution:
-checkpoint that item and stop. The grant is terminal/frozen `FAILED`.
-It cannot authorize a retry or any remaining index. Later indexes stay untouched.
-Continuing starts with fresh investigation of the partial state, followed by a
-new request and new approval for every retry or still-needed command.
+checkpoint that item and stop. The grant is frozen `FAILED`, and later
+indexes stay untouched. Continuing starts with fresh investigation of the
+partial state. The one exception: if that investigation shows the failed
+command landed nothing and its class proves that (`execution`, step 5), the
+same sealed bytes may run again from your own turn without a new signature.
+Every other retry or still-needed command takes a new request and a new
+approval.
 
 For git, choose the canonical form once:
 `git -C /absolute/repository <verb> <fixed arguments>`. A post-grant retry must

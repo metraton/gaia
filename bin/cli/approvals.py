@@ -2585,7 +2585,11 @@ def register(subparsers) -> None:
             "test) is shown in its position as unsigned and is neither asked nor "
             "reserved. At least one step must be T3. The content of a file a signed "
             "step runs or reads (a script, --*-file, -f) is sealed too: write the "
-            "file before requesting, and a change before running needs a new signature"
+            "file before requesting, and a change before running needs a new signature. "
+            "A signed step that succeeded needs a new signature to run again; one that "
+            "never started, or failed where the failure proves nothing landed (a git push "
+            "of one ref, one gh pr/issue/workflow/run call), may run again from the "
+            "requesting turn until 30 minutes after the signature's window"
         ),
     )
     p_request_set.add_argument(

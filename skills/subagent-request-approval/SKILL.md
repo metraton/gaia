@@ -284,4 +284,7 @@ reads the approval id from your contract and decides when to ask the user.
 A request that failed is not resumed, whether it holds one command or several:
 `request-set` always seals a set, and its first undeclared non-zero exit
 freezes it (`gaia/approvals/core.py::close_command`). After fresh
-investigation, request what still has to run as a new request.
+investigation, request what still has to run as a new request. One exception
+needs no request: you rerun the same sealed bytes from your own turn, the
+failed command's class proves nothing landed, or the step never started
+because the signature expired unused (`execution`, step 5).
