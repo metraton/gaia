@@ -618,6 +618,8 @@ def _cmd_retire(args) -> int:
     if as_json:
         print(json.dumps({"brief": name, "workspace": workspace, **result}, indent=2))
         return 0 if result["retired"] else 2
+    for ac_id in result["synced"]:
+        print(f"Synced AC '{ac_id}' to done (computed from its tasks and evidence)")
     if result["retired"]:
         plan = result["plan_old_status"]
         plan_note = f", plan {plan} -> closed" if plan and plan != "closed" else ""
@@ -922,10 +924,11 @@ def register(subparsers) -> None:
             "Archive a draft, open or in-progress brief whose work will not be "
             "finished -- overtaken by other work or abandoned -- and close its "
             "plan. It needs no completion handoff, because nothing was "
-            "completed: the reason is recorded as a brief decision instead. It "
-            "refuses (exit 2, nothing written) while a task is not done or "
-            "skipped, an AC is not done or descoped, or the plan is paused, and "
-            "names each blocker. Curator only. A finished brief is closed with "
+            "completed: the reason is recorded as a brief decision instead. A "
+            "pending AC that computes done is synced to done; it refuses (exit "
+            "2, nothing written) while a task is not done or skipped, another AC "
+            "is not done or descoped, or the plan is paused, and names each "
+            "blocker. Curator only. A finished brief is closed with "
             "'gaia brief close', which verifies."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,

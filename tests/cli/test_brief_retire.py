@@ -124,6 +124,36 @@ def test_live_work_or_a_non_curator_is_refused_by_name_and_nothing_is_written(
     assert _statuses(tmp_db, "live") == ("in-progress", "active", [])
 
 
+def test_a_pending_ac_that_computes_done_is_synced_not_a_blocker(tmp_db):
+    from gaia.briefs.store import retire_brief
+
+    _seed(tmp_db, "synced", "in-progress", "active", tasks=("done", "skipped"), acs=("pending",))
+    con = sqlite3.connect(str(tmp_db))
+    try:
+        task_id, brief_id = con.execute(
+            "SELECT t.id, p.brief_id FROM tasks t JOIN plans p ON p.id = t.plan_id "
+            "WHERE t.order_num = 1"
+        ).fetchone()
+        con.execute("INSERT INTO task_gates (task_id, verification_type, status) "
+                    "VALUES (?, 'self_review', 'pass')", (task_id,))
+        con.execute("INSERT INTO task_acceptance_criteria (task_id, ac_id) VALUES (?, 'AC-1')", (task_id,))
+        con.execute("INSERT INTO evidence (brief_id, ac_id, type, text) VALUES (?, 'AC-1', 'text', 'ok')",
+                    (brief_id,))
+        con.commit()
+    finally:
+        con.close()
+
+    result = retire_brief("me", "synced", "overtaken", db_path=tmp_db)
+
+    assert (result["retired"], result["synced"]) == (True, ["AC-1"])
+    con = sqlite3.connect(str(tmp_db))
+    try:
+        assert con.execute("SELECT status FROM acceptance_criteria WHERE ac_id = 'AC-1' "
+                           "AND brief_id = ?", (brief_id,)).fetchone()[0] == "done"
+    finally:
+        con.close()
+
+
 def test_a_retirement_needs_a_reason_and_a_finished_brief_is_not_retired(tmp_db):
     from gaia.briefs.store import retire_brief
 

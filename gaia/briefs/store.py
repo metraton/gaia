@@ -646,21 +646,37 @@ def retire_brief(
                     f"task order_num={task['order_num']} is '{task['status']}' "
                     f"-- mark it done or skipped"
                 )
+        computes_done = {
+            ac["ac_id"]
+            for ac in derive_brief_state(workspace, name, db_path=db_path)["acceptance_criteria"]
+            if ac["done"]
+        }
+        synced = []
         for ac in con.execute(
             "SELECT ac_id, status FROM acceptance_criteria WHERE brief_id = ? "
             "AND status NOT IN ('done', 'descoped') ORDER BY id",
             (brief["id"],),
         ):
-            blockers.append(f"AC '{ac['ac_id']}' is '{ac['status']}' -- mark it done or descoped")
+            if ac["status"] == "pending" and ac["ac_id"] in computes_done:
+                synced.append(ac["ac_id"])
+            else:
+                blockers.append(f"AC '{ac['ac_id']}' is '{ac['status']}' -- mark it done or descoped")
         result = {
             "retired": False,
             "blockers": blockers,
+            "synced": [] if blockers else synced,
             "old_status": old_status,
             "plan_old_status": plan["status"] if plan is not None else None,
             "decision_id": None,
         }
         if blockers:
             return result
+
+        for ac_id in synced:
+            con.execute(
+                "UPDATE acceptance_criteria SET status = 'done' WHERE brief_id = ? AND ac_id = ?",
+                (brief["id"], ac_id),
+            )
 
         cur = con.execute(
             "INSERT INTO brief_decisions (brief_id, decision) VALUES (?, ?)",
