@@ -26,7 +26,7 @@ def tmp_db(tmp_path, monkeypatch, bootstrapped_db_template):
     return db_path
 
 
-def _seed(db_path: Path, name: str, brief_status: str, plan_status: str,
+def _seed(db_path: Path, name: str, brief_status: str, plan_status: str | None,
           tasks: tuple[str, ...], acs: tuple[str, ...]) -> None:
     con = sqlite3.connect(str(db_path))
     try:
@@ -35,7 +35,7 @@ def _seed(db_path: Path, name: str, brief_status: str, plan_status: str,
             "INSERT INTO briefs (workspace, name, status) VALUES ('me', ?, ?)",
             (name, brief_status),
         ).lastrowid
-        plan_id = con.execute(
+        plan_id = None if plan_status is None else con.execute(
             "INSERT INTO plans (brief_id, status, content) VALUES (?, ?, 'p')",
             (brief_id, plan_status),
         ).lastrowid
@@ -54,15 +54,14 @@ def _seed(db_path: Path, name: str, brief_status: str, plan_status: str,
         con.close()
 
 
-def _statuses(db_path: Path, name: str) -> tuple[str, str, list[str]]:
+def _statuses(db_path: Path, name: str) -> tuple[str, str | None, list[str]]:
     con = sqlite3.connect(str(db_path))
     try:
         brief_id, brief_status = con.execute(
             "SELECT id, status FROM briefs WHERE name = ?", (name,)
         ).fetchone()
-        plan_status = con.execute(
-            "SELECT status FROM plans WHERE brief_id = ?", (brief_id,)
-        ).fetchone()[0]
+        plan = con.execute("SELECT status FROM plans WHERE brief_id = ?", (brief_id,)).fetchone()
+        plan_status = plan[0] if plan else None
         decisions = [r[0] for r in con.execute(
             "SELECT decision FROM brief_decisions WHERE brief_id = ? ORDER BY id", (brief_id,)
         )]
@@ -72,12 +71,15 @@ def _statuses(db_path: Path, name: str) -> tuple[str, str, list[str]]:
 
 
 def _retire(tmp_path: Path, name: str, dispatch_agent: str | None = None, *extra: str):
+    return _gaia(tmp_path, dispatch_agent, "brief", "retire", name,
+                 "--reason", "overtaken by the app team's suite", "--workspace", "me", *extra)
+
+
+def _gaia(tmp_path: Path, dispatch_agent: str | None, *argv: str):
     env = {k: v for k, v in os.environ.items() if k != "GAIA_DISPATCH_AGENT"}
     env["GAIA_DB"] = str(tmp_path / "gaia.db")
     if dispatch_agent is not None:
         env["GAIA_DISPATCH_AGENT"] = dispatch_agent
-    argv = ["brief", "retire", name, "--reason", "overtaken by the app team's suite",
-            "--workspace", "me", *extra]
     result = subprocess.run(
         [sys.executable, str(_REPO_ROOT / "bin" / "gaia"), *argv],
         env=env, cwd=str(tmp_path), capture_output=True, text=True, check=False, timeout=60,
@@ -202,6 +204,26 @@ def test_descope_open_settles_open_work_and_retires_in_one_command(tmp_db, tmp_p
         assert con.execute("SELECT pause_reason FROM plans WHERE id = ?", (plan_id,)).fetchone()[0] is None
     finally:
         con.close()
+
+
+def test_a_brief_with_no_plan_retires_and_closes_saying_there_was_no_plan(tmp_db, tmp_path):
+    _seed(tmp_db, "unplanned", "draft", None, tasks=(), acs=("pending", "blocked", "done"))
+    _seed(tmp_db, "unplanned-done", "draft", None, tasks=(), acs=("descoped",))
+
+    retired = _retire(tmp_path, "unplanned", None, "--descope-open")
+    closed = _gaia(tmp_path, None, "brief", "close", "unplanned-done", "--workspace", "me")
+
+    assert retired.returncode == 0, retired.stderr
+    assert "no plan to close" in retired.stdout
+    reason = "overtaken by the app team's suite"
+    assert _statuses(tmp_db, "unplanned") == ("archived", None, [
+        f"AC-1 pending -> descoped at retirement: {reason}",
+        f"AC-2 blocked -> descoped at retirement: {reason}",
+        f"Retired without completion: {reason}",
+    ])
+    assert closed.returncode == 0, closed.stderr
+    assert "no plan to close" in closed.stdout
+    assert _statuses(tmp_db, "unplanned-done")[:2] == ("closed", None)
 
 
 def test_a_retirement_needs_a_reason_and_a_finished_brief_is_not_retired(tmp_db):

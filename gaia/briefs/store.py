@@ -561,7 +561,8 @@ def close_brief_verified(
     Verify runs against the closed state first (``verify_brief(closing=True)``,
     which also reports the pending ACs that compute done); a refusal writes
     nothing. Only then are the plan closed, those ACs synced and the brief closed.
-    Returns ``{"closed": bool, "synced": [ac_id], "inconsistencies": [...]}``.
+    Returns ``{"closed": bool, "synced": [ac_id], "inconsistencies": [...]}``; a
+    close adds ``plan_old_status``, ``None`` when the brief has no plan.
 
     Raises StateTransitionForbidden for a dispatched agent that is not a curator,
     ValueError when the brief is missing or its plan cannot be closed (paused).
@@ -584,12 +585,14 @@ def close_brief_verified(
         ).fetchone()
     finally:
         con.close()
-    if plan is not None and plan["status"] == "active":
+    plan_old_status = plan["status"] if plan is not None else None
+    if plan_old_status == "active":
         set_plan_status(workspace, name, "closed", db_path=db_path)
     for ac_id in verdict["synced"]:
         set_ac_status(workspace, name, ac_id, "done", db_path=db_path)
     close_brief(workspace, name, db_path=db_path)
-    return {"closed": True, "synced": verdict["synced"], "inconsistencies": []}
+    return {"closed": True, "synced": verdict["synced"], "inconsistencies": [],
+            "plan_old_status": plan_old_status}
 
 
 _RETIRABLE_STATUSES = ("draft", "open", "in-progress")
@@ -717,9 +720,9 @@ def retire_brief(
                     "WHERE id = ?",
                     (now, plan["id"]),
                 )
-            from gaia.store.writer import skip_tasks_in_transaction
-            skip_tasks_in_transaction(con, plan["id"], [order for order, _ in open_tasks])
             if open_tasks:
+                from gaia.store.writer import skip_tasks_in_transaction
+                skip_tasks_in_transaction(con, plan["id"], [order for order, _ in open_tasks])
                 con.execute(
                     "INSERT INTO brief_decisions (brief_id, decision) VALUES (?, ?)",
                     (brief["id"], "Tasks " + ", ".join(f"T{o}" for o, _ in open_tasks)

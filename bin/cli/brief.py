@@ -604,7 +604,8 @@ def _cmd_close(args) -> int:
     for ac_id in result["synced"]:
         print(f"Synced AC '{ac_id}' to done (computed from its tasks and evidence)")
     if result["closed"]:
-        print(f"Closed brief '{name}' and its plan")
+        plan_note = " and its plan" if result["plan_old_status"] else "; no plan to close"
+        print(f"Closed brief '{name}'{plan_note}")
         return 0
     for issue in result["inconsistencies"]:
         print(f"[{issue['kind']}] {issue['detail']}", file=sys.stderr)
@@ -636,7 +637,12 @@ def _cmd_retire(args) -> int:
         print(f"Synced AC '{ac_id}' to done (computed from its tasks and evidence)")
     if result["retired"]:
         plan = result["plan_old_status"]
-        plan_note = f", plan {plan} -> closed" if plan and plan != "closed" else ""
+        if plan is None:
+            plan_note = ", no plan to close"
+        elif plan != "closed":
+            plan_note = f", plan {plan} -> closed"
+        else:
+            plan_note = ""
         print(f"Retired brief '{name}': {result['old_status']} -> archived{plan_note}; "
               f"reason recorded as decision D{result['decision_id']}")
         return 0
