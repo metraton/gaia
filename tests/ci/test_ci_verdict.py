@@ -180,6 +180,63 @@ def test_version_source_edit_beyond_the_version_is_code(name, patch):
     assert _find(api, "release") is None
 
 
+def _lagging(api, sha, early):
+    path = f"repos/{REPO}/commits/{sha}"
+    reads = iter(early)
+
+    def answer(requested, gh="gh"):
+        if requested == path:
+            return next(reads, api.routes[path])
+        return api(requested)
+
+    return answer
+
+
+@pytest.fixture
+def sleeps(monkeypatch):
+    calls = []
+    monkeypatch.setattr(ci_verdict.time, "sleep", calls.append)
+    return calls
+
+
+def test_bump_read_before_the_api_lists_its_files_retries_and_reuses_its_parent(sleeps, capsys):
+    api = _bump_over_green_parent(["package.json"])
+    empty = _commit("release", "t-release", parents=["parent"])
+
+    verdict = _find(_lagging(api, "release", [empty, empty]), "release")
+
+    assert verdict.run_id == 301
+    assert sleeps == [2, 4]
+    assert capsys.readouterr().out == ""
+
+
+def test_a_partial_file_list_is_read_again_and_not_taken_for_the_whole_diff(sleeps):
+    whole = _commit("release", "t-release", parents=["parent"], files=["package.json", "bin/gaia"])
+    for entry in whole["files"]:
+        entry["changes"] = 2
+    whole["stats"] = {"total": 4}
+    partial = {**whole, "files": whole["files"][:1]}
+    api = FakeApi(
+        commits=[whole, _commit("parent", "t-parent", parents=["gp"], files=["bin/gaia"])],
+        runs=[_run(301, "parent", "t-parent")],
+    )
+
+    assert _find(_lagging(api, "release", [partial]), "release") is None
+    assert sleeps == [2]
+
+
+def test_files_that_never_arrive_name_the_cause_and_run_the_suite(sleeps, monkeypatch, tmp_path, capsys):
+    api = _bump_over_green_parent([])
+    monkeypatch.setattr(ci_verdict, "gh_api", api)
+    outputs = tmp_path / "out"
+
+    assert ci_verdict.main(["release", "--repo", REPO, "--github-output", str(outputs)]) == 1
+
+    assert "commit API returned no files for release after 3 tries" in capsys.readouterr().out
+    assert "reusable=false" in outputs.read_text().splitlines()
+    assert sleeps == [2, 4]
+
+
 def test_changed_tree_has_no_reusable_verdict():
     api = FakeApi(
         commits=[
