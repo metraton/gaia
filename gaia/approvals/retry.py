@@ -6,9 +6,11 @@ import shlex
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Optional
 
-from gaia.store.writer import APPROVAL_WINDOW_MINUTES, _plan_grant_is_live
+from gaia.approvals.command_set import pipe_stages, split_assignment_prefix
+from gaia.approvals.core import ensure_hooks_importable
+from gaia.store.writer import plan_grant_is_live
 
-RETRY_WINDOW_MINUTES = APPROVAL_WINDOW_MINUTES
+RETRY_WINDOW_MINUTES = 60
 _STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 _ONE_CALL_FORGE_ACTIONS = frozenset({
@@ -24,8 +26,6 @@ _ONE_REF_PUSH_FLAGS = frozenset({
 
 
 def _words(command: str) -> Optional[list[str]]:
-    from gaia.approvals.command_set import pipe_stages, split_assignment_prefix
-
     if len(pipe_stages(command)) > 1:
         return None
     try:
@@ -54,10 +54,9 @@ def _one_forge_call(args: list[str]) -> bool:
 
 
 def failure_proves_no_effect(command: str) -> bool:
-    """Whether a non-zero exit of ``command`` proves nothing landed: only one ``git push`` of one ref, or one forge API call."""
-    from gaia.approvals.core import _ensure_hooks_importable
-
-    _ensure_hooks_importable()
+    """Whether a failed ``command`` provably landed nothing: one ref pushed, or one forge call."""
+    ensure_hooks_importable()
+    # Not a cycle: modules.security resolves only once hooks/ is on sys.path.
     from modules.security.cli_aliases import is_cli
 
     words = _words(command)
@@ -80,11 +79,12 @@ def _parse(stamp: Optional[str]) -> Optional[datetime]:
 
 
 def retry_deadline(grant: Mapping[str, Any]) -> Optional[str]:
-    """The last moment a retry may reopen ``grant``: its own deadline, or the approval window plus :data:`RETRY_WINDOW_MINUTES` after it began, whichever is later."""
-    created = _parse(grant.get("created_at"))
-    if created is None:
+    """Until when a retry may reopen ``grant``: Approve plus the retry window, or its deadline if later."""
+    # A plan grant's row is inserted in the Approve transaction, so created_at is the approval.
+    approved = _parse(grant.get("created_at"))
+    if approved is None:
         return None
-    bound = created + timedelta(minutes=APPROVAL_WINDOW_MINUTES + RETRY_WINDOW_MINUTES)
+    bound = approved + timedelta(minutes=RETRY_WINDOW_MINUTES)
     deadline = _parse(grant.get("expires_at"))
     return max(bound, deadline).strftime(_STAMP) if deadline else bound.strftime(_STAMP)
 
@@ -102,6 +102,6 @@ def retry_reason(
     index = int(grant.get("next_index") or 0)
     if grant.get("failed_index") is not None and int(grant["failed_index"]) == index:
         return "failed" if failure_proves_no_effect(item.get("command") or "") else None
-    if status == "FAILED" or _plan_grant_is_live(dict(grant), now_iso):
+    if status == "FAILED" or plan_grant_is_live(dict(grant), now_iso):
         return None
     return "never_ran"

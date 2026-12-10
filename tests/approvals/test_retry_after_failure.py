@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -22,21 +23,31 @@ from tests.hooks.test_terminal_event_close import (  # noqa: F401 - the fixture 
 PUSH = "git push origin feat/x"
 MERGE = "gh pr merge 7 --squash"
 SCRIPT = "make deploy"
+STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 
-def _approved(repo: str, commands: list[str], *, turn: str = AGENT_ID) -> str:
+def _requested(repo: str, commands: list[str], *, turn: str = AGENT_ID) -> str:
     from gaia.approvals import core
 
-    approval_id = core.request_command_set(
+    return core.request_command_set(
         [{"command": command, "cwd": repo, "does": "Publishes a step.", "impact": "Lands on the remote."}
          for command in commands],
         what="Publish the branch and merge it.", question="Publish the branch?",
         session_id=SESSION, agent_id=AGENT_TYPE, rollback="Revert on main.",
         verification="gh pr view 7", shared_state="Yes: the remote branch.", turn=turn,
     )
+
+
+def _approve(approval_id: str) -> str:
+    from gaia.approvals import core
+
     core.record_presentation(approval_id, native_ref="toolu_question", session_id=SESSION, agent_id="gaia-orchestrator")
     assert core.decide(native_ref="toolu_question", option_key="approve", session_id=SESSION).status == "activated"
     return approval_id
+
+
+def _approved(repo: str, commands: list[str], *, turn: str = AGENT_ID) -> str:
+    return _approve(_requested(repo, commands, turn=turn))
 
 
 def _expire(db, approval_id: str) -> None:
@@ -108,6 +119,28 @@ def test_an_expired_grant_past_the_retry_window_asks_again(host):
     _expire(host["db"], approval_id)
 
     assert _pre(adapter, PUSH, "toolu_late", repo) is None
+
+
+def test_the_retry_window_runs_an_hour_from_approve_when_the_request_waited_45_minutes(host):
+    repo, adapter = host["repo"], _adapter()
+    approval_id = _requested(repo, [PUSH])
+    asked = datetime.now(timezone.utc) - timedelta(minutes=45)
+    con = sqlite3.connect(host["db"])
+    con.execute("UPDATE approvals SET created_at=? WHERE id=?", (asked.strftime(STAMP), approval_id))
+    con.commit()
+    con.close()
+    _approve(approval_id)
+    _fail(adapter, PUSH, "toolu_first", repo)
+
+    assert _pre(adapter, PUSH, "toolu_retry", repo) is not None
+    con = sqlite3.connect(host["db"])
+    decided, = con.execute("SELECT decided_at FROM approvals WHERE id=?", (approval_id,)).fetchone()
+    reopened_until, = con.execute(
+        "SELECT expires_at FROM approval_grants WHERE approval_id=?", (approval_id,),
+    ).fetchone()
+    con.close()
+    gap = datetime.strptime(reopened_until, STAMP) - datetime.strptime(decided, STAMP)
+    assert abs(gap - timedelta(minutes=60)) <= timedelta(seconds=1)
 
 
 def test_a_different_command_text_never_reuses_the_grant(host):

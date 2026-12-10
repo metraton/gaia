@@ -8182,7 +8182,7 @@ def _deadline_after_run(grant: dict) -> str | None:
 # The sweep's rule, written once: the UPDATE that expires rows and the COUNT that
 # previews it bind these same two parameters, so a preview cannot disagree with
 # the sweep it previews. The per-row question -- may THIS grant authorize now --
-# is _plan_grant_is_live; the two agree because both measure from
+# is plan_grant_is_live; the two agree because both measure from
 # PLAN_COMMAND_SET_TTL_MINUTES.
 _LAPSED_GRANT_PREDICATE = (
     "status = 'PENDING' AND reservation_tool_use_id IS NULL "
@@ -8208,7 +8208,7 @@ def _plan_grant_born_before(now_iso: str) -> str:
     return (now - timedelta(minutes=PLAN_COMMAND_SET_TTL_MINUTES)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _plan_grant_is_live(grant: dict, now_iso: str) -> bool:
+def plan_grant_is_live(grant: dict, now_iso: str) -> bool:
     """Return whether a plan-first grant row is still inside its authority window.
 
     A row with expires_at NULL has its deadline DERIVED from created_at rather
@@ -8226,7 +8226,7 @@ def _plan_grant_is_live(grant: dict, now_iso: str) -> bool:
 def _reservation_is_live(grant: dict, now_iso: str) -> bool:
     """Return whether the grant's current reservation still holds its index.
 
-    The unmeasurable case resolves OPPOSITE to _plan_grant_is_live: an unreadable
+    The unmeasurable case resolves OPPOSITE to plan_grant_is_live: an unreadable
     reservation_at holds the slot rather than releasing it. Refusing an
     unmeasurable GRANT withholds authority, which is the safe direction there;
     releasing an unmeasurable RESERVATION would hand the same index to a second
@@ -8428,7 +8428,7 @@ def reserve_plan_command(
             # left to cleanup_expired_db_grants alone: that sweep runs
             # opportunistically, so a lapsed grant would keep reserving commands in
             # every gap between two sweeps.
-            if not _plan_grant_is_live(grant, now_iso):
+            if not plan_grant_is_live(grant, now_iso):
                 continue
             items = _json.loads(grant["command_set_json"])
             index = int(grant.get("next_index") or 0)
@@ -8510,7 +8510,7 @@ def _iter_live_plan_grants(con: sqlite3.Connection, now_iso: str):
             "session_id": row[5],
             "agent_id": row[6],
         }
-        if not _plan_grant_is_live(grant, now_iso):
+        if not plan_grant_is_live(grant, now_iso):
             continue
         yield grant, _json.loads(row[1])
 
@@ -9060,7 +9060,7 @@ def revoke_grants_holding(
     ).fetchall()
     revoked = []
     for approval_id, scope, stored, next_index, created_at, expires_at in rows:
-        if not _plan_grant_is_live({"created_at": created_at, "expires_at": expires_at}, now):
+        if not plan_grant_is_live({"created_at": created_at, "expires_at": expires_at}, now):
             continue
         loaded = _json.loads(stored)
         held = loaded[int(next_index or 0):] if scope == "COMMAND_SET" else [loaded]

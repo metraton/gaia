@@ -101,7 +101,8 @@ class DecisionResult:
     reason: str = ""
 
 
-def _ensure_hooks_importable() -> None:
+def ensure_hooks_importable() -> None:
+    """Put Gaia's ``hooks/`` on ``sys.path`` so ``modules.security`` imports."""
     hooks_dir = str(Path(__file__).resolve().parents[2] / "hooks")
     if hooks_dir not in sys.path:
         sys.path.insert(0, hooks_dir)
@@ -292,7 +293,7 @@ def seal_request(
         if len(sealed) > 1:
             payload["command_set"] = sealed
     else:
-        _ensure_hooks_importable()
+        ensure_hooks_importable()
         from modules.security.approval_scopes import SCOPE_FILE_PATH, build_file_path_signature
 
         signature = build_file_path_signature(targets[0])
@@ -664,7 +665,7 @@ def protected_write_verdict(
     ``request_line`` that replaces it; a phrased one carries ``None``. Raises
     when the request cannot be persisted; the caller then denies the write.
     """
-    _ensure_hooks_importable()
+    ensure_hooks_importable()
     from modules.security.protected_paths import is_protected_hook_path, resolved_write_target
     from modules.security.sensitive_paths import is_account_path
     from gaia.store.writer import check_db_file_path_grant

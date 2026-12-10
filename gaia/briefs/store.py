@@ -631,7 +631,7 @@ def retire_brief(
     descope_open: bool = False,
     db_path: Path | None = None,
 ) -> dict:
-    """Archive an overtaken brief and close its plan, ``reason`` recorded as a decision; ``descope_open`` first settles what would block it."""
+    """Archive an overtaken brief, closing its plan if it has one; ``reason`` becomes a decision, ``descope_open`` first clears blockers."""
     from gaia.state.permissions import _assert_dispatch_can_advance_state
     _assert_dispatch_can_advance_state("briefs")
     if descope_open:

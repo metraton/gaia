@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
-from gaia.approvals.core import SealError, _ensure_hooks_importable, is_signed
+from gaia.approvals.core import SealError, ensure_hooks_importable, is_signed
 
 TITLE_MAX = 120
 QUESTION_MAX = 60
@@ -161,7 +161,7 @@ def _items(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     items = payload.get("items")
     if isinstance(items, list) and items:
         return items
-    _ensure_hooks_importable()
+    ensure_hooks_importable()
     from adapters.consent_presentation import payload_commands
 
     return [{"command": command} for command in payload_commands(payload)]
