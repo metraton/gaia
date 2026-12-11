@@ -433,7 +433,12 @@ Curation looks for two kinds of inconsistency, and the CLI resolves neither.
 - Other specialists only propose, in their contract's `memory_delta`;
   they never write curated memory directly. They can read `gaia memory add
   --help` and `gaia map memory`, so a proposed row arrives with its kind and
-  owner already chosen.
+  owner already chosen. A proposal becomes memory only when the orchestrator
+  accepts it: `gaia contract proposals accept <id>`, or `--contract-id
+  <contract>` for every pending one of a contract, writes a create, applies an
+  append, reclassify or link to the row it names, and opens a recurring gap as
+  a pending thread of its project; `dismiss` drops it with a reason
+  (`bin/cli/contract_proposals.py::_accept_one`).
 - The runtime enforces the writer boundary, the kind-per-owner matrix and the
   supersedes rule. The skill supplies curation judgment; it does not duplicate
   enforcement details.

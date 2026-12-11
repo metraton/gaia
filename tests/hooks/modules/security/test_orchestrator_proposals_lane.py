@@ -29,6 +29,8 @@ def run_guard(monkeypatch):
     "contract proposals accept 7",
     "contract proposals accept 7 --project github.com/metraton/gaia --workspace me --json",
     "contract proposals dismiss 7 --reason stale",
+    "contract proposals accept --contract-id a21d060aefc6855cc.0123456789ab --json",
+    "contract proposals dismiss --contract-id a21d060aefc6855cc.0123456789ab --reason stale",
 ])
 def test_the_orchestrator_lane_admits_the_proposals_verbs(run_guard, argline) -> None:
     assert run_guard(argline) == (True, None)

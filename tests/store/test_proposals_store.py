@@ -452,8 +452,8 @@ def test_proposals_store_a_computed_program_word_keeps_the_validator_verdict(com
 
 
 def _accept_namespace(proposal_id: int):
-    return argparse.Namespace(proposal_id=proposal_id, project=PROJECT_ID, workspace=None,
-                              json=True)
+    return argparse.Namespace(proposal_id=proposal_id, contract_id=None, project=PROJECT_ID,
+                              workspace=None, json=True)
 
 
 def test_proposals_store_accept_that_loses_a_race_writes_nothing(db, monkeypatch, capsys):

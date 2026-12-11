@@ -75,7 +75,7 @@ bin/
     ├── cleanup.py             # gaia cleanup    — preuninstall: caches, logs, __pycache__; --sweep runs the session-start sweep
     ├── context.py             # gaia context    — show / scan / get / query / wipe / prune-workspaces project context from gaia.db
     ├── contract.py            # gaia contract   — build/validate an agent_contract_handoff draft by-value: init/set/add/view (--field for one subtree)/validate/finalize + fill --json, plus reconcile for hook-written residue rows
-    ├── contract_proposals.py  # gaia contract proposals — list/accept/dismiss/backfill what turns proposed (update_contracts, memory_delta), and reconcile the context ones their contract already wrote; attached to contract.py's parser
+    ├── contract_proposals.py  # gaia contract proposals — list/accept/dismiss/backfill what turns proposed (update_contracts, memory_delta, recurring-gap threads), one by id or a whole contract with --contract-id, and reconcile the context ones their contract already wrote; attached to contract.py's parser
     ├── defects.py             # gaia defects    — row-level triage of subagent anomalies and graded hook-log failures
     ├── dev.py                 # gaia dev        — fast local dev loop: pack/link + install + wire, one command, per --channel
     ├── doctor.py              # gaia doctor     — system health check (the model to learn); --channels is the install verdict alone, --target <v> the steps to that version
