@@ -1245,7 +1245,6 @@ _FIXED_POSITIONALS: Dict[Tuple[str, ...], int] = {
         ("brief", "edit"), ("brief", "history"), ("brief", "retire"), ("brief", "search"),
         ("brief", "show"),
         ("brief", "verify"), ("context", "accept"), ("context", "project"),
-        ("contract", "proposals", "accept"), ("contract", "proposals", "dismiss"),
         ("evidence", "show"), ("memory", "append"), ("memory", "episode-show"),
         ("memory", "search"), ("memory", "show"),
         ("memory", "story"), ("notifications", "cancel"), ("notifications", "show"),
