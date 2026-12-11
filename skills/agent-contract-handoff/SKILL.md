@@ -249,7 +249,12 @@ minted, `approval_id`, copied verbatim from the request's output.
   `"initiative": "gaia_system"` and lands on owner gaia. `gaia contract
   set/add/fill` and `finalize` refuse a `memory_delta` whose shape would
   record nothing, or a proposal `gaia memory add` would reject, naming the
-  repair (`gaia/store/proposals.py::refusal_message`).
+  repair (`gaia/store/proposals.py::refusal_message`). A correction to a
+  stored row is `{"operation": "append", "append": {"slug", "workspace",
+  "correction": true, "body": "<the corrected claim>"}}`; `finalize` refuses
+  a row whose `open_gaps` or `report_prose` call a live memory row wrong
+  without one, printing the entry to add
+  (`gaia/context_drift.py::uncorrected_rows`).
 - `update_contracts`: `{contract, payload}` entries, a proposal for any
   section and never write authority: project context is written by the
   orchestrator alone. SubagentStop writes nothing for them, whatever

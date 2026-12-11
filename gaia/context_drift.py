@@ -1,4 +1,4 @@
-"""Drift duty and guarded auto-apply for the project-context corrections a turn proposes."""
+"""Drift duty for the context and memory rows a turn finds wrong, and guarded auto-apply of its context corrections."""
 
 from __future__ import annotations
 
@@ -17,6 +17,11 @@ WHAT_ABBREVIATIONS = frozenset({"env", "envs", "ns", "kubens", "proj", "projs", 
 
 _STALE = re.compile(r"\b(stale|outdated|out of date|contradict\w*|no longer (?:true|matches|accurate))\b",
                     re.IGNORECASE)
+_WRONG = re.compile(r"\b(wrong|incorrect|inaccurate|refuted)\b", re.IGNORECASE)
+_SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
+_WORD = re.compile(r"[A-Za-z0-9_.:/-]+")
+_MEMORY_REF = re.compile(r"memory:([A-Za-z0-9_.-]+)/(.+)")
+_ROW_SLUG = re.compile(r"[a-z0-9][a-z0-9_.-]*_[a-z0-9_.-]*[a-z0-9]")
 _WORD_BREAK = re.compile(r"[^0-9A-Za-z]+|(?<=[a-z0-9])(?=[A-Z])")
 _KUBE_DIMENSIONS = (("context", ("--context",)), ("namespace", ("-n", "--namespace")))
 _DIMENSIONS = {"kubectl": _KUBE_DIMENSIONS, "oc": _KUBE_DIMENSIONS, "gcloud": (("project", ("--project",)),)}
@@ -48,14 +53,45 @@ def _texts(value: Any) -> Iterator[str]:
             yield from _texts(item)
 
 
+def _sentences(envelope: dict) -> Iterator[str]:
+    report = envelope.get("evidence_report") or {}
+    for text in _texts([envelope.get("report_prose"), report.get("open_gaps")]):
+        yield from (sentence.strip() for sentence in _SENTENCE_END.split(text) if sentence.strip())
+
+
+def _named_rows(sentence: str) -> list:
+    """``[(workspace or None, slug)]`` for each word of ``sentence`` shaped like a memory slug or a ``memory:<ws>/<slug>`` ref."""
+    named = []
+    for word in _WORD.findall(sentence):
+        word = word.rstrip(".:/-")
+        ref = _MEMORY_REF.fullmatch(word)
+        workspace, slug = ref.groups() if ref else (None, word)
+        if _ROW_SLUG.fullmatch(slug):
+            named.append((workspace, slug))
+    return named
+
+
+def _proposed_rows(envelope: dict) -> set:
+    """The slugs memory_delta already proposes something for, a create's ``supersedes`` included."""
+    _hooks_on_path()
+    from gaia.store.proposals import target_slug
+    from modules.agents.response_contract import parse_memory_delta
+
+    slugs = set()
+    for proposal in parse_memory_delta("", parsed_contract=envelope).proposals:
+        slugs.add(target_slug(proposal))
+        slugs.add((proposal.get("create") or {}).get("supersedes"))
+    return slugs - {None}
+
+
 def stale_context_warning(envelope: Any) -> Optional[str]:
     """The finalize warning for a row whose prose or gaps report stale context while update_contracts is empty."""
     if not isinstance(envelope, dict) or envelope.get("update_contracts"):
         return None
-    report = envelope.get("evidence_report") or {}
-    for text in _texts([envelope.get("report_prose"), report.get("open_gaps")]):
-        match = _STALE.search(text)
-        if match:
+    corrected = _proposed_rows(envelope)
+    for sentence in _sentences(envelope):
+        match = _STALE.search(sentence)
+        if match and not any(slug in corrected for _, slug in _named_rows(sentence)):
             return (
                 f"report_prose/open_gaps say {match.group(0)!r} but update_contracts is empty. A "
                 "context value this turn observed to differ is proposed there with a drift object "
@@ -63,6 +99,65 @@ def stale_context_warning(envelope: Any) -> Optional[str]:
                 "memory_delta (agent-protocol principle 3). The close goes ahead."
             )
     return None
+
+
+def _live_holders(slugs: set, workspace: Optional[str]) -> dict:
+    """``{slug: [workspace, ...]}`` for the live rows among ``slugs``, ``workspace`` first; empty when the store is unreadable."""
+    from gaia.store.writer import _connect
+
+    marks = ", ".join("?" for _ in slugs)
+    try:
+        con = _connect()
+        try:
+            rows = con.execute(
+                f"SELECT name, workspace FROM memory WHERE deleted_at IS NULL AND name IN ({marks}) "
+                "ORDER BY workspace != ?, workspace", (*sorted(slugs), workspace or ""),
+            ).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return {}
+    holders: dict = {}
+    for slug, held_in in rows:
+        holders.setdefault(slug, []).append(held_in)
+    return holders
+
+
+def uncorrected_rows(envelope: Any, workspace: Optional[str] = None) -> List[dict]:
+    """The correction entry owed for each live memory row the prose or gaps call wrong while memory_delta proposes nothing for it."""
+    if not isinstance(envelope, dict):
+        return []
+    named = [(held_in, slug, sentence) for sentence in _sentences(envelope)
+             if _STALE.search(sentence) or _WRONG.search(sentence)
+             for held_in, slug in _named_rows(sentence)]
+    if not named:
+        return []
+    holders = _live_holders({slug for _, slug, _ in named}, workspace)
+    proposed = _proposed_rows(envelope)
+    entries: dict = {}
+    for held_in, slug, sentence in named:
+        if slug in proposed or slug in entries or slug not in holders:
+            continue
+        entries[slug] = {"operation": "append", "append": {
+            "slug": slug, "workspace": held_in if held_in in holders[slug] else holders[slug][0],
+            "correction": True, "body": sentence}}
+    return list(entries.values())
+
+
+def correction_refusal(entries: List[dict], draft_id: str) -> str:
+    """The finalize refusal naming, for each entry of :func:`uncorrected_rows`, the command that adds it."""
+    slugs = ", ".join(entry["append"]["slug"] for entry in entries)
+    commands = [shlex.join(["gaia", "contract", "add", "--draft-id", draft_id, "memory_delta.proposals",
+                            json.dumps(entry)]) for entry in entries]
+    return "\n".join([
+        f"report_prose/open_gaps call memory row {slugs} wrong, but memory_delta proposes no "
+        "correction for it. Only the orchestrator writes memory, and it decides a correction only "
+        "when one is proposed: an open gap alone leaves the row wrong (agent-protocol principle 3). "
+        "Add the entry below, whose body is the sentence that called the row wrong (restate it as "
+        "the corrected claim if it is not one), then finalize again:",
+        *(f"  {command}" for command in commands),
+        "If the row is not wrong, the sentence that says it is wrong is what to fix.",
+    ])
 
 
 def _words(name: Any) -> list:

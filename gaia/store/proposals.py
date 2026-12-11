@@ -80,7 +80,9 @@ def _split_memory(envelope: Any) -> tuple:
 
 _MEMORY_DELTA_SHAPE = (
     'shape: {"version": 1, "proposals": [{"operation": "create", "create": {...}}]} -- each proposal '
-    'names its "operation" (create, append, reclassify, link) and carries an object under that same key'
+    'names its "operation" (create, append, reclassify, link) and carries an object under that same key; '
+    'a correction to a stored row is {"operation": "append", "append": {"slug", "workspace", '
+    '"correction": true, "body": "<the corrected claim>"}}'
 )
 _UPDATE_CONTRACTS_FIX = (
     'fix: each entry is {"contract": "<section>", "payload": {<keys to add or update>}} -- the keys are '
@@ -286,9 +288,12 @@ def label(item: dict) -> str:
         text = f"recurring gap: {payload.get('gap')}"
     else:
         operation = payload.get("operation")
-        description = (payload.get(operation) or {}).get("description")
-        text = f"{operation} {target_slug(payload) or '(no slug)'}" + (
-            f": {description}" if description else "")
+        change = payload.get(operation) or {}
+        if change.get("correction"):
+            text = f"correction to {target_slug(payload) or '(no slug)'}: {change.get('body')}"
+        else:
+            text = f"{operation} {target_slug(payload) or '(no slug)'}" + (
+                f": {change['description']}" if change.get("description") else "")
     text = " ".join(text.split())
     return text if len(text) <= _LABEL_TEXT_MAX else f"{text[:_LABEL_TEXT_MAX].rstrip()}..."
 
