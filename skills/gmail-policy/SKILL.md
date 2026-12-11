@@ -135,26 +135,25 @@ Filtering protected senders *out after listing* is fragile — the safer mechani
 | `gws gmail users labels list` | T0 | List available labels |
 | `gws gmail users labels get` | T0 | Read label details |
 | `gws gmail +search` | T0 | Macro search (syntactic sugar over list) |
-| `gws gmail users messages modify --addLabelIds` | T0 | Add any `_gaia/*` label (non-destructive) |
-| `gws gmail users messages modify --removeLabelIds` | T2 | Changes message visibility |
-| `gws gmail users messages batchModify --json '{"addLabelIds":[...]}'` | T0 | Bulk add `_gaia/*` label to up to 1000 ids (non-destructive) |
-| `gws gmail users messages batchModify --json '{"removeLabelIds":[...]}'` | T2 | Bulk visibility change over up to 1000 ids — confirm count + destination first |
-| `gws gmail users messages modify` (action→waiting after send) | T2 | Auto-transition after user reply -- logged, no approval |
+| `gws gmail users messages modify --json '{"addLabelIds":[...]}'` | T0 | Add any `_gaia/*` label (non-destructive) |
+| `gws gmail users messages modify --json '{"removeLabelIds":[...]}'` | T0 | Remove any label but INBOX |
+| `gws gmail users messages batchModify --json '{"addLabelIds":[...]}'` | T0 | Bulk add `_gaia/*` label to up to 1000 ids (non-destructive) -- confirm count + destination first |
+| `gws gmail users messages modify` or `batchModify` adding `TRASH` or `SPAM`, or removing `INBOX` | T3 | Takes the message out of the user's reach; a payload read from a file or stdin asks too (`mutative_verbs.py::_gmail_modify_signs`) |
+| `gws gmail users messages modify` (action→waiting after send) | T0 | Auto-transition after user reply -- logged, no approval |
 | `gws gmail users drafts create` | T3 | Creates draft on user's behalf |
 | `gws gmail users drafts list` | T0 | Verify draft was created |
 | `gws gmail +reply --message-id --body` | T3 | Sends reply on user's behalf |
 | `gws gmail users messages send --params` | T3 | Sends/replies via raw RFC 2822 |
 | `gws gmail users labels create` | T3 | Creates new label |
 
-### Blocked Operations
+### Operations to avoid
 
-Permanently denied by the hook -- `gmail.modify` OAuth scope excludes delete at the API level.
+Each asks a signature (T3); none is on the hook's permanent floor, which holds only `gws gmail purge`. Use the `_gaia/trash` label instead. The `gmail.modify` OAuth scope also refuses a permanent delete at the API level.
 
 | Operation | Reason |
 |-----------|--------|
-| `gws gmail users messages delete` | Permanent, unrecoverable |
-| `gws gmail users messages trash` | Moves to trash (use `_gaia/trash` label instead) |
-| `gws gmail users messages purge` | Permanent purge |
+| `gws gmail users messages delete` / `batchDelete` | Permanent, unrecoverable |
+| `gws gmail users messages trash` | Moves to Trash, emptied after 30 days |
 | `gws gmail users drafts delete` | Draft deletion |
 
 ### Macro Prefix Handling

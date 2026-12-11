@@ -213,6 +213,7 @@ def generate_hooks_json(manifest: dict) -> dict:
             # SessionStart a blocking failure would trap the session.
             if event_name == "PreToolUse":
                 handler["onFailure"] = "block"
+                handler["timeout"] = 60
             entry["hooks"] = [handler]
             entries.append(entry)
 

@@ -534,7 +534,7 @@ def closure(command: str, cwd: Optional[str] = None) -> Optional[str]:
     """``STORE`` when a Python program *command* runs reaches Gaia's store, ``UNPROVEN`` when its closure is not proven, else None."""
     from ..tools.shell_parser import shell_split
     from .gaia_cli_invocation import resolve_cat_heredocs
-    from .mutative_verbs import _peel_leading_command_wrappers
+    from .mutative_verbs import peel_leading_command_wrappers
     from .shell_write_guard import _split_components
 
     if not command:
@@ -544,7 +544,7 @@ def closure(command: str, cwd: Optional[str] = None) -> Optional[str]:
     outcomes: List[Optional[str]] = []
     pytest_runs = 0
     for component in _split_components(lines):
-        peeled, _ = _peel_leading_command_wrappers(component.strip())
+        peeled, _ = peel_leading_command_wrappers(component.strip())
         try:
             tokens = shell_split(peeled)
         except ValueError:

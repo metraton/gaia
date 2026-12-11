@@ -74,7 +74,7 @@ def _task_dispatch(session_id, **overrides):
         "sessionID": session_id,
         "callID": CALL,
         "tool": "task",
-        "args": {"subagent_type": "developer", "prompt": "do the thing"},
+        "args": {"subagent_type": "developer", "prompt": "project=none do the thing"},
         "cwd": str(_ROOT),
     }
     event.update(overrides)

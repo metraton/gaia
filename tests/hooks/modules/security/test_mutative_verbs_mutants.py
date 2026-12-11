@@ -226,7 +226,7 @@ class TestDetectMutativeCommand:
         assert r.confidence == "medium"
 
     # `python` (non-`python3`) must route through the SAME inline-code path.
-    # Kills mutants that narrow the interpreter sets (_INLINE_CODE_MAP /
+    # Kills mutants that narrow the interpreter sets (INLINE_CODE_MAP /
     # _INLINE_CODE_CLIS / _PYTHON_INTERPRETERS) so they only match `python3`:
     # the read-only assertion fails if `python -c` falls through to the verb
     # scanner (where the literal `import` collides with MUTATIVE_VERBS).

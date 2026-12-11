@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
-from gaia.approvals.core import SealError, _ensure_hooks_importable, is_signed
+from gaia.approvals.core import SealError, ensure_hooks_importable, is_signed
 
 TITLE_MAX = 120
 QUESTION_MAX = 60
@@ -32,6 +32,7 @@ HEADER_MAX = 12
 #: ``Signature N/M``: Claude Code's schema describes 12 header characters but does not enforce it.
 SIGNATURE_HEADER_MAX = 13
 BATCH_MAX = 4
+SIGNATURE_COMMANDS_MAX = 10
 OPTION_WORDS_MAX = 10
 
 #: The earlier surface's headers, still recognised on a question a model copied, and OpenCode's options.
@@ -57,7 +58,10 @@ _PREFIX = "[ GAIA-SECURITY ]"
 _TYPED_PREFIX = re.compile(r"\[\s*GAIA-SECURITY\s*\]")
 #: The opening of Claude Code's question, however a model worded the count, the earlier Spanish one included.
 _TYPED_REQUEST = re.compile(r"(?i)\b(pide\s+\S+\s+(comandos?|archivos?)|requests\s+\S+\s+(commands?|files?))\b")
-_SIGNATURE_HEADER = re.compile(r"(Signature|Details|Firma|Aprob\.|Detalle)( [A-Z] ?| )\d+/\d+")
+_SIGNATURE_HEADER = re.compile(
+    r"(?i)(Signature|Details|Approval|Firma|Aprob\.|Aprobaci[oó]n|Detalles?)( [A-Z] ?| )\d+/\d+"
+)
+_SIGNATURE_LABELS = (("approve", "reject", "details"), ("aprobar", "rechazar", "detalles"))
 _GIT_IN_FOLDER = re.compile(r"git -C (/[\w./@+,=%-]*) (.+)", re.S)
 _RELATIVE_START = re.compile(r"\.{1,2}(/|$)")
 _FILE_NAME = re.compile(r"[\w-]\.[A-Za-z][A-Za-z0-9]{0,7}$")
@@ -112,16 +116,22 @@ def _check_line(name: str, value: Optional[str], limit: int) -> None:
         )
 
 
+def command_cap(opencode: bool) -> int:
+    """Signed commands per signature: OpenCode asks each as a question, Claude Code lists them in one."""
+    return BATCH_MAX if opencode else SIGNATURE_COMMANDS_MAX
+
+
 def check_phrases(
-    *, title: str, question: Optional[str], items: Sequence[Mapping[str, Any]]
+    *, title: str, question: Optional[str], items: Sequence[Mapping[str, Any]],
+    command_cap: int = BATCH_MAX,
 ) -> None:
     """Reject a request whose phrases or command count would not fit the surface as written."""
     asked = [item for item in items if is_signed(item)]
-    if len(asked) > BATCH_MAX:
+    if len(asked) > command_cap:
         raise SurfaceLimitError(
-            f"a signature covers at most {BATCH_MAX} commands, one question each, "
+            f"a signature covers at most {command_cap} commands on this host, "
             f"and this request carries {len(asked)}; split it into signatures of "
-            f"up to {BATCH_MAX} commands and request each one"
+            f"up to {command_cap} commands and request each one"
         )
     _check_line("title (what)", title, TITLE_MAX)
     _check_line("question", question, QUESTION_MAX)
@@ -151,7 +161,7 @@ def _items(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     items = payload.get("items")
     if isinstance(items, list) and items:
         return items
-    _ensure_hooks_importable()
+    ensure_hooks_importable()
     from adapters.consent_presentation import payload_commands
 
     return [{"command": command} for command in payload_commands(payload)]
@@ -540,10 +550,10 @@ def render_signature(
     asked = [item for item in items if is_signed(item)]
     if not asked:
         raise SurfaceLimitError(f"approval {approval_id} seals nothing to present")
-    if len(asked) > BATCH_MAX:
+    if len(asked) > SIGNATURE_COMMANDS_MAX:
         raise SurfaceLimitError(
             f"approval {approval_id} seals {len(asked)} commands; a signature is "
-            f"asked with at most {BATCH_MAX}"
+            f"asked with at most {SIGNATURE_COMMANDS_MAX}"
         )
     header = signature_header(position, total)
     details_header = signature_header(position, total, details=True)
@@ -604,14 +614,18 @@ def is_signature_question(question: Mapping[str, Any]) -> bool:
 def looks_like_signature(question: Mapping[str, Any]) -> bool:
     """Whether a question reads as a signature to the user, however it was typed.
 
-    Wider than :func:`is_signature_question`: a model's copy carries a translated
-    header, other option descriptions or only the heading, and the user reads
-    it as Gaia's signature all the same.
+    Wider than :func:`is_signature_question`: a model's copy recases or translates
+    the counted header or the option triple, or types the ``[ GAIA-SECURITY ]``
+    marker. A header that only names approval (``Aprobadores``) does not count.
     """
-    header = str(question.get("header") or "")
+    labels = tuple(
+        str(option.get("label") or "").strip().casefold()
+        for option in question.get("options") or ()
+        if isinstance(option, Mapping)
+    )
     return (
         is_signature_question(question)
-        or re.match(r"(?i)(aprob|approv|firma|signature)", header) is not None
+        or labels in _SIGNATURE_LABELS
         or _TYPED_PREFIX.match(str(question.get("question") or "")) is not None
     )
 

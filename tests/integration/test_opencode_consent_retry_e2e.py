@@ -65,7 +65,7 @@ DISPATCH_STEPS = [
     {
         "kind": "before", "label": "dispatch", "sessionID": ROOT_SESSION_ID,
         "callID": DISPATCH_CALL_ID, "tool": "task",
-        "args": {"subagent_type": AGENT_ID},
+        "args": {"subagent_type": AGENT_ID, "prompt": "project=none"},
     },
     {
         "kind": "task-part", "label": "bound", "sessionID": ROOT_SESSION_ID,
@@ -74,7 +74,7 @@ DISPATCH_STEPS = [
     {
         "kind": "after-task", "label": "dispatched", "sessionID": ROOT_SESSION_ID,
         "callID": DISPATCH_CALL_ID, "childSessionID": SESSION_ID,
-        "args": {"subagent_type": AGENT_ID},
+        "args": {"subagent_type": AGENT_ID, "prompt": "project=none"},
     },
 ]
 

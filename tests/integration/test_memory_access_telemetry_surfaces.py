@@ -360,7 +360,7 @@ NON_CLASSIFYING_FLAGS: dict[str, frozenset[str]] = {
     "episode-show": frozenset(),
     "list": frozenset({"--workspace"}),
     "delete": frozenset({"--workspace", "--hard"}),
-    "append": frozenset({"--workspace", "--body-file"}),
+    "append": frozenset({"--workspace", "--body-file", "--description"}),
     "reclassify": frozenset({"--workspace", "--from-file", "--surface"}),
     "link": frozenset({"--workspace", "--delete", "--from-file"}),
     "add": frozenset({"--workspace", "--body-file", "--project",

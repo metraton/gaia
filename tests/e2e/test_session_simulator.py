@@ -235,7 +235,7 @@ class SessionSimulator:
         payload = {
             "tool_name": "Agent",
             "tool_input": {
-                "prompt": prompt,
+                "prompt": f"project=none {prompt}",
                 "subagent_type": agent_type,
             },
             "hook_event_name": "PreToolUse",
@@ -1327,7 +1327,7 @@ class TestScenario9ContextInjection:
         sim.start_session()
 
         # invoke_agent for a meta-agent -- should not cache context
-        result = sim.invoke_agent("Explore", "explore the codebase")
+        result = sim.invoke_agent("Explore", "host_native=message explore the codebase")
         assert result["exit_code"] == 0
 
         # start_agent for the meta-agent -- no cached context

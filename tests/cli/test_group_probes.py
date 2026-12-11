@@ -180,6 +180,13 @@ def test_single_member_group_of_same_name_reads_in_the_singular(db, capsys):
     assert "holds 1 project " in first, first
 
 
+def test_project_accepts_the_qualified_name_it_suggests(db, capsys):
+    _seed(db, [(WS, "iac", "github.com/acme/iac", None), ("other", "iac", "github.com/other/iac", None)], [])
+    assert context_mod._cmd_project(SimpleNamespace(name=f"{WS}/iac", workspace=None, json=True)) == 0
+    assert f"/work/{WS}/iac" in capsys.readouterr().out
+    assert context_mod._cmd_project(SimpleNamespace(name=f"{WS}/nope", workspace=None, json=True)) == 1
+
+
 def _declared_tree(db, tmp_path, *repos):
     root = tmp_path / "acme-root"
     for segments in repos:

@@ -61,14 +61,34 @@ def hooks_content_hash(hooks_dir: Path) -> str:
         if p.is_file() and p.suffix in _HASHED_SUFFIXES
     )
 
+    return _digest(files, hooks_dir)
+
+
+_BUILD_TREES = ("hooks", "skills", "gaia")
+_DERIVED_DIRS = frozenset({"__pycache__", "node_modules"})
+
+
+def build_content_hash(package_root: Path) -> str:
+    """8-hex digest of every non-derived file a build runs (hooks with mods, skills, gaia/); "" when none exists."""
+    root = Path(package_root)
+    files = sorted(
+        p
+        for tree in _BUILD_TREES if (root / tree).is_dir()
+        for p in (root / tree).rglob("*")
+        if p.is_file() and p.suffix != ".pyc"
+        and not _DERIVED_DIRS.intersection(p.relative_to(root).parts)
+    )
+    return _digest(files, root) if files else ""
+
+
+def _digest(files: list, base: Path) -> str:
     agg = hashlib.sha256()
     for p in files:
-        rel = p.relative_to(hooks_dir).as_posix()
-        agg.update(rel.encode("utf-8"))
+        agg.update(p.relative_to(base).as_posix().encode("utf-8"))
         agg.update(b"\0")
         agg.update(text_sha256(p).encode("ascii"))
         agg.update(b"\n")
     return agg.hexdigest()[:8]
 
 
-__all__ = ["hooks_content_hash"]
+__all__ = ["build_content_hash", "hooks_content_hash"]

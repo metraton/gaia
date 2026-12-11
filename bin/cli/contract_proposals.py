@@ -1,4 +1,4 @@
-"""``gaia contract proposals list|accept|dismiss|backfill``: the orchestrator decides what turns proposed."""
+"""``gaia contract proposals list|accept|dismiss|backfill|reconcile``: the orchestrator decides what turns proposed."""
 
 from __future__ import annotations
 
@@ -29,11 +29,18 @@ def _refused(verb: str, as_json: bool) -> Optional[int]:
 
 
 def _summary(item: dict) -> str:
+    from gaia.store.proposals import target_slug
+
     payload = item["payload"]
     if item["kind"] == "memory":
         operation = payload.get("operation", "?")
         body = payload.get(operation) or {}
-        return f"{operation} {body.get('slug') or body.get('name') or '(no slug)'}: {body.get('description', '')}"
+        if body.get("correction"):
+            return f"correction to {target_slug(payload)}: {body.get('body', '')}"
+        if operation == "confirm":
+            return f"{target_slug(payload)} holds, checked: {body.get('body', '')}"
+        return (f"{operation} {target_slug(payload) or body.get('name') or '(no slug)'}: "
+                f"{body.get('description', '')}")
     if item["kind"] == "thread":
         return f"open gap in {len(payload.get('handoff_ids') or [])} rows: {payload.get('gap')}"
     summary = f"{payload.get('contract')} keys {', '.join(sorted(payload.get('payload') or {}))}"
@@ -77,28 +84,20 @@ def _resolve_project(reference: str) -> Optional[dict]:
         con.close()
 
 
-def _accept_memory(item: dict, owner: Optional[dict], workspace: Optional[str]) -> tuple:
-    from gaia.store.writer import HOST_SCOPED_INITIATIVES
+_CREATE_FLAGS = ("kind", "class", "status", "until", "binary", "replaces", "surface", "supersedes",
+                 "measured_at", "method")
+_THREAD_TITLE_MAX = 140
 
-    payload = item["payload"]
-    if payload.get("operation") != "create":
-        return False, (f"operation {payload.get('operation')!r} is applied with "
-                       f"`gaia memory {payload.get('operation')}`; dismiss this proposal after it")
-    create = payload["create"]
-    slug, mem_type = create.get("slug"), create.get("type")
-    if not slug or not mem_type:
-        return False, "the proposal names no slug or type; add it with `gaia memory add` and dismiss"
-    argv = ["memory", "add", "--name", slug, "--type", mem_type, "--body", create["body"],
-            "--description", create["description"]]
-    for field in ("kind", "class", "until", "binary", "replaces"):
-        if create.get(field):
-            argv += [f"--{field}", create[field]]
-    if create.get("initiative") and mem_type != "user":
-        argv += ["--initiative", create["initiative"]]
-    if mem_type != "user" and create.get("initiative") not in HOST_SCOPED_INITIATIVES:
-        if owner is None:
-            return False, "the proposal has no project: pass --project <identity or name>"
-        argv += ["--project-ref", owner["identity"], "--workspace", workspace or owner["workspace"]]
+
+def _flags(source: dict, fields: tuple) -> list:
+    return [f"--{field.replace('_', '-')}={source[field]}" for field in fields if source.get(field)]
+
+
+def _run_memory(argv: list) -> tuple:
+    """Run one ``gaia memory`` verb in process: ``(ok, what it wrote to stderr)``, its stdout dropped."""
+    import contextlib
+    import io
+
     bin_dir = str(Path(__file__).resolve().parents[1])
     if bin_dir not in sys.path:
         sys.path.insert(0, bin_dir)
@@ -106,10 +105,97 @@ def _accept_memory(item: dict, owner: Optional[dict], workspace: Optional[str]) 
 
     parser = argparse.ArgumentParser(prog="gaia")
     memory.register(parser.add_subparsers(dest="subcommand"))
-    memory_args = parser.parse_args(argv)
-    if memory_args.func(memory_args) != 0:
-        return False, f"gaia memory add refused {slug}; the proposal stays pending"
-    return True, f"memory {slug} written"
+    said = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said):
+        try:
+            args = parser.parse_args(["memory", *argv])
+            code = args.func(args)
+        except SystemExit as exc:
+            code = exc.code or 1
+    return code == 0, " ".join(said.getvalue().split())
+
+
+def _memory_result(ok: bool, said: str, done: str, verb: str) -> tuple:
+    if not ok:
+        return False, said or f"gaia memory {verb} refused it; the proposal stays pending"
+    if said:
+        print(said, file=sys.stderr)
+    return True, done
+
+
+def _operation_argv(payload: dict, slug: str) -> Optional[list]:
+    """The ``gaia memory`` call that applies a non-create operation to ``slug``; None when it names no change."""
+    operation = payload["operation"]
+    change = payload[operation]
+    if operation == "append" and change.get("body"):
+        body = f"Correction: {change['body']}" if change.get("correction") else change["body"]
+        return ["append", slug, f"--body={body}", *_flags(change, ("description",))]
+    if operation == "reclassify" and (change.get("class") or change.get("status")):
+        return ["reclassify", slug, *_flags(change, ("class", "status"))]
+    if operation == "link" and change.get("to_slug") and change.get("kind"):
+        return ["link", slug, str(change["to_slug"]), f"--kind={change['kind']}"]
+    return None
+
+
+def _apply_operation(payload: dict, owner: Optional[dict], workspace: Optional[str]) -> tuple:
+    from gaia.store.proposals import target_slug
+
+    operation = payload["operation"]
+    slug = target_slug(payload)
+    argv = _operation_argv(payload, slug) if slug else None
+    if argv is None:
+        return False, f"the {operation} names no row or no change to make; dismiss it"
+    held_in = (payload.get(operation) or {}).get("workspace")
+    scope = workspace or held_in or (owner["workspace"] if owner else None)
+    ok, said = _run_memory(argv + ([f"--workspace={scope}"] if scope else []))
+    return _memory_result(ok, said, f"memory {slug}: {operation} applied", operation)
+
+
+def _accept_memory(item: dict, owner: Optional[dict], workspace: Optional[str]) -> tuple:
+    from gaia.store.writer import HOST_SCOPED_INITIATIVES, HOST_WORKSPACE
+
+    payload = item["payload"]
+    if payload.get("operation") == "confirm":
+        return True, f"memory {payload['confirm'].get('slug')}: checked and holds; nothing written"
+    if payload.get("operation") != "create":
+        return _apply_operation(payload, owner, workspace)
+    create = payload["create"]
+    slug, mem_type = create.get("slug"), create.get("type")
+    if not slug or not mem_type:
+        return False, "the proposal names no slug or type; add it with `gaia memory add` and dismiss"
+    argv = ["add", f"--name={slug}", f"--type={mem_type}", f"--body={create['body']}",
+            f"--description={create['description']}", *_flags(create, _CREATE_FLAGS)]
+    if create.get("initiative") and mem_type != "user":
+        argv.append(f"--initiative={create['initiative']}")
+    if mem_type != "user" and create.get("initiative") in HOST_SCOPED_INITIATIVES:
+        argv.append(f"--workspace={HOST_WORKSPACE}")
+    elif mem_type != "user":
+        if owner is None:
+            return False, "the proposal has no project: pass --project <identity or name>"
+        argv += [f"--project-ref={owner['identity']}", f"--workspace={workspace or owner['workspace']}"]
+    return _memory_result(*_run_memory(argv), f"memory {slug} written", "add")
+
+
+def _accept_thread(item: dict, owner: Optional[dict], workspace: Optional[str]) -> tuple:
+    import re
+
+    payload = item["payload"]
+    gap = " ".join(str(payload.get("gap") or "").split())
+    if not gap:
+        return False, "the thread names no gap; dismiss it"
+    if owner is None:
+        return False, "a thread lands on a project: pass --project <identity or name>"
+    slug = "_".join(["thread", *re.findall(r"[a-z0-9]+", gap.lower())[:6],
+                     re.sub(r"\D", "", item["created_at"])[:8]])
+    title = gap if len(gap) <= _THREAD_TITLE_MAX else f"{gap[:_THREAD_TITLE_MAX].rstrip()}..."
+    rows = ", ".join(str(row) for row in payload.get("handoff_ids") or [])
+    body = (f"Open gap that recurred in contract rows {rows}; proposed by contract "
+            f"{item['contract_id']}.\n\n{payload['gap']}")
+    ok, said = _run_memory([
+        "add", f"--name={slug}", "--type=project", "--kind=pending", "--class=thread",
+        "--status=open", f"--description=Pending: {title}", f"--body={body}",
+        f"--project-ref={owner['identity']}", f"--workspace={workspace or owner['workspace']}"])
+    return _memory_result(ok, said, f"thread {slug} opened", "add")
 
 
 def _accept_context(item: dict, owner: Optional[dict], workspace: Optional[str]) -> tuple:
@@ -127,43 +213,47 @@ def _accept_context(item: dict, owner: Optional[dict], workspace: Optional[str])
     return True, ", ".join(f"{a['contract']} -> {a['project']}" for a in outcome["applied"])
 
 
+_WRITERS = {"memory": _accept_memory, "context": _accept_context, "thread": _accept_thread}
+
+
 def _write_proposal(item: dict, owner: Optional[dict], workspace: Optional[str]) -> tuple:
-    if item["kind"] == "memory":
-        return _accept_memory(item, owner, workspace)
-    if item["kind"] == "context":
-        return _accept_context(item, owner, workspace)
-    return False, f"no accept path for {item['kind']!r} proposals yet; dismiss it or wait"
+    return _WRITERS[item["kind"]](item, owner, workspace)
 
 
-def _reject(proposal_id: int, state: str, as_json: bool) -> int:
-    _print({"status": "rejected", "error": state}, f"proposal {proposal_id}: {state}", as_json,
-           error=True)
-    return 1
+def _selected(args) -> Optional[list]:
+    """The pending proposals the call names, by id or by contract; None once it has said why there are none."""
+    from gaia.store import proposals as store
+
+    if (args.proposal_id is None) == (args.contract_id is None):
+        state = "name one proposal id, or --contract-id for every pending proposal of a contract"
+    elif args.contract_id:
+        state = f"contract {args.contract_id} has no pending proposal"
+        if items := store.list_proposals(contract_id=args.contract_id):
+            return items
+    else:
+        item = store.get_proposal(args.proposal_id)
+        if item is not None and item["status"] == "pending":
+            return [item]
+        state = f"proposal {args.proposal_id}: " + (
+            "no such proposal" if item is None else f"already {item['status']}")
+    _print({"status": "rejected", "error": state}, state, args.json, error=True)
+    return None
 
 
-def _cmd_accept(args) -> int:
+def _accept_one(item: dict, args) -> tuple:
     """Claim the proposal, then write it; a lost claim writes nothing and a failed write reopens it."""
     from gaia.store import proposals as store
 
-    if (refused := _refused("accept", args.json)) is not None:
-        return refused
-    item = store.get_proposal(args.proposal_id)
-    if item is None or item["status"] != "pending":
-        return _reject(args.proposal_id,
-                       "no such proposal" if item is None else f"already {item['status']}",
-                       args.json)
     owner = None
     reference = args.project or item["project"]
     if reference:
         owner = _resolve_project(reference)
         if owner is None:
-            message = f"project {reference!r} is not a known active project (see `gaia context project`)"
-            _print({"status": "rejected", "error": message}, message, args.json, error=True)
-            return 1
+            return False, (f"project {reference!r} is not a known active project "
+                           "(see `gaia context project`)")
     if not store.decide_proposal(item["id"], "accepted", decided_by="orchestrator",
                                  project=owner["identity"] if owner else None):
-        return _reject(item["id"], "decided by another call meanwhile; nothing written",
-                       args.json)
+        return False, "decided by another call meanwhile; nothing written"
     ok, message = False, "the write did not complete"
     try:
         ok, message = _write_proposal(item, owner, args.workspace)
@@ -174,29 +264,56 @@ def _cmd_accept(args) -> int:
     finally:
         if not ok:
             store.reopen_proposal(item["id"], project=item["project"])
-    if not ok:
-        _print({"status": "rejected", "error": message}, f"refused: {message}", args.json,
-               error=True)
+    if ok:
+        store.note_decision(item["id"], message)
+    return ok, message
+
+
+def _report(results: list, done: str, args) -> int:
+    """Print each ``(item, ok, message)`` under the decision ``done``; exit 1 when any was refused."""
+    decided = [{"id": item["id"], "detail": message} for item, ok, message in results if ok]
+    refused = [{"id": item["id"], "error": message} for item, ok, message in results if not ok]
+    if args.json:
+        if args.contract_id:
+            status = done if not refused else "partial" if decided else "rejected"
+            payload = {"status": status, "contract_id": args.contract_id, done: decided,
+                       "refused": refused}
+        else:
+            payload = ({"status": done, **decided[0]} if decided
+                       else {"status": "rejected", "error": refused[0]["error"]})
+        print(json.dumps(payload, indent=2))
+        return 1 if refused else 0
+    for entry in decided:
+        print(f"{done} #{entry['id']}" + (f": {entry['detail']}" if entry["detail"] else ""))
+    for entry in refused:
+        print(f"refused #{entry['id']}: {entry['error']}", file=sys.stderr)
+    if args.contract_id:
+        print(f"{len(decided)} of {len(results)} proposal(s) of contract {args.contract_id} {done}")
+    return 1 if refused else 0
+
+
+def _cmd_accept(args) -> int:
+    """Land the proposal named by id, or each pending one of ``--contract-id`` in turn."""
+    if (refused := _refused("accept", args.json)) is not None:
+        return refused
+    if (items := _selected(args)) is None:
         return 1
-    store.note_decision(item["id"], message)
-    _print({"status": "accepted", "id": item["id"], "detail": message},
-           f"accepted #{item['id']}: {message}", args.json)
-    return 0
+    return _report([(item, *_accept_one(item, args)) for item in items], "accepted", args)
 
 
 def _cmd_dismiss(args) -> int:
+    """Drop the proposal named by id, or each pending one of ``--contract-id``, under one reason."""
     from gaia.store.proposals import decide_proposal
 
     if (refused := _refused("dismiss", args.json)) is not None:
         return refused
-    if not decide_proposal(args.proposal_id, "dismissed", decided_by="orchestrator",
-                           note=args.reason):
-        message = f"proposal {args.proposal_id} is not pending"
-        _print({"status": "rejected", "error": message}, message, args.json, error=True)
+    if (items := _selected(args)) is None:
         return 1
-    _print({"status": "dismissed", "id": args.proposal_id}, f"dismissed #{args.proposal_id}",
-           args.json)
-    return 0
+    results = []
+    for item in items:
+        ok = decide_proposal(item["id"], "dismissed", decided_by="orchestrator", note=args.reason)
+        results.append((item, ok, (args.reason or "") if ok else "decided by another call meanwhile"))
+    return _report(results, "dismissed", args)
 
 
 def _cmd_backfill(args) -> int:
@@ -205,6 +322,22 @@ def _cmd_backfill(args) -> int:
     report = backfill_proposals(since_days=args.since_days, apply=args.apply)
     print(json.dumps(report, indent=2) if args.json else
           " ".join(f"{key}={value}" for key, value in report.items()))
+    return 0
+
+
+def _cmd_reconcile(args) -> int:
+    from gaia.store.proposals import reconcile_applied
+
+    report = reconcile_applied(apply=args.apply)
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+    verb = "closed" if args.apply else "would close"
+    for item in report["proposals"]:
+        print(f"{verb} #{item['id']} {item['contract']} -> project {item['project']}: "
+              f"contract {item['contract_id']} wrote it at {item['written_at']}")
+    print(f"{len(report['proposals'])} proposal(s) {verb}"
+          + ("" if args.apply else "; --apply closes them"))
     return 0
 
 
@@ -220,15 +353,29 @@ def register_proposals(sub) -> None:
     p_list.add_argument("--json", action="store_true")
     p_list.set_defaults(func=_cmd_list)
 
-    p_accept = verbs.add_parser("accept", help="Write a proposal and record the decision")
-    p_accept.add_argument("proposal_id", type=int)
-    p_accept.add_argument("--project", help="Project identity or name; required when it has none")
-    p_accept.add_argument("--workspace", help="Workspace to write under; default: the project's")
+    p_accept = verbs.add_parser(
+        "accept", help="Write a proposal and record the decision",
+        description="Land one proposal by id, or every pending proposal of --contract-id, each in "
+                    "its own write: a memory create (with its measured_at and method), an append, "
+                    "reclassify or link on the row it names (a confirmation that a row holds writes "
+                    "nothing and is only recorded as decided), a recurring gap as a pending thread "
+                    "of its project, a project-context entry. A write that is refused leaves its "
+                    "proposal pending and exits 1; the others still land.")
+    p_accept.add_argument("proposal_id", type=int, nargs="?")
+    p_accept.add_argument("--contract-id", dest="contract_id",
+                          help="Accept every pending proposal of this contract instead of one id")
+    p_accept.add_argument("--project", help="Project identity or name; required when it has none, except for an owner-gaia "
+                          "(--initiative gaia_system) proposal, which lands host-scoped without one")
+    p_accept.add_argument("--workspace", help="Workspace to write under, or that holds the row an "
+                                              "operation names; default: the workspace the "
+                                              "operation names, else the project's")
     p_accept.add_argument("--json", action="store_true")
     p_accept.set_defaults(func=_cmd_accept)
 
     p_dismiss = verbs.add_parser("dismiss", help="Drop a proposal from the pending list")
-    p_dismiss.add_argument("proposal_id", type=int)
+    p_dismiss.add_argument("proposal_id", type=int, nargs="?")
+    p_dismiss.add_argument("--contract-id", dest="contract_id",
+                           help="Dismiss every pending proposal of this contract instead of one id")
     p_dismiss.add_argument("--reason")
     p_dismiss.add_argument("--json", action="store_true")
     p_dismiss.set_defaults(func=_cmd_dismiss)
@@ -240,3 +387,11 @@ def register_proposals(sub) -> None:
     p_backfill.add_argument("--apply", action="store_true")
     p_backfill.add_argument("--json", action="store_true")
     p_backfill.set_defaults(func=_cmd_backfill)
+
+    p_reconcile = verbs.add_parser(
+        "reconcile", help="Name the pending context proposals whose contract already wrote "
+                          "their section, and mark them accepted with --apply (dry run without "
+                          "it); project context is not written")
+    p_reconcile.add_argument("--apply", action="store_true")
+    p_reconcile.add_argument("--json", action="store_true")
+    p_reconcile.set_defaults(func=_cmd_reconcile)

@@ -5,11 +5,9 @@ Tests K8s manifest detection, Helm chart detection, Kustomize detection,
 Flux/ArgoCD detection, service mesh detection, and empty project behavior.
 """
 
-import os
 import textwrap
 from pathlib import Path
 from typing import Any, Dict
-from unittest.mock import patch
 
 import pytest
 
@@ -49,33 +47,13 @@ class TestOrchScannerBasics:
 
 
 class TestEmptyProject:
-    """Test empty project returns empty dict.
-
-    Must mock kubeconfig detection to prevent the host system's
-    ~/.kube/config from being picked up.
-    """
+    """Test empty project returns empty dict."""
 
     def test_empty_project_returns_empty_sections(
         self, scanner: OrchestrationScanner, empty_project: Path
     ) -> None:
-        with patch.dict(os.environ, {"KUBECONFIG": ""}, clear=False):
-            with patch(
-                "tools.scan.scanners.orchestration.Path.home",
-                return_value=empty_project / "_fake_home",
-            ):
-                result = scanner.scan(empty_project)
+        result = scanner.scan(empty_project)
         assert result.sections == {}
-
-    def test_no_orchestration_in_empty(
-        self, scanner: OrchestrationScanner, empty_project: Path
-    ) -> None:
-        with patch.dict(os.environ, {"KUBECONFIG": ""}, clear=False):
-            with patch(
-                "tools.scan.scanners.orchestration.Path.home",
-                return_value=empty_project / "_fake_home",
-            ):
-                result = scanner.scan(empty_project)
-        assert "orchestration" not in result.sections
 
 
 # ---------------------------------------------------------------------------
@@ -197,9 +175,10 @@ class TestFluxDetection:
     def test_detect_flux_from_directory_conventions(
         self, scanner: OrchestrationScanner, tmp_path: Path
     ) -> None:
-        # Create 2 of 3 Flux convention dirs (clusters + infrastructure)
-        (tmp_path / "clusters").mkdir()
-        (tmp_path / "infrastructure").mkdir()
+        # 2 of 3 Flux convention dirs (clusters + infrastructure), each holding a file
+        for name in ("clusters", "infrastructure"):
+            (tmp_path / name).mkdir()
+            (tmp_path / name / "README.md").write_text("# placeholder\n")
         result = scanner.scan(tmp_path)
         orch = result.sections["orchestration"]
         assert orch["gitops"]["tool"] == "flux"

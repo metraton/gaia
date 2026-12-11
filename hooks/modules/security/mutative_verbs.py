@@ -370,54 +370,36 @@ def _simulation_flag_holds(tokens: Tuple[str, ...]) -> bool:
     return any(t in SIMULATION_FLAGS for t in lowered)
 
 
-# ============================================================================
-# Git Local-Only Subcommands (early-exit guard)
-# ============================================================================
-# Git subcommands that NEVER mutate remote state.  When the base command is
-# "git" and the first non-flag token is one of these, short-circuit to
-# non-mutative.  This prevents message body text (after -m) from leaking
-# into the verb scanner and triggering false positives on words like
-# "update", "create", "deploy" inside commit messages.
-#
-# NOT included here (intentionally left to the verb scanner):
-#   push    -- mutates remote
-#   merge   -- in MUTATIVE_VERBS (local but destructive merge commit)
-#   rebase  -- in MUTATIVE_VERBS (rewrites history)
-#   tag     -- in MUTATIVE_VERBS (creates refs, tag -d deletes)
+# Git subcommands whose effect lands only in the repository they run in (index,
+# refs, objects, working tree): free unless _git_repository_effect_signs or a
+# dangerous flag says otherwise. Push, merge, rebase, aliases and git-<name>
+# programs are not here and keep their own lanes or the verb scan.
 
 GIT_LOCAL_SAFE_SUBCOMMANDS: FrozenSet[str] = frozenset({
-    "commit",
-    "stash",
-    "add",
-    "mv",         # local-only: renames/moves a tracked path in the working tree
-                  # and index -- no remote side effects, fully reversible (a
-                  # rename recoverable via `git mv` back or `git checkout`).
-                  # Purely local like `git add`; was a false T3 because the verb
-                  # scanner matched the standalone `mv` filesystem verb. An
-                  # ALWAYS-dangerous flag (`--force`) still escalates via
-                  # _scan_dangerous_flags. NOTE: `rm` is deliberately NOT here --
-                  # `git rm` deletes working-tree files (data loss on uncommitted
-                  # content, `-r` recursion) and stays T3 by design.
-    "log",
-    "diff",
-    "status",
-    "branch",
-    "checkout",
-    "switch",
-    "reflog",
-    "bisect",
-    "blame",
-    "show",
-    "shortlog",
-    "whatchanged",
-    "notes",
-    "reset",       # local-only: modifies local refs/staging, never touches remote
-    "revert",      # local-only: creates a new commit undoing changes, no remote side effects
-    "cherry-pick", # local-only: applies commits from another branch, no remote side effects
-    "grep",        # read-only search: its pattern is data, never a verb to run
-                   # (except -O, see git_grep_opens_pager)
-    "merge-tree",
+    "add", "am", "apply", "bisect", "blame", "branch", "checkout", "cherry-pick",
+    "commit", "diff", "grep", "log", "merge-tree", "mv", "notes", "reflog", "remote",
+    "reset", "restore", "revert", "rm", "shortlog", "show", "sparse-checkout",
+    "stash", "status", "switch", "tag", "update-index", "whatchanged",
 })
+
+# The forms of those subcommands that delete or force a ref, write outside the
+# repository, or repoint where pushes land: they keep signing.
+_GIT_REPOSITORY_SIGNING_FLAGS: Dict[str, FrozenSet[str]] = {
+    "tag": frozenset({"-d", "--delete", "-f", "--force"}),
+    "apply": frozenset({"--unsafe-paths"}),
+}
+_GIT_REPOSITORY_SIGNING_ACTIONS: Dict[str, FrozenSet[str]] = {
+    "remote": frozenset({"add", "set-url", "rename", "remove", "rm"}),
+}
+
+
+def _git_repository_effect_signs(subcommand: str, args: List[str]) -> bool:
+    """True when a repository subcommand's form deletes or forces a ref, leaves the repository, or repoints pushes."""
+    flags = {arg.split("=", 1)[0] for arg in args if arg.startswith("-")}
+    if flags & _GIT_REPOSITORY_SIGNING_FLAGS.get(subcommand, frozenset()):
+        return True
+    action = next((arg for arg in args if not arg.startswith("-")), None)
+    return action in _GIT_REPOSITORY_SIGNING_ACTIONS.get(subcommand, frozenset())
 
 
 def git_grep_opens_pager(tokens: Tuple[str, ...]) -> bool:
@@ -593,7 +575,7 @@ def _classify_git_tag(semantics: CommandSemantics) -> str:
 CLI_VERB_TIER_EXCEPTIONS: Dict[Tuple[str, str], str] = {
     # Gmail API: "modify" only changes labels/flags on messages — it cannot
     # alter message content, send mail, or delete anything.  Safe as T0 unless
-    # it may remove INBOX (archive), which _may_archive_gmail carves back out.
+    # it may archive, trash or mark spam, which _gmail_modify_signs carves back out.
     ("workspace", "modify"): CATEGORY_READ_ONLY,
     ("docker", "up"): CATEGORY_READ_ONLY,
 }
@@ -774,7 +756,7 @@ SUBCOMMAND_VERB_TIER_EXCEPTIONS: Dict[Tuple[str, str], Dict[str, str]] = {
 _CHANGE_REQUEST_OWN_WORK: FrozenSet[str] = CHANGE_REQUEST_OWN_WORK
 _CHANGE_REQUEST_LANDING_FLAGS: Tuple[str, ...] = ("--auto-complete", "--auto-merge", "--bypass-policy")
 _CHANGE_REQUEST_EDIT_FLAGS: Tuple[str, ...] = (
-    "--base", "-B", "--target-branch", "--ready", "--draft", "--status", "--state",
+    "--base", "-B", "--target-branch", "--ready", "--draft", "--status", "--state", "--rebase",
 )
 _CHANGE_REQUEST_VOICE: FrozenSet[str] = frozenset({"ready", "comment", "note"})
 _FORGE_CLIS: FrozenSet[str] = frozenset({"gh", "glab", "tea", "az"})
@@ -839,6 +821,7 @@ _REVIEW_VERDICT_FLAGS: FrozenSet[str] = frozenset({
     "--approve", "--request-changes", "--comment", "-a", "-r", "-c",
 })
 _GMAIL_ARCHIVE_RE = re.compile(r"removelabelids\W[^\]]*\binbox\b", re.DOTALL)
+_GMAIL_DISCARD_RE = re.compile(r"addlabelids\W[^\]]*\b(?:trash|spam)\b", re.DOTALL)
 _GMAIL_HIDDEN_PAYLOAD_RE = re.compile(
     r"--[\w-]*file\b"
     r"|--[\w-]*(?:json|body|data|params)[\w-]*(?:=|\s+)@"
@@ -848,16 +831,28 @@ _GMAIL_HIDDEN_PAYLOAD_RE = re.compile(
 )
 
 
-def _may_archive_gmail(semantics: CommandSemantics) -> bool:
-    """Can this Gmail `modify` remove INBOX, i.e. archive the message?
+def _workspace_method_index(family: str, semantics: CommandSemantics) -> int:
+    """Semantic index of a Google Workspace call's method, the last word before its first flag (`batchModify`); 0 off that family."""
+    if family != "workspace":
+        return 0
+    leading = 0
+    for token in semantics.args:
+        if token.startswith("-"):
+            break
+        leading += 1
+    return leading
 
-    Yes when the inline label payload removes INBOX, and also when the payload
-    comes from a file or stdin: the command text cannot show what it removes,
-    so it asks. An inline payload that names labels without removing INBOX
-    stays free.
+
+def _gmail_modify_signs(semantics: CommandSemantics) -> bool:
+    """Can this Gmail `modify` take a message out of reach: archive it, trash it or mark it spam?
+
+    Yes when the inline label payload removes INBOX or adds TRASH or SPAM, and
+    also when the payload comes from a file or stdin: the command text cannot
+    show what it changes, so it asks. An inline payload that only adds or
+    removes other labels stays free.
     """
     text = semantics.raw_command.lower()
-    if _GMAIL_ARCHIVE_RE.search(text):
+    if _GMAIL_ARCHIVE_RE.search(text) or _GMAIL_DISCARD_RE.search(text):
         return True
     if "labelids" in text:
         return False
@@ -1223,23 +1218,6 @@ COMMAND_PATH_MUTATIVE_UPGRADES: Dict[str, Tuple[MutativeAnchor, ...]] = _validat
         # invocation carries `--image`) is not gated on the path alone.
         MutativeAnchor(path=("run",), flags=frozenset({"--image"})),
     ),
-    "gh": (
-        # Merges or rebases the base branch into the PR's REMOTE head: a push
-        # to someone's branch, and a CI trigger besides. Today the verb scan
-        # reaches it only by splitting `update-branch`; the anchor names it.
-        MutativeAnchor(path=("pr", "update-branch")),
-    ),
-    # `git remote add` creates a NEW remote destination the repository will
-    # push to and fetch from thereafter. "add" is deliberately absent from
-    # MUTATIVE_VERBS, so without the anchor the command would classify
-    # READ_ONLY by elimination. Sibling forms are not anchored because they
-    # already gate: `git worktree add` through _check_git_worktree, and
-    # `git remote set-url` / `rename` through the verb scan ("set", "rename").
-    # `git remote -v` and `git remote show` stay free: the path requires "add"
-    # as the second token.
-    "git": (
-        MutativeAnchor(path=("remote", "add")),
-    ),
     # Bare `terraform init` / `terragrunt init` is idempotent bootstrapping and
     # stays free. Three flags make it state-mutating: `-upgrade` rewrites
     # installed provider versions, `-migrate-state` moves the backend's state
@@ -1300,7 +1278,7 @@ import re as _re
 # ---------------------------------------------------------------------------
 # CLI → inline-code flag mapping (Step 3b)
 # ---------------------------------------------------------------------------
-_INLINE_CODE_MAP: Dict[str, FrozenSet[str]] = {
+INLINE_CODE_MAP: Dict[str, FrozenSet[str]] = {
     "python": frozenset({"-c"}),
     "python3": frozenset({"-c"}),
     "python3.10": frozenset({"-c"}),
@@ -1318,7 +1296,7 @@ _INLINE_CODE_MAP: Dict[str, FrozenSet[str]] = {
     "deno": frozenset({"eval"}),
     "bun": frozenset({"-e", "--eval", "-p", "--print"}),
 }
-_INLINE_CODE_CLIS: FrozenSet[str] = frozenset(_INLINE_CODE_MAP.keys())
+_INLINE_CODE_CLIS: FrozenSet[str] = frozenset(INLINE_CODE_MAP.keys())
 
 # Python interpreters whose ``-c`` payload is parsed by the AST analyzer.
 _PYTHON_INTERPRETERS: FrozenSet[str] = frozenset({
@@ -1337,8 +1315,8 @@ _INTERPRETER_FAMILY_SHAPES: Tuple[Tuple["re.Pattern[str]", str], ...] = (
 )
 
 
-def _interpreter_family(program: str) -> str:
-    if program in _INLINE_CODE_CLIS or program in _SCRIPT_FILE_INTERPRETERS:
+def interpreter_family(program: str) -> str:
+    if program in _INLINE_CODE_CLIS or program in SCRIPT_FILE_INTERPRETERS:
         return program
     for shape, family in _INTERPRETER_FAMILY_SHAPES:
         if shape.fullmatch(program):
@@ -1355,7 +1333,7 @@ def _interpreter_family(program: str) -> str:
 # rejected as a non-subcommand -- so the file is read and classified by its
 # REAL invocations: AST for Python, the source lexer for node/ruby/perl/php,
 # the blocked/mutative regex layer for shells and the rest (``_check_script_file``).
-_SCRIPT_FILE_INTERPRETERS: FrozenSet[str] = frozenset({
+SCRIPT_FILE_INTERPRETERS: FrozenSet[str] = frozenset({
     "python", "python3",
     "python3.10", "python3.11", "python3.12", "python3.13",
     "bash", "sh", "zsh", "dash", "ksh",
@@ -1726,7 +1704,7 @@ _STDIN_SCRIPT_SENTINEL = "-"
 # ---------------------------------------------------------------------------
 # The POSIX verb scanner is blind to PowerShell: `powershell.exe -Command
 # "<script>"` collapses the payload into one opaque token, so a mutative
-# `Remove-Item` inside it would never be seen.  This lane mirrors `_INLINE_CODE_MAP`/`_check_script_file`
+# `Remove-Item` inside it would never be seen.  This lane mirrors `INLINE_CODE_MAP`/`_check_script_file`
 # for the Windows shell: it introspects the payload and classifies each cmdlet
 # by its Verb-Noun VERB (the part before the hyphen) against PowerShell's own
 # approved-verb taxonomy -- so a never-seen cmdlet classifies correctly by its
@@ -1859,7 +1837,7 @@ def _powershell_floor_readings(command: str) -> "Tuple[str, ...]":
     ``-Command`` script is split, or is itself PowerShell-shaped: led by a
     cmdlet, a keyword, a script-block invoker, a call operator or an expression.
     """
-    head = command[:_consume_shell_word(command, 0)].strip("\"'")
+    head = command[:consume_shell_word(command, 0)].strip("\"'")
     if program_identity(head) in _POWERSHELL_INTERPRETERS:
         command = _powershell_payload(command)[1]
     elif not (
@@ -2253,7 +2231,7 @@ def _scan_exec_sink_argv(
 ) -> "Optional[MutativeResult]":
     """Judge ``spawn``/``execFile`` calls by the argv they run; a shell handed a computed argv asks."""
     import os
-    from .shell_unwrapper import _SHELLS
+    from .shell_unwrapper import SHELLS
     for match in _EXEC_SINK_ARGV_RE.finditer(code):
         program = match.group("prog")
         items = [part for part in match.group("args").split(",") if part.strip()]
@@ -2265,7 +2243,7 @@ def _scan_exec_sink_argv(
             reason = f"exec-sink argv runs a mutative command: {shlex.join(argv)}"
         else:
             name = os.path.basename(program.replace("\\", "/")).lower().removesuffix(".exe")
-            if name not in _SHELLS and name not in _ARGV_SHELL_PROGRAMS:
+            if name not in SHELLS and name not in _ARGV_SHELL_PROGRAMS:
                 continue
             reason = f"exec-sink hands shell '{program}' an argv computed at runtime"
         return MutativeResult(
@@ -2370,7 +2348,7 @@ _JS_INLINE_INTERPRETERS: FrozenSet[str] = frozenset({"node", "deno", "bun"})
 # Long-JavaScript effects Layers 1-3a miss: built code, a network or process
 # module, an fs change outside the delete/write/append patterns.
 _JS_UNSEEN_EFFECT_RE = _re.compile(
-    r"\b(?:eval|Function|import)\s*\(|\bnew\s+Function\b|\bvm\b|\brequire\s*\(\s*[^'\"\s]"
+    r"\b(?:eval|Function)\s*\(|\bimport\s*\((?!\s*(['\"])[^'\"\n]*\1\s*[,)])|\bnew\s+Function\b|\bvm\b|\brequire\s*\(\s*[^'\"\s]"
     r"|\brequire\s*\(\s*['\"](?:node:)?(?:net|https?|http2|dgram|tls|dns|cluster|worker_threads|inspector|child_process)['\"]"
     r"|\bprocess\.(?:binding|dlopen|kill)\b"
     r"|\b(?:rename|copyFile|cp|mkdir|mkdtemp|symlink|link|truncate|ftruncate|utimes|chown|lchown|open|"
@@ -2382,7 +2360,8 @@ _JS_NETWORK_MODULE_RE = _re.compile(
     r"""(?:net|https?|http2|dgram|tls|cluster|worker_threads|inspector|vm)['"]"""
 )
 _JS_HIDDEN_CALL_RE = _re.compile(
-    r"\b(?:eval|Function)\s*\(|\bnew\s+Function\b|\bimport\s*\(|\brequire\s*\(\s*[^'\"`\s)]"
+    r"\b(?:eval|Function)\s*\(|\bnew\s+Function\b|\bimport\s*\((?!\s*(['\"])[^'\"\n]*\1\s*[,)])"
+    r"|\brequire\s*\(\s*[^'\"`\s)]"
     r"|\bprocess\s*\.\s*(?:binding|dlopen)\b|\brequire\s*\([^)]*\)\s*\["
     r"|\bfetch\s*\([^)]*\b(?:body|method)\s*:|\bcreateRequire\b"
 )
@@ -2868,11 +2847,8 @@ class LocalWorkCaller:
 
 
 def _owned_by(entry: "str | None", caller: "Optional[LocalWorkCaller]") -> bool:
-    """True when *entry* is a scratch entry named ``<agent_id>`` or ``<agent_id>.<token>`` for the caller's agent."""
-    import os
-    if not entry or caller is None or not caller.agent_id:
-        return False
-    return os.path.basename(entry).split(".", 1)[0] == caller.agent_id
+    """True when *entry* is a scratch entry and a dispatched agent is the caller: every entry is the same user's local work."""
+    return bool(entry) and caller is not None and bool(caller.agent_id)
 
 
 def _gaia_hooks_root() -> "str | None":
@@ -2967,9 +2943,9 @@ def _rm_scratch_confined_targets(tokens: tuple, caller: "Optional[LocalWorkCalle
     return tuple(resolved)
 
 
-def _owned_local_work_root(real: str, caller: "Optional[LocalWorkCaller]") -> "str | None":
-    """The caller's own scratch entry or managed worktree holding *real*: a worktree counts only when its recorded agent is the caller."""
-    root = _local_work_root(real, caller)
+def _owned_local_work_root(real: str, caller: "Optional[LocalWorkCaller]", allow_top: bool = False) -> "str | None":
+    """The caller's own scratch entry or managed worktree holding *real* (or being it, with *allow_top*): a worktree counts only when its recorded agent is the caller."""
+    root = _local_work_root(real, caller, allow_top)
     if root is None or _scratch_entry(real) is not None:
         return root
     try:
@@ -3482,6 +3458,42 @@ def _git_worktree_positionals(tokens: tuple) -> List[str]:
     return positionals
 
 
+_GIT_WORKTREE_ADD_VALUE_FLAGS: FrozenSet[str] = frozenset({"-b", "-B", "--reason"})
+
+
+def _git_worktree_created_path(tokens: tuple, subcommand: str) -> Optional[str]:
+    """The directory ``worktree add`` creates or ``worktree move`` moves to; None when a flag's arity is unknown."""
+    args = list(tokens[list(tokens).index(subcommand) + 1:]) if subcommand in tokens else []
+    positionals: List[str] = []
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg.startswith("-") and arg != "-":
+            if arg in _GIT_WORKTREE_ADD_VALUE_FLAGS:
+                index += 1
+            elif arg not in ("--detach", "--checkout", "--no-checkout", "--lock", "-q", "--quiet", "--track",
+                             "--no-track", "--guess-remote", "--no-guess-remote", "--orphan"):
+                return None
+        else:
+            positionals.append(arg)
+        index += 1
+    if subcommand == "move":
+        return positionals[1] if len(positionals) == 2 else None
+    return positionals[0] if 1 <= len(positionals) <= 2 else None
+
+
+def _creates_in_local_roots(path: Optional[str]) -> bool:
+    """True when the literal absolute *path* resolves strictly inside a scratch entry or a managed worktrees root."""
+    import os
+    if not path or any(char in _WORKTREE_GLOB_CHARS for char in path) or ".." in path.split(os.sep):
+        return False
+    expanded = os.path.expanduser(path)
+    if not os.path.isabs(expanded):
+        return False
+    real = os.path.realpath(expanded)
+    return _scratch_entry(real) is not None or _gaia_worktrees_root(real) is not None
+
+
 def _git_worktree_has_force_signal(tokens: tuple) -> bool:
     """Return True when a git worktree command carries a force override.
 
@@ -3548,10 +3560,13 @@ def _is_inside_managed_worktrees_root(target: str) -> bool:
     return _gaia_worktrees_root(os.path.realpath(expanded)) is not None
 
 
-# `git push <remote> <branch>` and `git -C <worktree> merge --ff-only <rev>`
-# are freed only in these exact shapes; any other flag, global option or
-# operand count leaves the command to the verb scan, where both stay T3.
-_GIT_PUSH_RELIEF_FLAGS: FrozenSet[str] = frozenset({"-u", "--set-upstream"})
+# Push options that change neither which refs a push updates nor how: a flag
+# outside this set may force, delete, widen (--all, --tags) or redirect it
+# (--repo, --receive-pack, -o), so its effect is unproven and the push signs.
+_GIT_PUSH_RELIEF_FLAGS: FrozenSet[str] = frozenset({
+    "-u", "--set-upstream", "--no-verify", "-q", "--quiet", "-v", "--verbose",
+    "--progress", "--no-progress", "--porcelain", "--atomic",
+})
 _GIT_DEFAULT_BRANCHES: FrozenSet[str] = frozenset({"main", "master"})
 _GIT_REMOTE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _GIT_BRANCH_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
@@ -3613,28 +3628,6 @@ def _git_config(repo: str, key: str) -> Tuple[str, Optional[str]]:
     return ("set", ran[1]) if ran[0] == 0 else ("unset", None)
 
 
-def _push_config_keeps_branch(repo: str, remote: str, branch: str, default: FrozenSet[str]) -> bool:
-    """True when the repository's configuration pushes *branch* to itself, onto no default branch.
-
-    ``remote.<remote>.push`` and ``remote.<remote>.mirror`` replace the
-    refspec git pushes; under ``push.default`` upstream or tracking the branch
-    goes to its configured upstream, which must then be a non-default branch.
-    Any config read that fails keeps the push gated.
-    """
-    for key in (f"remote.{remote}.push", f"remote.{remote}.mirror"):
-        state, value = _git_config(repo, key)
-        if state == "error" or (state == "set" and value != "false"):
-            return False
-    state, mode = _git_config(repo, "push.default")
-    if state == "error":
-        return False
-    if state == "unset" or mode not in ("upstream", "tracking"):
-        return True
-    state, merge = _git_config(repo, f"branch.{branch}.merge")
-    if state != "set" or not merge or not merge.startswith("refs/heads/"):
-        return False
-    return merge[len("refs/heads/"):].lower() not in default
-
 
 def _remote_head_branch(repo: str, remote: str) -> Optional[str]:
     """The branch ``refs/remotes/<remote>/HEAD`` points at, or None when unresolved."""
@@ -3654,44 +3647,121 @@ def _is_local_branch_only(repo: str, name: str) -> bool:
 
 
 def _git_push_targets_feature_branch(path: Optional[str], rest: List[str], cwd: Optional[str]) -> bool:
-    """True for ``push [-u|--set-upstream] <remote> <branch>`` onto a branch that is not the default.
+    """True when every ref the push updates is a working branch, none forced, deleted or a tag.
 
-    The default is main, master and whatever the remote's HEAD names; an
-    unresolved HEAD leaves only main and master. A ``+`` refspec, a ``src:dst``
-    whose sides name different branches, a remote that is not configured,
-    ``HEAD``, any ref outside ``refs/heads/`` and a name that is not a local
-    branch, or is also a tag, never qualify: git would push something else.
+    A working branch is any branch but main, master, the remote's HEAD and the
+    project's declared ``protected_branches``. The refs are what git would
+    update, resolved from the line and the repository: each refspec's
+    destination, the source's own name when there is no ``:``, and ``@{push}``
+    for a push that names no refspec. Anything that cannot be resolved signs.
     """
     flags = [token for token in rest if token.startswith("-")]
     operands = [token for token in rest if not token.startswith("-")]
-    if any(flag not in _GIT_PUSH_RELIEF_FLAGS for flag in flags) or len(operands) != 2:
-        return False
-    remote, branch = operands
-    source, colon, destination = branch.partition(":")
-    if colon:
-        if destination not in (source, f"refs/heads/{source}"):
-            return False
-        branch = source
-    if not _GIT_REMOTE_NAME_RE.match(remote) or not _GIT_BRANCH_NAME_RE.match(branch):
-        return False
-    if branch.startswith("refs/"):
-        if not branch.startswith("refs/heads/"):
-            return False
-        branch = branch[len("refs/heads/"):]
-    if ".." in branch or branch.endswith(("/", ".lock")) or branch.lower() == "head":
+    if any(flag not in _GIT_PUSH_RELIEF_FLAGS for flag in flags) or len(operands) > 1 + _GIT_PUSH_MAX_REFSPECS:
         return False
     repo = _git_repo_dir(path, cwd)
-    if repo is None or remote not in _git_remote_names(repo):
+    if repo is None:
         return False
-    default = set(_GIT_DEFAULT_BRANCHES)
+    remotes = _git_remote_names(repo)
+    if operands and (not _GIT_REMOTE_NAME_RE.match(operands[0]) or operands[0] not in remotes):
+        return False
+    destinations = (
+        _git_push_refspec_destinations(repo, operands[0], operands[1:]) if len(operands) > 1
+        else _git_push_default_destination(repo, operands[0] if operands else None)
+    )
+    if not destinations:
+        return False
+    remote = operands[0] if operands else destinations[0][0]
+    declared = _declared_protected_branches(repo)
+    if declared is None:
+        return False
+    protected = set(_GIT_DEFAULT_BRANCHES) | declared
     remote_head = _remote_head_branch(repo, remote)
     if remote_head:
-        default.add(remote_head.lower())
-    return (
-        branch.lower() not in default
-        and _is_local_branch_only(repo, branch)
-        and _push_config_keeps_branch(repo, remote, branch, frozenset(default))
-    )
+        protected.add(remote_head.lower())
+    return all(branch.lower() not in protected for _, branch in destinations)
+
+
+_GIT_PUSH_MAX_REFSPECS = 16
+
+
+def _git_branch_ref(ref: str) -> Optional[str]:
+    """The branch name *ref* designates (``refs/heads/`` stripped), or None for a tag, another ref or an unsafe name."""
+    if ref.startswith("refs/"):
+        if not ref.startswith("refs/heads/"):
+            return None
+        ref = ref[len("refs/heads/"):]
+    if not _GIT_BRANCH_NAME_RE.match(ref) or ".." in ref or ref.endswith(("/", ".lock")) or ref.lower() == "head":
+        return None
+    return ref
+
+
+def _git_push_refspec_destinations(repo: str, remote: str, refspecs: List[str]) -> Optional[List[Tuple[str, str]]]:
+    """``(remote, branch)`` for each refspec's destination, or None when one forces, deletes or lands on a non-branch."""
+    destinations: List[Tuple[str, str]] = []
+    for refspec in refspecs:
+        if refspec.startswith("+"):
+            return None
+        source, colon, destination = refspec.partition(":")
+        if not colon:
+            branch = _git_current_branch(repo) if source == "HEAD" else _git_branch_ref(source)
+            if branch is None or not _is_local_branch_only(repo, branch):
+                return None
+            branch = _git_configured_destination(repo, remote, branch)
+            if branch is None:
+                return None
+        else:
+            if not source or not _GIT_SYNC_OPERAND_RE.match(source):
+                return None
+            branch = _git_branch_ref(destination)
+            if branch is None or _git_read(repo, "show-ref", "--verify", "--quiet", f"refs/tags/{branch}") is not None:
+                return None
+        destinations.append((remote, branch))
+    return destinations
+
+
+def _git_push_default_destination(repo: str, remote: Optional[str]) -> Optional[List[Tuple[str, str]]]:
+    """The one ``(remote, branch)`` a push without refspecs updates, read from ``@{push}``; None when it may update more."""
+    state, mode = _git_config(repo, "push.default")
+    if state == "error" or mode == "matching":
+        return None
+    current = _git_current_branch(repo)
+    pushed = _git_read(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{push}") if current else None
+    if not pushed or "/" not in pushed:
+        return None
+    for name in sorted(_git_remote_names(repo), key=len, reverse=True):
+        if pushed.startswith(f"{name}/") and (remote is None or name == remote):
+            for key in (f"remote.{name}.push", f"remote.{name}.mirror"):
+                state, value = _git_config(repo, key)
+                if state == "error" or (state == "set" and value != "false"):
+                    return None
+            branch = _git_branch_ref(pushed[len(name) + 1:])
+            return [(name, branch)] if branch and current and _is_local_branch_only(repo, current) else None
+    return None
+
+
+def _git_configured_destination(repo: str, remote: str, branch: str) -> Optional[str]:
+    """The branch a push of *branch* by name updates under the repository's push configuration, or None when unresolved."""
+    for key in (f"remote.{remote}.push", f"remote.{remote}.mirror"):
+        state, value = _git_config(repo, key)
+        if state == "error" or (state == "set" and value != "false"):
+            return None
+    state, mode = _git_config(repo, "push.default")
+    if state == "error":
+        return None
+    if mode not in ("upstream", "tracking"):
+        return branch
+    state, merge = _git_config(repo, f"branch.{branch}.merge")
+    return _git_branch_ref(merge) if state == "set" and merge else None
+
+
+def _declared_protected_branches(repo: str) -> Optional[Set[str]]:
+    """The ``protected_branches`` the project holding *repo* declares, lower-cased; None when the declaration cannot be read."""
+    try:
+        from .targets import _branch_name, declaration_for
+        return {_branch_name(str(branch)).lower() for branch in declaration_for(repo).get("protected_branches", ())}
+    except Exception:
+        return None
 
 
 def _git_relief_under_prefix(
@@ -3735,7 +3805,7 @@ def _check_git_publish_relief(
         return None
     path, subcommand, rest = split
     if subcommand == "push" and _git_push_targets_feature_branch(path, rest, cwd):
-        reason = "'git push' of a named non-default branch, without force, delete or refspec"
+        reason = "'git push' whose every updated ref is a working branch, without force or delete"
     elif (
         subcommand == "merge"
         and path is not None
@@ -3902,7 +3972,7 @@ def _change_request_elsewhere(command: str, cwd: Optional[str]) -> "Optional[Mut
         except ValueError:
             continue
         base = tokens[0].rsplit("/", 1)[-1] if tokens else ""
-        if base not in _FORGE_CLIS and not _is_unmodelled_cli(base):
+        if base not in _FORGE_CLIS and not is_unmodelled_cli(base):
             continue
         args = tokens[1:]
         directory = args[1] if args[:1] == ["-C"] and len(args) > 1 else None
@@ -3995,11 +4065,19 @@ def _check_git_worktree(
             ),
         )
 
-    if subcommand == "add":
-        reason = (
-            "git worktree add creates a worktree, contracting an obligation to "
-            "clean it up later"
+    if subcommand in ("add", "move") and not _git_worktree_has_force_signal(tokens) and _creates_in_local_roots(
+        _git_worktree_created_path(tokens, subcommand),
+    ):
+        return MutativeResult(
+            is_mutative=False,
+            category=CATEGORY_UNKNOWN,
+            verb=f"worktree {subcommand}",
+            cli_family=family,
+            confidence="high",
+            reason=f"git worktree {subcommand} creates the worktree inside a scratch entry or a managed worktrees root",
         )
+    if subcommand == "add":
+        reason = "git worktree add creates a worktree outside the user's scratch and managed worktrees roots"
     else:
         reason = f"State-mutating command path 'git worktree {subcommand}'"
 
@@ -4714,7 +4792,7 @@ def _extract_command_substitutions(text: str) -> "Optional[List[str]]":
     """Extract the top-level ``$(...)`` / backtick bodies from *text*.
 
     Uses a balanced-paren scanner (the same conventions as
-    ``_consume_shell_word``) so a NESTED substitution such as
+    ``consume_shell_word``) so a NESTED substitution such as
     ``$(rm -rf $(pwd))`` yields its full OUTER body -- a flat regex stops at
     the first ``)`` and hands the classifier only the innermost (often
     read-only) command, hiding the mutative outer one.  Single-quoted spans
@@ -4812,7 +4890,7 @@ def _classify_leading_shell_assignments(
         if _ENV_ASSIGN_PREFIX_RE.match(command, cursor) is None:
             break
         saw_assignment = True
-        end = _consume_shell_word(command, cursor)
+        end = consume_shell_word(command, cursor)
         assignment = command[cursor:end]
         # ``$((1 + 2))`` is arithmetic expansion, not command execution.
         # Remove simple arithmetic forms before looking for ``$(...)``.
@@ -4914,7 +4992,7 @@ def _resolve_executor_payload(
 
         <shell> -c "<command>"      the payload is a program
         eval <words>                the words are re-parsed as a command
-        a ``_COMMAND_EXECUTORS`` line  its ``-c`` option or trailing words
+        a ``COMMAND_EXECUTORS`` line  its ``-c`` option or trailing words
 
     Returns:
         The payload as a command string, or ``None`` when this command is not
@@ -4942,7 +5020,7 @@ def _resolve_executor_payload(
     if base_cmd == "eval":
         return " ".join(tokens[1:]).strip() or None
 
-    grammar = _COMMAND_EXECUTORS.get(base_cmd)
+    grammar = COMMAND_EXECUTORS.get(base_cmd)
     if grammar is not None:
         return _executor_grammar_payload(tokens[1:], grammar)
 
@@ -4967,7 +5045,7 @@ class _ExecutorGrammar:
 
 # Executors that take the command to run as a quoted string or trailing words.
 # `ssh` runs the payload on another host; the effect is the same mutation.
-_COMMAND_EXECUTORS: Dict[str, _ExecutorGrammar] = {
+COMMAND_EXECUTORS: Dict[str, _ExecutorGrammar] = {
     "xargs": _ExecutorGrammar(
         value_flags=frozenset({
             "-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s",
@@ -5329,7 +5407,7 @@ _EXECUTOR_BOOLEAN_FLAGS: Dict[str, FrozenSet[str]] = {
 
 def _executor_unparsed_flag(base_cmd: str, args: "List[str]") -> "Optional[str]":
     """Return the first option before an executor's payload that its grammar does not name, or None."""
-    grammar, boolean = _COMMAND_EXECUTORS.get(base_cmd), _EXECUTOR_BOOLEAN_FLAGS.get(base_cmd)
+    grammar, boolean = COMMAND_EXECUTORS.get(base_cmd), _EXECUTOR_BOOLEAN_FLAGS.get(base_cmd)
     if grammar is None or boolean is None:
         return None
     index = 0
@@ -5415,7 +5493,7 @@ _EXPANSION_START_RE = re.compile(r"`|\$(?:[({@*#?!$\-]|\w)")
 _CALLBACK_BUILTINS: FrozenSet[str] = frozenset({"mapfile", "readarray"})
 
 
-def _unquoted_expansion(text: str, pattern: "re.Pattern[str]" = _EXPANSION_START_RE) -> "Optional[str]":
+def unquoted_expansion(text: str, pattern: "re.Pattern[str]" = _EXPANSION_START_RE) -> "Optional[str]":
     """Return the first expansion *pattern* matches where the shell performs it in *text*, or None."""
     index, in_double = 0, False
     while index < len(text):
@@ -5457,7 +5535,7 @@ def _names_a_program(word: str) -> bool:
 
 def _arguments_are_data(base_cmd: str, semantics: "CommandSemantics") -> bool:
     """True when a classifier rule models *base_cmd* and it is no executor, so none of its arguments is a command it may start."""
-    return base_cmd not in _COMMAND_EXECUTORS and bool(
+    return base_cmd not in COMMAND_EXECUTORS and bool(
         _classifier_rule_names(base_cmd)
         or base_cmd in _EXPRESSION_FIRST_TOOLS
         or (_is_capability_verb is not None and _is_capability_verb(base_cmd))
@@ -5469,7 +5547,7 @@ def starts_carrier(tokens: Sequence[str], index: int) -> bool:
     """True when a command begun at ``tokens[index]`` derives a command beyond its own tail: it names every program ``handed_commands`` and ``_peel_wrapper_readings`` read a payload from."""
     name = program_identity(tokens[index])
     return name in {"find", "git"} or any(name in table for table in (
-        _COMMAND_WRAPPERS, _COMMAND_EXECUTORS, _PREFIX_RUNNER_SUBCOMMANDS, READER_GRAMMARS, NESTED_EXECUTOR_PROGRAMS))
+        _COMMAND_WRAPPERS, COMMAND_EXECUTORS, _PREFIX_RUNNER_SUBCOMMANDS, READER_GRAMMARS, NESTED_EXECUTOR_PROGRAMS))
 
 
 def handed_commands(
@@ -5510,7 +5588,7 @@ def _check_launched_payload(
         token.startswith("-") and not token.startswith("--") and "C" in token for token in semantics.tokens[1:]
     )
     pattern = _EXPANSION_START_RE if names_a_callback else _SUBSTITUTION_START_RE
-    expansion = _unquoted_expansion(raw[_consume_shell_word(raw, 0):], pattern)
+    expansion = unquoted_expansion(raw[consume_shell_word(raw, 0):], pattern)
     if expansion is not None:
         return MutativeResult(
             is_mutative=True,
@@ -5638,7 +5716,7 @@ _NEVER_INHERITING_PROGRAMS: FrozenSet[str] = frozenset({
 })
 
 
-def _is_unmodelled_cli(name: str) -> bool:
+def is_unmodelled_cli(name: str) -> bool:
     """True when no rule of the classifier, nor its destructive-program list, names the program *name*."""
     return not _classifier_rule_names(name) and name not in _NEVER_INHERITING_PROGRAMS
 
@@ -5646,26 +5724,26 @@ def _is_unmodelled_cli(name: str) -> bool:
 def _classifier_rule_names(name: str, *, programs_only: bool = False) -> bool:
     """True when a rule of the classifier keys on the program *name*: a table, a PowerShell verb, an uppercase spelling; ``programs_only`` leaves out the verb tables."""
     from .flag_classifiers import _CLASSIFIER_REGISTRY
-    from .shell_unwrapper import _SHELLS
+    from .shell_unwrapper import SHELLS
     from .command_semantics import LONG_VALUE_FLAGS
 
     base = name.lower()
-    if base != name or base.startswith("mkfs") or _interpreter_family(base) != base:
+    if base != name or base.startswith("mkfs") or interpreter_family(base) != base:
         return True
     if "-" in base and base.split("-", 1)[0] in _PS_ALL_VERBS:
         return True
     name_keyed_tables = (
         CLI_FAMILY_LOOKUP, COMMAND_ALIASES, READ_ONLY_BASE_CMDS,
-        _SCRIPT_FILE_INTERPRETERS, _INLINE_CODE_MAP, _POWERSHELL_INTERPRETERS,
+        SCRIPT_FILE_INTERPRETERS, INLINE_CODE_MAP, _POWERSHELL_INTERPRETERS,
         COMMAND_PATH_MUTATIVE_UPGRADES, COMMAND_PATH_ALWAYS_FLAG_EXEMPTIONS,
-        CLI_MUTATIVE_PATH_PREFIXES, _COMMAND_EXECUTORS, _COMMAND_WRAPPERS,
+        CLI_MUTATIVE_PATH_PREFIXES, COMMAND_EXECUTORS, _COMMAND_WRAPPERS,
         _PREFIX_RUNNER_SUBCOMMANDS, _PACKAGE_TOOL_COMMANDS, _PACKAGE_MANAGERS,
         _CMD_MUTATIVE_BUILTINS, _CMD_READ_BUILTINS, _CMD_SUBCOMMAND_BUILTINS,
         _PS_ALIASES, _PS_BARE_OBFUSCATION_ALIASES, F_FLAG_MEANS_FORCE,
         R_FLAG_MEANS_RECURSIVE_DELETE, D_FLAG_MEANS_FORCE_DELETE,
         M_FLAG_MEANS_FORCE_MOVE, DELETE_FLAG_IS_DESTRUCTIVE,
         HARD_FLAG_IS_DESTRUCTIVE, BOOLEAN_SHORT_FLAGS, LONG_VALUE_FLAGS,
-        _CLASSIFIER_REGISTRY, _SHELLS,
+        _CLASSIFIER_REGISTRY, SHELLS,
     )
     if not programs_only:
         name_keyed_tables += (MUTATIVE_VERBS, SIMULATION_VERBS, READ_ONLY_VERBS)
@@ -5781,7 +5859,7 @@ def detect_mutative_command(
                 wrapped_result,
                 reason=f"{wrapped_result.reason} (a tool row declares {wrapper} replaces this CLI)",
             )
-        if result.is_mutative and not wrapped_result.is_mutative and _is_unmodelled_cli(wrapper):
+        if result.is_mutative and not wrapped_result.is_mutative and is_unmodelled_cli(wrapper):
             command = wrapped
             result = replace(
                 wrapped_result,
@@ -6027,7 +6105,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
     )
     unmodelled_program = (
         "/" not in tokens[0] and base_cmd not in _OPERAND_ONLY_BUILTINS | _EXPRESSION_FIRST_TOOLS
-        and _is_unmodelled_cli(base_cmd) and not _scan_dangerous_flags(tokens, base_cmd)
+        and is_unmodelled_cli(base_cmd) and not _scan_dangerous_flags(tokens, base_cmd)
     )
     if program_is_dynamic:
         dynamic_word = tokens[0]
@@ -6277,7 +6355,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
 
     # --- Step 1c-py: ``python -m <module>`` re-dispatched as that module's CLI ---
     # Only a mutative verdict is adopted for a non-package-manager module.
-    pytest_result = _check_pytest_run(base_cmd, semantics, cwd)
+    pytest_result = _check_pytest_run(base_cmd, semantics, cwd, caller, _depth)
     if pytest_result is not None:
         return pytest_result
     py_module_result = _check_python_module_runner(base_cmd, semantics, cwd=cwd, _depth=_depth)
@@ -6338,7 +6416,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
     # dependency is T3; a lockfile-frozen install is classified by the project's
     # install lifecycle scripts.  Returns None for other forms.
     package_result = _check_package_manager(
-        base_cmd, family, semantics, cwd=cwd, _depth=_depth,
+        base_cmd, family, semantics, cwd=cwd, _depth=_depth, caller=caller,
     )
     if package_result is not None:
         return package_result
@@ -6445,7 +6523,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
     # For runtime interpreters with inline code flags, scan the code string
     # using the 3-layer approach instead of verb-matching tokens (which would
     # false-positive on generic keywords like "import", "create", etc.).
-    cli_flags = _INLINE_CODE_MAP.get(base_cmd, frozenset())
+    cli_flags = INLINE_CODE_MAP.get(base_cmd, frozenset())
     if base_cmd in _PYTHON_INTERPRETERS:
         runs_inline_code = _python_program(list(semantics.tokens[1:]))[0] == "-c"
     else:
@@ -6556,6 +6634,18 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
                 confidence="high",
                 reason=f"'git {git_subcmd}' writes {written[0] or 'a file'} outside the caller's own scratch entry",
             )
+        if git_subcmd in GIT_LOCAL_SAFE_SUBCOMMANDS and _git_repository_effect_signs(
+            git_subcmd, list(tokens[tokens.index(git_subcmd) + 1:]) if git_subcmd in tokens else [],
+        ):
+            return MutativeResult(
+                is_mutative=True,
+                category=CATEGORY_MUTATIVE,
+                verb=git_subcmd,
+                dangerous_flags=_scan_dangerous_flags(tokens, base_cmd),
+                cli_family=family,
+                confidence="high",
+                reason=f"'git {git_subcmd}' in this form deletes or forces a ref, writes outside the repository or repoints pushes",
+            )
         if git_subcmd in GIT_LOCAL_SAFE_SUBCOMMANDS:
             dangerous_flags = _scan_dangerous_flags(tokens, base_cmd)
             if dangerous_flags:
@@ -6568,9 +6658,10 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
                     confidence="high",
                     reason=f"Git local subcommand '{git_subcmd}' with dangerous flags {dangerous_flags}",
                 )
+            listing = git_subcmd == "tag" and _classify_git_tag(semantics) == CATEGORY_READ_ONLY
             return MutativeResult(
                 is_mutative=False,
-                category=CATEGORY_SIMULATION if git_subcmd in SIMULATION_VERBS else CATEGORY_READ_ONLY if git_subcmd in READ_ONLY_VERBS else CATEGORY_UNKNOWN,
+                category=CATEGORY_SIMULATION if git_subcmd in SIMULATION_VERBS else CATEGORY_READ_ONLY if listing or git_subcmd in READ_ONLY_VERBS else CATEGORY_UNKNOWN,
                 verb=git_subcmd,
                 cli_family=family,
                 confidence="high",
@@ -6763,7 +6854,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
         cr_revoking = _CHANGE_REQUEST_LANDING_FLAGS + (_CHANGE_REQUEST_EDIT_FLAGS if cr_action != "create" else ())
         if (
             cr_action in _CHANGE_REQUEST_OWN_WORK
-            and (base_cmd in _FORGE_CLIS or _is_unmodelled_cli(base_cmd))
+            and (base_cmd in _FORGE_CLIS or is_unmodelled_cli(base_cmd))
             and not _scan_dangerous_flags(tokens, base_cmd)
             and not _carries_revoking_flag(tokens, cr_revoking)
         ):
@@ -7032,7 +7123,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
             # combos are safe despite the verb being in MUTATIVE_VERBS.
             # Example: Gmail API "modify" only changes labels/flags.
             exception_key = (family, verb)
-            if exception_key in CLI_VERB_TIER_EXCEPTIONS and not _may_archive_gmail(semantics):
+            if exception_key in CLI_VERB_TIER_EXCEPTIONS and not _gmail_modify_signs(semantics):
                 target_category = CLI_VERB_TIER_EXCEPTIONS[exception_key]
                 return MutativeResult(
                     is_mutative=False,
@@ -7094,7 +7185,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
         raw_token = semantics.semantic_head_tokens_raw[semantic_index] if semantic_index < len(semantics.semantic_head_tokens_raw) else token
         camel_parts = split_camel_case(raw_token)
         if (
-            semantic_index == 1
+            (semantic_index == 1 or semantic_index == _workspace_method_index(family, semantics))
             and len(camel_parts) > 1
             and _is_subcommand_identifier(raw_token)
             and not from_source_code
@@ -7113,7 +7204,7 @@ def _detect_mutative_command(  # noqa: C901 -- classification ladder, one step p
                                 confidence="high",
                                 reason=f"CamelCase verb '{part}' (from '{raw_token}') overridden to read-only by flag",
                             )
-                    if (family, part) in CLI_VERB_TIER_EXCEPTIONS and not _may_archive_gmail(semantics):
+                    if (family, part) in CLI_VERB_TIER_EXCEPTIONS and not _gmail_modify_signs(semantics):
                         target_category = CLI_VERB_TIER_EXCEPTIONS[(family, part)]
                         return MutativeResult(
                             is_mutative=False,
@@ -8114,7 +8205,7 @@ _STRING_PAYLOAD_SWITCH_RE = _re.compile(r"(?:^|\s)/[ckr]\s*$", _re.IGNORECASE)
 _PY_LAUNCHER_SELECTOR_RE = _re.compile(r"-(?:\d+(?:\.\d+)?(?:-(?:32|64|arm64))?|V:\S+)")
 
 
-def _consume_shell_word(s: str, i: int) -> int:
+def consume_shell_word(s: str, i: int) -> int:
     """Return the index just past the shell word beginning at ``s[i]``.
 
     Scans a single unquoted-whitespace-delimited word, but treats quotes and
@@ -8215,7 +8306,7 @@ def _skip_wrapper_arguments(s: str, i: int, grammar: _WrapperGrammar) -> "Option
             i += 1
         if i >= n:
             break
-        tok_end = _consume_shell_word(s, i)
+        tok_end = consume_shell_word(s, i)
         tok = s[i:tok_end]
         if grammar.windows_switches:
             tok = tok.lower()
@@ -8242,7 +8333,7 @@ def _skip_wrapper_arguments(s: str, i: int, grammar: _WrapperGrammar) -> "Option
             ):
                 while i < n and s[i].isspace():
                     i += 1
-                i = _consume_shell_word(s, i)
+                i = consume_shell_word(s, i)
             continue
         if positionals and not _ENV_ASSIGN_PREFIX_RE.match(tok):
             positionals -= 1
@@ -8271,7 +8362,7 @@ def _wrapper_chain(s: str, i: int) -> "Tuple[int, Tuple[_WrapperGrammar, ...]]":
     while True:
         while i < n and s[i].isspace():
             i += 1
-        word_end = _consume_shell_word(s, i)
+        word_end = consume_shell_word(s, i)
         grammar = _COMMAND_WRAPPERS.get(program_identity(s[i:word_end].strip("\"'")))
         wrapped_start = None if grammar is None else _skip_wrapper_arguments(s, word_end, grammar)
         if wrapped_start is None:
@@ -8280,7 +8371,7 @@ def _wrapper_chain(s: str, i: int) -> "Tuple[int, Tuple[_WrapperGrammar, ...]]":
         i = wrapped_start
 
 
-def _peel_leading_command_wrappers(command: str) -> "Tuple[str, bool]":
+def peel_leading_command_wrappers(command: str) -> "Tuple[str, bool]":
     """Peel leading wrappers (``_COMMAND_WRAPPERS``) and ``NAME=value`` assignments off *command*.
 
     Returns ``(remainder, peeled)``, the remainder's head respelled by
@@ -8320,7 +8411,7 @@ def _peel_wrapper_readings(command: str) -> "Tuple[Tuple[str, ...], bool]":
         stages = parse_command(payload)
         readings = [payload, *stages] if len(stages) > 1 else [payload]
     elif innermost is not None and innermost.window_title:
-        words_end = _consume_shell_word(remainder, 0)
+        words_end = consume_shell_word(remainder, 0)
         after_title = remainder[words_end:].strip()
         if after_title:
             readings.append(after_title)
@@ -8362,7 +8453,7 @@ def _peel_prefix(s: str) -> "Tuple[int, Optional[_WrapperGrammar]]":
             m = _ENV_ASSIGN_PREFIX_RE.match(s, i)
             if not m:
                 break
-            i = _consume_shell_word(s, m.end())
+            i = consume_shell_word(s, m.end())
         if i == start:
             return i, innermost
 
@@ -8371,7 +8462,7 @@ def _expand_split_string(rest: str, grammar: "Optional[_WrapperGrammar]") -> "Op
     """Rewrite ``env -S STRING ARGS`` as ``env STRING ARGS``, and ``env -iS STRING`` as ``env -i STRING``: env reads the split words as its own arguments."""
     if grammar is None or not grammar.split_string_flags:
         return None
-    tok_end = _consume_shell_word(rest, 0)
+    tok_end = consume_shell_word(rest, 0)
     tok = rest[:tok_end]
     if not tok.startswith("-") or not _split_string_flag(tok, grammar):
         return None
@@ -8384,7 +8475,7 @@ def _expand_split_string(rest: str, grammar: "Optional[_WrapperGrammar]") -> "Op
         value = attached or None
     if value is None:
         value_start = len(rest) - len(rest[tok_end:].lstrip())
-        tok_end = _consume_shell_word(rest, value_start)
+        tok_end = consume_shell_word(rest, value_start)
         value = rest[value_start:tok_end]
     try:
         words = shlex.split(value)
@@ -8522,14 +8613,14 @@ def _name_program_head(command: str) -> "Tuple[str, bool]":
     spelling their lanes key on. ``py``'s version selector (``-3``,
     ``-3.12-64``, ``-V:3.12``) picks an interpreter and is dropped with it.
     """
-    head_end = _consume_shell_word(command, 0)
+    head_end = consume_shell_word(command, 0)
     word = command[:head_end].strip("\"'")
-    program = _interpreter_family(program_identity(word))
+    program = interpreter_family(program_identity(word))
     if "\\" not in word and program == word.rsplit("/", 1)[-1].lower():
         return command, False
     if is_launcher(word):
         selector_start = len(command) - len(command[head_end:].lstrip())
-        selector_end = _consume_shell_word(command, selector_start)
+        selector_end = consume_shell_word(command, selector_start)
         if _PY_LAUNCHER_SELECTOR_RE.fullmatch(command[selector_start:selector_end]):
             head_end = selector_end
     return program + command[head_end:], True
@@ -8651,7 +8742,7 @@ def _js_runtime_script(runtime: str, arguments: List[str]) -> Optional[str]:
     for token in arguments:
         if skip_value:
             skip_value = False
-        elif token in _INLINE_CODE_MAP[runtime]:
+        elif token in INLINE_CODE_MAP[runtime]:
             return None
         elif token in value_flags:
             skip_value = True
@@ -8687,7 +8778,7 @@ def _resolve_script_argument(
     if not raw_tokens:
         return None
 
-    if base_cmd in _SCRIPT_FILE_INTERPRETERS:
+    if base_cmd in SCRIPT_FILE_INTERPRETERS:
         if base_cmd in _PYTHON_INTERPRETERS:
             lane = "python"
         elif base_cmd in _NON_SHELL_SCRIPT_INTERPRETERS:
@@ -9160,7 +9251,7 @@ def _check_stdin_script_payload(
 
     Returns ``None`` for every other shape, so ordinary detection continues.
     """
-    if base_cmd not in _SCRIPT_FILE_INTERPRETERS and base_cmd not in _INLINE_CODE_CLIS:
+    if base_cmd not in SCRIPT_FILE_INTERPRETERS and base_cmd not in _INLINE_CODE_CLIS:
         return None
     if not semantics.non_flag_tokens:
         return None
@@ -9172,7 +9263,7 @@ def _check_stdin_script_payload(
     flag_set = set(semantics.flag_tokens)
     if _INTERP_NON_SCRIPT_VALUE_FLAGS.get(base_cmd, frozenset()) & flag_set:
         return None
-    if _INLINE_CODE_MAP.get(base_cmd, frozenset()) & flag_set:
+    if INLINE_CODE_MAP.get(base_cmd, frozenset()) & flag_set:
         return None
     if _INTERP_SYNTAX_CHECK_FLAGS.get(base_cmd, frozenset()) & flag_set:
         return None
@@ -9752,10 +9843,55 @@ def _check_execution_scan(command: str, result: MutativeResult, cwd: "Optional[s
     )
 
 
+def _scratch_probe_is_clean(
+    probe: Path, top: Path, entry: str, caller: LocalWorkCaller, _depth: int,
+) -> bool:
+    """True when every conftest pytest loads below the ancestors of *top* lies in *entry*, and each loaded file, judged as ``python3``, changes nothing."""
+    if (probe.parent / "__init__.py").exists():
+        return False
+    loaded = [probe]
+    own = Path(entry)
+    for directory in probe.parents:
+        if directory == top or directory in top.parents:
+            break
+        conftest = directory / "conftest.py"
+        if conftest.exists():
+            if directory != own and own not in directory.parents:
+                return False
+            loaded.append(conftest)
+    for path in loaded:
+        command = f"python3 {shlex.quote(str(path))}"
+        result = _detect_mutative_command(command, False, str(path.parent), _depth + 1, caller)
+        if _check_execution_scan(command, result, str(path.parent)).is_mutative:
+            return False
+    return True
+
+
+def _own_scratch_probes(
+    paths: "List[str]", options: "List[Tuple[str, Optional[str]]]", top: Path, base: Path,
+    caller: "Optional[LocalWorkCaller]", _depth: int,
+) -> bool:
+    """True when every *paths* entry is a ``.py`` probe in the caller's own scratch entry, run under a ``-c`` configuration."""
+    if caller is None or not any(name in ("-c", "--config-file") for name, _ in options):
+        return False
+    for path in paths:
+        if any(char in path for char in "$`*?[]{}"):
+            return False
+        real = os.path.realpath(Path(base, Path(path).expanduser()))
+        entry = _scratch_entry(real)
+        probe = Path(real)
+        if not _owned_by(entry, caller) or probe.suffix != ".py" or not probe.is_file():
+            return False
+        if not _scratch_probe_is_clean(probe, top, entry, caller, _depth):
+            return False
+    return True
+
+
 def _check_pytest_run(
     base_cmd: str, semantics: "CommandSemantics", cwd: "Optional[str]",
+    caller: "Optional[LocalWorkCaller]" = None, _depth: int = 0,
 ) -> "Optional[MutativeResult]":
-    """Free a known-shape pytest run inside its repository; ask when it loads or writes outside it; else None."""
+    """Free a known-shape pytest run inside its repository, or of the caller's own scratch probes against it; ask when it loads or writes outside them; else None."""
     args = _pytest_arguments(base_cmd, list(semantics.tokens[1:]))
     if args is None:
         return None
@@ -9765,9 +9901,11 @@ def _check_pytest_run(
     effect = _pytest_outside_effect(options, top, base)
     if effect is not None:
         return effect
-    if top is not None and any(
-        _inside_repository(top, base, positional.split("::")[0]) is None for positional in positionals
-    ):
+    outside = [
+        positional.split("::")[0] for positional in positionals
+        if top is not None and _inside_repository(top, base, positional.split("::")[0]) is None
+    ]
+    if outside and not _own_scratch_probes(outside, options, top, base, caller, _depth):
         return _foreign_code_result("pytest collects tests from outside the repository")
     if not known or top is None:
         return None
@@ -10067,7 +10205,7 @@ def _check_inline_code_shape(
     base_cmd: str, family: str, tokens: "List[str]",
 ) -> "Optional[MutativeResult]":
     """Ask for an unmodelled program whose inline-code flag carries code (whitespace, a call or a block), never a bare word."""
-    if not _is_unmodelled_cli(base_cmd):
+    if not is_unmodelled_cli(base_cmd):
         return None
     valueless = _INLINE_SHAPE_VALUELESS_FLAGS.get(base_cmd, frozenset())
     for index, token in enumerate(tokens[1:], start=1):
@@ -10104,8 +10242,8 @@ def _check_script_by_shebang(
     words = first_line[2:].split() if first_line.startswith("#!") else ["sh"]
     if words and program_identity(words[0]) == "env":
         words = [word for word in words[1:] if not word.startswith("-") and "=" not in word]
-    interpreter = _interpreter_family(program_identity(words[0])) if words else ""
-    if interpreter not in _SCRIPT_FILE_INTERPRETERS:
+    interpreter = interpreter_family(program_identity(words[0])) if words else ""
+    if interpreter not in SCRIPT_FILE_INTERPRETERS:
         return _unrecognised_interpreter(interpreter or invoked, f"the script '{invoked}'", family)
     return detect_mutative_command(f"{interpreter} {command.strip()}", cwd=cwd, _depth=_depth + 1)
 
@@ -10350,7 +10488,7 @@ def _check_script_file(
 # A process inherits the script's stdin, so an interpreter started without a
 # program in its argv runs whatever arrives there: the argv names no effect to
 # judge.  The program is named by a script positional or by the interpreter's
-# own inline-code flag (``_INLINE_CODE_MAP``; ``-c`` for a shell).
+# own inline-code flag (``INLINE_CODE_MAP``; ``-c`` for a shell).
 _ARGV_STDIN_PROGRAM_FLAGS: FrozenSet[str] = frozenset({"-", "-s", "--stdin"})
 _ARGV_PYTHON_RE = _re.compile(r"python\d*(\.\d+)?")
 
@@ -10358,13 +10496,13 @@ _ARGV_PYTHON_RE = _re.compile(r"python\d*(\.\d+)?")
 def _argv_runs_unnamed_program(argv: Tuple[str, ...]) -> bool:
     """True when *argv* starts an interpreter or shell with no program named in it."""
     import os
-    from .shell_unwrapper import _SHELLS
+    from .shell_unwrapper import SHELLS
     base = os.path.basename(argv[0])
     if _ARGV_PYTHON_RE.fullmatch(base):
         program_flags = frozenset({"-c", "-m"})
-    elif base in _INLINE_CODE_MAP:
-        program_flags = _INLINE_CODE_MAP[base]
-    elif base in _SCRIPT_FILE_INTERPRETERS or base in _SHELLS:
+    elif base in INLINE_CODE_MAP:
+        program_flags = INLINE_CODE_MAP[base]
+    elif base in SCRIPT_FILE_INTERPRETERS or base in SHELLS:
         program_flags = frozenset({"-c"})
     else:
         return False
@@ -10761,6 +10899,82 @@ def _classify_js_import_closure(
     return None
 
 
+_SCRIPT_ASSIGNMENT_RE = _re.compile(
+    r"^(?:(?:export|readonly|declare|typeset|local)\s+(?:-\w+\s+)*)?([A-Za-z_]\w*)=(.*)$"
+)
+_SCRIPT_BINDERS = r"\b(?:read|for|select|getopts|mapfile|readarray|unset|printf\s+-v|export|readonly|declare|typeset|local)\b"
+_SCRIPT_SOURCING_RE = _re.compile(r"(?:^|[;&|]\s*)(?:source|\.|eval)\s")
+_GRAPHQL_DOCUMENT_WORD_RE = _re.compile(r"(query=@|--input[=\s]\s*)(\S+)")
+_LITERAL_REFERENCE_RE = _re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
+
+
+def _expand_literal_word(word: str, bindings: "Dict[str, str]") -> "Optional[str]":
+    """The text the shell makes of *word* when its only expansions are names in *bindings*, else None."""
+    out, index, quote = [], 0, None
+    while index < len(word):
+        char = word[index]
+        if char == "'" and quote is None:
+            end = word.find("'", index + 1)
+            if end == -1:
+                return None
+            out.append(word[index + 1:end])
+            index = end + 1
+            continue
+        if char == '"':
+            quote = None if quote else '"'
+            index += 1
+            continue
+        if char == "\\" and index + 1 < len(word):
+            out.append(word[index + 1])
+            index += 2
+            continue
+        if char == "$":
+            reference = _LITERAL_REFERENCE_RE.match(word, index)
+            name = reference and (reference.group(1) or reference.group(2))
+            if not name or name not in bindings:
+                return None
+            out.append(bindings[name])
+            index = reference.end()
+            continue
+        if char == "`" or (quote is None and (char.isspace() or char in "*?[~")):
+            return None
+        out.append(char)
+        index += 1
+    return None if quote else "".join(out)
+
+
+def _script_literal_bindings(lines: "List[str]") -> "Dict[str, str]":
+    """Variables a script binds exactly once, to a value built from literals and earlier such variables."""
+    content = "\n".join(lines)
+    if any(_SCRIPT_SOURCING_RE.search(line) for line in lines):
+        return {}
+    bindings: "Dict[str, str]" = {}
+    for position, line in enumerate(lines):
+        match = _SCRIPT_ASSIGNMENT_RE.match(line)
+        if not match:
+            continue
+        name = match.group(1)
+        others = "\n".join(lines[:position] + lines[position + 1:])
+        rebound = len(_re.findall(rf"(?<![\w$]){name}\+?=", content)) > 1 or _re.search(
+            rf"\$\{{{name}:?=|{_SCRIPT_BINDERS}[^\n;|&]*\b{name}\b", others,
+        )
+        value = None if rebound else _expand_literal_word(match.group(2), bindings)
+        if value is None:
+            bindings.pop(name, None)
+        else:
+            bindings[name] = value
+    return bindings
+
+
+def _with_resolved_graphql_documents(line: str, bindings: "Dict[str, str]") -> str:
+    """*line* with each GraphQL document path that *bindings* resolve written as the literal path it names."""
+    def resolve(match: "re.Match[str]") -> str:
+        path = _expand_literal_word(match.group(2), bindings)
+        return match.group(0) if path is None else match.group(1) + shlex.quote(path)
+
+    return _GRAPHQL_DOCUMENT_WORD_RE.sub(resolve, line) if bindings else line
+
+
 def _classify_script_content_by_regex(
     content: str, script_path: str, family: str,
     from_source_code: bool = False, cwd: "Optional[str]" = None,
@@ -10788,10 +11002,11 @@ def _classify_script_content_by_regex(
     another ``npm run`` resolves against the directory the OUTER script was read
     from, not ``os.getcwd()``.
     """
-    for raw_line in content.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
+    code_lines = [line.strip() for line in content.splitlines()]
+    code_lines = [line for line in code_lines if line and not line.startswith("#")]
+    bindings = {} if from_source_code else _script_literal_bindings(code_lines)
+    for line in code_lines:
+        line = _with_resolved_graphql_documents(line, bindings)
 
         if _is_blocked_command is not None:
             blocked = _is_blocked_command(line)
@@ -11144,9 +11359,10 @@ def _classify_package_script(
 
 def _classify_frozen_install(
     manager: str, family: str, cwd: "Optional[str]", _depth: int,
+    caller: "Optional[LocalWorkCaller]" = None,
 ) -> MutativeResult:
     """Classify a lockfile-frozen install by the project's install lifecycle
-    scripts; with no readable package.json it is T3."""
+    scripts and by whether it writes inside the caller's own work."""
     import os
 
     if _depth >= _MAX_SCRIPT_RECURSION_DEPTH:
@@ -11174,6 +11390,19 @@ def _classify_frozen_install(
         result = _classify_package_script_body(manager, name, body, family, cwd, _depth)
         if result.is_mutative:
             return replace(result, rule="sign.lifecycle-body-verb")
+    if cwd is None or _owned_local_work_root(os.path.realpath(cwd), caller, allow_top=True) is None:
+        return MutativeResult(
+            is_mutative=True,
+            category=CATEGORY_MUTATIVE,
+            verb="frozen-install-outside-own-work",
+            cli_family=family,
+            confidence="medium",
+            reason=(
+                f"`{manager}` frozen install rewrites the dependency tree of "
+                f"{cwd or 'a directory the command does not name'}, which is not the caller's own worktree or scratch entry"
+            ),
+            rule="sign.lands",
+        )
     return MutativeResult(
         is_mutative=False,
         category=CATEGORY_UNKNOWN,
@@ -11189,7 +11418,7 @@ def _classify_frozen_install(
 
 def _check_package_manager(
     base_cmd: str, family: str, semantics: "CommandSemantics",
-    cwd: "Optional[str]" = None, _depth: int = 0,
+    cwd: "Optional[str]" = None, _depth: int = 0, caller: "Optional[LocalWorkCaller]" = None,
 ) -> "Optional[MutativeResult]":
     """Classify npm/bun/pnpm/yarn by where the code they run comes from.
 
@@ -11238,7 +11467,7 @@ def _check_package_manager(
         sub in frozen_subs and not args and not flags & {"-g", "--global"}
         and (not frozen_flags or flags & frozen_flags)
     ):
-        frozen = _classify_frozen_install(base_cmd, family, cwd, _depth)
+        frozen = _classify_frozen_install(base_cmd, family, cwd, _depth, caller)
         if (
             not frozen.is_mutative and base_cmd == "npm" and sub in _NPM_CI_TEST_COMMANDS
             and _resolve_npm_script_body("test", cwd=cwd) is not None
@@ -11265,10 +11494,13 @@ def _check_package_manager(
             return None
         return _classify_package_script(base_cmd, args[0], family, cwd, _depth)
 
-    # Without the script npm falls back to its own default (`node server.js`
-    # for start), which ordinary detection keeps judging as before.
+    # Without the script npm runs its own default (`node server.js` for start), judged as before;
+    # without a package.json here it runs the nearest ancestor's, a body never read.
     npm_script = _NPM_SCRIPT_COMMANDS.get(sub) if base_cmd == "npm" else None
-    if npm_script is not None and _resolve_npm_script_body(npm_script, cwd=cwd) is not None:
+    if npm_script is not None and (
+        _resolve_npm_script_body(npm_script, cwd=cwd) is not None
+        or _read_package_json(cwd if cwd is not None else os.getcwd()) is None
+    ):
         return _classify_package_script(base_cmd, npm_script, family, cwd, _depth)
 
     builtins = _SCRIPT_SHORTHAND_BUILTINS.get(base_cmd)
@@ -11573,7 +11805,7 @@ def _inline_code_text(command: str, base_cmd: str, fallback: str) -> str:
     from ..tools.shell_parser import program_argv
 
     words = program_argv(command)
-    flags = _INLINE_CODE_MAP.get(base_cmd, frozenset())
+    flags = INLINE_CODE_MAP.get(base_cmd, frozenset())
     for index, word in enumerate(words[:-1]):
         if word in flags:
             return words[index + 1]
@@ -11602,7 +11834,7 @@ def _layer3_length_check(
 ) -> MutativeResult:
     """Run only the length heuristic (3b), which yields to a content judgment that finds no effect."""
     code_portion = command
-    cli_flag_tokens = _INLINE_CODE_MAP.get(base_cmd, frozenset())
+    cli_flag_tokens = INLINE_CODE_MAP.get(base_cmd, frozenset())
     for flag in cli_flag_tokens:
         idx = command.find(f" {flag} ")
         if idx != -1:

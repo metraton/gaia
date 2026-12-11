@@ -1,4 +1,4 @@
-"""Record gaia CLI calls and skill loads in harness_events, without argument values, and a subagent's tool calls for its finalize."""
+"""Record gaia CLI calls and skill loads in harness_events, without argument values, the project whose card the orchestrator opened, and a subagent's tool calls for its finalize."""
 
 from __future__ import annotations
 
@@ -48,6 +48,31 @@ def gaia_invocations(command: str) -> List[Tuple[str, Tuple[str, ...]]]:
     from ..security.host_consent_verb_guard import gaia_calls
 
     return [_verb_and_flags(arguments) for arguments in gaia_calls(command or "")]
+
+
+def _opened_card(arguments: List[str]) -> Optional[Tuple[str, str]]:
+    """The NAME operand and ``--workspace`` value of a ``gaia context project`` call, or None for any other call."""
+    words: List[str] = []
+    workspace = ""
+    tokens = iter(arguments)
+    for token in tokens:
+        if token == "--workspace":
+            workspace = next(tokens, "")
+        elif token.startswith("--workspace="):
+            workspace = token.partition("=")[2]
+        elif not token.startswith("-"):
+            words.append(token)
+    return (words[2], workspace) if len(words) == 3 and words[:2] == ["context", "project"] else None
+
+
+def _record_opened_cards(command: str, session_id: str) -> None:
+    from gaia.session_ledger import CARD_OPENED_EVENT
+
+    from ..security.host_consent_verb_guard import gaia_calls
+
+    for name, workspace in filter(None, map(_opened_card, gaia_calls(command or ""))):
+        _write(CARD_OPENED_EVENT, ORCHESTRATOR_AGENT, f"{name} session={session_id}", "info",
+               {"session_id": session_id, "name": name, "workspace": workspace})
 
 
 def _caller(hook_data: Mapping[str, Any]) -> Tuple[str, str]:
@@ -100,6 +125,8 @@ def record_cli_invocations(
                     "tool": str(hook_data.get("tool_name") or ""),
                 },
             )
+        if role == "orchestrator" and outcome == "allowed" and exit_code == 0:
+            _record_opened_cards(command, session_id)
     except Exception as exc:
         logger.debug("cli.invoked not recorded (non-fatal): %s", exc)
 

@@ -15,10 +15,10 @@ produces -- a goal, a wave, an integration order -- so a defect here is paid
 downstream, where it is harder to see.
 
 The orchestrator's identity lists only the tokens a hook reads from a goal
-(`project=`, `ceiling=`, `parent_handoff_id=`, `task_id=`) and the rule that the
-user's preferences travel written in it; this skill holds everything else about
-the writing, parallel and integration parts. Commands, sequences and numbers are
-in `reference.md`; one two-writer wave, end to end, is in `examples.md`.
+(`project=`, `ceiling=`, `parent_handoff_id=`, `task_id=`, `host_native=`) and
+the rule that the user's preferences travel written in it; this skill holds
+everything else about the writing, parallel and integration parts. Commands,
+sequences and numbers are in `reference.md`; one two-writer wave, end to end, is in `examples.md`.
 
 ## The eight principles
 
@@ -173,7 +173,11 @@ in `reference.md`; one two-writer wave, end to end, is in `examples.md`.
   verdicts, not bodies. A sibling's finished contract is handed off by pointing
   at the rows and fields that hold the evidence. The `project=` in a goal is the
   name `gaia context project` printed for a ficha opened this session, or
-  `project=none` when the work belongs to no project.
+  `project=none` when the work belongs to no registered project. Work on a
+  registered project's cloud, cluster or repository carries that project's
+  name even when the goal names only an environment or an account id: the
+  hook refuses a missing or unknown name, and nothing catches a `project=none`
+  on work that has a project, which is born with none of its context.
 - **What is already measured, before an investigation.** Before dispatching
   one, the orchestrator searches prior contract rows, memory and deposited
   evidence for the part of the question they already answer, and passes each
@@ -184,9 +188,25 @@ in `reference.md`; one two-writer wave, end to end, is in `examples.md`.
   and that part is measured again. The coordinate travels alone -- no value,
   version, region or id copied beside it: the copied value is the one the
   specialist trusts, and the one that goes stale.
-- **A seeded agent for contract-bearing work.** A host-native agent cannot
-  finalize a contract row, so one is used only when the returned message is the
-  whole deliverable.
+- **A seeded agent, chosen by subject.** Research, and any read whose findings
+  matter, goes to a seeded agent, because only a seeded agent closes a contract:
+  its findings persist in the row and can be proposed to memory, where six
+  host-native dispatches of one session left six empty rows. The subject picks
+  the agent: a repository's code and CI to `developer`, infrastructure-as-code
+  to `platform-architect`, cluster desired state to `gitops-operator`, a running
+  system to `cloud-troubleshooter`, Gaia's own machinery to `gaia-system`, and
+  what no surface owns -- web research, a connector read -- to `gaia-operator`.
+  A connector (Microsoft 365, and each one installed after it) is reached
+  through `gaia-operator`, never by the orchestrator: the gate does not classify
+  a connector call, so that agent's tool list names the connector's read tools
+  one by one and none that sends, changes or deletes. A host-native agent
+  (`general-purpose`, `Explore`, `Plan`) is admitted on exactly two exceptions,
+  each declared in the goal, and the hook refuses the dispatch without one
+  (`hooks/modules/agents/dispatch_binding.py::host_native_refusal`):
+  `host_native=message`, when the returned message is the whole deliverable and
+  nothing in it needs to persist; `host_native=m365`, a read through the
+  Microsoft 365 connector while `gaia-operator`'s route to it is not yet proven
+  live.
 - **A fan-out buys contrast; a lens is an activity.** A question that spans
   surfaces goes to each owning specialist and comes back as one contrast. Where
   the perspective needed is a craft rather than a surface, each lens reaches its

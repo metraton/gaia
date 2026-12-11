@@ -520,14 +520,81 @@ def _classify_free_kind(prompt: str) -> str:
     return _INVESTIGATION_KIND
 
 
+_KNOWN_NAMES_SHOWN = 20
+
+
+def _spelling(name: str) -> str:
+    return name.lower().replace("_", "-")
+
+
+def project_token_refusal(agent: str, token: "Optional[str]", names: "list[str]") -> "Optional[str]":
+    """Why a seeded dispatch is refused for its ``project=`` token, or None; an empty ``names`` judges no name."""
+    import difflib
+
+    if token is None:
+        cause = "its goal names no project"
+    elif token == NO_PROJECT or not names:
+        return None
+    elif _spelling(token) in {_spelling(name) for name in names}:
+        return None
+    else:
+        cause = f"project={token} names no project or group the store holds"
+    lines = [
+        f"Dispatch to '{agent}' refused: {cause}.",
+        "",
+        "Write one of these in the prompt and dispatch again:",
+        "  project=NAME   the project the work is about",
+        f"  project={NO_PROJECT}   the work is about no project (the machine, the user's "
+        "own memory, several unrelated projects)",
+    ]
+    if names:
+        closest = difflib.get_close_matches(token or "", names, n=3)
+        ordered = list(dict.fromkeys(closest + list(names)))
+        more = len(ordered) - _KNOWN_NAMES_SHOWN
+        tail = f" (+{more} more; `gaia map <name>` resolves one)" if more > 0 else ""
+        lead = "Closest and other known names" if closest else "Known names, this workspace's first"
+        lines += ["", f"{lead}: {', '.join(ordered[:_KNOWN_NAMES_SHOWN])}{tail}"]
+    return "\n".join(lines)
+
+
+HOST_NATIVE_EXCEPTIONS = {
+    "message": "the returned message is the whole deliverable and nothing in it needs to persist",
+    "m365": "a read through the Microsoft 365 connector, while gaia-operator's route to it is not proven live",
+}
+
+
+def host_native_refusal(agent: str, declared: "Optional[str]") -> "Optional[str]":
+    """Why a dispatch to a host-native agent is refused, or None when its goal declares an exception."""
+    if declared in HOST_NATIVE_EXCEPTIONS:
+        return None
+    cause = (
+        f"host_native={declared} declares no known exception" if declared
+        else "a host-native agent closes no contract, so what it finds persists nowhere"
+    )
+    width = max(len(name) for name in HOST_NATIVE_EXCEPTIONS)
+    return "\n".join([
+        f"Dispatch to '{agent}' refused: {cause}.",
+        "",
+        "Send the work to a seeded agent, with project=NAME or project=none: the specialist "
+        "whose surface owns the subject, or gaia-operator for web research and for a read no "
+        "domain surface owns, a connector read included.",
+        "",
+        "A host-native agent is admitted only when the prompt declares one of these:",
+        *(
+            f"  host_native={name.ljust(width)}   {meaning}"
+            for name, meaning in HOST_NATIVE_EXCEPTIONS.items()
+        ),
+    ])
+
+
 def extract_dispatch_binding(metadata: "Mapping[str, Any]") -> dict:
     """Best-effort extraction of the binding from PreToolUse:Agent metadata.
 
     The orchestrator dispatches a subagent WITHOUT touching the CLI, so the
     binding coordinates must be read from the dispatch metadata (the Task tool
     parameters). This is a conservative parser -- it reads the ``plan_id``,
-    ``task_id``, ``parent_handoff_id``, ``project`` and ``ceiling`` tokens from
-    the dispatch prompt and infers ``turn_role`` from the target agent name --
+    ``task_id``, ``parent_handoff_id``, ``project``, ``ceiling`` and ``host_native``
+    tokens from the dispatch prompt and infers ``turn_role`` from the agent name --
     and is intentionally forgiving: a coordinate it cannot find is left as
     None. The caller decides whether the resulting binding is complete enough
     to birth a row (the referential-integrity validation is the hard gate; this
@@ -545,8 +612,8 @@ def extract_dispatch_binding(metadata: "Mapping[str, Any]") -> dict:
     what may be a genuinely plan-task-bound turn.
 
     Returns a dict with keys ``plan_id``, ``plan_task_id``, ``kind``,
-    ``turn_role``, ``parent_handoff_id``, ``project``, ``ceiling`` -- any of
-    which may be None.
+    ``turn_role``, ``parent_handoff_id``, ``project``, ``ceiling``,
+    ``host_native`` -- any of which may be None.
     """
     import re as _re
 
@@ -569,8 +636,8 @@ def extract_dispatch_binding(metadata: "Mapping[str, Any]") -> dict:
     # path-based resolution never matches). The name travels in the same token
     # channel as task_id=/plan_id= and is resolved at birth
     # (``ToolPolicy._kernel_dispatch_facts``), with cwd resolution as the
-    # fallback. It is NOT a binding coordinate: it never gates a birth, so it
-    # plays no part in the kind classification below.
+    # fallback. It is NOT a binding coordinate, so it plays no part in the kind
+    # classification below; :func:`project_token_refusal` is what requires it.
     # The name may hold inner dots (``metraton.github.io``) but must end on a
     # word character, so a sentence's closing ``.`` is not read as part of it.
     names = _re.findall(
@@ -588,6 +655,8 @@ def extract_dispatch_binding(metadata: "Mapping[str, Any]") -> dict:
     # The turn's tool-call budget, dispatch data like ``project=``; absent, it
     # falls back to the agent's ``maxTurns`` (``call_ceiling.effective_ceiling``).
     ceiling = _int_token(r"\bceiling\s*=\s*(\d+)")
+    declared = _re.search(r"(?:^|(?<=[\s(\[{<\"'`]))host_native\s*=\s*([A-Za-z0-9_]+)", prompt)
+    host_native = declared.group(1).lower() if declared else None
 
     is_verifier = "verifier" in agent.lower()
     turn_role = _VERIFIER_ROLE if is_verifier else None
@@ -616,4 +685,5 @@ def extract_dispatch_binding(metadata: "Mapping[str, Any]") -> dict:
         "parent_handoff_id": parent_handoff_id,
         "project": project,
         "ceiling": ceiling,
+        "host_native": host_native,
     }

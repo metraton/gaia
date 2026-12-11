@@ -324,7 +324,7 @@ def simple_commands(command: str, _depth: int = 0) -> list[list[str]]:
 
 
 def _expanded(stage: _Stage, previous: _Stage | None, depth: int) -> list[list[str]]:
-    from modules.security.shell_unwrapper import _SHELLS, shell_command_string
+    from modules.security.shell_unwrapper import SHELLS, shell_command_string
 
     leading = _after_reserved(stage.words)
     payloads = _env_split_strings(leading)
@@ -333,7 +333,7 @@ def _expanded(stage: _Stage, previous: _Stage | None, depth: int) -> list[list[s
     program = os.path.basename(words[0]).lower() if words else ""
     if launched and len(words) == 1 and " " in words[0]:
         payloads.append(words[0])
-    if program in _SHELLS:
+    if program in SHELLS:
         payload = shell_command_string(shlex.join(words))
         if payload is not None:
             payloads.append(payload)
@@ -375,11 +375,11 @@ def _find_exec_commands(words: list[str], depth: int) -> list[list[str]]:
 
 def _unwrapped(words: list[str]) -> tuple[list[str], bool]:
     """Peel the wrappers and launchers in front of a read, and say whether a launcher was among them."""
-    from modules.security.mutative_verbs import _peel_leading_command_wrappers
+    from modules.security.mutative_verbs import peel_leading_command_wrappers
 
     launched = False
     while words:
-        remainder, _ = _peel_leading_command_wrappers(shlex.join(words))
+        remainder, _ = peel_leading_command_wrappers(shlex.join(words))
         try:
             words = shlex.split(remainder)
         except ValueError:

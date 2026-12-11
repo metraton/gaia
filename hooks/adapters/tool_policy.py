@@ -9,6 +9,7 @@ SendMessage and AskUserQuestion) stay in that host's adapter.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -496,6 +497,10 @@ class ToolPolicy:
             command, is_subagent=is_subagent, session_id=session_id,
             agent_type=agent_type, hook_payload=hook_data,
         )
+        if not result.allowed and is_subagent and result.approval_id:
+            result = self._retry_under_spent_signature(
+                validator, result, command, hook_data, session_id, agent_type,
+            )
 
         if not result.allowed:
             logger.warning("BLOCKED: %s - %s", command[:100], result.reason)
@@ -579,6 +584,33 @@ class ToolPolicy:
         return PolicyVerdict(context=validator.last_warning)
 
     @staticmethod
+    def _retry_under_spent_signature(validator, blocked, command, hook_data, session_id, agent_type):
+        """Validate again once the turn's failed or never-run grant for ``command`` reopens, withdrawing the block's request; else ``blocked``."""
+        from gaia.approvals.core import reopen_for_retry, withdraw
+
+        try:
+            reopened = reopen_for_retry(
+                command, cwd=hook_data.get("cwd") or os.getcwd(),
+                session_id=session_id, agent_id=agent_type, turn=hook_data["agent_id"],
+            )
+        except Exception as exc:
+            logger.warning("retry reopen failed (the command asks instead): %s", exc)
+            return blocked
+        if reopened is None:
+            return blocked
+        result = validator.validate(
+            command, is_subagent=True, session_id=session_id,
+            agent_type=agent_type, hook_payload=hook_data,
+        )
+        if result.allowed:
+            with contextlib.suppress(Exception):
+                withdraw(
+                    blocked.approval_id, action="revoke", session_id=session_id, agent_id=agent_type,
+                    reason=f"the retry ran under {reopened}", source="retry_under_spent_signature",
+                )
+        return result
+
+    @staticmethod
     def _verdict_from_block_response(result) -> PolicyVerdict:
         """Read a validator's structured block back into a verdict.
 
@@ -634,6 +666,11 @@ class ToolPolicy:
             logger.warning("BLOCKED Task: %s - %s", result.agent_name, result.reason)
             return PolicyVerdict(refusal=result.reason)
 
+        refusal = self._dispatch_refusal(parameters, result.agent_name, hook_data)
+        if refusal:
+            logger.warning("BLOCKED Task: %s - %s", result.agent_name, refusal)
+            return PolicyVerdict(refusal=refusal)
+
         state = create_pre_hook_state(
             tool_name=tool_name,
             command=f"Task:{result.agent_name}",
@@ -679,6 +716,45 @@ class ToolPolicy:
 
         A host with no start event to carry it drops it.
         """
+
+    @staticmethod
+    def _dispatch_refusal(
+        parameters: dict, agent_name: str, hook_data: Optional[dict],
+    ) -> Optional[str]:
+        """Why a valid, fresh dispatch is refused before its row is born, or None: a seeded agent names its project, a declared host-native one its exception."""
+        from modules.agents.dispatch_binding import (
+            NO_PROJECT,
+            extract_dispatch_binding,
+            host_native_refusal,
+            project_token_refusal,
+        )
+        from modules.tools.task_validator import DECLARED_NATIVE_AGENTS, NATIVE_AGENTS
+
+        if parameters.get("task_id"):
+            return None
+        binding = extract_dispatch_binding(
+            {"prompt": parameters.get("prompt", ""), "subagent_type": agent_name},
+        )
+        if agent_name in DECLARED_NATIVE_AGENTS:
+            return host_native_refusal(agent_name, binding.get("host_native"))
+        if agent_name in NATIVE_AGENTS:
+            return None
+        token = binding.get("project")
+        if token == NO_PROJECT:
+            return None
+        try:
+            from modules.core.paths import ensure_package_root_importable
+
+            ensure_package_root_importable()
+            from tools.context.context_provider import dispatch_project_names
+
+            names = dispatch_project_names(
+                ToolPolicy._resolve_dispatch_workspace(parameters, hook_data),
+            )
+        except Exception:
+            logger.debug("dispatch project names unreadable (non-fatal)", exc_info=True)
+            names = []
+        return project_token_refusal(agent_name, token, names)
 
     @staticmethod
     def _resolve_dispatch_workspace(

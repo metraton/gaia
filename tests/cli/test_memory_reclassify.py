@@ -61,7 +61,7 @@ def tmp_db(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def seeded(tmp_db):
-    """Seed three rows: one atom (no class set), one anchor, one thread.
+    """Seed three rows: one log, one anchor, one thread.
 
     Slugs must follow the curated taxonomy: type=atom requires an ``atom_``
     prefix (enforced by ``_validate_curated_slug``). The class/status fields
@@ -69,7 +69,7 @@ def seeded(tmp_db):
     the *class*.
     """
     from gaia.store.writer import upsert_memory, reclassify_memory
-    upsert_memory("me", "atom_plain", type="atom", body="plain body")
+    upsert_memory("me", "atom_plain", type="atom", body="plain body", class_="log")
     upsert_memory("me", "atom_anchor_seed", type="atom", body="anchor body")
     reclassify_memory("me", "atom_anchor_seed", class_="anchor")
     upsert_memory("me", "atom_thread_seed", type="atom", body="thread body")
@@ -145,7 +145,6 @@ def test_reclassify_rejects_status_when_class_set_to_log(seeded):
         )
     assert "thread" in str(exc_info.value).lower()
     # The original row stays untouched on failure.
-    # v11: rows upserted without explicit class get the DEFAULT 'log'.
     assert _row(seeded, "atom_plain") == ("atom_plain", "log", None)
 
 
@@ -208,7 +207,6 @@ def test_reclassify_enforcement_blocks_non_curator(seeded, monkeypatch):
     with pytest.raises(MemoryWriteForbidden):
         reclassify_memory("me", "atom_plain", class_="anchor")
     # Row stays untouched.
-    # v11: rows upserted without explicit class get the DEFAULT 'log'.
     assert _row(seeded, "atom_plain") == ("atom_plain", "log", None)
 
 
@@ -321,7 +319,6 @@ def test_cli_reclassify_enforcement(seeded, monkeypatch, capsys):
     combined = (captured.err + captured.out).lower()
     assert "developer" in combined
     # Row stays unchanged.
-    # v11: rows upserted without explicit class get the DEFAULT 'log'.
     assert _row(seeded, "atom_plain") == ("atom_plain", "log", None)
 
 

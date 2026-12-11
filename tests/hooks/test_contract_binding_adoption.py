@@ -229,7 +229,7 @@ def _dispatch(adapter, session_id, agent_type, description, prompt, tool_use_id=
             {
                 "subagent_type": agent_type,
                 "description": description,
-                "prompt": prompt,
+                "prompt": f"project=none {prompt}",
             },
             session_id,
             hook_data={

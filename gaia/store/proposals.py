@@ -30,9 +30,23 @@ def _hook_parsers():
 _SLUG = re.compile(r"[a-z0-9][a-z0-9_.-]*")
 
 
+def _answer_refusal(proposal: dict) -> Optional[str]:
+    """Why a correction or confirmation of a stored row would tell the orchestrator nothing, or None."""
+    operation = proposal.get("operation")
+    change = proposal.get(operation) or {}
+    if operation != "confirm" and not change.get("correction"):
+        return None
+    if not target_slug(proposal):
+        return f"the {operation} names no row slug"
+    body = str(change.get("body") or "").strip()
+    if not body or (body.startswith("<") and body.endswith(">")):
+        return f"its body is {body or 'empty'}: write what you found in your own words"
+    return None
+
+
 def _unwritable(proposal: dict) -> Optional[str]:
     if proposal.get("operation") != "create":
-        return None
+        return _answer_refusal(proposal)
     from gaia.store.memory_placement import MEMORY_KINDS, placement_refusal
     from gaia.store.writer import HOST_SCOPED_INITIATIVES, VALID_MEMORY_TYPES, _validate_curated_slug
 
@@ -60,7 +74,7 @@ def _unwritable(proposal: dict) -> Optional[str]:
 
 
 def _refusal(item: dict, reason: str) -> str:
-    return f"memory proposal {(item.get('create') or {}).get('slug')!r} not recorded: {reason}"
+    return f"memory proposal {target_slug(item)!r} not recorded: {reason}"
 
 
 def _split_memory(envelope: Any) -> tuple:
@@ -80,7 +94,10 @@ def _split_memory(envelope: Any) -> tuple:
 
 _MEMORY_DELTA_SHAPE = (
     'shape: {"version": 1, "proposals": [{"operation": "create", "create": {...}}]} -- each proposal '
-    'names its "operation" (create, append, reclassify, link) and carries an object under that same key'
+    'names its "operation" (create, append, reclassify, link, confirm) and carries an object under that '
+    'same key; a correction to a stored row is {"operation": "append", "append": {"slug", "workspace", '
+    '"correction": true, "body"}}, a confirmation that it holds {"operation": "confirm", "confirm": '
+    '{"slug", "workspace", "body"}}'
 )
 _UPDATE_CONTRACTS_FIX = (
     'fix: each entry is {"contract": "<section>", "payload": {<keys to add or update>}} -- the keys are '
@@ -112,20 +129,12 @@ def _memory_refusal(envelope: dict) -> list:
 def _context_refusal(clause: Any) -> list:
     """The refusal lines for an update_contracts clause the close would drop, whole or in part."""
     _hooks_importable()
-    from modules.agents.contract_validator import update_contracts_entry_problem
     from modules.context.context_writer import _parse_clause
 
     _entries, _note, errors = _parse_clause(clause)
     if not errors:
         return []
-    lines = [f"refused at write -- {error}" for error in errors]
-    if isinstance(clause, list):
-        problems = (
-            (index, update_contracts_entry_problem(entry)) for index, entry in enumerate(clause)
-        )
-        lines += [f"update_contracts[{index}] {problem}" for index, problem in problems if problem]
-    lines.append(_UPDATE_CONTRACTS_FIX)
-    return lines
+    return [f"refused at write -- {error}" for error in errors] + [_UPDATE_CONTRACTS_FIX]
 
 
 def refusal_message(envelope: Any) -> Optional[str]:
@@ -172,6 +181,10 @@ def _row_project(con: sqlite3.Connection, handoff_id: int) -> Optional[str]:
     return owner["identity"] if owner else row[0]
 
 
+def _stored(payload: Any) -> str:
+    return json.dumps(payload, sort_keys=True)
+
+
 def _insert(con: sqlite3.Connection, handoff_id: int, found: list) -> int:
     if not found:
         return 0
@@ -181,7 +194,7 @@ def _insert(con: sqlite3.Connection, handoff_id: int, found: list) -> int:
         cur = con.execute(
             "INSERT OR IGNORE INTO proposals (handoff_id, item_index, kind, project, payload) "
             "VALUES (?, ?, ?, ?, ?)",
-            (handoff_id, index, kind, project, json.dumps(payload, sort_keys=True)),
+            (handoff_id, index, kind, project, _stored(payload)),
         )
         inserted += cur.rowcount
     return inserted
@@ -270,6 +283,38 @@ def get_proposal(proposal_id: int, *, db_path: Optional[Path] = None) -> Optiona
         con.close()
 
 
+_LABEL_TEXT_MAX = 80
+
+
+def target_slug(payload: dict) -> Optional[str]:
+    """The memory row a memory proposal names, inside its operation object or in a sibling ``target``."""
+    for holder in (payload.get(payload.get("operation")), payload.get("target")):
+        if isinstance(holder, dict) and holder.get("slug"):
+            return str(holder["slug"])
+    return None
+
+
+def label(item: dict) -> str:
+    """A proposal in a few words: its operation and row, a thread's gap, or its context section."""
+    payload = item["payload"]
+    if item["kind"] == "context":
+        return f"section {payload.get('contract')}"
+    if item["kind"] == "thread":
+        text = f"recurring gap: {payload.get('gap')}"
+    else:
+        operation = payload.get("operation")
+        change = payload.get(operation) or {}
+        if change.get("correction"):
+            text = f"correction to {target_slug(payload) or '(no slug)'}: {change.get('body')}"
+        elif operation == "confirm":
+            text = f"{target_slug(payload) or '(no slug)'} holds, checked: {change.get('body')}"
+        else:
+            text = f"{operation} {target_slug(payload) or '(no slug)'}" + (
+                f": {change['description']}" if change.get("description") else "")
+    text = " ".join(text.split())
+    return text if len(text) <= _LABEL_TEXT_MAX else f"{text[:_LABEL_TEXT_MAX].rstrip()}..."
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -322,6 +367,74 @@ def reopen_proposal(
         "UPDATE proposals SET status = 'pending', project = ?, decided_at = NULL, "
         "decided_by = NULL, decision_note = NULL WHERE id = ? AND status = 'accepted'",
         (project, proposal_id), db_path)
+
+
+_PENDING_CONTEXT = "WHERE p.status = 'pending' AND p.kind = 'context'"
+_APPLIED_BY_ITS_CONTRACT = (
+    "SELECT p.id, h.contract_id, h.workspace, p.project, p.payload, x.project_identity, x.changed_at "
+    "FROM proposals p JOIN agent_contract_handoffs h ON h.id = p.handoff_id "
+    "JOIN project_context_history x ON x.proposed_by = h.contract_id "
+    "AND x.contract_name = json_extract(p.payload, '$.contract') "
+    f"{_PENDING_CONTEXT} ORDER BY p.id, x.id"
+)
+
+
+def accept_landed(
+    contract_id: str, entries: list, *, decided_by: str, note: str,
+    db_path: Optional[Path] = None,
+) -> list:
+    """Mark accepted the pending context proposals of ``contract_id`` that hold one of ``entries``; return their ids."""
+    from gaia.store.writer import _connect
+
+    if not entries:
+        return []
+    con = _connect(db_path)
+    try:
+        marks = ", ".join("?" for _ in entries)
+        pending = [row[0] for row in con.execute(
+            "SELECT p.id FROM proposals p JOIN agent_contract_handoffs h ON h.id = p.handoff_id "
+            f"{_PENDING_CONTEXT} AND h.contract_id = ? AND p.payload IN ({marks}) ORDER BY p.id",
+            (contract_id, *map(_stored, entries)))]
+    finally:
+        con.close()
+    return [proposal_id for proposal_id in pending
+            if decide_proposal(proposal_id, "accepted", decided_by=decided_by, note=note,
+                               db_path=db_path)]
+
+
+def _deciding_project(con: sqlite3.Connection, entry: dict, project: Optional[str],
+                      workspace: Optional[str]) -> Optional[str]:
+    """The one project ``context_writer._route`` writes ``entry`` under, or None when its keys or nothing name it."""
+    from gaia.store.project_context import resolve_project
+
+    if entry.get("project"):
+        owner = resolve_project(con, entry["project"], workspace)
+        return owner["identity"] if owner else str(entry["project"])
+    return None if entry.get("contract") == "project_identity" else project
+
+
+def reconcile_applied(*, apply: bool = False, db_path: Optional[Path] = None) -> dict:
+    """List, or with ``apply`` accept, each pending context proposal whose contract already wrote its section."""
+    from gaia.store.writer import _connect
+
+    con = _connect(db_path)
+    try:
+        written: dict = {}
+        rows = con.execute(_APPLIED_BY_ITS_CONTRACT).fetchall()
+        for proposal_id, contract_id, workspace, project, payload, wrote_to, wrote_at in rows:
+            entry = json.loads(payload)
+            if _deciding_project(con, entry, project, workspace) in (None, wrote_to):
+                written.setdefault(proposal_id, {
+                    "id": proposal_id, "contract_id": contract_id, "contract": entry["contract"],
+                    "project": wrote_to, "written_at": wrote_at})
+    finally:
+        con.close()
+    found = list(written.values())
+    if apply:
+        found = [item for item in found if decide_proposal(
+            item["id"], "accepted", decided_by="reconcile", project=item["project"],
+            note=f"its contract wrote {item['contract']} at {item['written_at']}", db_path=db_path)]
+    return {"applied": apply, "proposals": found}
 
 
 def backfill_proposals(

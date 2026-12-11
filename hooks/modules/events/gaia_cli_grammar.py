@@ -13,8 +13,8 @@ SUBCOMMANDS = {
         'question reject reject-all replay request-file-write request-set revoke show stats'
     ),
     'brief': (
-        'ac close decision delete deps edit history list milestone new search set-project '
-        'set-status show verify'
+        'ac close decision delete deps edit history list milestone new retire search '
+        'set-project set-status show verify'
     ),
     'brief ac': 'add edit remove',
     'brief decision': 'add list',
@@ -27,7 +27,7 @@ SUBCOMMANDS = {
         'add chain fill fill-rate finalize init list proposals reap reconcile set validate '
         'view'
     ),
-    'contract proposals': 'accept backfill dismiss list',
+    'contract proposals': 'accept backfill dismiss list reconcile',
     'evidence': 'add list orphans show',
     'lint': 'comments',
     'login': 'start status',
@@ -40,7 +40,7 @@ SUBCOMMANDS = {
     'notifications': 'ack add cancel list show snooze',
     'paths': 'data db',
     'plan': 'change delete history list pause resume save set-status show',
-    'plan change': 'apply approve list propose request',
+    'plan change': 'apply approve list propose request withdraw',
     'project': 'move',
     'release': 'check publish smoke',
     'session': 'preview resume-point snapshot',
@@ -64,7 +64,7 @@ OPTIONS = {
         '--evidence-shape-file --evidence-type --help --json --workspace -h'
     ),
     'ac remove': '--help --json --workspace -h',
-    'ac set-status': '--help --json --workspace -h',
+    'ac set-status': '--help --json --reason --workspace -h',
     'approvals': '--help -h',
     'approvals approve': '--help --json --yes -h',
     'approvals audit-secrets': '--db --emit-sql --help --json -h',
@@ -120,6 +120,7 @@ OPTIONS = {
         '--objective --objective-file --out-of-scope --out-of-scope-file --project --status '
         '--surface-type --title --workspace -h'
     ),
+    'brief retire': '--descope-open --help --json --reason --workspace -h',
     'brief search': '--help --json --limit --workspace -h',
     'brief set-project': '--clear --dry-run --force --help --json --workspace -h',
     'brief set-status': '--help --json --workspace -h',
@@ -157,10 +158,11 @@ OPTIONS = {
         '--workspace -h'
     ),
     'contract proposals': '--help -h',
-    'contract proposals accept': '--help --json --project --workspace -h',
+    'contract proposals accept': '--contract-id --help --json --project --workspace -h',
     'contract proposals backfill': '--apply --help --json --since-days -h',
-    'contract proposals dismiss': '--help --json --reason -h',
+    'contract proposals dismiss': '--contract-id --help --json --reason -h',
     'contract proposals list': '--all --contract-id --help --json --kind -h',
+    'contract proposals reconcile': '--apply --help --json -h',
     'contract reap': '--help --json --older-than-seconds -h',
     'contract reconcile': '--contract-id --harness-id --help --json --superseded-by -h',
     'contract set': '--agent-id --draft-id --help --json -h',
@@ -200,7 +202,7 @@ OPTIONS = {
         '--measured-at --method --name --project --project-ref --replace --replaces --status '
         '--supersedes --surface --type --until --workspace -h'
     ),
-    'memory append': '--body --body-file --help --json --workspace -h',
+    'memory append': '--body --body-file --description --help --json --workspace -h',
     'memory checkpoint': '--file --help --initiative --json --project --project-ref --workspace -h',
     'memory conflicts': '--exclude-class --help --json --limit --owner --threshold -h',
     'memory declare': '--binary --command --effect --help --json --project --withdraw --workspace -h',
@@ -262,6 +264,7 @@ OPTIONS = {
     'plan change list': '--help --json --workspace -h',
     'plan change propose': '--affects --help --json --summary --workspace -h',
     'plan change request': '--help --json --reason --workspace -h',
+    'plan change withdraw': '--help --json --reason --workspace -h',
     'plan delete': '--help --json --workspace --yes -h',
     'plan history': '--content --help --json --workspace -h',
     'plan list': '--brief --format --help --json --status --workspace -h',
@@ -285,7 +288,7 @@ OPTIONS = {
     'session preview': '--help --session-id -h',
     'session resume-point': '--help -h',
     'session resume-point set': '--help --session-id --text -h',
-    'session snapshot': '--help --json --session-id -h',
+    'session snapshot': '--help --json --list --session-id -h',
     'signals': '--help --json --limit --since -h',
     'status': '--help --json -h',
     'task': '--help --workspace -h',

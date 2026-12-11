@@ -93,6 +93,9 @@ def _build_context(spec: dict, root: Path, name: str, managed_root: Path) -> Pat
         git("add", "-A")
         git("commit", "-q", "-m", branch)
         git("checkout", "-q", "main")
+    if spec.get("track"):
+        git("checkout", "-q", spec["track"])
+        git("branch", "-q", f"--set-upstream-to=origin/{spec['track']}")
     for rel, text in spec.get("files", {}).items():
         target = base / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -114,6 +117,7 @@ def world(tmp_path_factory):
     dirs = {name: _build_context(spec, root, name, managed_root) for name, spec in HEADER["contexts"].items()}
     turn_entry = os.path.join(os.path.realpath(str(scratch_dir())), "atruthtable01.token")
     os.makedirs(turn_entry)
+    Path(turn_entry, "package.json").write_text('{"name": "own", "scripts": {}}', encoding="utf-8")
     with tarfile.open(os.path.join(turn_entry, "a.tar"), "w") as archive:
         archive.addfile(tarfile.TarInfo("pkg/empty.txt"))
     yield {"root": root, "dirs": dirs, "SCRATCH": turn_entry, "WORKTREES": str(managed_root)}
@@ -129,6 +133,7 @@ def _nested_shells(depth: int) -> str:
 
 def observe(command: str, context: str, world: dict, role: str = "subagent", session: bool = True) -> tuple:
     for key, value in (("{CWD}", str(world["dirs"][context])), ("{SCRATCH}", world["SCRATCH"]), ("{WORKTREES}", world["WORKTREES"]),
+                       ("{SCRATCH_ROOT}", os.path.dirname(world["SCRATCH"])),
                        ("{NEST5}", _nested_shells(5)), ("{GAIA}", str(_REPO_ROOT / "bin" / "gaia"))):
         command = command.replace(key, value)
     detect_mutative_command.cache_clear()
@@ -303,7 +308,7 @@ def test_every_brief_criterion_has_rows_and_every_tightening_has_a_free_twin():
 
 TWINS = [
     ("ctl-push-feature", "mined-push-default-twin"),
-    ("ctl-npm-ci-no-lifecycle", "ctl-npm-ci-postinstall"),
+    ("ctl-npm-ci-own-scratch", "ctl-npm-ci-no-lifecycle"),
     ("mined-scratch-tar-x", "mined-tar-x-root-twin"),
     ("forge-gh-edit", "forge-gh-retarget"),
     ("ctl-gcloud-login-no-activate", "ctl-gcloud-login"),
@@ -440,7 +445,9 @@ REFUSAL_SITES = {
     "_pipe_floor::read_permission_reason(pipe_block)": ["floor-cloud-pipe"],
     "validate::sensitive_reason": ["floor-secret-read-ssh-key"],
     "validate::refusal": ["floor-host-tool-output-jq"],
-    "_detect_indirect_execution::Indirect execution of blocked command de": ["floor-indirect-blocked-in-wrapper", "floor-indirect-blocked-in-inline"],
+    "_detect_indirect_execution::Indirect execution of blocked command de": ["floor-indirect-blocked-in-inline"],
+    "_detect_indirect_execution::Indirect execution of blocked command de#2": ["floor-indirect-blocked-in-wrapper"],
+    "_detect_indirect_execution::{source.runner}' runs code produced by '": ["bypass-dot-process-substitution-network"],
     "_detect_indirect_execution::deny_msg": ["floor-shell-wrapper-bash-c", "floor-shell-wrapper-eval"],
     "_phase4_check_composition::Dangerous pipe composition blocked: {res": ["seed-continue-curl-pipe-sh"],
     "_validate_commit_message::Commit message validation failed: {valid": ["floor-commit-message"],
@@ -450,20 +457,26 @@ REFUSAL_SITES = {
     "decide_t3_outcome::reason#2": ["floor-no-requester"],
 }
 PASSTHROUGH_SITES = {
-    "_validate_compound_command::Compound command blocked: component {i}/": (
+    "_blocked_component::Compound command blocked: component {ind": (
         "wraps the refusal of whichever component failed, categorical or approvable alike; each categorical component has its own row"
     ),
 }
 UNCOVERED_SITES = {
-    "_validate_single_command::Command blocked by flag classifier: {fla": "reachable only for a force push, which the earlier floor refuses today and AC-2 moves to signed",
+    "_command_floor::Command blocked by flag classifier: {fla": "reached by a destructive git command the verb ladder leaves free (git stash drop); test_validator_by_principle.py pins it inside a chain",
+    "validate::The command is {len(command)} characters": "a command over 64 KiB; test_validator_by_principle.py pins it",
     "_granted_result::_uncorrelated_set_denial(pending_set, se": "store failure path; needs an injected database failure",
     "decide_t3_outcome::T3 degraded-block: approval persistence ": "store failure path: approval persistence failed; needs an injected database failure",
-    "_granted_result::COMMAND_SET persistence failed closed: {": "store failure path; needs an injected database failure",
+    "_granted_result::refusal[0]": (
+        "store failure path (store_behind.lookup_refusal); test_store_behind_code.py drives it on a v37 store"
+    ),
     "_approved_signature_denial::reason": (
         "names a set already approved and not consumed, so nothing is left to sign; "
         "test_guard_lane_command_set.py drives it, a truth row cannot hold the approval"
     ),
-    "_match_signed_pipeline::COMMAND_SET persistence failed closed: {": "store failure path; needs an injected database failure",
+    "_match_signed_pipeline::refusal[0]": "store failure path (store_behind.lookup_refusal); needs an injected database failure",
+    "_other_gaia_copy_refusal::{word}' is the Gaia CLI of another insta": (
+        "needs a second installed Gaia on disk, which a truth row cannot hold; test_other_gaia_copy.py builds one and drives it"
+    ),
 }
 
 

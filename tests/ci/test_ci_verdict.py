@@ -6,6 +6,7 @@ helper's own decision over a fixed repository history.
 
 import importlib.util
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -80,8 +81,10 @@ def _jobs(verdict_conclusion="success"):
 class FakeApi:
     """Answers `gh api` paths from a dict, failing loudly on an unexpected path."""
 
-    def __init__(self, commits, runs, jobs=None):
+    def __init__(self, commits, runs, jobs=None, unknown=()):
         self.routes = {f"repos/{REPO}/commits/{c['sha']}": c for c in commits}
+        for sha in unknown:
+            self.routes[f"repos/{REPO}/commits/{sha}"] = ci_verdict.ApiError("HTTP 422: No commit found for SHA")
         self.routes[ci_verdict.runs_path(REPO, "ci.yml")] = {"workflow_runs": runs}
         for run in runs:
             verdict = (jobs or {}).get(run["id"], "success")
@@ -90,6 +93,8 @@ class FakeApi:
     def __call__(self, path, gh="gh"):
         if path not in self.routes:
             raise AssertionError(f"unexpected API path: {path}")
+        if isinstance(self.routes[path], ci_verdict.ApiError):
+            raise self.routes[path]
         return self.routes[path]
 
 
@@ -175,6 +180,63 @@ def test_version_source_edit_beyond_the_version_is_code(name, patch):
     assert _find(api, "release") is None
 
 
+def _lagging(api, sha, early):
+    path = f"repos/{REPO}/commits/{sha}"
+    reads = iter(early)
+
+    def answer(requested, gh="gh"):
+        if requested == path:
+            return next(reads, api.routes[path])
+        return api(requested)
+
+    return answer
+
+
+@pytest.fixture
+def sleeps(monkeypatch):
+    calls = []
+    monkeypatch.setattr(ci_verdict.time, "sleep", calls.append)
+    return calls
+
+
+def test_bump_read_before_the_api_lists_its_files_retries_and_reuses_its_parent(sleeps, capsys):
+    api = _bump_over_green_parent(["package.json"])
+    empty = _commit("release", "t-release", parents=["parent"])
+
+    verdict = _find(_lagging(api, "release", [empty, empty]), "release")
+
+    assert verdict.run_id == 301
+    assert sleeps == [2, 4]
+    assert capsys.readouterr().out == ""
+
+
+def test_a_partial_file_list_is_read_again_and_not_taken_for_the_whole_diff(sleeps):
+    whole = _commit("release", "t-release", parents=["parent"], files=["package.json", "bin/gaia"])
+    for entry in whole["files"]:
+        entry["changes"] = 2
+    whole["stats"] = {"total": 4}
+    partial = {**whole, "files": whole["files"][:1]}
+    api = FakeApi(
+        commits=[whole, _commit("parent", "t-parent", parents=["gp"], files=["bin/gaia"])],
+        runs=[_run(301, "parent", "t-parent")],
+    )
+
+    assert _find(_lagging(api, "release", [partial]), "release") is None
+    assert sleeps == [2]
+
+
+def test_files_that_never_arrive_name_the_cause_and_run_the_suite(sleeps, monkeypatch, tmp_path, capsys):
+    api = _bump_over_green_parent([])
+    monkeypatch.setattr(ci_verdict, "gh_api", api)
+    outputs = tmp_path / "out"
+
+    assert ci_verdict.main(["release", "--repo", REPO, "--github-output", str(outputs)]) == 1
+
+    assert "commit API returned no files for release after 3 tries" in capsys.readouterr().out
+    assert "reusable=false" in outputs.read_text().splitlines()
+    assert sleeps == [2, 4]
+
+
 def test_changed_tree_has_no_reusable_verdict():
     api = FakeApi(
         commits=[
@@ -238,6 +300,23 @@ def test_same_commit_outranks_same_tree_and_red_candidates_are_passed_over():
         jobs={802: "failure"},
     )
     assert _find(api, "s1").run_id == 801
+
+
+@pytest.mark.parametrize("same_tree", [True, False], ids=["same-tree", "other-tree"])
+def test_a_local_merge_github_does_not_know_is_matched_by_the_tree_in_the_checkout(
+    tmp_path, monkeypatch, same_tree
+):
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "merge"], check=True)
+    sha = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    tree = subprocess.run([*git, "rev-parse", "HEAD^{tree}"], check=True, capture_output=True, text=True).stdout.strip()
+    monkeypatch.chdir(tmp_path)
+    api = FakeApi(commits=[], runs=[_run(1001, "promote", tree if same_tree else "t-other")], unknown=[sha])
+
+    verdict = _find(api, sha)
+
+    assert (verdict.run_id if verdict else None) == (1001 if same_tree else None)
 
 
 def test_cli_reports_the_source_run_and_writes_github_outputs(monkeypatch, tmp_path, capsys):

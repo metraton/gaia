@@ -99,7 +99,8 @@ def _cmd_set_status(args) -> int:
     as_json = getattr(args, "json", False)
 
     try:
-        res = set_ac_status(workspace, brief_name, ac_id, new_status, db_path=None)
+        res = set_ac_status(workspace, brief_name, ac_id, new_status,
+                            reason=getattr(args, "reason", None), db_path=None)
     except StateTransitionForbidden as exc:
         return _err(f"forbidden: {exc}", as_json=as_json)
     except ValueError as exc:
@@ -113,6 +114,8 @@ def _cmd_set_status(args) -> int:
         else:
             print(f"AC '{ac_id}' in '{brief_name}': "
                   f"{res['old_status']} -> {res['new_status']}")
+            if res.get("decision_id") is not None:
+                print(f"Reason recorded as decision D{res['decision_id']}")
     return 0
 
 
@@ -271,6 +274,7 @@ def register(subparsers) -> None:
             "Examples:\n"
             "  gaia ac set-status my-brief AC-1 done\n"
             "  gaia ac set-status my-brief AC-2 blocked --json\n"
+            "  gaia ac set-status my-brief AC-3 descoped --reason 'covered by the app suite'\n"
         ),
     )
     setstatus_p.add_argument("brief", metavar="BRIEF", help="Parent brief slug.")
@@ -281,6 +285,9 @@ def register(subparsers) -> None:
         help="Target status ('descoped' is a hard-terminal drop; no reopen).",
     )
     setstatus_p.add_argument("--workspace", default=None, metavar="W")
+    setstatus_p.add_argument("--reason", default=None,
+                             help="Optional: why, recorded as a brief decision when the "
+                                  "status changes (gaia brief decision list).")
     setstatus_p.add_argument("--json", action="store_true", default=False,
                              help="Emit JSON.")
 

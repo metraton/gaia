@@ -93,8 +93,9 @@ instruction to use one and record the refusal, as rule 6 below does for writes.
    task-derived name: that is the identifier Gaia's own retention rule reads
    back to attribute the entry to its turn and reclaim it once the contract
    closes. Every session start reclaims it on its own once the session that
-   owned it has ended and it has been quiet 24 hours, and tmp folders the same
-   way (`gaia/retention/session_sweep.py`); an entry no turn owns is only listed
+   owned it has ended and it has been quiet 24 hours; a tmp folder goes once
+   its turn closed `COMPLETE` and nothing inside it changed for 24 hours, even
+   while the session runs (`gaia/retention/session_sweep.py`); an entry no turn owns is only listed
    there, and `gaia cleanup --prune` reclaims it after 7 untouched days
    (`GAIA_FS_RETENTION_STALE_DAYS`). `gaia cleanup --sweep --dry-run` shows what
    the next sweep would take. A scratch database `<contract_id>.db` keeps its
@@ -124,7 +125,11 @@ instruction to use one and record the refusal, as rule 6 below does for writes.
    admits and the route the background guard's denial names; read the file
    with `Read`. The redirect is part of what a signature covers: a T3 command
    run this way is requested with it, byte for byte, and a signature for the
-   bare command does not run it. A CI wait is either that,
+   bare command does not run it. A script run is the exception that survives
+   the redirect: once signed, its grant binds the code, so the same script
+   runs free again with or without `&> <scratch file>` and with other
+   arguments (`gaia/approvals/script_grant.py::_without_scratch_redirect`).
+   A CI wait is either that,
    `ghx -C <repo> run watch <run-id> --exit-status --compact --interval 30 &> ~/.gaia/scratch/<contract_id>.ci.log`
    with `run_in_background`, or a foreground
    `ghx -C <repo> run view <run-id> --json status,conclusion` repeated; a
@@ -166,10 +171,13 @@ uncertainty. Do not paraphrase away the failure and do not run a differently
 spelled equivalent.
 
 For a COMMAND_SET, the first non-zero or mismatched result ends execution:
-checkpoint that item and stop. The grant is terminal/frozen `FAILED`.
-It cannot authorize a retry or any remaining index. Later indexes stay untouched.
-Continuing starts with fresh investigation of the partial state, followed by a
-new request and new approval for every retry or still-needed command.
+checkpoint that item and stop. The grant is frozen `FAILED`, and later
+indexes stay untouched. Continuing starts with fresh investigation of the
+partial state. The one exception: if that investigation shows the failed
+command landed nothing and its class proves that (`execution`, step 5), the
+same sealed bytes may run again from your own turn without a new signature.
+Every other retry or still-needed command takes a new request and a new
+approval.
 
 For git, choose the canonical form once:
 `git -C /absolute/repository <verb> <fixed arguments>`. A post-grant retry must
@@ -196,11 +204,21 @@ shows the gate where it reads and writes runs free; reach for these first
 - Run pytest from the repository with every `-c`, `--rootdir` and
   `PYTHONPATH` inside it, and `--basetemp` only under the system temp dir
   (`tests/hooks/modules/security/test_pytest_runner_options.py::test_pytest_options_inside_the_repo_run_free`).
-- Copy, move or remove inside a scratch entry named by your `contract_id`
+- Copy, move or remove inside any scratch entry, yours or another agent's:
+  every entry is the same user's local work
   (`tests/hooks/modules/security/test_own_scratch_relief_real_shape.py::test_own_scratch_relief_under_the_real_payload`,
-  cases `cp-into-own-entry`, `mv-in-own-entry`, `rm-in-own-entry`). The
-  relief covers only that entry; another agent's entry or a shared scratch
-  folder signs (`hooks/modules/security/mutative_verbs.py::_owned_by`).
+  cases `cp-into-own-entry`, `mv-in-own-entry`, `rm-in-own-entry`; truth rows
+  `principle-p4a-*`). The shared scratch root itself signs
+  (`hooks/modules/security/mutative_verbs.py::_owned_by`).
+- Work the repository locally: `git -C /repo apply x.patch`, `am`, `rm`,
+  `tag v1`, `update-index`, `sparse-checkout`, and `git worktree add <path>`
+  into a scratch entry or a managed worktrees root run free; a forced or
+  deleting form, `remote add|set-url` and a tag push sign (truth rows
+  `principle-p2a-*`).
+- Push a working branch in any spelling: `git push origin a:b`,
+  `HEAD:feature-x`, a bare `git push` with a working upstream, `--no-verify`,
+  and `gh pr update-branch` run free; a default, declared protected, forced or
+  deleted ref signs (truth rows `principle-p1-*`).
 - `chmod <mode> <path>` inside your own scratch entry or worktree, and `rm`
   inside your own worktree (`mutative_verbs.py::_owned_local_work_root`: a
   worktree counts when its lock records your agent)
@@ -213,6 +231,12 @@ shows the gate where it reads and writes runs free; reach for these first
   (cases `uv-directory-pytest-gaia-test`, `pytest-rootdir-pythonpath-from-outside`).
   Only a bare `pytest` anchors at `--rootdir`; `python3 -m pytest` puts its
   starting folder on `sys.path`, so it anchors only at the repository it starts in.
+- Run a probe test you wrote in your own scratch entry against a repository:
+  `pytest --rootdir /abs/repo -c /abs/repo/pyproject.toml -o pythonpath=/abs/repo ~/.gaia/scratch/<contract_id>/test_probe.py`.
+  The `-c` configuration pins pytest inside the repository; the probe, and any
+  conftest in your entry, is judged as `python3 <file>`, so a probe that changes
+  state still signs, and so does one beside an `__init__.py`
+  (`tests/hooks/modules/security/test_scratch_probe_pytest_run.py::test_scratch_probe_pytest_run_under_the_real_payload`).
 - Inspect the host's persisted tool output (`~/.claude/projects/*/tool-results`)
   with `grep`, `rg`, `head`, `tail`, `cat`, `wc` or the Read tool. Copying it out
   or handing it to a program as input (`jq`, a script) is refused; regenerate

@@ -29,7 +29,7 @@ import logging
 import os
 from typing import Iterator, Optional, Tuple
 
-from .mutative_verbs import _peel_leading_command_wrappers
+from .mutative_verbs import peel_leading_command_wrappers
 from .shell_write_guard import _split_components, _tokenize
 
 logger = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ def _contract_calls(command: str) -> Iterator[Tuple[str, Optional[str]]]:
     for component in _split_components(command or ""):
         if not component.strip():
             continue
-        peeled, _ = _peel_leading_command_wrappers(component.strip())
+        peeled, _ = peel_leading_command_wrappers(component.strip())
         tokens = _tokenize(peeled)
         if len(tokens) < 3 or os.path.basename(tokens[0]) != "gaia":
             continue

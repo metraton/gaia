@@ -67,6 +67,7 @@ logger = logging.getLogger(__name__)
 
 KERNEL_HEADING = "# Your Contract"
 UNRESOLVED_HEADING = "# Your Contract (unresolved)"
+RESUMED_HEADING = "# Your Contract (resumed)"
 CLI_HEADING = "# Your CLI"
 PREFERENCES_HEADING = "# Scope preferences"
 MEMORY_HEADING = "# Scope memory"
@@ -378,6 +379,30 @@ def build_unresolved_contract_block(agent_name: str, candidates: list) -> str:
         f"`{KERNEL_HEADING}`: make that call a read and adopt the contract it names. "
         "Never run a bare `gaia contract init`: it mints a second identity and leaves "
         "your born row unfinalized.",
+    ])
+    return "\n".join(lines)
+
+
+def build_resumed_contract_block(live: Mapping[str, Any], continued: Optional[Mapping[str, Any]]) -> str:
+    """The block a resumed turn starts with: the live contract it writes, and the closed one it continues, if any."""
+    contract_id = live.get("contract_id")
+    lines = [
+        RESUMED_HEADING,
+        "",
+        f"contract_id: {contract_id}",
+        f"agent_id:    {live.get('agent_id')}",
+    ]
+    if continued is not None:
+        lines.append(
+            f"continues:   {continued.get('contract_id')} "
+            f"(closed {continued.get('agent_state')}, never modified)"
+        )
+    lines.extend([
+        "",
+        f"This resumption writes to {contract_id} and closes it with "
+        f"`gaia contract finalize --draft-id {contract_id}` in the state it ends in. "
+        "What an earlier contract recorded, an approval it requested included, stays on it; "
+        "a write addressed to it lands here and says so.",
     ])
     return "\n".join(lines)
 
@@ -708,6 +733,16 @@ def build_project_context_block(workspace: str, project: str, sections: list, *,
     return "\n".join(head + lines)
 
 
+def build_no_project_block(workspace: str) -> str:
+    """Render ``# Project context`` for a dispatch born with no project: one line saying so and naming the read that locates a project."""
+    scope = f" and the scope is workspace {workspace} alone" if workspace else ""
+    return "\n".join([
+        PROJECT_CONTEXT_HEADING, "",
+        f"none: this dispatch names no project, so no project context is preloaded{scope} — "
+        "`gaia context project <name>` prints a project's workspace and its context",
+    ])
+
+
 KERNEL_TOOL_LINES = 5
 
 
@@ -763,12 +798,15 @@ def build_kernel_context(
 
     if room() < 0 and skills:
         skills = build_skills_block(agent_name, agents_dir=agents_dir, names_only=True)
-    context = build_project_context_block(
-        project.get("workspace", ""), project.get("identity", ""), sections, max_chars=room(),
-    ) or build_group_context_block(
-        str(row.get("dispatch_project") or ""), _readable_group_sections(row, db_path=db_path),
-        max_chars=room(),
-    )
+    if not row.get("dispatch_project"):
+        context = build_no_project_block(workspace)
+    else:
+        context = build_project_context_block(
+            project.get("workspace", ""), project.get("identity", ""), sections, max_chars=room(),
+        ) or build_group_context_block(
+            str(row.get("dispatch_project") or ""), _readable_group_sections(row, db_path=db_path),
+            max_chars=room(),
+        )
 
     def size() -> int:
         return len(_joined(kernel, memory, context, environment, cli, skills))

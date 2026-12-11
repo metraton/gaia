@@ -388,6 +388,29 @@ def schema_versions(db_path: Path) -> tuple[int | None, int | None, int | None]:
     return live, _expected_schema_version(), minimum
 
 
+def schema_behind_route(live: int, expected: int) -> str:
+    """The commands that bring a database at ``live`` up to the ``expected`` schema."""
+    return (
+        f"`gaia migrate plan` shows the chain and what it reaches, then "
+        f"`gaia migrate apply --consent-chain v{live}..v{expected}` applies it"
+    )
+
+
+def schema_behind_message(db_path: Path) -> str | None:
+    """The notice for a database older than this code, naming the migration; None when it is not behind or cannot be read."""
+    try:
+        live, expected, _ = schema_versions(db_path)
+    except sqlite3.Error:
+        return None
+    if live is None or expected is None or live >= expected:
+        return None
+    return (
+        f"gaia.db at {db_path} is at schema v{live}; this Gaia expects v{expected}, so what "
+        f"reads or writes the newer structure fails until it is migrated: "
+        f"{schema_behind_route(live, expected)}."
+    )
+
+
 def _account_home() -> str:
     try:
         import pwd
@@ -1174,7 +1197,12 @@ def _projects_has_identity_column(con: sqlite3.Connection) -> bool:
     return any(r[1] == "project_identity" for r in rows)
 
 
-def upsert_project(
+def upsert_project(*args, **kwargs) -> dict:
+    """``_upsert_project_once`` retried with bounded backoff while another session holds the database."""
+    return _retry_on_locked(lambda: _upsert_project_once(*args, **kwargs))
+
+
+def _upsert_project_once(
     workspace: str,
     name: str,
     fields: Mapping[str, Any],
@@ -2652,11 +2680,11 @@ def upsert_memory(
     A ``type='user'`` row lands in :data:`USER_WORKSPACE`.
 
     ``class_`` -- the class a brand-new row is born with. ``None`` means
-    ``anchor`` for a ``type='user'`` row, because what the user tells Gaia
-    about himself is standing until a newer row supersedes it, and the
-    schema's ``log`` for every other type. ``class_`` and ``status`` given
+    ``memory_placement.default_class`` of its owner and kind, since the card
+    and kernel readers take anchors only. ``class_`` and ``status`` given
     explicitly are applied with :func:`reclassify_memory`'s rules, so an update
-    changes the class only when the caller names one.
+    changes the class only when the caller names one. The result's ``class``
+    and ``memory_status`` are what the row holds after the write.
 
     ``measured_at`` / ``method`` -- when and how the row's fact was measured.
     Coalesce-or-omit like ``audience``: ``None`` never clears a stamp already
@@ -2679,10 +2707,9 @@ def upsert_memory(
             f"invalid memory audience {audience!r}; must be one of "
             f"{list(VALID_MEMORY_AUDIENCES)}"
         )
-    born_class = class_ or ("anchor" if type == "user" else "log")
-    if born_class not in VALID_MEMORY_CLASSES:
+    if class_ is not None and class_ not in VALID_MEMORY_CLASSES:
         raise ValueError(
-            f"invalid class {born_class!r}; must be one of "
+            f"invalid class {class_!r}; must be one of "
             f"{list(VALID_MEMORY_CLASSES)}"
         )
     if not body or not body.strip():
@@ -2695,17 +2722,18 @@ def upsert_memory(
         origin_session_id = os.environ.get("GAIA_SESSION_ID") or None
 
     from gaia.store.memory_placement import (
-        default_kind, derive_owner_level, parse_until, placement_refusal, surface_refusal,
-        tool_refusal,
+        default_class, default_kind, derive_owner_level, parse_until, placement_refusal,
+        surface_refusal, tool_refusal,
     )
 
     if until is not None:
         until = parse_until(until)
-    kind = kind or default_kind(type, description, born_class)
+    kind = kind or default_kind(type, description, class_)
 
     con = _connect(db_path)
     try:
         owner_level = derive_owner_level(type, initiative, project_ref, con)
+        born_class = class_ or default_class(owner_level, kind)
         refusal = (placement_refusal(owner_level, kind, until)
                    or tool_refusal(kind, description, binary, replaces)
                    or surface_refusal(kind, surface))
@@ -2804,6 +2832,9 @@ def upsert_memory(
                 result["class"], result["memory_status"] = _apply_class_status(
                     con, workspace, name, class_=class_, status=status, now=now,
                 )
+            else:
+                held = _live_memory_row(con, workspace, name, "class, status")
+                result["class"], result["memory_status"] = held["class"], held["status"]
             con.commit()
             return result
         except Exception:
@@ -2894,9 +2925,10 @@ def update_memory_field(
     field: str,
     content: str,
     *,
+    replace: bool = False,
     db_path: Path | None = None,
 ) -> dict:
-    """Append ``content`` to one text column of a live curated memory row, never overwriting it."""
+    """Append ``content`` to one text column of a live curated memory row, or with ``replace`` restate it; history keeps the prior value."""
     _assert_dispatch_can_write_memory()
     if field not in _MEMORY_PATCHABLE_FIELDS:
         raise ValueError(
@@ -2908,9 +2940,10 @@ def update_memory_field(
 
     con = _connect(db_path)
     try:
-        existing = _live_memory_row(con, workspace, name, field)[field]
-        new_value = f"{existing}\n\n{content}" if existing else content
-        action = "appended"
+        row = _live_memory_row(con, workspace, name, f"{field}, status")
+        existing = row[field]
+        new_value = content if replace or not existing else f"{existing}\n\n{content}"
+        action = "restated" if replace else "appended"
 
         if field == "body" and not new_value.strip():
             raise ValueError("memory body cannot be empty")
@@ -2933,6 +2966,7 @@ def update_memory_field(
             "field": field,
             "action": action,
             "updated_at": now,
+            "row_status": row["status"],
         }
     finally:
         con.close()
@@ -4959,12 +4993,17 @@ def _change_row(con: sqlite3.Connection, plan_id: int, change_id: int, expected:
     ).fetchone()
     if row is None:
         raise ValueError(f"plan change #{change_id} not found on this plan")
-    if row["status"] != expected:
+    if _change_status(row) != expected:
         raise ValueError(
-            f"plan change #{change_id} is '{row['status']}'; this step needs it "
+            f"plan change #{change_id} is '{_change_status(row)}'; this step needs it "
             f"'{expected}'"
         )
     return row
+
+
+def _change_status(row) -> str:
+    """'withdrawn' once withdrawn_at is set (v76 keeps the CHECKed status column as it was), else the status."""
+    return "withdrawn" if row["withdrawn_at"] else row["status"]
 
 
 def request_plan_change(
@@ -4990,8 +5029,8 @@ def request_plan_change(
                 f"requested only on an active plan"
             )
         open_change = con.execute(
-            "SELECT id, status FROM plan_changes WHERE plan_id = ? AND status IN "
-            f"({', '.join('?' for _ in _OPEN_CHANGE_STATUSES)})",
+            "SELECT id, status FROM plan_changes WHERE plan_id = ? AND withdrawn_at IS NULL "
+            f"AND status IN ({', '.join('?' for _ in _OPEN_CHANGE_STATUSES)})",
             (plan["id"], *_OPEN_CHANGE_STATUSES),
         ).fetchone()
         if open_change is not None:
@@ -5011,13 +5050,22 @@ def request_plan_change(
             "status": "requested"}
 
 
+def _change_gates(con: sqlite3.Connection, change_id: int, task_id: int) -> list[int]:
+    return [r["gate_id"] for r in con.execute(
+        "SELECT cg.gate_id FROM plan_change_gates cg JOIN task_gates g ON g.id = cg.gate_id "
+        "WHERE cg.change_id = ? AND g.task_id = ? ORDER BY cg.gate_id",
+        (change_id, task_id),
+    )]
+
+
 def propose_plan_change(
     workspace: str, brief_name: str, change_id: int, summary: str,
-    affected: list[tuple[int, str]], *, db_path: Path | None = None,
+    affected: list[tuple], *, db_path: Path | None = None,
 ) -> dict:
-    """The planner's delta for a requested change: a summary and, per
-    affected task (by order_num), why it is affected. Only those tasks'
-    verdicts go stale when the change is applied."""
+    """The planner's delta: a summary and, per affected task, ``(order_num, why[, gate_ids])``.
+
+    Named gates are the only ones apply stales on that task; a task named alone has all its gates staled.
+    """
     from gaia.state.permissions import _assert_dispatch_can_write_content
     _assert_dispatch_can_write_content("plans")
     summary = _required_text(summary, "proposal summary")
@@ -5026,17 +5074,36 @@ def propose_plan_change(
     try:
         plan = _plan_row(con, workspace, brief_name)
         _change_row(con, plan["id"], change_id, "requested")
-        rows = []
-        for order_num, why in affected:
+        rows, gates = [], []
+        for order_num, why, *scope in affected:
+            gate_ids = list(scope[0]) if scope else []
+            task_id = _resolve_task_id_by_order(con, workspace, brief_name, order_num)
+            if any(row[1] == task_id for row in rows):
+                raise ValueError(
+                    f"task {order_num} is named twice; name it once, its gates "
+                    f"comma-separated ({order_num}/G1,G2:why)"
+                )
+            foreign = [
+                g for g in gate_ids
+                if con.execute(
+                    "SELECT 1 FROM task_gates WHERE id = ? AND task_id = ?", (g, task_id)
+                ).fetchone() is None
+            ]
+            if foreign:
+                raise ValueError(
+                    f"gate id(s) {', '.join(map(str, foreign))} are not gates of task {order_num}"
+                )
             rows.append((
-                change_id,
-                _resolve_task_id_by_order(con, workspace, brief_name, order_num),
-                _required_text(why, f"reason for affecting task {order_num}"),
+                change_id, task_id, _required_text(why, f"reason for affecting task {order_num}"),
             ))
+            gates += [(change_id, g) for g in gate_ids]
         con.executemany(
             "INSERT INTO plan_change_tasks (change_id, task_id, reason) "
             "VALUES (?, ?, ?)",
             rows,
+        )
+        con.executemany(
+            "INSERT OR IGNORE INTO plan_change_gates (change_id, gate_id) VALUES (?, ?)", gates,
         )
         con.execute(
             "UPDATE plan_changes SET status = 'proposed', proposal = ?, "
@@ -5047,7 +5114,7 @@ def propose_plan_change(
     finally:
         con.close()
     return {"brief_name": brief_name, "change_id": change_id,
-            "status": "proposed", "affected_tasks": [o for o, _ in affected]}
+            "status": "proposed", "affected_tasks": [entry[0] for entry in affected]}
 
 
 def approve_plan_change(
@@ -5107,11 +5174,22 @@ def apply_plan_change(
         ).fetchall()
         staled = []
         for row in affected:
-            if _mark_verdicts_stale(
-                con, [row["task_id"]],
-                f"plan change #{change_id}: {row['reason']}",
-            ):
-                staled.append((row["task_id"], row["order_num"]))
+            scope = _change_gates(con, change_id, row["task_id"])
+            gate_ids = [
+                g["id"] for g in con.execute(
+                    "SELECT id FROM task_gates WHERE task_id = ? AND status != 'pending' "
+                    "AND stale_at IS NULL ORDER BY id",
+                    (row["task_id"],),
+                )
+                if not scope or g["id"] in scope
+            ]
+            for gate_id in gate_ids:
+                _mark_verdicts_stale(
+                    con, [row["task_id"]],
+                    f"plan change #{change_id}: {row['reason']}", gate_id=gate_id,
+                )
+            if gate_ids:
+                staled.append((row["task_id"], row["order_num"], gate_ids))
         con.execute(
             "UPDATE plan_changes SET status = 'applied', applied_at = ? "
             "WHERE id = ?",
@@ -5128,13 +5206,53 @@ def apply_plan_change(
         "stale_tasks": [
             {
                 "order_num": order_num,
+                "stale_gates": gate_ids,
                 DERIVED_CLOSURE_RESULT_KEY: _rederive_task_closure(
                     workspace, brief_name, order_num, task_id, db_path=db_path
                 ),
             }
-            for task_id, order_num in staled
+            for task_id, order_num, gate_ids in staled
         ],
     }
+
+
+def withdraw_plan_change(
+    workspace: str, brief_name: str, change_id: int, reason: str, *,
+    db_path: Path | None = None,
+) -> dict:
+    """Withdraw an open change, kept as 'withdrawn' with its reason, so the plan takes the next request."""
+    from gaia.state.permissions import _assert_dispatch_can_advance_state
+    _assert_dispatch_can_advance_state("plans")
+    reason = _required_text(reason, "withdrawal reason")
+
+    con = _connect(db_path)
+    try:
+        plan = _plan_row(con, workspace, brief_name)
+        change = con.execute(
+            "SELECT * FROM plan_changes WHERE id = ? AND plan_id = ?",
+            (change_id, plan["id"]),
+        ).fetchone()
+        if change is None:
+            raise ValueError(f"plan change #{change_id} not found on this plan")
+        if _change_status(change) not in _OPEN_CHANGE_STATUSES:
+            raise ValueError(
+                f"plan change #{change_id} is '{_change_status(change)}'; only an open change "
+                f"({', '.join(_OPEN_CHANGE_STATUSES)}) is withdrawn"
+            )
+        con.execute(
+            "UPDATE plan_changes SET withdrawn_at = ?, withdrawn_reason = ? WHERE id = ?",
+            (_now_iso(), reason, change_id),
+        )
+        decision_id = con.execute(
+            "INSERT INTO brief_decisions (brief_id, decision) VALUES (?, ?)",
+            (plan["brief_id"],
+             f"Plan change #{change_id} withdrawn while {change['status']}: {reason}"),
+        ).lastrowid
+        con.commit()
+    finally:
+        con.close()
+    return {"brief_name": brief_name, "change_id": change_id, "status": "withdrawn",
+            "was": change["status"], "decision_id": decision_id}
 
 
 def list_plan_changes(
@@ -5149,12 +5267,17 @@ def list_plan_changes(
             (plan["id"],),
         )]
         for change in changes:
-            change["tasks"] = [dict(r) for r in con.execute(
-                "SELECT t.order_num, ct.reason FROM plan_change_tasks ct "
-                "JOIN tasks t ON t.id = ct.task_id WHERE ct.change_id = ? "
-                "ORDER BY t.order_num",
-                (change["id"],),
-            )]
+            change["status"] = _change_status(change)
+            change["tasks"] = [
+                {"order_num": r["order_num"], "reason": r["reason"],
+                 "gates": _change_gates(con, change["id"], r["task_id"])}
+                for r in con.execute(
+                    "SELECT ct.task_id, t.order_num, ct.reason FROM plan_change_tasks ct "
+                    "JOIN tasks t ON t.id = ct.task_id WHERE ct.change_id = ? "
+                    "ORDER BY t.order_num",
+                    (change["id"],),
+                )
+            ]
         return changes
     finally:
         con.close()
@@ -5368,12 +5491,21 @@ def set_task_status(
         con.close()
 
 
+def skip_tasks_in_transaction(con: sqlite3.Connection, plan_id: int, order_nums: list[int]) -> None:
+    """Skip ``order_nums`` of the plan on the caller's connection, which commits; a skip carries no gate condition."""
+    con.executemany(
+        "UPDATE tasks SET status = 'skipped' WHERE plan_id = ? AND order_num = ?",
+        [(plan_id, order) for order in order_nums],
+    )
+
+
 def set_ac_status(
     workspace: str,
     brief_name: str,
     ac_id: str,
     new_status: str,
     *,
+    reason: str | None = None,
     db_path: Path | None = None,
 ) -> dict:
     """Transition an acceptance criterion's ``status`` after validating the move.
@@ -5381,7 +5513,7 @@ def set_ac_status(
     Navigates workspace -> brief_name -> brief_id -> AC row by (brief_id, ac_id).
 
     Returns a dict with keys: status, action, brief_name, entity_id,
-    old_status, new_status, updated_at.
+    old_status, new_status, updated_at, decision_id (the ``reason`` decision).
 
     Raises ValueError on illegal transition, missing entity, or a move to
     'done' with no positive evidence row for the AC.
@@ -5444,6 +5576,12 @@ def set_ac_status(
             "UPDATE acceptance_criteria SET status = ? WHERE id = ?",
             (new_status, ac_row["id"]),
         )
+        decision_id = None
+        if reason and reason.strip():
+            decision_id = con.execute(
+                "INSERT INTO brief_decisions (brief_id, decision) VALUES (?, ?)",
+                (brief_id, f"{ac_id} {old_status} -> {new_status}: {reason.strip()}"),
+            ).lastrowid
         con.commit()
         return {
             "status": "applied",
@@ -5453,6 +5591,7 @@ def set_ac_status(
             "old_status": old_status,
             "new_status": new_status,
             "updated_at": now,
+            "decision_id": decision_id,
         }
     finally:
         con.close()
@@ -8046,7 +8185,7 @@ def _deadline_after_run(grant: dict) -> str | None:
 # The sweep's rule, written once: the UPDATE that expires rows and the COUNT that
 # previews it bind these same two parameters, so a preview cannot disagree with
 # the sweep it previews. The per-row question -- may THIS grant authorize now --
-# is _plan_grant_is_live; the two agree because both measure from
+# is plan_grant_is_live; the two agree because both measure from
 # PLAN_COMMAND_SET_TTL_MINUTES.
 _LAPSED_GRANT_PREDICATE = (
     "status = 'PENDING' AND reservation_tool_use_id IS NULL "
@@ -8072,7 +8211,7 @@ def _plan_grant_born_before(now_iso: str) -> str:
     return (now - timedelta(minutes=PLAN_COMMAND_SET_TTL_MINUTES)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _plan_grant_is_live(grant: dict, now_iso: str) -> bool:
+def plan_grant_is_live(grant: dict, now_iso: str) -> bool:
     """Return whether a plan-first grant row is still inside its authority window.
 
     A row with expires_at NULL has its deadline DERIVED from created_at rather
@@ -8090,7 +8229,7 @@ def _plan_grant_is_live(grant: dict, now_iso: str) -> bool:
 def _reservation_is_live(grant: dict, now_iso: str) -> bool:
     """Return whether the grant's current reservation still holds its index.
 
-    The unmeasurable case resolves OPPOSITE to _plan_grant_is_live: an unreadable
+    The unmeasurable case resolves OPPOSITE to plan_grant_is_live: an unreadable
     reservation_at holds the slot rather than releasing it. Refusing an
     unmeasurable GRANT withholds authority, which is the safe direction there;
     releasing an unmeasurable RESERVATION would hand the same index to a second
@@ -8292,7 +8431,7 @@ def reserve_plan_command(
             # left to cleanup_expired_db_grants alone: that sweep runs
             # opportunistically, so a lapsed grant would keep reserving commands in
             # every gap between two sweeps.
-            if not _plan_grant_is_live(grant, now_iso):
+            if not plan_grant_is_live(grant, now_iso):
                 continue
             items = _json.loads(grant["command_set_json"])
             index = int(grant.get("next_index") or 0)
@@ -8374,7 +8513,7 @@ def _iter_live_plan_grants(con: sqlite3.Connection, now_iso: str):
             "session_id": row[5],
             "agent_id": row[6],
         }
-        if not _plan_grant_is_live(grant, now_iso):
+        if not plan_grant_is_live(grant, now_iso):
             continue
         yield grant, _json.loads(row[1])
 
@@ -8611,6 +8750,48 @@ def release_plan_command(
             "WHERE approval_id=? AND status='PENDING' "
             "AND reservation_session_id=? AND reservation_tool_use_id=?",
             (approval_id, session_id, tool_use_id),
+        ).rowcount
+        con.commit()
+        return changed == 1
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
+def requester_plan_grants(
+    session_id: str, agent_id: str, *, db_path: Path | None = None,
+) -> list[dict]:
+    """The requester's plan-first grants not revoked or fully consumed, oldest first."""
+    con = _connect(db_path)
+    try:
+        return [dict(row) for row in con.execute(
+            "SELECT * FROM approval_grants WHERE scope='COMMAND_SET' AND source='plan-first' "
+            "AND status IN ('PENDING', 'FAILED', 'EXPIRED') AND session_id=? AND agent_id=? "
+            "ORDER BY created_at, approval_id",
+            (session_id, agent_id),
+        ).fetchall()]
+    finally:
+        con.close()
+
+
+def reopen_plan_grant(
+    approval_id: str,
+    *,
+    status: str,
+    next_index: int,
+    expires_at: str,
+    db_path: Path | None = None,
+) -> bool:
+    """Compare-and-set a FAILED or lapsed plan-first grant back to PENDING at ``next_index`` until ``expires_at``."""
+    con = _connect(db_path)
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        changed = con.execute(
+            "UPDATE approval_grants SET status='PENDING', failed_index=NULL, expires_at=? "
+            "WHERE approval_id=? AND status=? AND next_index=? AND reservation_tool_use_id IS NULL",
+            (expires_at, approval_id, status, next_index),
         ).rowcount
         con.commit()
         return changed == 1
@@ -8882,7 +9063,7 @@ def revoke_grants_holding(
     ).fetchall()
     revoked = []
     for approval_id, scope, stored, next_index, created_at, expires_at in rows:
-        if not _plan_grant_is_live({"created_at": created_at, "expires_at": expires_at}, now):
+        if not plan_grant_is_live({"created_at": created_at, "expires_at": expires_at}, now):
             continue
         loaded = _json.loads(stored)
         held = loaded[int(next_index or 0):] if scope == "COMMAND_SET" else [loaded]

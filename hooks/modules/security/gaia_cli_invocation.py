@@ -27,6 +27,7 @@ _PYTHON_MODULE_FLAG = re.compile(r"^-[bBdEIiOPqRsSuvx]*m(?P<module>.*)$")
 _CLI_MODULE = re.compile(r"^(?:bin\.)?cli\.(?P<group>\w+)$")
 _DISPATCHER_SIGNATURE = ("Unified Gaia CLI", "_discover_plugins")
 _SIGNATURE_READ_LIMIT = 64 * 1024
+_WIRING_GROUPS = ("install", "update")
 
 
 def is_shell_resolved(word: str) -> bool:
@@ -209,11 +210,11 @@ def _words(text: str) -> List[str]:
 def _program_index(words: Sequence[str]) -> Optional[int]:
     """Index of the word naming what *words* run: the command word, or the script or ``-m`` flag a Python interpreter is handed."""
     from .canonical_path import program_identity
-    from .mutative_verbs import _interpreter_family
+    from .mutative_verbs import interpreter_family
 
     if not words:
         return None
-    if not _interpreter_family(program_identity(words[0]).lower()).startswith("python"):
+    if not interpreter_family(program_identity(words[0]).lower()).startswith("python"):
         return 0
     index = 1
     while index < len(words):
@@ -270,12 +271,12 @@ def _commands_run(component: str) -> List[Tuple[str, bool]]:
 def _may_start_command(words: Sequence[str], index: int) -> bool:
     """True when a command begun at ``words[index]`` can touch the identity or reach the CLI by more than the tails its caller already offers."""
     from .canonical_path import program_identity
-    from .mutative_verbs import _interpreter_family, starts_carrier
+    from .mutative_verbs import interpreter_family, starts_carrier
 
     word, name = words[index], program_identity(words[index])
     respelled = name != word and _is_gaia_entry([name, *words[index + 1:index + 2]], 0)
     return (starts_carrier(words, index) or bool(_ASSIGNMENT.match(word)) or word in _DECLARERS
-            or _interpreter_family(name.lower()).startswith("python") or _is_gaia_entry(words, index) or respelled)
+            or interpreter_family(name.lower()).startswith("python") or _is_gaia_entry(words, index) or respelled)
 
 
 def _programs_started(component: str) -> List[Tuple[str, bool]]:
@@ -392,6 +393,28 @@ def _env_touch(args: Sequence[Tuple[str, bool]]) -> Optional[str]:
         if not _ASSIGNMENT.match(word):
             return None
         index += 1
+    return None
+
+
+def other_install_entry(command: str, cwd: Optional[str]) -> Optional[Tuple[str, Path]]:
+    """``(word, install root)`` for the first Gaia CLI entry point *command* starts by the path of an installed Gaia other than the one this hook runs from, for any group but the self-wiring ``install``/``update``, else None."""
+    from .canonical_path import native_path
+    from .mutative_verbs import _HOOK_ROOT
+    from .protected_paths import _install_root
+
+    if not any(sep in command for sep in "/\\"):
+        return None
+    for reading, _ in _programs_started(command):
+        words = _words(reading)
+        index = _program_index(words)
+        if index is None or not any(sep in words[index] for sep in "/\\"):
+            continue
+        if not _is_gaia_entry(words, index) or (_entry_argv(words) or [""])[0] in _WIRING_GROUPS:
+            continue
+        path = Path(cwd or os.getcwd(), os.path.expanduser(native_path(words[index])))
+        root = _install_root(Path(os.path.realpath(path)))
+        if root is not None and root != _HOOK_ROOT:
+            return words[index], root
     return None
 
 

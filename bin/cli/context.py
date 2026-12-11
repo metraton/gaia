@@ -825,6 +825,12 @@ def _cmd_project(args) -> int:
     con = _store_connect()
     try:
         resolution = _resolve_project(con, name, workspace)
+        qualifier, slash, bare = name.partition("/")
+        if (resolution["status"] == "not_found" and slash and bare and "/" not in bare
+                and workspace in (None, qualifier)):
+            qualified = _resolve_project(con, bare, qualifier)
+            if qualified["status"] != "not_found":
+                resolution, workspace, name = qualified, qualifier, bare
 
         if resolution["status"] == "ambiguous":
             candidates = resolution["candidates"]
@@ -969,7 +975,7 @@ def _cmd_project(args) -> int:
             print(f"project_facets ({len(facets)}):")
             for f in facets:
                 label = f"{f['scope']}.{f['key']}"
-                print(f"  {label:<28}  {f['value'] if f['value'] is not None else '(none)'}")
+                print(f"  {label:<28}  {f['value'] if f['value'] is not None else 'detected'}")
         else:
             print("project_facets    : (none)")
 
@@ -1365,7 +1371,8 @@ def _cmd_accept(args) -> int:
     Accepts the ``update_contracts`` proposal a specialist's turn recorded into
     project context. Each part lands under the project it names, else the
     proposing turn's dispatch project, and history records that contract id
-    and agent; a part no project owns is refused. Exit 1 when
+    and agent; a part no project owns is refused. An entry written whole
+    closes its pending proposal; any other stays pending. Exit 1 when
     anything was refused. The verb is named ``accept`` rather than ``apply`` so
     the orchestrator, which alone writes project context, runs it unsigned.
     """
@@ -1375,7 +1382,9 @@ def _cmd_accept(args) -> int:
     if hooks_dir not in sys.path:
         sys.path.insert(0, hooks_dir)
     try:
+        from gaia.agent_identity import dispatch_agent_from_env
         from gaia.project import current as _project_current
+        from gaia.store.proposals import accept_landed
         from gaia.store.writer import _connect as _store_connect
         from gaia.store.writer import agent_contract_handoff_envelope
         from modules.context.context_writer import apply_proposal
@@ -1410,6 +1419,11 @@ def _cmd_accept(args) -> int:
         proposed_by=contract_id,
         proposer_agent=proposer,
     )
+    outcome["closed"] = accept_landed(
+        contract_id, outcome.pop("landed"),
+        decided_by=dispatch_agent_from_env().strip() or "orchestrator",
+        note=f"applied with gaia context accept {contract_id}",
+    )
     if outcome["errors"] and not getattr(args, "dry_run", False):
         from gaia.store.writer import record_update_contracts_outcome
 
@@ -1424,6 +1438,8 @@ def _cmd_accept(args) -> int:
         for item in outcome["applied"]:
             print(f"{verb}: {item['contract']} -> project {item['project']} "
                   f"(workspace {item['workspace']})")
+        for proposal_id in outcome["closed"]:
+            print(f"closed proposal #{proposal_id}")
         for message in outcome["errors"]:
             print(f"refused: {message}", file=sys.stderr)
     return 1 if outcome["errors"] else 0

@@ -24,7 +24,7 @@ UNREADABLE = "??"
 UNSET = "\x00"
 DECLARATION_SECTION = "targets"
 
-# Only a program no classifier table names (mutative_verbs._is_unmodelled_cli) is read with the generic row.
+# Only a program no classifier table names (mutative_verbs.is_unmodelled_cli) is read with the generic row.
 _GENERIC_TARGET_FLAGS = frozenset({
     "--context", "--kube-context", "--cluster", "--project", "--account", "--profile",
     "--workspace", "--stack", "--env", "--environment", "--subscription",
@@ -199,19 +199,19 @@ def _flag_values(args: Sequence[str], flags: frozenset) -> List[str]:
 
 
 def _target_flags(program: str) -> frozenset:
-    from .mutative_verbs import _is_unmodelled_cli
+    from .mutative_verbs import is_unmodelled_cli
 
     if program in _PROGRAM_TARGET_FLAGS:
         return _PROGRAM_TARGET_FLAGS[program]
-    return _GENERIC_TARGET_FLAGS if _is_unmodelled_cli(program) else frozenset()
+    return _GENERIC_TARGET_FLAGS if is_unmodelled_cli(program) else frozenset()
 
 
 def _naming_variables(program: str) -> frozenset:
-    from .mutative_verbs import _is_unmodelled_cli
+    from .mutative_verbs import is_unmodelled_cli
 
     if program in _PROGRAM_NAMING_VARIABLES:
         return _PROGRAM_NAMING_VARIABLES[program]
-    return _NAMING_VARIABLES if program not in _PROGRAM_TARGET_FLAGS and _is_unmodelled_cli(program) else frozenset()
+    return _NAMING_VARIABLES if program not in _PROGRAM_TARGET_FLAGS and is_unmodelled_cli(program) else frozenset()
 
 
 def _literal(value: str) -> str:

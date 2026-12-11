@@ -1015,6 +1015,14 @@ def _cmd_add(args) -> int:
     )
     user_scoped_notice = mem_type == "user"
     workspace = res.get("workspace", workspace)
+    if res["class"] == "log":
+        warnings.append(_warning(
+            "log_indexed_nowhere",
+            "the row is class log and is indexed nowhere: no project card, kernel or "
+            "session start lists it, and only `gaia memory search` or `gaia memory show "
+            f"{name}` reaches it. A row meant to be found is `gaia memory reclassify {name} "
+            "--class=anchor`, or --class=thread --status=open for work owed.",
+        ))
 
     snippet = body.strip().replace("\n", " ")
     if len(snippet) > 80:
@@ -1032,14 +1040,13 @@ def _cmd_add(args) -> int:
             "workspace": workspace,
             "body_preview": snippet,
             "updated_at": res.get("updated_at"),
+            "class": res["class"],
+            "memory_status": res["memory_status"],
         }
         if project_ref is not None:
             out["project_ref"] = project_ref
         if initiative is not None:
             out["initiative"] = initiative
-        if "class" in res:
-            out["class"] = res["class"]
-            out["memory_status"] = res["memory_status"]
         if res.get("surface"):
             out["surface"] = res["surface"]
         if supersedes_flag:
@@ -1073,11 +1080,7 @@ def _cmd_add(args) -> int:
                 f"  type user has no workspace: written to {USER_WORKSPACE}, "
                 f"--workspace ignored"
             )
-        if "class" in res:
-            print(
-                f"  class={res['class']}, "
-                f"status={res['memory_status']}"
-            )
+        print(f"  class={res['class']}, status={res['memory_status']}")
     _emit_write_warnings(warnings, as_json)
     return 0
 
@@ -2880,29 +2883,42 @@ def _cmd_append(args) -> int:
     except ImportError as exc:
         return _err(f"gaia.store.writer not importable: {exc}", as_json)
 
+    description = getattr(args, "description", None)
     try:
         result = update_memory_field(workspace, name, "body", body)
+        if description:
+            update_memory_field(workspace, name, "description", description, replace=True)
     except ValueError as exc:
         return _err(str(exc), as_json)
     except PermissionError as exc:
         # MemoryWriteForbidden -- dispatch enforcement layer.
         return _err(str(exc), as_json)
 
+    warnings = []
+    if result["row_status"] not in _APPENDABLE_STATUSES:
+        warnings.append({"kind": "non_open_thread", "message": (
+            f"'{name}' is {result['row_status']}: the append landed, but readers of open "
+            f"threads will not see it; reopen the row or append to its live successor")})
     if as_json:
         print(json.dumps({
             "name": name,
             "workspace": workspace,
             "field": "body",
             "action": result["action"],
+            "description_restated": bool(description),
             "updated_at": result["updated_at"],
+            "warnings": warnings,
         }, indent=2, default=str))
     else:
         print(
-            f"Appended to memory '{name}' body "
+            f"Appended to memory '{name}' body{' and restated its description' if description else ''} "
             f"(action={result['action']}, workspace={workspace})"
         )
-    _emit_write_warnings([], as_json)
+    _emit_write_warnings(warnings, as_json)
     return 0
+
+
+_APPENDABLE_STATUSES = (None, "", "open", "carry_forward", "active")
 
 
 # ---------------------------------------------------------------------------
@@ -3409,6 +3425,52 @@ def _link_line(r: dict) -> str:
 # gaia memory search: --scope for memory/episodes/both
 # ---------------------------------------------------------------------------
 
+def _searched_when_empty(found: list, workspace: str, table: str) -> dict:
+    """``{"searched": {workspace, other_workspaces}}`` when nothing was ``found`` in a workspace with no active project, counting ``table`` rows the search did not read; ``{}`` otherwise and on any store error."""
+    if found:
+        return {}
+    try:
+        from gaia.store.workspace_retire import workspace_scope
+        from gaia.store.writer import USER_WORKSPACE, _connect
+
+        con = _connect()
+        try:
+            if con.execute(
+                "SELECT 1 FROM projects WHERE workspace = ? AND status = 'active' LIMIT 1", (workspace,),
+            ).fetchone():
+                return {}
+            read = [*workspace_scope(con, workspace), USER_WORKSPACE]
+            live = " AND deleted_at IS NULL" if table == "memory" else ""
+            others = con.execute(
+                f"SELECT workspace, COUNT(*) FROM {table} "
+                f"WHERE workspace NOT IN ({', '.join('?' for _ in read)}){live} "
+                "GROUP BY workspace ORDER BY COUNT(*) DESC, workspace",
+                read,
+            ).fetchall()
+        finally:
+            con.close()
+    except Exception:
+        return {}
+    return {"searched": {
+        "workspace": workspace,
+        "other_workspaces": [{"workspace": name, "rows": count} for name, count in others],
+    }}
+
+
+def _print_searched(note: dict, noun: str) -> None:
+    """Print the line an empty search owes: the workspace it read and the others holding ``noun``."""
+    if not note:
+        return
+    searched = note["searched"]
+    head = f"Nothing matched in workspace {searched['workspace']!r}, which holds no registered project"
+    others = ", ".join(f"{o['workspace']} ({o['rows']})" for o in searched["other_workspaces"])
+    print()
+    if others:
+        print(f"{head}. Other workspaces holding {noun}: {others}; repeat with --workspace <w>.")
+    else:
+        print(f"{head}; no other workspace holds {noun}.")
+
+
 def _cmd_search_scoped(args) -> int:
     """Handle ``gaia memory search`` with a ``--scope`` selector.
 
@@ -3448,8 +3510,9 @@ def _cmd_search_scoped(args) -> int:
                 "date": (ep.get("timestamp") or "")[:10],
                 "snippet": (ep.get("enriched_prompt") or ep.get("prompt") or "")[:120],
             })
+        note = _searched_when_empty(episodes_out, workspace, "episodes")
         if as_json:
-            print(json.dumps({"scope": "episodes", "results": episodes_out},
+            print(json.dumps({"scope": "episodes", "results": episodes_out, **note},
                              indent=2, default=str))
         else:
             if not episodes_out:
@@ -3459,6 +3522,7 @@ def _cmd_search_scoped(args) -> int:
                     print(f"\n{i}. [{r['rank']:.4f}] {r['title'] or r['id']}")
                     print(f"   Date: {r['date']}")
                     print(f"   {r['snippet']}")
+            _print_searched(note, "episodes")
         _print_memory_pointer(as_json)
         return 0
 
@@ -3476,8 +3540,9 @@ def _cmd_search_scoped(args) -> int:
     )
 
     if scope == "memory":
+        note = _searched_when_empty(curated, workspace, "memory")
         if as_json:
-            print(json.dumps({"scope": "memory", "results": curated},
+            print(json.dumps({"scope": "memory", "results": curated, **note},
                              indent=2, default=str))
         else:
             if not curated:
@@ -3489,6 +3554,7 @@ def _cmd_search_scoped(args) -> int:
                         print(f"   {r['description']}")
                     if r.get("snippet"):
                         print(f"   {r['snippet']}")
+            _print_searched(note, "curated rows")
         _print_memory_pointer(as_json)
         return 0
 
@@ -3502,9 +3568,10 @@ def _cmd_search_scoped(args) -> int:
             "rank": float(ep.get("fts_rank", 0.0) or 0.0),
         })
 
+    note = _searched_when_empty([*episodes_out, *curated], workspace, "memory")
     if as_json:
         print(json.dumps(
-            {"scope": "both", "episodes": episodes_out, "curated": curated},
+            {"scope": "both", "episodes": episodes_out, "curated": curated, **note},
             indent=2, default=str,
         ))
     else:
@@ -3514,6 +3581,7 @@ def _cmd_search_scoped(args) -> int:
         print(f"Curated ({len(curated)}):")
         for r in curated:
             print(f"  [{r['rank']:.4f}] {r['name']}  ({r['type']})")
+        _print_searched(note, "curated rows")
     _print_memory_pointer(as_json)
     return 0
 
@@ -3580,7 +3648,13 @@ def register(subparsers):
             "English stopwords are dropped from a multi-word query; a query "
             "with FTS5 syntax "
             "(quotes, parentheses, *, ^, AND, OR, NOT, NEAR) is passed as "
-            "written."
+            "written. Reads ONE workspace, plus the user's rows: --workspace, "
+            "else GAIA_DISPATCH_WORKSPACE or GAIA_WORKSPACE, else the declared "
+            "workspace holding the current folder. A search that matches "
+            "nothing in a workspace "
+            "holding no registered project names that workspace and the others "
+            "holding rows (the `searched` key under --json); in a project's "
+            "workspace an empty result prints no such line."
         ),
         formatter_class=_argparse.RawDescriptionHelpFormatter,
         epilog="Examples:\n"
@@ -3907,6 +3981,9 @@ def register(subparsers):
             "nested quotes, or markdown code blocks."
         ),
     )
+    append_p.add_argument("--description", default=None, metavar="TEXT",
+                          help="Restate the row's description (the title a thread is read by) "
+                               "in the same write; the old one stays in memory_history.")
     append_p.add_argument("--workspace", default=None, metavar="W",
                           help="Workspace identity.")
     append_p.add_argument("--json", action="store_true", default=False,
@@ -4246,8 +4323,10 @@ def _add_parser(actions):
         choices=("anchor", "thread", "log"),
         help=(
             "Set memory.class at insertion time. Default: anchor for "
-            "--type=user (it reaches every session and dispatch), log for "
-            "every other type."
+            "--type=user and for a fact, preference, decision or lesson of a "
+            "workspace, group or project (the project card and the kernel "
+            "index anchors only), log for every other row. --class=log keeps "
+            "a row for audit: no index lists it, and the write says so."
         ),
     )
     add_p.add_argument(

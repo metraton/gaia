@@ -18,7 +18,11 @@ for _path in (_REPO_ROOT, _REPO_ROOT / "hooks"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-from modules.context.kernel_builder import MEMORY_HEADING, build_kernel_context  # noqa: E402
+from modules.context.kernel_builder import (  # noqa: E402
+    MEMORY_HEADING,
+    build_kernel_context,
+    build_no_project_block,
+)
 
 
 @pytest.fixture()
@@ -77,7 +81,7 @@ def test_project_without_anchors_adds_nothing(db):
     _note(db, "atom_alpha_gone", "Fact: retired.", deleted=True)
     _note(db, "atom_beta_other", "Fact: belongs to beta.", initiative="beta")
 
-    without_project = _kernel(db, None)
+    without_project = _kernel(db, None).replace(build_no_project_block("me") + "\n\n", "")
     kernel = _kernel(db, "alpha (/work/alpha)")
 
     assert MEMORY_HEADING not in kernel

@@ -46,13 +46,16 @@ def test_lexicon_matches_its_snapshot():
     "git merge --no-ff -m 'merge x' feature-x",
     "git merge --squash feature-x",
     "git merge --abort",
+    "git tag v1.0.0",
+    "git apply x.patch",
 ])
 def test_local_or_own_work_runs_free(command):
     assert detect_mutative_command(command, cwd="/").is_mutative is False
 
 
 @pytest.mark.parametrize("command", [
-    "git tag v1.0.0",
+    "git tag -d v1.0.0",
+    "git push origin v1.0.0",
     "kubectl label pod web tier=api",
     "kubectl annotate pod web note=x",
     "gcloud config set project p",

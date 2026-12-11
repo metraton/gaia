@@ -101,7 +101,8 @@ class DecisionResult:
     reason: str = ""
 
 
-def _ensure_hooks_importable() -> None:
+def ensure_hooks_importable() -> None:
+    """Put Gaia's ``hooks/`` on ``sys.path`` so ``modules.security`` imports."""
     hooks_dir = str(Path(__file__).resolve().parents[2] / "hooks")
     if hooks_dir not in sys.path:
         sys.path.insert(0, hooks_dir)
@@ -219,11 +220,12 @@ def seal_request(
     risk_level: str = "medium",
     requested_from: Optional[str] = None,
     turn: Optional[str] = None,
+    command_cap: Optional[int] = None,
 ) -> dict:
     """Build the sealed payload for any request kind: ``command``, ``command_set`` or ``file_write``.
 
     ``what`` is the signature's title and ``question`` its question; each item
-    may carry ``does`` and ``impact``. All four are checked against the
+    may carry ``does`` and ``impact``. They and ``command_cap`` are checked against the
     signature surface limits here, when the request is made
     (``surface.SurfaceLimitError``). ``requested_from`` is the requester's shell
     folder: the surface names an item's folder only when it differs. ``turn``
@@ -234,7 +236,7 @@ def seal_request(
     rebuild the semantic signature.
     """
     from gaia.approvals.command_set import request_fingerprint
-    from gaia.approvals.surface import check_phrases
+    from gaia.approvals.surface import BATCH_MAX, check_phrases
 
     if kind not in _COMMAND_KINDS and kind != _FILE_KIND:
         raise SealError(f"unknown request kind {kind!r}")
@@ -242,7 +244,9 @@ def seal_request(
     question_text = _optional_text(question)
     requester = resolve_requester(session_id, agent_id)
     sealed = _seal_items(kind, items)
-    check_phrases(title=what_text, question=question_text, items=sealed)
+    check_phrases(
+        title=what_text, question=question_text, items=sealed, command_cap=command_cap or BATCH_MAX,
+    )
     targets = [item.get("command") or item["path"] for item in sealed]
     request_key = request_fingerprint(targets)
 
@@ -289,7 +293,7 @@ def seal_request(
         if len(sealed) > 1:
             payload["command_set"] = sealed
     else:
-        _ensure_hooks_importable()
+        ensure_hooks_importable()
         from modules.security.approval_scopes import SCOPE_FILE_PATH, build_file_path_signature
 
         signature = build_file_path_signature(targets[0])
@@ -541,6 +545,7 @@ def request_command_set(
     rationale: Optional[str] = None,
     requested_from: Optional[str] = None,
     turn: Optional[str] = None,
+    command_cap: Optional[int] = None,
 ) -> str:
     """Validate a plan-first set, seal it and persist the pending request; return its approval_id.
 
@@ -574,6 +579,7 @@ def request_command_set(
         "command_set", sealed_items, what=what, session_id=session_id, agent_id=agent_id,
         question=question, rollback=rollback, verification=verification, rationale=rationale,
         shared_state=shared_state, requested_from=requested_from, turn=turn,
+        command_cap=command_cap,
     )
     return _persist_replacing(payload)
 
@@ -659,7 +665,7 @@ def protected_write_verdict(
     ``request_line`` that replaces it; a phrased one carries ``None``. Raises
     when the request cannot be persisted; the caller then denies the write.
     """
-    _ensure_hooks_importable()
+    ensure_hooks_importable()
     from modules.security.protected_paths import is_protected_hook_path, resolved_write_target
     from modules.security.sensitive_paths import is_account_path
     from gaia.store.writer import check_db_file_path_grant
@@ -758,6 +764,17 @@ def question_batch(
         check_presentable(payload)
         requests.append((payload, approval_id))
     return surface.render_batch(requests) if per_command else surface.render_signatures(requests)
+
+
+def pending_in_session(session_id: str) -> list[str]:
+    """The ids of every pending signature ``session_id`` requested with all its phrases, oldest first."""
+    from gaia.approvals.store import list_pending
+
+    return [
+        row["id"]
+        for row in list_pending(session_id=_required_text(session_id, "session_id"))
+        if not missing_phrases(_row_payload(row))
+    ]
 
 
 #: ``metadata_json.kind`` of the NOOP event recording that ``gaia approvals
@@ -1119,9 +1136,9 @@ def close_call(
     Only the host event that reports this ``tool_use_id``'s outcome may call
     this; a turn or session ending is never one. A ``reserved`` set item settles
     through :func:`close_command`; a single-command grant was already spent at
-    its match, so its outcome is exit 0 or not. The first non-zero exit returns
-    it to PENDING for the rest of its window, for one retry of the same signed
-    bytes in the same directory; a second failure leaves it spent.
+    its match, so its outcome is exit 0 or not. The first non-zero exit of a
+    command whose failure proves no effect (``retry.failure_proves_no_effect``) returns
+    it to PENDING for one retry of the same bytes; a second failure leaves it spent.
     ``command`` is the sealed bytes the call matched, which the EXECUTED or
     FAILED event records.
     """
@@ -1135,7 +1152,9 @@ def close_call(
             return outcome
     else:
         outcome = "executed" if exit_code == 0 else "failed"
-        if outcome == "failed":
+        from gaia.approvals.retry import failure_proves_no_effect
+
+        if outcome == "failed" and failure_proves_no_effect(command):
             from gaia.store.writer import retry_db_semantic_grant
 
             retry_db_semantic_grant(approval_id)
@@ -1193,6 +1212,54 @@ def release_call(
         detail=mask_clear_secrets(detail) or None,
     )
     return released
+
+
+REOPENED_KIND = "reopened_for_retry"
+
+
+def reopen_for_retry(
+    command: str, *, cwd: str, session_id: str, agent_id: str, turn: str,
+) -> Optional[str]:
+    """Reopen the grant ``turn`` sealed whose failed or never-run next item is exactly ``command``; return its id."""
+    from gaia.approvals import store
+    from gaia.approvals.command_set import command_fingerprint
+    from gaia.approvals.retry import retry_deadline, retry_reason
+    from gaia.store.writer import _now_iso, reopen_plan_grant, requester_plan_grants
+
+    if not (turn and session_id and agent_id):
+        return None
+    fingerprint = command_fingerprint(command)
+    now_iso = _now_iso()
+    for grant in requester_plan_grants(session_id, agent_id):
+        items = json.loads(grant.get("command_set_json") or "[]")
+        index = int(grant.get("next_index") or 0)
+        if index >= len(items):
+            continue
+        item = items[index]
+        sealed_here = item.get("cwd") == cwd and item.get("command") == command
+        sealed_elsewhere = command == sealed_invocation(item.get("cwd") or "", item.get("command") or "")
+        if not (sealed_here or sealed_elsewhere) or item.get("fingerprint") != command_fingerprint(item.get("command") or ""):
+            continue
+        if sealed_here and item.get("fingerprint") != fingerprint:
+            continue
+        if _row_payload(store.get_by_id(grant["approval_id"]) or {}).get("requested_turn") != turn:
+            continue
+        reason = retry_reason(grant, item, now_iso=now_iso)
+        if reason is None:
+            continue
+        if not reopen_plan_grant(
+            grant["approval_id"], status=grant["status"], next_index=index,
+            expires_at=retry_deadline(grant),
+        ):
+            continue
+        store.record_event(
+            grant["approval_id"], "NOOP", agent_id=agent_id, session_id=session_id,
+            metadata_json=json.dumps(
+                {"kind": REOPENED_KIND, "reason": reason, "index": index}, sort_keys=True,
+            ),
+        )
+        return grant["approval_id"]
+    return None
 
 
 def grant_lookup_filter(*, cwd: str, session_id: object, agent_id: object) -> dict:

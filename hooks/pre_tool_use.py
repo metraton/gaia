@@ -98,6 +98,57 @@ def _stdin_wait_seconds() -> float:
     return _STDIN_WAIT_SECONDS_DEFAULT
 
 
+# Shorter than the hooks.json timeout, so a check that cannot finish is this file's denial.
+_JUDGE_SECONDS_DEFAULT = 50.0
+_JUDGE_ENV = "GAIA_HOOK_JUDGE_TIMEOUT"
+
+
+def _judge_seconds() -> float:
+    raw = os.environ.get(_JUDGE_ENV, "").strip()
+    try:
+        parsed = float(raw) if raw else _JUDGE_SECONDS_DEFAULT
+    except ValueError:
+        return _JUDGE_SECONDS_DEFAULT
+    return parsed if parsed > 0 else _JUDGE_SECONDS_DEFAULT
+
+
+def _judge_within_deadline(adapter: Any, event: Any) -> Any:
+    import threading
+
+    outcome: dict = {}
+
+    def judge() -> None:
+        try:
+            outcome["response"] = adapter.adapt_pre_tool_use(event)
+        except BaseException as error:
+            outcome["error"] = error
+
+    worker = threading.Thread(target=judge, name="gaia-pre-tool-verdict", daemon=True)
+    worker.start()
+    worker.join(_judge_seconds())
+    if worker.is_alive():
+        from modules.security.fail_open import CAUSE_ERROR, decide_fail_open
+
+        denial = decide_fail_open(
+            "verdict_deadline",
+            f"the verdict did not finish within {_judge_seconds()}s; a check that cannot finish fails closed",
+            CAUSE_ERROR,
+        )
+        _trace(denial.exit_code, payload=getattr(event, "payload", None), blocked=True,
+               extra={"fail_open": "verdict_deadline"})
+        print(denial.message, file=sys.stderr)
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny",
+            "permissionDecisionReason": denial.message,
+        }}), flush=True)
+        sys.stderr.flush()
+        # The worker cannot be stopped and would hold interpreter shutdown.
+        os._exit(2)
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["response"]
+
+
 def _await_stdin_data(timeout: float) -> bool:
     """Whether the host's payload is readable, waiting up to ``timeout`` for it.
 
@@ -203,7 +254,7 @@ if __name__ == "__main__":
                 logger.error(f"Adapter parse failed: {error_msg}")
                 _fail_open_exit("event_parse_failed", f"{type(e).__name__}: {e}")
 
-            response = adapter.adapt_pre_tool_use(event)
+            response = _judge_within_deadline(adapter, event)
 
             # This entry point bypasses modules.core.hook_entry.run_hook, so it
             # records its own line; a rejection here is carried by the

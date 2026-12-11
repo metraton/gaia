@@ -49,6 +49,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .hook_response import build_hook_permission_response
+from .shell_parser import without_arithmetic
 from .stage_decomposer import StageDecomposer
 from ..security.mutative_verbs import NATIVE_OUTPUT_FLAG_CLIS
 from ..security.shell_substitution import mask_quoted_text
@@ -215,7 +216,7 @@ def _find_violation(command: str) -> Optional[PipeViolation]:
     Skips characters inside single or double quoted strings to avoid
     false positives (e.g. --filter='status:RUNNING' contains no violation).
     """
-    unquoted = _strip_quoted_sections(command)
+    unquoted = _strip_quoted_sections(without_arithmetic(command))
 
     is_cloud = _command_has_cloud_cli_stage(command)
     has_pipe_origin = _command_has_cloud_pipe_origin(command)

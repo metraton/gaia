@@ -280,7 +280,7 @@ def test_an_applied_change_versions_the_plan_and_stales_only_affected_tasks(db):
 
     (change,) = list_plan_changes(_WS, _BRIEF, db_path=db)
     assert change["status"] == "applied"
-    assert change["tasks"] == [{"order_num": 2, "reason": "calls the old endpoint"}]
+    assert change["tasks"] == [{"order_num": 2, "reason": "calls the old endpoint", "gates": []}]
 
 
 def test_the_v57_migration_keeps_existing_plans_readable():

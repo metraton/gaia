@@ -88,9 +88,9 @@ def _component_writes_resume_point(component: str, *, help_exempt: bool) -> bool
     option value such as `env -u --help` does not exempt the call.
     """
     from ..tools.shell_parser import shell_words
-    from .mutative_verbs import _peel_leading_command_wrappers
+    from .mutative_verbs import peel_leading_command_wrappers
 
-    words = shell_words(_peel_leading_command_wrappers(component)[0])
+    words = shell_words(peel_leading_command_wrappers(component)[0])
     program = _program_index(words)
     if program is None:
         return False

@@ -627,7 +627,7 @@ def get_pending(
             cur = _con.execute(
                 "SELECT id, agent_id, session_id, status, fingerprint, "
                 "payload_json, created_at, decided_at "
-                "FROM approvals WHERE status = 'pending' ORDER BY created_at ASC"
+                "FROM approvals WHERE status = 'pending' ORDER BY created_at ASC, rowid ASC"
             )
         else:
             cur = _con.execute(
@@ -635,7 +635,7 @@ def get_pending(
                 "payload_json, created_at, decided_at "
                 "FROM approvals "
                 "WHERE status = 'pending' AND session_id = ? "
-                "ORDER BY created_at ASC",
+                "ORDER BY created_at ASC, rowid ASC",
                 (session_id,),
             )
         rows = cur.fetchall()
@@ -1285,7 +1285,12 @@ def activate_approval_atomically(
         )
     except Exception as exc:
         rollback()
-        return ApprovalActivationResult(False, ActivationStatus.ERROR, str(exc))
+        from gaia.paths import db_path
+
+        gap = writer.schema_behind_message(db_path()) if isinstance(exc, sqlite3.OperationalError) else None
+        reason = (f"{gap} The grant cannot be stored in it, so that migration runs from a terminal "
+                  f"outside the agent session." if gap else str(exc))
+        return ApprovalActivationResult(False, ActivationStatus.ERROR, reason)
     finally:
         if owned:
             connection.close()

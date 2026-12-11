@@ -99,9 +99,19 @@ def extract_plugin(tarball: Path, destination: Path) -> dict[str, Any]:
             "details": f"gaia {manifest.get('version', '?')} with marketplace {MARKETPLACE_NAME}"}
 
 
+def _claude_cli() -> str | None:
+    """The running host's own CLI when executable, else `claude` on PATH, which can be older than the host."""
+    from gaia.hook_shell import running_host_binary
+
+    host = running_host_binary()
+    if host and os.path.isfile(host) and os.access(host, os.X_OK):
+        return host
+    return shutil.which("claude")
+
+
 def _claude(workspace: Path, *args: str) -> subprocess.CompletedProcess:
     """Run the Claude Code CLI from *workspace*, so local scope means that workspace."""
-    return subprocess.run(["claude", *args], cwd=str(workspace), capture_output=True,
+    return subprocess.run([_claude_cli() or "claude", *args], cwd=str(workspace), capture_output=True,
                           text=True, check=False, timeout=120)
 
 
@@ -146,7 +156,7 @@ def register_plugin(workspace: Path, directory: Path) -> dict[str, Any]:
     """Register gaia-dev and install gaia@gaia-dev at local scope, skipping what is already there."""
     manual = (f"claude plugin marketplace add {directory} --scope local, then "
               f"claude plugin install {PLUGIN_ID} --scope local (from {workspace})")
-    if shutil.which("claude") is None:
+    if _claude_cli() is None:
         return {"action": "error", "path": str(directory),
                 "details": f"claude CLI not found on PATH; register by hand: {manual}"}
     try:
@@ -199,7 +209,7 @@ def selection_record(workspace: Path) -> Path:
 
 def unregister_plugin(workspace: Path) -> None:
     """Uninstall gaia@gaia-dev from the workspace's local scope and remove the gaia-dev marketplace."""
-    if shutil.which("claude") is None:
+    if _claude_cli() is None:
         raise RuntimeError(f"claude CLI not found on PATH; by hand from {workspace}: "
                            f"claude plugin uninstall {PLUGIN_ID} --scope local, then "
                            f"claude plugin marketplace remove {MARKETPLACE_NAME} --scope local")

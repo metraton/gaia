@@ -94,6 +94,24 @@ def test_a_signed_script_runs_again_free_while_its_bytes_are_unchanged(work):
     assert other_arguments.allowed, other_arguments.reason
 
 
+def test_a_scratch_log_redirect_and_other_arguments_keep_the_grant(work, tmp_path):
+    log = tmp_path / "data" / "scratch" / "a8888888888888888.tok.log"
+    _sign(f"python3 report.py repos &> {log}", work)
+
+    plain = _validate("python3 report.py users", work, "toolu_plain")
+    logged = _validate(f"python3 report.py orgs &> {log}", work, "toolu_logged")
+
+    assert plain.allowed, plain.reason
+    assert logged.allowed, logged.reason
+
+
+def test_a_redirect_outside_scratch_asks(work, tmp_path):
+    _sign("python3 report.py repos", work)
+
+    result = _validate(f"python3 report.py repos > {tmp_path / 'out.txt'}", work, "toolu_outside")
+    assert not result.allowed and result.approval_id, result.reason
+
+
 @pytest.mark.parametrize("edited", ["report.py", "helper.py"])
 def test_editing_the_script_or_a_file_it_names_asks_again(work, edited):
     _sign("python3 report.py repos", work)

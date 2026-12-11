@@ -557,12 +557,9 @@ def _open_for_plan() -> sqlite3.Connection | None:
 def _assess_chain(
     chain: list[tuple[int, Path]], census: dict[str, int]
 ) -> list[migration_guard.Verdict]:
-    return [
-        migration_guard.assess(
-            path.stem, path.read_text(encoding="utf-8"), census
-        )
-        for _, path in chain
-    ]
+    return migration_guard.assess_chain(
+        [(path.stem, path.read_text(encoding="utf-8")) for _, path in chain], census
+    )
 
 
 def plan_report(expected: int) -> dict:
@@ -619,7 +616,10 @@ def plan_report(expected: int) -> dict:
     report["migrations"] = [
         {
             "migration": v.migration,
-            "reaches": [{"verb": r.verb, "table": r.table, "rows": r.rows} for r in v.reaches],
+            "reaches": [
+                {"verb": r.verb, "table": r.table, "rows": r.rows, "moved": r.moved}
+                for r in v.reaches
+            ],
         }
         for v in verdicts
     ]
@@ -659,9 +659,14 @@ def _print_plan(report: dict) -> None:
             if not step["reaches"]:
                 print(f"  {step['migration']:<15} structure only")
             for reach in step["reaches"]:
+                count = (
+                    f"up to {reach['rows']} rows moved into it earlier in the chain"
+                    if reach["moved"]
+                    else f"{reach['rows']} rows"
+                )
                 print(
                     f"  {step['migration']:<15} reaches data: {reach['verb']} on "
-                    f"`{reach['table']}` ({reach['rows']} rows)"
+                    f"`{reach['table']}` ({count})"
                 )
         after = report["min_code_version_after"]
         if after is not None and after != minimum:

@@ -226,8 +226,6 @@ class TestShippedTableDeclaresExactlyWhatWasReviewed:
             "gaia",
             "gcloud",
             "kubectl",
-            "gh",
-            "git",
             "helm",
             "terraform",
             "tofu",
@@ -308,11 +306,8 @@ class TestShippedTableDeclaresExactlyWhatWasReviewed:
     def test_state_destination_paths_are_the_reviewed_ones(self):
         """A new remote destination, and infra init that migrates/reconfigures state.
 
-        ``git remote add`` carries no verb in MUTATIVE_VERBS (``add`` is
-        deliberately excluded) so it fell through to Step 4 and classified
-        READ_ONLY by elimination -- the two forms already gated (worktree
-        creation, and repointing an EXISTING destination via ``set-url``) are
-        deliberately NOT re-anchored here. ``terraform``/``terragrunt init``
+        ``git remote add|set-url|rename|remove`` is decided by
+        ``_git_repository_effect_signs``, not anchored here. ``terraform``/``terragrunt init``
         carry no verb either; the condition is carried by the flags that
         actually mutate state (module upgrade, state migration,
         reconfiguration), not the bare subcommand, so a plain ``init`` stays
@@ -325,7 +320,6 @@ class TestShippedTableDeclaresExactlyWhatWasReviewed:
             if base_cmd in ("git", "terraform", "terragrunt")
         }
         assert paths == {
-            ("git", "remote", "add"),
             ("terraform", "init"),
             ("terragrunt", "init"),
             ("terraform", "fmt"),

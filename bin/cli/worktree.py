@@ -223,14 +223,42 @@ def _cmd_prune_branches(args) -> int:
     return 0
 
 
+def _registered_worktrees(repo: Path) -> list[Path]:
+    listing = subprocess.run(
+        ["git", "-C", str(repo), "worktree", "list", "--porcelain"],
+        capture_output=True, text=True,
+    )
+    if listing.returncode != 0:
+        return []
+    return [Path(line[len("worktree "):]) for line in listing.stdout.splitlines()
+            if line.startswith("worktree ")]
+
+
+def _resolve_release_target(raw: str, repo: Path | None) -> tuple[Path | None, str | None]:
+    """A bare id resolves only to a registered worktree of that name, never to cwd/<id>."""
+    candidate = Path(raw).resolve()
+    if candidate.exists() or "/" in raw or "\\" in raw:
+        return candidate, None
+    family = repo if repo is not None else Path.cwd()
+    matches = [p for p in _registered_worktrees(family) if p.name == raw]
+    if len(matches) == 1:
+        return matches[0].resolve(), None
+    if matches:
+        return None, f"worktree id {raw!r} matches {len(matches)} worktrees of {family}; pass the path"
+    return None, (f"{raw!r} is not a path in {Path.cwd()} and no worktree of {family} "
+                  f"is named {raw!r}; pass the worktree path, or --repo for its repository")
+
+
 def _cmd_release(args) -> int:
     from gaia.retention.worktree_reclaim import reclaim_worktree
     from gaia.worktree import read_worktree_metadata
 
     as_json = getattr(args, "json", False)
-    worktree_path = Path(args.path).resolve()
-
     repo = Path(args.repo).resolve() if args.repo else None
+    worktree_path, refusal = _resolve_release_target(args.path, repo)
+    if refusal is not None:
+        return _err(refusal, as_json)
+
     created_by = args.created_by
     contract_id = args.contract_id
     if repo is None or created_by is None or contract_id is None:
@@ -383,7 +411,9 @@ def register(subparsers) -> None:
             "--contract-id c1.abc\n"
         ),
     )
-    release_p.add_argument("path", metavar="PATH", help="Worktree directory to release.")
+    release_p.add_argument("path", metavar="PATH",
+                           help="Worktree directory to release, or its id (the directory "
+                                "name) among the worktrees of --repo or the cwd's repository.")
     release_p.add_argument("--repo", default=None, metavar="PATH",
                            help="Owning repository. Default: read from the worktree's own metadata.")
     release_p.add_argument("--workspace", default=None, metavar="W",

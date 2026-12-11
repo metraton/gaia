@@ -31,6 +31,8 @@ KINDS_BY_OWNER = {
     "gaia": ("lesson", "defect"),
 }
 
+STANDING_KINDS = ("fact", "preference", "decision", "lesson")
+
 KIND_MEANING = {
     "fact": "true, commands nothing",
     "preference": "a rule every output on a surface obeys; the title IS the rule",
@@ -108,6 +110,15 @@ def default_kind(mem_type: str, description: str | None, class_: str | None) -> 
     return _KIND_BY_TYPE.get(mem_type, "fact")
 
 
+def default_class(owner_level: str, kind: str) -> str:
+    """The class a row gets when none is given: anchor for the user's rows and for a workspace, group or project's standing kinds, else log."""
+    if owner_level == "user":
+        return "anchor"
+    if owner_level in ("workspace", "group", "project") and kind in STANDING_KINDS:
+        return "anchor"
+    return "log"
+
+
 def strip_kind_word(description: str | None) -> str:
     """``description`` without the claim word that opens it, so a title reads as the rule itself."""
     text = (description or "").strip()
@@ -182,10 +193,10 @@ def classifier_models_cli(name: str) -> bool:
     if str(hooks) not in sys.path:
         sys.path.insert(0, str(hooks))
     try:
-        from modules.security.mutative_verbs import _is_unmodelled_cli
+        from modules.security.mutative_verbs import is_unmodelled_cli
     except ImportError:
         return False
-    return not _is_unmodelled_cli(name)
+    return not is_unmodelled_cli(name)
 
 
 def tool_refusal(

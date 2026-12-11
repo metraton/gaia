@@ -333,11 +333,19 @@ class TestCheckSymlinksFreshnessCopy:
         r = doctor_mod.check_symlinks_freshness(root)
         assert r["severity"] == "warning"
 
-    def test_copy_without_stamp_is_not_red(self, tmp_path):
-        # A copy with no stamp falls through to the legacy path -> info, never red.
+    def test_unstamped_copy_matching_the_installed_hooks_is_info(self, tmp_path):
+        root = self._setup(tmp_path, installed_ver="5.5.0", stamped_ver=None)
+        installed_hooks = root / "node_modules" / "@jaguilar87" / "gaia" / "hooks"
+        (installed_hooks / "pre.py").write_text("# hook")
+        r = doctor_mod.check_symlinks_freshness(root)
+        assert r["severity"] == "info"
+        assert "gaia update" in r["fix"]
+
+    def test_unstamped_copy_differing_from_the_installed_hooks_warns(self, tmp_path):
         root = self._setup(tmp_path, installed_ver="5.5.0", stamped_ver=None)
         r = doctor_mod.check_symlinks_freshness(root)
-        assert r["severity"] in ("info", "pass")
+        assert r["severity"] == "warning"
+        assert "Run `gaia update`" in r["fix"]
 
     def test_stamp_filename_parity_with_install_helper(self):
         """The stamp filename literal must match between doctor and the install
@@ -966,20 +974,19 @@ class TestCheckSchemaVersion:
         assert r["severity"] == "pass"
         assert f"v{doctor_mod.EXPECTED_SCHEMA_VERSION}" in r["detail"]
 
-    def test_db_lower_than_expected_warns(self, monkeypatch, tmp_path):
-        """Code AHEAD of the DB (forward direction): warn, report-only, and
-        point at `gaia migrate`, the one path that moves the DB forward --
-        not at doctor itself, which never fixes."""
+    def test_db_lower_than_expected_errors(self, monkeypatch, tmp_path):
+        """Code AHEAD of the DB: an error, since grant lookups and closes fail
+        there, naming the exact `gaia migrate apply` chain; doctor never fixes."""
         db = tmp_path / "gaia.db"
         # Empty schema_version table -> MAX(version) = NULL -> treated as 0
         self._make_db(db, schema_version_rows=[])
         monkeypatch.setenv("GAIA_DB", str(db))
         monkeypatch.setattr(doctor_mod, "EXPECTED_SCHEMA_VERSION", 5)
         r = doctor_mod.check_schema_version()
-        assert r["severity"] == "warning"
+        assert r["severity"] == "error"
         assert "schema_version=0" in r["detail"]
         assert "expects 5" in r["detail"]
-        assert "gaia migrate apply" in r["fix"]
+        assert "gaia migrate apply --consent-chain v0..v5" in r["fix"]
 
     def test_db_higher_without_recorded_minimum_errors(self, monkeypatch, tmp_path):
         """Code BEHIND a DB that records no min_code_version: the store refuses
@@ -1167,15 +1174,21 @@ class TestCmdDoctorJson:
 # ---------------------------------------------------------------------------
 
 class TestExitCodes:
-    """Test exit code semantics: 0=healthy, 1=warnings, 2=errors."""
+    """Test exit code semantics: 2 when a check errors, else 0 -- warnings included."""
 
     def test_exit_0_healthy(self, healthy_project, monkeypatch, capsys):
         """Healthy project should exit 0."""
         args = SimpleNamespace(json=False, fix=False, workspace=str(healthy_project), subcommand="doctor")
-        rc = doctor_mod.cmd_doctor(args)
-        # May be 0 or 1 depending on claude-code being installed
-        # but should not be 2 for a healthy project
-        assert rc in (0, 1)
+        assert doctor_mod.cmd_doctor(args) == 0
+
+    def test_warnings_only_exit_0_and_report_degraded(self, healthy_project, monkeypatch, capsys):
+        monkeypatch.setattr(doctor_mod, "_CHECKS", [
+            (1, "a", lambda: doctor_mod._result("a", "warning", "degraded", "fix it")),
+            (2, "b", lambda: doctor_mod._result("b", "pass", "fine")),
+        ])
+        args = SimpleNamespace(json=True, fix=False, workspace=str(healthy_project), subcommand="doctor")
+        assert doctor_mod.cmd_doctor(args) == 0
+        assert json.loads(capsys.readouterr().out)["status"] == "degraded"
 
     def test_exit_2_errors(self, broken_project, monkeypatch, capsys):
         """Broken project should exit 2."""
@@ -1555,12 +1568,21 @@ class TestCheckMemoryFts5Count:
 
         monkeypatch.setattr(_writer_mod, "_connect", lambda: _FakeConn())
 
-    def test_no_index_returns_pass(self, tmp_path, monkeypatch):
-        """No episodes in gaia.db (total=0) should return pass."""
+    def test_project_dirs_that_verify_nothing_are_not_a_pass(self, tmp_path, monkeypatch):
+        import gaia.project as _project
+
+        def _unreadable(**_kw):
+            raise RuntimeError("database is locked")
+
+        monkeypatch.setattr(_project, "current", _unreadable)
+        r = doctor_mod.check_project_dirs(tmp_path)
+        assert (r["severity"], r["detail"]) == ("info", "Not verified (DB read error: database is locked)")
+
+    def test_no_episodes_is_not_a_pass(self, tmp_path, monkeypatch):
         self._patch_connect(monkeypatch, indexed=0, total=0)
         r = doctor_mod.check_memory_fts5_count(tmp_path)
-        assert r["severity"] == "pass"
-        assert "No episodes to index" in r["detail"]
+        assert r["severity"] == "info"
+        assert "Not verified (no episodes to index)" in r["detail"]
 
     def test_indexed_gte_90pct_returns_pass(self, tmp_path, monkeypatch):
         """indexed >= 90% of total should return pass."""
@@ -2240,11 +2262,13 @@ class TestCheckSymlinksFreshnessContentHash:
 class TestCheckHooksActiveFresh:
     """Order-150: is the RUNNING session's hooks the currently wired build?"""
 
-    def _write_registry(self, session_id: str, pinned_hash) -> None:
+    def _write_registry(self, session_id: str, pinned_hash, hooks_path="/x", build_hash=None) -> None:
         entry = {"started_at": "2026-01-01T00:00:00Z", "is_headless": False,
                  "last_heartbeat": 9999999999.0}
         if pinned_hash is not None:
-            entry["pinned_build"] = {"hooks_path": "/x", "hooks_hash": pinned_hash}
+            entry["pinned_build"] = {"hooks_path": str(hooks_path), "hooks_hash": pinned_hash}
+            if build_hash:
+                entry["pinned_build"]["build_hash"] = build_hash
         doctor_mod._SESSION_REGISTRY_PATH.write_text(
             json.dumps({"sessions": {session_id: entry}})
         )
@@ -2261,7 +2285,7 @@ class TestCheckHooksActiveFresh:
         )
         wired = self._wired_hash(ws)
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-active")
-        self._write_registry("sess-active", wired)
+        self._write_registry("sess-active", wired, (ws / ".claude" / "hooks").resolve())
         r = doctor_mod.check_hooks_active_fresh(ws)
         assert r["severity"] == "pass"
         assert "ACTIVE" in r["detail"]
@@ -2273,11 +2297,27 @@ class TestCheckHooksActiveFresh:
             ws, wired_body="# build B\n", installed_body="# build B\n"
         )
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-stale")
-        self._write_registry("sess-stale", "deadbeef")  # an old, different build
+        self._write_registry("sess-stale", "deadbeef", (ws / ".claude" / "hooks").resolve())
         r = doctor_mod.check_hooks_active_fresh(ws)
         assert r["severity"] == "warning"
         assert "STALE" in r["detail"]
         assert "restart Claude Code" in r["fix"]
+
+    def test_plugin_session_is_judged_by_the_tree_it_runs_not_the_npm_copy(self, tmp_path, monkeypatch):
+        from gaia.hooks_build import build_content_hash
+        ws = tmp_path / "ws"
+        _mk_local_gaia_workspace(ws, wired_body="# old npm\n", installed_body="# old npm\n")
+        plugin = tmp_path / "dev-plugin"
+        (plugin / "hooks").mkdir(parents=True)
+        (plugin / "hooks" / "session_start.py").write_text("# plugin build\n")
+        (plugin / "skills" / "x").mkdir(parents=True)
+        (plugin / "skills" / "x" / "SKILL.md").write_text("v1\n")
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-plugin")
+        self._write_registry("sess-plugin", "ffffffff", plugin / "hooks", build_content_hash(plugin))
+
+        assert doctor_mod.check_hooks_active_fresh(ws)["severity"] == "pass"
+        (plugin / "skills" / "x" / "SKILL.md").write_text("v2\n")
+        assert "STALE" in doctor_mod.check_hooks_active_fresh(ws)["detail"]
 
     def test_misconfigured_when_wired_differs_from_installed(self, tmp_path, monkeypatch):
         ws = tmp_path / "ws"

@@ -73,7 +73,9 @@ refusal names the right home.
 
 **Which role it plays -- its class.** An `anchor` is durable and reaches its
 readers; a `thread` is one live concern that must reappear until it is closed;
-a `log` is kept for audit and never reinjected.
+a `log` is kept for audit and never reinjected. With no `--class`, a fact,
+preference, decision or lesson is born `anchor`; a row meant only for audit
+takes `--class=log`, and the write then says no index lists it.
 
 Both tables are what `gaia map memory` and `gaia memory add --help` print, and
 both render from `gaia/store/memory_placement.py::KINDS_BY_OWNER` and
@@ -332,6 +334,7 @@ then are the parts lost. These earn a curated row:
    | `add --replace`/`delete`/`link --delete` | Outside the orchestrator's lane (`hooks/modules/security/gaia_cli_only_guard.py::ALLOWED_WRITE_PHRASES` admits no `memory delete`, and `add --replace` is denied by name): dispatched to a specialist, who requests the signature. The lane, not the tier, is why; `memory_links` keeps no history, so removing an edge is as unrecoverable as a delete |
    | `checkpoint` | autonomous after the milestone test; it is one atomic operation and remains all-or-nothing |
    | closing an objectively verifiable brief/plan | autonomous, report; prefer `gaia brief close`, which verifies before closing and syncs the stored AC status (`bin/cli/brief.py::_cmd_close`); both `close` and `set-status` are on the orchestrator's `gaia` CLI lane (`hooks/modules/security/gaia_cli_only_guard.py::ALLOWED_WRITE_PHRASES`) |
+   | retiring a brief whose work was overtaken or abandoned | the user's call, then `gaia brief retire <name> --reason <why>`: it archives the brief and closes its plan, if it has one, with no completion handoff, records the reason as a brief decision, and refuses while a task is not done or skipped or an AC not done or descoped (`gaia/briefs/store.py::retire_brief`) |
    | promoting a TASK | never direct — dispatch `gaia-verifier` |
    | approvals | read/report only |
 
@@ -430,7 +433,12 @@ Curation looks for two kinds of inconsistency, and the CLI resolves neither.
 - Other specialists only propose, in their contract's `memory_delta`;
   they never write curated memory directly. They can read `gaia memory add
   --help` and `gaia map memory`, so a proposed row arrives with its kind and
-  owner already chosen.
+  owner already chosen. A proposal becomes memory only when the orchestrator
+  accepts it: `gaia contract proposals accept <id>`, or `--contract-id
+  <contract>` for every pending one of a contract, writes a create, applies an
+  append, reclassify or link to the row it names, and opens a recurring gap as
+  a pending thread of its project; `dismiss` drops it with a reason
+  (`bin/cli/contract_proposals.py::_accept_one`).
 - The runtime enforces the writer boundary, the kind-per-owner matrix and the
   supersedes rule. The skill supplies curation judgment; it does not duplicate
   enforcement details.

@@ -10,7 +10,9 @@ head commit is, in order of preference:
      (the chore(release) commit).
 
 Everything is read through the GitHub API with `gh api`, so the answer does not
-depend on how much history the caller's checkout holds.
+depend on how much history the caller's checkout holds; only a SHA GitHub does
+not know, such as an unpushed merge, has its tree read from the checkout and
+can match by tree alone.
 
 Exit status: 0 a verdict is reusable, 1 none is, 2 the API could not answer.
 """
@@ -21,6 +23,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 
 VERDICT_JOB = "CI verdict"
@@ -34,6 +37,11 @@ VERSION_DIRS = (".claude-plugin/",)
 VERSION_LINE = re.compile(r'^\s*(?:"version"\s*:\s*"[^"]+",?|version\s*=\s*"[^"]+")\s*$')
 # CHANGELOG.md is prose: any edit to it leaves the tested code as it was.
 PROSE_FILE = "CHANGELOG.md"
+
+# Seconds after a push the commit API can answer with an empty or partial file
+# list, which would hide a version-only diff from the parent rule.
+FILE_LIST_TRIES = 3
+FILE_LIST_FIRST_DELAY = 2
 
 
 class ApiError(RuntimeError):
@@ -92,27 +100,25 @@ def _verdict_is_green(repo, run_id, api):
     return any(job["name"] == VERDICT_JOB and job["conclusion"] == "success" for job in jobs)
 
 
+def local_tree(sha):
+    """Return the tree of SHA in the checkout of the current directory, or None when git cannot read it."""
+    result = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"{sha}^{{tree}}"], capture_output=True, text=True
+    )
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
 def find_reusable_verdict(repo, sha, workflow="ci.yml", api=gh_api):
     """Return the Verdict SHA can reuse, or None when its tree still needs testing."""
-    commit = api(f"repos/{repo}/commits/{sha}")
-    tree = commit["commit"]["tree"]["sha"]
-
-    rules = [
-        (lambda run: run["head_sha"] == sha, "same commit"),
-        (lambda run: run["head_commit"]["tree_id"] == tree, "same tree"),
-    ]
-    parents = commit["parents"]
-    files = commit.get("files", [])
-    if len(parents) == 1 and is_version_only(files):
-        changed = [entry["filename"] for entry in files]
-        parent_sha = parents[0]["sha"]
-        parent_tree = api(f"repos/{repo}/commits/{parent_sha}")["commit"]["tree"]["sha"]
-        rules.append(
-            (
-                lambda run: run["head_commit"]["tree_id"] == parent_tree,
-                f"parent {parent_sha} differs only in version sources ({', '.join(changed)})",
-            )
-        )
+    try:
+        commit = api(f"repos/{repo}/commits/{sha}")
+    except ApiError:
+        tree = local_tree(sha)
+        if tree is None:
+            raise
+        rules = [(lambda run: run["head_commit"]["tree_id"] == tree, "same tree, read from the local checkout")]
+    else:
+        rules = _commit_rules(repo, sha, commit, api)
 
     runs = [
         run
@@ -124,6 +130,54 @@ def find_reusable_verdict(repo, sha, workflow="ci.yml", api=gh_api):
             if matches(run) and _verdict_is_green(repo, run["id"], api):
                 return Verdict(run["id"], run["html_url"], run["head_sha"], reason)
     return None
+
+
+def _file_list_gap(commit):
+    files = commit.get("files") or []
+    if not files:
+        return "no files"
+    total = (commit.get("stats") or {}).get("total")
+    if total is None or not all("changes" in entry for entry in files):
+        return None
+    listed = sum(entry["changes"] for entry in files)
+    return f"files covering {listed} of {total} changed lines" if listed < total else None
+
+
+def _settled_files(repo, sha, commit, api):
+    gap = _file_list_gap(commit)
+    tries = 1
+    while gap and tries < FILE_LIST_TRIES:
+        time.sleep(FILE_LIST_FIRST_DELAY * 2 ** (tries - 1))
+        commit = api(f"repos/{repo}/commits/{sha}")
+        gap = _file_list_gap(commit)
+        tries += 1
+    if gap:
+        print(f"commit API returned {gap} for {sha} after {tries} tries", flush=True)
+        return []
+    return commit["files"]
+
+
+def _commit_rules(repo, sha, commit, api):
+    tree = commit["commit"]["tree"]["sha"]
+    rules = [
+        (lambda run: run["head_sha"] == sha, "same commit"),
+        (lambda run: run["head_commit"]["tree_id"] == tree, "same tree"),
+    ]
+    parents = commit["parents"]
+    if len(parents) != 1:
+        return rules
+    files = _settled_files(repo, sha, commit, api)
+    if is_version_only(files):
+        changed = [entry["filename"] for entry in files]
+        parent_sha = parents[0]["sha"]
+        parent_tree = api(f"repos/{repo}/commits/{parent_sha}")["commit"]["tree"]["sha"]
+        rules.append(
+            (
+                lambda run: run["head_commit"]["tree_id"] == parent_tree,
+                f"parent {parent_sha} differs only in version sources ({', '.join(changed)})",
+            )
+        )
+    return rules
 
 
 def _write_outputs(path, verdict):

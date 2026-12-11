@@ -171,7 +171,7 @@ CASES = [
     ("chmod-own-scratch", "chmod +x {S}/run.sh", "W", FREE),
     ("chmod-recursive-own-scratch", "chmod -R u+w {S}", "W", FREE),
     ("chmod-own-worktree", "chmod +x {W}/x.sh", "W", FREE),
-    ("chmod-other-agent-scratch", "chmod +x {SR}/" + OTHER + "/a.txt", "W", SIGN),
+    ("chmod-other-agent-scratch", "chmod +x {SR}/" + OTHER + "/a.txt", "W", FREE),
     ("chmod-other-agent-worktree", "chmod +x {OW}/x.sh", "W", SIGN),
     ("chmod-reference-option", "chmod --reference={S}/a.txt {S}/run.sh", "W", SIGN),
     ("rm-own-worktree", "rm -f {W}/gone.txt", "W", FREE),

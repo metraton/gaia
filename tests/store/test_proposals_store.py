@@ -452,8 +452,8 @@ def test_proposals_store_a_computed_program_word_keeps_the_validator_verdict(com
 
 
 def _accept_namespace(proposal_id: int):
-    return argparse.Namespace(proposal_id=proposal_id, project=PROJECT_ID, workspace=None,
-                              json=True)
+    return argparse.Namespace(proposal_id=proposal_id, contract_id=None, project=PROJECT_ID,
+                              workspace=None, json=True)
 
 
 def test_proposals_store_accept_that_loses_a_race_writes_nothing(db, monkeypatch, capsys):
@@ -499,6 +499,54 @@ def test_proposals_store_an_accept_whose_write_fails_or_exits_stays_pending(db, 
     after = list_proposals(status=None, db_path=db)[0]
     assert (after["status"], after["project"], after["decided_at"]) == (
         "pending", proposal["project"], None)
+
+
+def _host_envelope(slug: str, kind: str) -> str:
+    raw = json.loads(_envelope("COMPLETE"))
+    raw["memory_delta"]["proposals"].append({"operation": "create", "create": {
+        "slug": slug, "type": "feedback", "kind": kind, "initiative": "gaia_system",
+        "description": f"{kind.capitalize()}: {slug} holds.", "body": "## Symptom\nit broke"}})
+    return json.dumps(raw)
+
+
+@pytest.mark.parametrize("kind", ["defect", "lesson"])
+@pytest.mark.parametrize("flags", [
+    [],
+    ["--project", PROJECT_ID, "--workspace", WORKSPACE],
+], ids=["no-scope-flag", "scope-flags-ignored"])
+def test_proposals_store_accept_lands_an_owner_gaia_proposal_host_scoped(db, capsys, kind, flags):
+    from gaia.store.proposals import list_proposals
+    from gaia.store.writer import HOST_WORKSPACE
+
+    slug = f"feedback_host_{kind}"
+    _close(f"{AGENT}.00000000000e", "COMPLETE", _host_envelope(slug, kind))
+    proposal = list_proposals(db_path=db)[0]
+
+    rc, out = _cli(capsys, "accept", str(proposal["id"]), *flags)
+
+    assert rc == 0, out
+    con = sqlite3.connect(str(db))
+    try:
+        rows = con.execute("SELECT workspace, initiative, kind, project_ref FROM memory "
+                           "WHERE name = ?", (slug,)).fetchall()
+        status = con.execute("SELECT status FROM proposals WHERE id = ?", (proposal["id"],)).fetchone()
+    finally:
+        con.close()
+    assert rows == [(HOST_WORKSPACE, "gaia_system", kind, None)]
+    assert status == ("accepted",)
+
+
+def test_proposals_store_accept_still_asks_a_project_proposal_for_its_project(db, capsys):
+    from gaia.store.proposals import list_proposals
+
+    _close(f"{AGENT}.00000000000f", "COMPLETE", _envelope("COMPLETE", memory=["project_orphan"]),
+           dispatch_project=None)
+    proposal = list_proposals(db_path=db)[0]
+
+    rc, out = _cli(capsys, "accept", str(proposal["id"]))
+
+    assert rc == 1 and "pass --project" in out
+    assert list_proposals(db_path=db)[0]["status"] == "pending"
 
 
 @pytest.mark.parametrize("create", [
