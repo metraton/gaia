@@ -287,7 +287,7 @@ OPTIONS = {
     'session preview': '--help --session-id -h',
     'session resume-point': '--help -h',
     'session resume-point set': '--help --session-id --text -h',
-    'session snapshot': '--help --json --session-id -h',
+    'session snapshot': '--help --json --list --session-id -h',
     'signals': '--help --json --limit --since -h',
     'status': '--help --json -h',
     'task': '--help --workspace -h',

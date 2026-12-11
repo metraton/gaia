@@ -1200,7 +1200,7 @@ _FLAG_GRAMMAR: Dict[Tuple[str, ...], _FlagGrammar] = {
     ("scan",): _flags("--workspace", "--dry-run --json"),
     ("session", "preview"): _flags("--session-id"),
     ("session", "resume-point", "set"): _flags("--session-id --text"),
-    ("session", "snapshot"): _flags("--session-id", "--json"),
+    ("session", "snapshot"): _flags("--session-id --list", "--json"),
     ("signals",): _flags("--since --limit", "--json"),
     ("status",): _flags("", "--json"),
     ("task", "gate", "list"): _flags("--workspace", "--json"),

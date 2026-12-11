@@ -90,7 +90,7 @@ modules/
 │   └── session_registry.py  # Heartbeat-based registry of live sessions
 │
 ├── events/
-│   └── capability_usage.py # Records cli.invoked and skill.loaded harness events
+│   └── capability_usage.py # Records cli.invoked, skill.loaded and project.card_opened harness events
 │
 ├── validation/           # Commit validation
 │   └── commit_validator.py # Conventional Commits enforcement
