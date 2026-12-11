@@ -64,7 +64,7 @@ await plugin.event({ event: {
 } })
 
 async function dispatch(callID: string, taskID?: string): Promise<string> {
-  const args: Record<string, unknown> = { subagent_type: "developer" }
+  const args: Record<string, unknown> = { subagent_type: "developer", prompt: "project=none" }
   if (taskID) args.task_id = taskID
   await plugin["tool.execute.before"]({ tool: "task", sessionID: "ses-parent", callID }, { args })
   await plugin.event({ event: {

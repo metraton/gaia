@@ -666,6 +666,11 @@ class ToolPolicy:
             logger.warning("BLOCKED Task: %s - %s", result.agent_name, result.reason)
             return PolicyVerdict(refusal=result.reason)
 
+        refusal = self._dispatch_refusal(parameters, result.agent_name, hook_data)
+        if refusal:
+            logger.warning("BLOCKED Task: %s - %s", result.agent_name, refusal)
+            return PolicyVerdict(refusal=refusal)
+
         state = create_pre_hook_state(
             tool_name=tool_name,
             command=f"Task:{result.agent_name}",
@@ -711,6 +716,39 @@ class ToolPolicy:
 
         A host with no start event to carry it drops it.
         """
+
+    @staticmethod
+    def _dispatch_refusal(
+        parameters: dict, agent_name: str, hook_data: Optional[dict],
+    ) -> Optional[str]:
+        """Why a valid dispatch is refused before its row is born, or None; only a seeded, fresh one is asked."""
+        from modules.agents.dispatch_binding import (
+            NO_PROJECT,
+            extract_dispatch_binding,
+            project_token_refusal,
+        )
+        from modules.tools.task_validator import NATIVE_AGENTS
+
+        if agent_name in NATIVE_AGENTS or parameters.get("task_id"):
+            return None
+        token = extract_dispatch_binding(
+            {"prompt": parameters.get("prompt", ""), "subagent_type": agent_name},
+        ).get("project")
+        if token == NO_PROJECT:
+            return None
+        try:
+            from modules.core.paths import ensure_package_root_importable
+
+            ensure_package_root_importable()
+            from tools.context.context_provider import dispatch_project_names
+
+            names = dispatch_project_names(
+                ToolPolicy._resolve_dispatch_workspace(parameters, hook_data),
+            )
+        except Exception:
+            logger.debug("dispatch project names unreadable (non-fatal)", exc_info=True)
+            names = []
+        return project_token_refusal(agent_name, token, names)
 
     @staticmethod
     def _resolve_dispatch_workspace(

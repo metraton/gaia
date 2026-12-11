@@ -260,7 +260,7 @@ class TestPhase1SkillsInjection:
                 "Task",
                 {
                     "subagent_type": "cloud-troubleshooter",
-                    "prompt": "Diagnose pod health in namespace test",
+                    "prompt": "project=none Diagnose pod health in namespace test",
                 },
                 session_id=session_marker,
             )

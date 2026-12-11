@@ -235,7 +235,7 @@ class SessionSimulator:
         payload = {
             "tool_name": "Agent",
             "tool_input": {
-                "prompt": prompt,
+                "prompt": f"project=none {prompt}",
                 "subagent_type": agent_type,
             },
             "hook_event_name": "PreToolUse",
