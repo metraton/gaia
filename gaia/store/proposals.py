@@ -164,6 +164,10 @@ def _row_project(con: sqlite3.Connection, handoff_id: int) -> Optional[str]:
     return owner["identity"] if owner else row[0]
 
 
+def _stored(payload: Any) -> str:
+    return json.dumps(payload, sort_keys=True)
+
+
 def _insert(con: sqlite3.Connection, handoff_id: int, found: list) -> int:
     if not found:
         return 0
@@ -173,7 +177,7 @@ def _insert(con: sqlite3.Connection, handoff_id: int, found: list) -> int:
         cur = con.execute(
             "INSERT OR IGNORE INTO proposals (handoff_id, item_index, kind, project, payload) "
             "VALUES (?, ?, ?, ?, ?)",
-            (handoff_id, index, kind, project, json.dumps(payload, sort_keys=True)),
+            (handoff_id, index, kind, project, _stored(payload)),
         )
         inserted += cur.rowcount
     return inserted
@@ -314,6 +318,74 @@ def reopen_proposal(
         "UPDATE proposals SET status = 'pending', project = ?, decided_at = NULL, "
         "decided_by = NULL, decision_note = NULL WHERE id = ? AND status = 'accepted'",
         (project, proposal_id), db_path)
+
+
+_PENDING_CONTEXT = "WHERE p.status = 'pending' AND p.kind = 'context'"
+_APPLIED_BY_ITS_CONTRACT = (
+    "SELECT p.id, h.contract_id, h.workspace, p.project, p.payload, x.project_identity, x.changed_at "
+    "FROM proposals p JOIN agent_contract_handoffs h ON h.id = p.handoff_id "
+    "JOIN project_context_history x ON x.proposed_by = h.contract_id "
+    "AND x.contract_name = json_extract(p.payload, '$.contract') "
+    f"{_PENDING_CONTEXT} ORDER BY p.id, x.id"
+)
+
+
+def accept_landed(
+    contract_id: str, entries: list, *, decided_by: str, note: str,
+    db_path: Optional[Path] = None,
+) -> list:
+    """Mark accepted the pending context proposals of ``contract_id`` that hold one of ``entries``; return their ids."""
+    from gaia.store.writer import _connect
+
+    if not entries:
+        return []
+    con = _connect(db_path)
+    try:
+        marks = ", ".join("?" for _ in entries)
+        pending = [row[0] for row in con.execute(
+            "SELECT p.id FROM proposals p JOIN agent_contract_handoffs h ON h.id = p.handoff_id "
+            f"{_PENDING_CONTEXT} AND h.contract_id = ? AND p.payload IN ({marks}) ORDER BY p.id",
+            (contract_id, *map(_stored, entries)))]
+    finally:
+        con.close()
+    return [proposal_id for proposal_id in pending
+            if decide_proposal(proposal_id, "accepted", decided_by=decided_by, note=note,
+                               db_path=db_path)]
+
+
+def _deciding_project(con: sqlite3.Connection, entry: dict, project: Optional[str],
+                      workspace: Optional[str]) -> Optional[str]:
+    """The one project ``context_writer._route`` writes ``entry`` under, or None when its keys or nothing name it."""
+    from gaia.store.project_context import resolve_project
+
+    if entry.get("project"):
+        owner = resolve_project(con, entry["project"], workspace)
+        return owner["identity"] if owner else str(entry["project"])
+    return None if entry.get("contract") == "project_identity" else project
+
+
+def reconcile_applied(*, apply: bool = False, db_path: Optional[Path] = None) -> dict:
+    """List, or with ``apply`` accept, each pending context proposal whose contract already wrote its section."""
+    from gaia.store.writer import _connect
+
+    con = _connect(db_path)
+    try:
+        written: dict = {}
+        rows = con.execute(_APPLIED_BY_ITS_CONTRACT).fetchall()
+        for proposal_id, contract_id, workspace, project, payload, wrote_to, wrote_at in rows:
+            entry = json.loads(payload)
+            if _deciding_project(con, entry, project, workspace) in (None, wrote_to):
+                written.setdefault(proposal_id, {
+                    "id": proposal_id, "contract_id": contract_id, "contract": entry["contract"],
+                    "project": wrote_to, "written_at": wrote_at})
+    finally:
+        con.close()
+    found = list(written.values())
+    if apply:
+        found = [item for item in found if decide_proposal(
+            item["id"], "accepted", decided_by="reconcile", project=item["project"],
+            note=f"its contract wrote {item['contract']} at {item['written_at']}", db_path=db_path)]
+    return {"applied": apply, "proposals": found}
 
 
 def backfill_proposals(

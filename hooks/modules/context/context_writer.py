@@ -514,13 +514,15 @@ def apply_proposal(
     skipped: they are inserted at SubagentStop. With ``dry_run`` nothing is
     written and ``applied`` lists the targets that would be.
 
-    Returns ``{applied: [{contract, workspace, project}], errors: [str], note}``.
+    Returns ``{applied: [{contract, workspace, project}], errors: [str], note, landed: [entry written whole]}``.
     """
     entries, note, errors = _parse_clause(clause)
     applied: list = []
+    landed: list = []
     for entry in entries:
         if entry["contract"] == "evidence":
             continue
+        clean = len(errors)
         routed, refusals = _route_proposal(entry, workspace, project, db_path)
         errors.extend(refusals)
         for owner, routed_entry in routed:
@@ -541,7 +543,9 @@ def apply_proposal(
                     f"update_contracts entry '{audit['contract']}' for project "
                     f"'{owner['identity']}' not applied: {audit.get('error') or 'unknown error'}"
                 )
-    return {"applied": applied, "errors": errors, "note": note}
+        if routed and not dry_run and len(errors) == clean:
+            landed.append(entry)
+    return {"applied": applied, "errors": errors, "note": note, "landed": landed}
 
 
 def proposed_entries(clause: Any) -> tuple:

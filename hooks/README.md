@@ -216,6 +216,15 @@ session opened in another workspace landed where no reader of the project looked
 - **History**: the writer, not a trigger, appends to `project_context_history`
   on every write, the first insert included, naming the agent and the
   proposing contract id (`gaia context accept` passes both).
+- **A written entry closes its proposal**
+  (`modules/context/context_writer.py::apply_proposal`): the outcome lists
+  under `landed` each entry written whole, and `gaia context accept` marks
+  the pending proposal holding that entry accepted
+  (`gaia/store/proposals.py::accept_landed`). An entry refused or failed in
+  any part is not in `landed`, so its proposal stays pending. A proposal whose
+  contract wrote its section before this existed is found from the history
+  row that contract left (`gaia/store/proposals.py::reconcile_applied`,
+  `gaia contract proposals reconcile`, a dry run without `--apply`).
 - **Fallback per section, not per project**: until the old rows are moved
   and the old table is retired, a project reads its own row
   for a section and otherwise the old row of its workspace. A per-project

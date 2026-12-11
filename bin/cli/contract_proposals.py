@@ -1,4 +1,4 @@
-"""``gaia contract proposals list|accept|dismiss|backfill``: the orchestrator decides what turns proposed."""
+"""``gaia contract proposals list|accept|dismiss|backfill|reconcile``: the orchestrator decides what turns proposed."""
 
 from __future__ import annotations
 
@@ -210,6 +210,22 @@ def _cmd_backfill(args) -> int:
     return 0
 
 
+def _cmd_reconcile(args) -> int:
+    from gaia.store.proposals import reconcile_applied
+
+    report = reconcile_applied(apply=args.apply)
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+    verb = "closed" if args.apply else "would close"
+    for item in report["proposals"]:
+        print(f"{verb} #{item['id']} {item['contract']} -> project {item['project']}: "
+              f"contract {item['contract_id']} wrote it at {item['written_at']}")
+    print(f"{len(report['proposals'])} proposal(s) {verb}"
+          + ("" if args.apply else "; --apply closes them"))
+    return 0
+
+
 def register_proposals(sub) -> None:
     """Add the ``proposals`` group to ``gaia contract``."""
     group = sub.add_parser("proposals", help="List, accept or dismiss what closed turns proposed")
@@ -243,3 +259,11 @@ def register_proposals(sub) -> None:
     p_backfill.add_argument("--apply", action="store_true")
     p_backfill.add_argument("--json", action="store_true")
     p_backfill.set_defaults(func=_cmd_backfill)
+
+    p_reconcile = verbs.add_parser(
+        "reconcile", help="Name the pending context proposals whose contract already wrote "
+                          "their section, and mark them accepted with --apply (dry run without "
+                          "it); project context is not written")
+    p_reconcile.add_argument("--apply", action="store_true")
+    p_reconcile.add_argument("--json", action="store_true")
+    p_reconcile.set_defaults(func=_cmd_reconcile)

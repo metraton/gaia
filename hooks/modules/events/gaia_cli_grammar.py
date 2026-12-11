@@ -27,7 +27,7 @@ SUBCOMMANDS = {
         'add chain fill fill-rate finalize init list proposals reap reconcile set validate '
         'view'
     ),
-    'contract proposals': 'accept backfill dismiss list',
+    'contract proposals': 'accept backfill dismiss list reconcile',
     'evidence': 'add list orphans show',
     'lint': 'comments',
     'login': 'start status',
@@ -162,6 +162,7 @@ OPTIONS = {
     'contract proposals backfill': '--apply --help --json --since-days -h',
     'contract proposals dismiss': '--help --json --reason -h',
     'contract proposals list': '--all --contract-id --help --json --kind -h',
+    'contract proposals reconcile': '--apply --help --json -h',
     'contract reap': '--help --json --older-than-seconds -h',
     'contract reconcile': '--contract-id --harness-id --help --json --superseded-by -h',
     'contract set': '--agent-id --draft-id --help --json -h',
