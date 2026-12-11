@@ -134,7 +134,7 @@ def test_a_token_spelled_in_another_case_or_separator_names_the_stored_project(t
 
 def test_a_host_native_dispatch_is_not_asked_for_the_token():
     for agent in NATIVE_AGENTS:
-        response = _claude_dispatch("look up how hooks are configured", agent=agent)
+        response = _claude_dispatch("host_native=message look up how hooks are configured", agent=agent)
 
         assert response.exit_code == 0, (agent, response.output)
 

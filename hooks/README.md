@@ -59,8 +59,11 @@ Orchestrator dispatches agent (Task/Agent tool call)
         |        kernel is injected later, at SubagentStart. A dispatch to a seeded specialist
         |        whose prompt carries neither `project=NAME` nor `project=none`, or names a
         |        project the store does not hold, is refused before the row is born, on both
-        |        hosts (adapters/tool_policy.py::ToolPolicy._dispatch_refusal); a host-native
-        |        agent, a SendMessage resume and an OpenCode `task_id` resume are not asked
+        |        hosts (adapters/tool_policy.py::ToolPolicy._dispatch_refusal); a SendMessage
+        |        resume and an OpenCode `task_id` resume are not asked. The same function
+        |        refuses a dispatch to `general-purpose`, `Explore` or `Plan` whose prompt
+        |        declares neither `host_native=message` nor `host_native=m365`, and names
+        |        the seeded route (modules/agents/dispatch_binding.py::host_native_refusal)
         |  SendMessage calls: a resume whose contract closed opens the continuation and appends
         |        `# Your Contract (resumed)` to the message (dispatch_lifecycle.open_resumed_continuation)
         |  Write/Edit calls: protected path validation (protected_paths.is_protected_hook_path)
