@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
 from tools.scan.scanners.base import BaseScanner, ScanResult
-from tools.scan.walk import walk_project, walk_project_named
+from tools.scan.walk import project_files
 
 logger = logging.getLogger(__name__)
 
@@ -23,24 +23,6 @@ _TF_PROVIDER_PATTERNS: Dict[str, str] = {
     "gcp": r'provider\s+"google"',
     "aws": r'provider\s+"aws"',
     "azure": r'provider\s+"azurerm"',
-}
-
-# Names of cloud-related environment variables; none of them holds a secret
-_CLOUD_ENV_VARS: Dict[str, List[str]] = {
-    "gcp": [
-        "GOOGLE_CLOUD_PROJECT",
-        "GCLOUD_PROJECT",
-        "GCP_PROJECT",
-        "CLOUDSDK_CORE_PROJECT",
-    ],
-    "aws": [
-        "AWS_DEFAULT_REGION",
-        "AWS_REGION",
-    ],
-    "azure": [
-        "AZURE_SUBSCRIPTION_ID",
-        "ARM_SUBSCRIPTION_ID",
-    ],
 }
 
 _IAC_MARKERS: List[Dict[str, str]] = [
@@ -79,7 +61,10 @@ class InfrastructureScanner(BaseScanner):
     - No file writes
     - No state modification
     - No network calls
-    - Only reads: filesystem paths, file contents, environment variables
+    - Only reads: filesystem paths and file contents under the project root
+
+    Cloud providers, IaC and containers are detected from
+    :func:`tools.scan.walk.project_files` alone, listed once per ``scan``.
     """
 
     @property
@@ -111,6 +96,7 @@ class InfrastructureScanner(BaseScanner):
         warnings: List[str] = []
 
         try:
+            self._files = project_files(root)
             cloud_providers = self._detect_cloud_providers(root, warnings)
             iac = self._detect_iac(root, warnings)
             containers = self._detect_containers(root, warnings)
@@ -219,14 +205,10 @@ class InfrastructureScanner(BaseScanner):
     def _detect_cloud_providers(
         self, root: Path, warnings: List[str]
     ) -> List[Dict[str, Any]]:
-        """Detect cloud providers from Terraform, CLI configs, and env vars."""
+        """Detect cloud providers from the project's Terraform files."""
         providers: Dict[str, Dict[str, Any]] = {}
 
         self._detect_providers_from_terraform(root, providers, warnings)
-
-        self._detect_providers_from_cli_configs(providers)
-
-        self._detect_providers_from_env_vars(providers)
 
         return list(providers.values())
 
@@ -237,7 +219,7 @@ class InfrastructureScanner(BaseScanner):
         warnings: List[str],
     ) -> None:
         """Scan .tf files for provider blocks."""
-        for tf_file in walk_project(root, [".tf"]):
+        for tf_file in (root / f for f in self._files if f.suffix == ".tf"):
             try:
                 content = tf_file.read_text(encoding="utf-8", errors="replace")
                 for cloud_name, pattern in _TF_PROVIDER_PATTERNS.items():
@@ -249,48 +231,6 @@ class InfrastructureScanner(BaseScanner):
                             }
             except OSError as exc:
                 warnings.append(f"Could not read {tf_file}: {exc}")
-
-    def _detect_providers_from_cli_configs(
-        self, providers: Dict[str, Dict[str, Any]]
-    ) -> None:
-        """Check for cloud CLI config files."""
-        home = Path.home()
-
-        gcloud_config = home / ".config" / "gcloud" / "properties"
-        if gcloud_config.is_file() and "gcp" not in providers:
-            providers["gcp"] = {
-                "name": "gcp",
-                "detected_by": "cli_config",
-            }
-
-        aws_config = home / ".aws" / "config"
-        if aws_config.is_file() and "aws" not in providers:
-            providers["aws"] = {
-                "name": "aws",
-                "detected_by": "cli_config",
-            }
-
-        azure_config = home / ".azure" / "azureProfile.json"
-        if azure_config.is_file() and "azure" not in providers:
-            providers["azure"] = {
-                "name": "azure",
-                "detected_by": "cli_config",
-            }
-
-    def _detect_providers_from_env_vars(
-        self, providers: Dict[str, Dict[str, Any]]
-    ) -> None:
-        """Detect cloud providers from non-secret environment variables."""
-        for cloud_name, env_vars in _CLOUD_ENV_VARS.items():
-            if cloud_name in providers:
-                continue
-            for var in env_vars:
-                if os.environ.get(var):
-                    providers[cloud_name] = {
-                        "name": cloud_name,
-                        "detected_by": "env_var",
-                    }
-                    break
 
     def _detect_iac(
         self, root: Path, warnings: List[str]
@@ -309,21 +249,12 @@ class InfrastructureScanner(BaseScanner):
                 rglob_pattern = marker["rglob"]
                 if rglob_pattern.startswith("*."):
                     ext = rglob_pattern[1:]
-                    found_files = sorted(walk_project(root, [ext]))
+                    found_files = sorted(root / f for f in self._files if f.suffix == ext)
                 else:
-                    found_files = sorted(walk_project_named(root, [rglob_pattern]))
+                    found_files = sorted(root / f for f in self._files if f.name == rglob_pattern)
 
                 if not found_files:
                     continue
-
-                found_files = [f for f in found_files if f.exists()]
-
-                if not found_files:
-                    continue
-
-                relative_files = [
-                    str(f.relative_to(root)) for f in found_files
-                ]
 
                 iac_roots = self._group_iac_roots(root, found_files)
 
@@ -386,29 +317,18 @@ class InfrastructureScanner(BaseScanner):
         results: List[Dict[str, Any]] = []
 
         for container_def in _CONTAINER_GLOBS:
-            found: List[str] = []
-            try:
-                exact_names = []
-                prefixes = []
-                for pattern in container_def["rglob_patterns"]:
-                    if "*" in pattern:
-                        prefixes.append(pattern.replace("*", ""))
-                    else:
-                        exact_names.append(pattern)
+            exact_names = []
+            prefixes = []
+            for pattern in container_def["rglob_patterns"]:
+                if "*" in pattern:
+                    prefixes.append(pattern.replace("*", ""))
+                else:
+                    exact_names.append(pattern)
 
-                for match in walk_project_named(root, exact_names):
-                    if match.exists():
-                        found.append(str(match.relative_to(root)))
-
-                if prefixes:
-                    from tools.scan.walk import walk_project_prefix
-                    for match in walk_project_prefix(root, prefixes):
-                        if match.exists():
-                            found.append(str(match.relative_to(root)))
-            except OSError as exc:
-                warnings.append(
-                    f"Container detection error for {container_def['tool']}: {exc}"
-                )
+            found = [
+                str(f) for f in self._files
+                if f.name in exact_names or f.name.startswith(tuple(prefixes))
+            ]
 
             if found:
                 results.append(

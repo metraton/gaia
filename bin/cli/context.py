@@ -975,7 +975,7 @@ def _cmd_project(args) -> int:
             print(f"project_facets ({len(facets)}):")
             for f in facets:
                 label = f"{f['scope']}.{f['key']}"
-                print(f"  {label:<28}  {f['value'] if f['value'] is not None else '(none)'}")
+                print(f"  {label:<28}  {f['value'] if f['value'] is not None else 'detected'}")
         else:
             print("project_facets    : (none)")
 

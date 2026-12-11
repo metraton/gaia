@@ -487,6 +487,7 @@ class TestScanReport:
         # Real git repo with an origin remote so platform derives to 'github'.
         shutil.rmtree(repo / ".git")
         subprocess.run(["git", "init", "--quiet"], cwd=str(repo), check=True)
+        subprocess.run(["git", "add", "-A"], cwd=str(repo), check=True)
         subprocess.run(
             ["git", "remote", "add", "origin",
              "git@github.com:aaxis/svc.git"],

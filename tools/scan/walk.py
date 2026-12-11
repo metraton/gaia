@@ -1,13 +1,15 @@
 """
-Filtered os.walk utility for scan performance.
+Project file listing for the scanners.
 
-One filtered os.walk pass that prunes expensive directories (node_modules,
-.git, .terraform, etc.) before descending, which pathlib.rglob cannot do.
+A scanner lists the project's files once per run and matches names against
+that list, so every detection reads the same evidence.
 """
 
 import os
+import shutil
+import subprocess
 from pathlib import Path
-from typing import FrozenSet, Iterator, Sequence
+from typing import FrozenSet, List, Optional
 
 SKIP_DIRS: FrozenSet[str] = frozenset({
     "node_modules",
@@ -31,83 +33,49 @@ SKIP_DIRS: FrozenSet[str] = frozenset({
     ".tox",
 })
 
+FIXTURE_DIRS: FrozenSet[str] = frozenset({"fixtures", "__fixtures__", "testdata"})
 
-def walk_project(root: Path, extensions: Sequence[str]) -> Iterator[Path]:
-    """Walk project tree yielding files matching given extensions.
 
-    Prunes SKIP_DIRS and hidden directories (starting with '.') to avoid
-    descending into expensive subtrees like node_modules or .terraform.
+def project_files(root: Path) -> List[Path]:
+    """Return the files under ``root`` that are evidence of the project, relative to it.
 
-    Args:
-        root: Absolute path to start walking from.
-        extensions: Sequence of file extensions to match (e.g., [".tf", ".hcl"]).
-
-    Yields:
-        Path objects for matching files.
+    A file counts when git tracks it and it is still on disk; when git cannot
+    list ``root`` (no git, not a repository) every file under it counts.
+    SKIP_DIRS, FIXTURE_DIRS and hidden folders are left out either way. A
+    folder's own files come before its subfolders', folders in name order.
     """
-    root_str = str(root)
-    ext_set = set(extensions)
-
-    for dirpath, dirnames, filenames in os.walk(root_str):
-        # Prune in-place to prevent os.walk from descending
-        dirnames[:] = [
-            d for d in dirnames
-            if d not in SKIP_DIRS and not d.startswith(".")
-        ]
-
-        for f in filenames:
-            dot_idx = f.rfind(".")
-            if dot_idx >= 0 and f[dot_idx:] in ext_set:
-                yield Path(dirpath) / f
+    tracked = _git_tracked(root)
+    candidates = _walked(root) if tracked is None else tracked
+    kept = [f for f in candidates if not any(_pruned(part) for part in f.parts[:-1])]
+    if tracked is not None:
+        kept = [f for f in kept if (root / f).is_file()]
+    return sorted(kept, key=lambda f: (f.parent.parts, f.name))
 
 
-def walk_project_prefix(root: Path, prefixes: Sequence[str]) -> Iterator[Path]:
-    """Walk project tree yielding files whose names start with given prefixes.
-
-    Useful for patterns like 'Dockerfile.*' where the prefix is 'Dockerfile.'.
-
-    Args:
-        root: Absolute path to start walking from.
-        prefixes: Sequence of filename prefixes to match.
-
-    Yields:
-        Path objects for matching files.
-    """
-    root_str = str(root)
-
-    for dirpath, dirnames, filenames in os.walk(root_str):
-        dirnames[:] = [
-            d for d in dirnames
-            if d not in SKIP_DIRS and not d.startswith(".")
-        ]
-
-        for f in filenames:
-            if any(f.startswith(p) for p in prefixes):
-                yield Path(dirpath) / f
+def _pruned(folder: str) -> bool:
+    return folder in SKIP_DIRS or folder in FIXTURE_DIRS or folder.startswith(".")
 
 
-def walk_project_named(root: Path, filenames: Sequence[str]) -> Iterator[Path]:
-    """Walk project tree yielding files matching exact filenames.
+def _git_tracked(root: Path) -> Optional[List[Path]]:
+    """Return the paths git tracks under ``root``, or None when git cannot list it."""
+    if shutil.which("git") is None:
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=10.0,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if result.returncode != 0:
+        return None
+    return [Path(name) for name in result.stdout.split("\0") if name]
 
-    Same pruning as walk_project but matches on exact filename rather than
-    extension. Useful for files like 'Dockerfile', 'Chart.yaml', etc.
 
-    Args:
-        root: Absolute path to start walking from.
-        filenames: Sequence of exact filenames to match.
-
-    Yields:
-        Path objects for matching files.
-    """
-    root_str = str(root)
-    name_set = set(filenames)
-
-    for dirpath, dirnames, fnames in os.walk(root_str):
-        dirnames[:] = [
-            d for d in dirnames
-            if d not in SKIP_DIRS and not d.startswith(".")
-        ]
-
-        for f in fnames:
-            if f in name_set:
-                yield Path(dirpath) / f
+def _walked(root: Path) -> List[Path]:
+    found: List[Path] = []
+    for dirpath, dirnames, filenames in os.walk(str(root)):
+        dirnames[:] = [d for d in dirnames if not _pruned(d)]
+        found.extend(Path(dirpath, name).relative_to(root) for name in filenames)
+    return found
