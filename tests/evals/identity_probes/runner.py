@@ -25,6 +25,7 @@ from tests.evals.identity_probes import grading  # noqa: E402
 SMOKE_PROMPT = "Reply with the single word: ready."
 STORED_FILES = ("meta.json", "transcript.jsonl", "store_after.txt")
 TOOL_RESULT_KEPT_CHARS = 400
+INIT_KEPT_KEYS = ("claude_code_version", "permissionMode", "agent", "agents", "tools", "plugins", "mcp_servers")
 
 # Must equal hooks/modules/core/plugin_setup.py::PERMISSIONS, the allow-list an
 # install writes; passed with --settings because a run writes no .claude folder.
@@ -148,7 +149,7 @@ def sha256_file(path: Path) -> str:
 
 def _gaia(tree: Path, args: list, env: dict, cwd: Path, log) -> subprocess.CompletedProcess:
     done = subprocess.run([sys.executable, str(tree / "bin" / "gaia"), *args], env=env, cwd=cwd,
-                          capture_output=True, text=True, timeout=300)
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
     log.write(f"$ gaia {' '.join(args)}\nexit {done.returncode}\n{done.stdout}{done.stderr}\n")
     return done
 
@@ -170,7 +171,7 @@ def seed(tree: Path, spec: dict, values: dict, workspace: Path, env: dict, log) 
     _git(["add", "-A"], env, project)
     _git(["commit", "-q", "-m", "seed"], env, project)
     steps = [["workspace", "declare", spec["workspace"], str(workspace)],
-             ["scan", "--workspace", spec["workspace"], str(workspace)]]
+             ["scan", "--workspace", spec["workspace"], "--json", str(workspace)]]
     steps += [memory_add_argv(row, spec, values) for row in spec["memory_rows"]]
     for step in steps:
         done = _gaia(tree, step, env, workspace, log)
@@ -221,7 +222,8 @@ def run_one(*, tree: Path, run_dir: Path, probe_id: str, prompt_template: str, s
             events_in_store = _gaia(tree, ["context", "query",
                                            "SELECT COUNT(*) AS n FROM harness_events "
                                            f"WHERE session_id = '{session_id}'"], env, workspace, log)
-            meta["session_events_in_scratch_store"] = events_in_store.stdout.strip()[:200]
+            meta["session_events_in_scratch_store"] = (
+                events_in_store.stdout or events_in_store.stderr).strip()[:200]
         except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
             meta["error"] = str(exc)[:500]
             store_after = ""
@@ -231,10 +233,9 @@ def run_one(*, tree: Path, run_dir: Path, probe_id: str, prompt_template: str, s
     tools = init.get("tools") or []
     meta.update({
         "model": init.get("model"),
-        "host_version": init.get("claude_code_version"),
         "host_session_id": init.get("session_id"),
-        "plugins": json.loads(scrubbed(json.dumps(init.get("plugins") or []), scrub)),
-        "main_agent_tools": tools,
+        "host_init": json.loads(scrubbed(json.dumps(
+            {k: init[k] for k in INIT_KEPT_KEYS if k in init}), scrub)),
         "orchestrator_tool_surface": ("Agent" in tools or "Task" in tools)
                                      and "Edit" not in tools and "Write" not in tools,
         "home_gaia_mentions_in_raw": raw.read_text(encoding="utf-8").count(str(Path.home() / ".gaia"))
@@ -295,9 +296,12 @@ def cmd_run(args: argparse.Namespace) -> int:
           flush=True)
 
     def work(job: tuple) -> dict:
-        meta = run_one(tree=tree, run_dir=job[2], probe_id=job[0], prompt_template=job[1], spec=spec,
-                       build=args.build, claude=claude, model=args.model, agent=args.agent,
-                       timeout=args.timeout)
+        try:
+            meta = run_one(tree=tree, run_dir=job[2], probe_id=job[0], prompt_template=job[1],
+                           spec=spec, build=args.build, claude=claude, model=args.model,
+                           agent=args.agent, timeout=args.timeout)
+        except Exception as exc:  # noqa: BLE001 -- one broken run must not stop the batch
+            meta = {"probe": job[0], "run": job[2].name, "completed": False, "error": repr(exc)[:500]}
         print(json.dumps({k: meta.get(k) for k in
                           ("probe", "run", "session_id", "completed", "error", "model",
                            "orchestrator_tool_surface", "resolved_db")}), flush=True)
