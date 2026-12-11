@@ -37,6 +37,8 @@ def _summary(item: dict) -> str:
         body = payload.get(operation) or {}
         if body.get("correction"):
             return f"correction to {target_slug(payload)}: {body.get('body', '')}"
+        if operation == "confirm":
+            return f"{target_slug(payload)} holds, checked: {body.get('body', '')}"
         return (f"{operation} {target_slug(payload) or body.get('name') or '(no slug)'}: "
                 f"{body.get('description', '')}")
     if item["kind"] == "thread":
@@ -153,6 +155,8 @@ def _accept_memory(item: dict, owner: Optional[dict], workspace: Optional[str]) 
     from gaia.store.writer import HOST_SCOPED_INITIATIVES, HOST_WORKSPACE
 
     payload = item["payload"]
+    if payload.get("operation") == "confirm":
+        return True, f"memory {payload['confirm'].get('slug')}: checked and holds; nothing written"
     if payload.get("operation") != "create":
         return _apply_operation(payload, owner, workspace)
     create = payload["create"]
@@ -353,7 +357,8 @@ def register_proposals(sub) -> None:
         "accept", help="Write a proposal and record the decision",
         description="Land one proposal by id, or every pending proposal of --contract-id, each in "
                     "its own write: a memory create (with its measured_at and method), an append, "
-                    "reclassify or link on the row it names, a recurring gap as a pending thread "
+                    "reclassify or link on the row it names (a confirmation that a row holds writes "
+                    "nothing and is only recorded as decided), a recurring gap as a pending thread "
                     "of its project, a project-context entry. A write that is refused leaves its "
                     "proposal pending and exits 1; the others still land.")
     p_accept.add_argument("proposal_id", type=int, nargs="?")

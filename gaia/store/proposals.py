@@ -30,9 +30,23 @@ def _hook_parsers():
 _SLUG = re.compile(r"[a-z0-9][a-z0-9_.-]*")
 
 
+def _answer_refusal(proposal: dict) -> Optional[str]:
+    """Why a correction or confirmation of a stored row would tell the orchestrator nothing, or None."""
+    operation = proposal.get("operation")
+    change = proposal.get(operation) or {}
+    if operation != "confirm" and not change.get("correction"):
+        return None
+    if not target_slug(proposal):
+        return f"the {operation} names no row slug"
+    body = str(change.get("body") or "").strip()
+    if not body or (body.startswith("<") and body.endswith(">")):
+        return f"its body is {body or 'empty'}: write what you found in your own words"
+    return None
+
+
 def _unwritable(proposal: dict) -> Optional[str]:
     if proposal.get("operation") != "create":
-        return None
+        return _answer_refusal(proposal)
     from gaia.store.memory_placement import MEMORY_KINDS, placement_refusal
     from gaia.store.writer import HOST_SCOPED_INITIATIVES, VALID_MEMORY_TYPES, _validate_curated_slug
 
@@ -60,7 +74,7 @@ def _unwritable(proposal: dict) -> Optional[str]:
 
 
 def _refusal(item: dict, reason: str) -> str:
-    return f"memory proposal {(item.get('create') or {}).get('slug')!r} not recorded: {reason}"
+    return f"memory proposal {target_slug(item)!r} not recorded: {reason}"
 
 
 def _split_memory(envelope: Any) -> tuple:
@@ -80,9 +94,10 @@ def _split_memory(envelope: Any) -> tuple:
 
 _MEMORY_DELTA_SHAPE = (
     'shape: {"version": 1, "proposals": [{"operation": "create", "create": {...}}]} -- each proposal '
-    'names its "operation" (create, append, reclassify, link) and carries an object under that same key; '
-    'a correction to a stored row is {"operation": "append", "append": {"slug", "workspace", '
-    '"correction": true, "body": "<the corrected claim>"}}'
+    'names its "operation" (create, append, reclassify, link, confirm) and carries an object under that '
+    'same key; a correction to a stored row is {"operation": "append", "append": {"slug", "workspace", '
+    '"correction": true, "body"}}, a confirmation that it holds {"operation": "confirm", "confirm": '
+    '{"slug", "workspace", "body"}}'
 )
 _UPDATE_CONTRACTS_FIX = (
     'fix: each entry is {"contract": "<section>", "payload": {<keys to add or update>}} -- the keys are '
@@ -291,6 +306,8 @@ def label(item: dict) -> str:
         change = payload.get(operation) or {}
         if change.get("correction"):
             text = f"correction to {target_slug(payload) or '(no slug)'}: {change.get('body')}"
+        elif operation == "confirm":
+            text = f"{target_slug(payload) or '(no slug)'} holds, checked: {change.get('body')}"
         else:
             text = f"{operation} {target_slug(payload) or '(no slug)'}" + (
                 f": {change['description']}" if change.get("description") else "")

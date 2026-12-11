@@ -33,7 +33,7 @@ signals.py             what other sessions changed in curated memory, read once 
 session_ledger.py      the ledger PreCompact writes and SessionStart renders as the resume point
 session_snapshot.py    the orchestrator's hand note and the session's open contracts
 conclusions.py         each closed specialist's conclusion delivered to its session once
-context_drift.py       the finalize duty for context and memory rows a turn calls wrong, and guarded auto-apply of its context corrections
+context_drift.py       the finalize duties for stale context and for memory rows a turn's open gaps name, and guarded auto-apply of its context corrections
 context_keys.py        per context section, the keys that name what a request is about
 dispatch.py            host-independent execution of writing dispatches
 secret_reads.py        reads whose output can carry secrets, run with that output redacted

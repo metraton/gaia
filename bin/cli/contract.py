@@ -2032,16 +2032,16 @@ def cmd_finalize(args) -> int:
             print(f"Rejected: {msg}", file=sys.stderr)
         return 1
 
-    from gaia.context_drift import correction_refusal, stale_context_warning, uncorrected_rows
+    from gaia.context_drift import stale_context_warning, unanswered_refusal, unanswered_rows
 
-    corrections = uncorrected_rows(envelope, workspace)
-    if corrections:
-        msg = correction_refusal(corrections, draft_id)
+    unanswered = unanswered_rows(envelope, draft_id, workspace)
+    if unanswered:
+        msg = unanswered_refusal(unanswered)
         if as_json:
             print(json.dumps({
                 "status": "rejected",
-                "reason": "memory_correction_required",
-                "entries": corrections,
+                "reason": "memory_row_unanswered",
+                "rows": unanswered,
                 "error": msg,
             }))
         else:

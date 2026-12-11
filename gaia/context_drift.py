@@ -17,7 +17,6 @@ WHAT_ABBREVIATIONS = frozenset({"env", "envs", "ns", "kubens", "proj", "projs", 
 
 _STALE = re.compile(r"\b(stale|outdated|out of date|contradict\w*|no longer (?:true|matches|accurate))\b",
                     re.IGNORECASE)
-_WRONG = re.compile(r"\b(wrong|incorrect|inaccurate|refuted)\b", re.IGNORECASE)
 _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
 _WORD = re.compile(r"[A-Za-z0-9_.:/-]+")
 _MEMORY_REF = re.compile(r"memory:([A-Za-z0-9_.-]+)/(.+)")
@@ -123,41 +122,55 @@ def _live_holders(slugs: set, workspace: Optional[str]) -> dict:
     return holders
 
 
-def uncorrected_rows(envelope: Any, workspace: Optional[str] = None) -> List[dict]:
-    """The correction entry owed for each live memory row the prose or gaps call wrong while memory_delta proposes nothing for it."""
+CORRECTION_BODY = "<the corrected claim, in your words, and what you read>"
+CONFIRMATION_BODY = "<what you checked the row against>"
+
+
+def _answer_entries(slug: str, workspace: str) -> dict:
+    row = {"slug": slug, "workspace": workspace}
+    return {
+        "correction": {"operation": "append",
+                       "append": {**row, "correction": True, "body": CORRECTION_BODY}},
+        "confirmation": {"operation": "confirm", "confirm": {**row, "body": CONFIRMATION_BODY}},
+    }
+
+
+def unanswered_rows(envelope: Any, draft_id: str, workspace: Optional[str] = None) -> List[dict]:
+    """Each live memory row an open gap names that memory_delta proposes nothing for, with the two entries that answer it."""
     if not isinstance(envelope, dict):
         return []
-    named = [(held_in, slug, sentence) for sentence in _sentences(envelope)
-             if _STALE.search(sentence) or _WRONG.search(sentence)
-             for held_in, slug in _named_rows(sentence)]
+    gaps = (envelope.get("evidence_report") or {}).get("open_gaps")
+    named = [pair for gap in _texts(gaps) for pair in _named_rows(gap)]
     if not named:
         return []
-    holders = _live_holders({slug for _, slug, _ in named}, workspace)
+    holders = _live_holders({slug for _, slug in named}, workspace)
     proposed = _proposed_rows(envelope)
-    entries: dict = {}
-    for held_in, slug, sentence in named:
-        if slug in proposed or slug in entries or slug not in holders:
+    rows: dict = {}
+    for held_in, slug in named:
+        if slug in proposed or slug in rows or slug not in holders:
             continue
-        entries[slug] = {"operation": "append", "append": {
-            "slug": slug, "workspace": held_in if held_in in holders[slug] else holders[slug][0],
-            "correction": True, "body": sentence}}
-    return list(entries.values())
+        entries = _answer_entries(slug, held_in if held_in in holders[slug] else holders[slug][0])
+        rows[slug] = {"slug": slug, "workspace": entries["correction"]["append"]["workspace"],
+                      "entries": entries,
+                      "commands": {kind: shlex.join(["gaia", "contract", "add", "--draft-id", draft_id,
+                                                     "memory_delta.proposals", json.dumps(entry)])
+                                   for kind, entry in entries.items()}}
+    return list(rows.values())
 
 
-def correction_refusal(entries: List[dict], draft_id: str) -> str:
-    """The finalize refusal naming, for each entry of :func:`uncorrected_rows`, the command that adds it."""
-    slugs = ", ".join(entry["append"]["slug"] for entry in entries)
-    commands = [shlex.join(["gaia", "contract", "add", "--draft-id", draft_id, "memory_delta.proposals",
-                            json.dumps(entry)]) for entry in entries]
-    return "\n".join([
-        f"report_prose/open_gaps call memory row {slugs} wrong, but memory_delta proposes no "
-        "correction for it. Only the orchestrator writes memory, and it decides a correction only "
-        "when one is proposed: an open gap alone leaves the row wrong (agent-protocol principle 3). "
-        "Add the entry below, whose body is the sentence that called the row wrong (restate it as "
-        "the corrected claim if it is not one), then finalize again:",
-        *(f"  {command}" for command in commands),
-        "If the row is not wrong, the sentence that says it is wrong is what to fix.",
-    ])
+def unanswered_refusal(rows: List[dict]) -> str:
+    """The finalize refusal for :func:`unanswered_rows`: per row, the command for each answer."""
+    lines = [
+        "open_gaps name a live memory row while memory_delta proposes nothing for it. A row left "
+        "in an open gap stays as it is: only the orchestrator writes memory, and it decides only "
+        "what is proposed (agent-protocol principle 3). For each row add one entry, replacing its "
+        "<...> body with your own words, then finalize again:",
+    ]
+    for row in rows:
+        lines += [f"{row['slug']} (workspace {row['workspace']})",
+                  f"  it is wrong -- a correction the orchestrator may append: {row['commands']['correction']}",
+                  f"  it holds -- a confirmation that writes nothing: {row['commands']['confirmation']}"]
+    return "\n".join(lines)
 
 
 def _words(name: Any) -> list:
