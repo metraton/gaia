@@ -1015,6 +1015,14 @@ def _cmd_add(args) -> int:
     )
     user_scoped_notice = mem_type == "user"
     workspace = res.get("workspace", workspace)
+    if res["class"] == "log":
+        warnings.append(_warning(
+            "log_indexed_nowhere",
+            "the row is class log and is indexed nowhere: no project card, kernel or "
+            "session start lists it, and only `gaia memory search` or `gaia memory show "
+            f"{name}` reaches it. A row meant to be found is `gaia memory reclassify {name} "
+            "--class=anchor`, or --class=thread --status=open for work owed.",
+        ))
 
     snippet = body.strip().replace("\n", " ")
     if len(snippet) > 80:
@@ -1032,14 +1040,13 @@ def _cmd_add(args) -> int:
             "workspace": workspace,
             "body_preview": snippet,
             "updated_at": res.get("updated_at"),
+            "class": res["class"],
+            "memory_status": res["memory_status"],
         }
         if project_ref is not None:
             out["project_ref"] = project_ref
         if initiative is not None:
             out["initiative"] = initiative
-        if "class" in res:
-            out["class"] = res["class"]
-            out["memory_status"] = res["memory_status"]
         if res.get("surface"):
             out["surface"] = res["surface"]
         if supersedes_flag:
@@ -1073,11 +1080,7 @@ def _cmd_add(args) -> int:
                 f"  type user has no workspace: written to {USER_WORKSPACE}, "
                 f"--workspace ignored"
             )
-        if "class" in res:
-            print(
-                f"  class={res['class']}, "
-                f"status={res['memory_status']}"
-            )
+        print(f"  class={res['class']}, status={res['memory_status']}")
     _emit_write_warnings(warnings, as_json)
     return 0
 
@@ -4262,8 +4265,10 @@ def _add_parser(actions):
         choices=("anchor", "thread", "log"),
         help=(
             "Set memory.class at insertion time. Default: anchor for "
-            "--type=user (it reaches every session and dispatch), log for "
-            "every other type."
+            "--type=user and for a fact, preference, decision or lesson of a "
+            "workspace, group or project (the project card and the kernel "
+            "index anchors only), log for every other row. --class=log keeps "
+            "a row for audit: no index lists it, and the write says so."
         ),
     )
     add_p.add_argument(

@@ -31,6 +31,8 @@ KINDS_BY_OWNER = {
     "gaia": ("lesson", "defect"),
 }
 
+STANDING_KINDS = ("fact", "preference", "decision", "lesson")
+
 KIND_MEANING = {
     "fact": "true, commands nothing",
     "preference": "a rule every output on a surface obeys; the title IS the rule",
@@ -106,6 +108,15 @@ def default_kind(mem_type: str, description: str | None, class_: str | None) -> 
     if mem_type == "project" and class_ == "thread":
         return "pending"
     return _KIND_BY_TYPE.get(mem_type, "fact")
+
+
+def default_class(owner_level: str, kind: str) -> str:
+    """The class a row gets when none is given: anchor for the user's rows and for a workspace, group or project's standing kinds, else log."""
+    if owner_level == "user":
+        return "anchor"
+    if owner_level in ("workspace", "group", "project") and kind in STANDING_KINDS:
+        return "anchor"
+    return "log"
 
 
 def strip_kind_word(description: str | None) -> str:

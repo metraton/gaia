@@ -140,10 +140,13 @@ renders the kind list and the owner matrix from
   (`gaia/store/memory_placement.py::USER_PREFERENCES_MAX`): a preference that
   supersedes a live one is counted without it, and the same write with no
   `--supersedes` is refused with the cap message.
-- **Birth class** -- `gaia/store/writer.py::upsert_memory`: a new `type=user`
-  row with no `--class` is born `anchor`; every other type is born `log`. An
-  explicit `--class` wins, and a later `add` over the same row never changes
-  its class.
+- **Birth class** -- `gaia/store/memory_placement.py::default_class`: a new row
+  with no `--class` is born `anchor` when it is the user's, or a fact,
+  preference, decision or lesson of a workspace, group or project; any other
+  row (a pending, a defect, a lesson owned by gaia) is born `log`. An explicit
+  `--class` wins, and a later `add` over the same row never changes its class.
+  `gaia memory add` prints the class the row holds, and warns
+  `log_indexed_nowhere` when that class is `log`.
 - **Delivery** -- the user's live facts and preferences reach the birth block
   through `gaia/store/reader.py::user_memory_rows`, the user's tools through
   `gaia/store/reader.py::user_tool_rows`, and a kernel's scope chain through
