@@ -109,6 +109,29 @@ def test_a_named_project_and_none_are_allowed_and_stamp_the_row(tmp_path, prompt
     assert _born(tmp_path, "toolu_dispatch") == [stamped]
 
 
+@pytest.mark.parametrize("token", ["acme_platform", "Acme-Platform", "ACME_PLATFORM"])
+def test_a_token_spelled_in_another_case_or_separator_names_the_stored_project(tmp_path, token):
+    con = sqlite3.connect(str(tmp_path / "gaia-data" / "gaia.db"))
+    try:
+        con.execute(
+            "INSERT INTO projects (workspace, name, path, status) VALUES (?, ?, ?, 'active')",
+            (DISPATCH_WORKSPACE, "acme-platform", "/repos/acme-platform"),
+        )
+        con.execute(
+            "INSERT INTO project_context (project_identity, contract_name, payload, updated_at) "
+            "VALUES ('/repos/acme-platform', 'project_identity', ?, '2026-12-11T00:00:00Z')",
+            (json.dumps({"acme_platform": {"name": "acme-platform", "local_path": "/repos/acme-platform"}}),),
+        )
+        con.commit()
+    finally:
+        con.close()
+
+    response = _claude_dispatch(f"project={token} find out why the hook times out")
+
+    assert response.exit_code == 0, response.output
+    assert _born(tmp_path, "toolu_dispatch") == ["acme-platform (/repos/acme-platform)"]
+
+
 def test_a_host_native_dispatch_is_not_asked_for_the_token():
     for agent in NATIVE_AGENTS:
         response = _claude_dispatch("look up how hooks are configured", agent=agent)

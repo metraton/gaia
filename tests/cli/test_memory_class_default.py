@@ -112,6 +112,27 @@ def test_correcting_a_log_row_in_place_keeps_it_log_and_says_so(demo_project, ca
     assert _indexed(_card(capsys)) == set()
 
 
+def test_correcting_an_anchor_row_in_place_without_a_class_keeps_it_anchor(demo_project, capsys):
+    from gaia.store.writer import _connect
+
+    flags = ("--name=project_demo_rotate_key", "--type=project", "--kind=pending",
+             "--description=Pending: rotate the demo signing key.")
+    _add_to_demo(capsys, *flags, "--class=anchor")
+
+    rewritten = _add_to_demo(capsys, *flags, "--replace")
+
+    con = _connect()
+    try:
+        held = con.execute(
+            "SELECT class FROM memory WHERE name = 'project_demo_rotate_key'"
+        ).fetchall()
+    finally:
+        con.close()
+    assert [row[0] for row in held] == ["anchor"]
+    assert "class=anchor" in rewritten
+    assert LOG_NOTICE not in rewritten
+
+
 def test_a_user_row_is_still_born_anchor(capsys):
     from gaia.store.reader import user_memory_rows
 
