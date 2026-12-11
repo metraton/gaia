@@ -33,6 +33,7 @@ TOKEN_FIELDS = {
     "ceiling": "ceiling",
     "host_native": "host_native",
 }
+PLACEHOLDER_SAMPLES = {"<name>": "acme-app", "<N>": "4711"}
 
 
 @pytest.fixture(autouse=True)
@@ -107,19 +108,20 @@ def test_research_and_a_connector_read_route_to_gaia_operator(tmp_path, prompt):
 def test_each_token_line_of_the_identity_dispatch_cell_parses_to_its_value():
     identity = (_REPO_ROOT / "agents" / "gaia-orchestrator.md").read_text(encoding="utf-8")
     cell = next(line for line in identity.splitlines() if line.startswith("| A dispatch |"))
-    examples = [
-        match.group(1)
+    spelled = [
+        match.groups()
         for line in cell.split("<br>")
-        if (match := re.match(r"\s*`([a-z_]+=[A-Za-z0-9._\-]+)`", line))
+        if (match := re.match(r"\s*`([a-z_]+)=([A-Za-z0-9._\-]+|<name>|<N>)`", line))
     ]
 
     parsed = {}
-    for example in examples:
-        key, value = example.split("=", 1)
-        binding = extract_dispatch_binding({"prompt": example, "subagent_type": "developer"})
-        assert str(binding[TOKEN_FIELDS[key]]) == value, example
-        parsed.setdefault(key, set()).add(value)
+    for key, written in spelled:
+        value = PLACEHOLDER_SAMPLES.get(written, written)
+        binding = extract_dispatch_binding({"prompt": f"{key}={value}", "subagent_type": "developer"})
+        assert str(binding[TOKEN_FIELDS[key]]) == value, f"{key}={written}"
+        parsed.setdefault(key, set()).add(written)
 
     assert set(parsed) == set(TOKEN_FIELDS)
-    assert "none" in parsed["project"] and len(parsed["project"]) == 2
+    assert parsed["project"] == {"<name>", "none"}
     assert parsed["host_native"] == {"message", "m365"}
+    assert all(parsed[key] == {"<N>"} for key in ("task_id", "parent_handoff_id", "ceiling"))
