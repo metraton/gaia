@@ -266,6 +266,33 @@ def get_proposal(proposal_id: int, *, db_path: Optional[Path] = None) -> Optiona
         con.close()
 
 
+_LABEL_TEXT_MAX = 80
+
+
+def target_slug(payload: dict) -> Optional[str]:
+    """The memory row a memory proposal names, inside its operation object or in a sibling ``target``."""
+    for holder in (payload.get(payload.get("operation")), payload.get("target")):
+        if isinstance(holder, dict) and holder.get("slug"):
+            return str(holder["slug"])
+    return None
+
+
+def label(item: dict) -> str:
+    """A proposal in a few words: its operation and row, a thread's gap, or its context section."""
+    payload = item["payload"]
+    if item["kind"] == "context":
+        return f"section {payload.get('contract')}"
+    if item["kind"] == "thread":
+        text = f"recurring gap: {payload.get('gap')}"
+    else:
+        operation = payload.get("operation")
+        description = (payload.get(operation) or {}).get("description")
+        text = f"{operation} {target_slug(payload) or '(no slug)'}" + (
+            f": {description}" if description else "")
+    text = " ".join(text.split())
+    return text if len(text) <= _LABEL_TEXT_MAX else f"{text[:_LABEL_TEXT_MAX].rstrip()}..."
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 

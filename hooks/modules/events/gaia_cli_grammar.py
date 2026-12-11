@@ -158,9 +158,9 @@ OPTIONS = {
         '--workspace -h'
     ),
     'contract proposals': '--help -h',
-    'contract proposals accept': '--help --json --project --workspace -h',
+    'contract proposals accept': '--contract-id --help --json --project --workspace -h',
     'contract proposals backfill': '--apply --help --json --since-days -h',
-    'contract proposals dismiss': '--help --json --reason -h',
+    'contract proposals dismiss': '--contract-id --help --json --reason -h',
     'contract proposals list': '--all --contract-id --help --json --kind -h',
     'contract proposals reconcile': '--apply --help --json -h',
     'contract reap': '--help --json --older-than-seconds -h',

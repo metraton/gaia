@@ -1130,8 +1130,8 @@ _FLAG_GRAMMAR: Dict[Tuple[str, ...], _FlagGrammar] = {
         "--harness-id --workspace --since --until --limit --grep --agent-name --task", "--json"),
     ("contract", "validate"): _flags("--draft-id --agent-id", "--json"),
     ("contract", "proposals", "list"): _flags("--kind --contract-id", "--all --json"),
-    ("contract", "proposals", "accept"): _flags("--project --workspace", "--json"),
-    ("contract", "proposals", "dismiss"): _flags("--reason", "--json"),
+    ("contract", "proposals", "accept"): _flags("--contract-id --project --workspace", "--json"),
+    ("contract", "proposals", "dismiss"): _flags("--contract-id --reason", "--json"),
     ("contract", "view"): _flags(
         "--field --draft-id --agent-id --harness-id --contract-id", "--row --json"),
     ("defects",): _flags(
@@ -1245,7 +1245,6 @@ _FIXED_POSITIONALS: Dict[Tuple[str, ...], int] = {
         ("brief", "edit"), ("brief", "history"), ("brief", "retire"), ("brief", "search"),
         ("brief", "show"),
         ("brief", "verify"), ("context", "accept"), ("context", "project"),
-        ("contract", "proposals", "accept"), ("contract", "proposals", "dismiss"),
         ("evidence", "show"), ("memory", "append"), ("memory", "episode-show"),
         ("memory", "search"), ("memory", "show"),
         ("memory", "story"), ("notifications", "cancel"), ("notifications", "show"),
