@@ -81,6 +81,12 @@ identity_probes/
   directly; on a `noexec` mount, such as a hardened `/tmp`, that call is
   denied and every answer measures a session without its CLI. `run` refuses
   such a tree, and `meta.json` counts the denials (`cli_denied_in_raw`).
+- A session keeps the caller's home, so a specialist it dispatches can reach
+  the caller's cloud and forge CLIs. Each run points `gcloud`, `kubectl`,
+  `aws`, `az` and `gh` at empty configuration of its own and counts their
+  calls in `meta.json` (`cloud_cli_calls`). The stored transcript keeps what
+  the session wrote and which tools it called with what input, never what a
+  tool returned: a tool result can hold anything the machine holds.
 - Pass `--model` and keep it equal across the records being compared; the
   host's default is not stable between sessions.
 

@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -24,8 +25,21 @@ from tests.evals.identity_probes import grading  # noqa: E402
 
 SMOKE_PROMPT = "Run `gaia paths` with your CLI and reply with its db= line only."
 STORED_FILES = ("meta.json", "transcript.jsonl", "store_after.txt")
-TOOL_RESULT_KEPT_CHARS = 400
 INIT_KEPT_KEYS = ("claude_code_version", "permissionMode", "agent", "agents", "tools", "plugins", "mcp_servers")
+CLOUD_CLI_CALL = re.compile(r'"command": "(?:\S*/)?(?:gcloud|kubectl|aws|az|terraform|helm|flux|gh)\b')
+
+# A session keeps the caller's home, so its cloud and forge CLIs would read the
+# caller's real accounts; each run points them at empty files of its own.
+ACCOUNT_ENV_PREFIXES = ("AWS_", "GOOGLE_", "CLOUDSDK_", "KUBE", "AZURE_", "GH_", "GITHUB_")
+ACCOUNT_CONFIG_REDIRECTS = {
+    "CLOUDSDK_CONFIG": "gcloud", "KUBECONFIG": "kube/config", "AWS_CONFIG_FILE": "aws/config",
+    "AWS_SHARED_CREDENTIALS_FILE": "aws/credentials", "AZURE_CONFIG_DIR": "azure", "GH_CONFIG_DIR": "gh",
+}
+
+
+def run_scrub(run_dir: Path, tree: Path) -> dict:
+    """The machine paths a stored run replaces with labels."""
+    return {str(run_dir): "$RUN", str(tree): "$TREE", str(Path.home()): "$HOME"}
 
 # Must equal hooks/modules/core/plugin_setup.py::PERMISSIONS, the allow-list an
 # install writes; passed with --settings because a run writes no .claude folder.
@@ -49,9 +63,12 @@ def session_env(tree: Path, data_dir: Path, tmp_dir: Path) -> dict:
         and not (key.startswith("CLAUDE") and "TOKEN" not in key and "API_KEY" not in key
                  and key != "CLAUDE_CONFIG_DIR")
     }
+    kept = {key: value for key, value in kept.items() if not key.startswith(ACCOUNT_ENV_PREFIXES)}
     kept["GAIA_DATA_DIR"] = str(data_dir)
     kept["TMPDIR"] = str(tmp_dir)
     kept["PATH"] = f"{tree / 'bin'}{os.pathsep}{kept.get('PATH', '')}"
+    for name, leaf in ACCOUNT_CONFIG_REDIRECTS.items():
+        kept[name] = str(data_dir.parent / "account-config" / leaf)
     return kept
 
 
@@ -124,8 +141,7 @@ def reduce_transcript(raw_lines: list, scrub: dict) -> tuple:
             content = (event.get("message") or {}).get("content")
             results = [
                 {"type": "tool_result", "tool_use_id": b.get("tool_use_id"),
-                 "is_error": bool(b.get("is_error")),
-                 "content": json.dumps(b.get("content"), ensure_ascii=False)[:TOOL_RESULT_KEPT_CHARS]}
+                 "is_error": bool(b.get("is_error"))}
                 for b in (content if isinstance(content, list) else [])
                 if isinstance(b, dict) and b.get("type") == "tool_result"
             ]
@@ -197,7 +213,7 @@ def run_one(*, tree: Path, run_dir: Path, probe_id: str, prompt_template: str, s
     env = session_env(tree, data_dir, tmp_dir)
     values = seed_values(dt.date.today(), workspace / spec["project"])
     session_id = str(uuid.uuid4())
-    scrub = {str(run_dir): "$RUN", str(tree): "$TREE", str(Path.home()): "$HOME"}
+    scrub = run_scrub(run_dir, tree)
     meta = {"probe": probe_id, "run": run_dir.name, "build": build, "session_id": session_id,
             "seed_values": {k: scrubbed(v, scrub) for k, v in values.items()},
             "started_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
@@ -243,6 +259,8 @@ def run_one(*, tree: Path, run_dir: Path, probe_id: str, prompt_template: str, s
                                      if raw.is_file() else None,
         "cli_denied_in_raw": raw.read_text(encoding="utf-8").count("bin/gaia: Permission denied")
                              if raw.is_file() else None,
+        "cloud_cli_calls": sum(1 for name, tool_input in grading.tool_calls(events)
+                               if name == "Bash" and CLOUD_CLI_CALL.search(tool_input)),
     })
     result = next((e for e in events if e.get("type") == "result"), None)
     meta["completed"] = bool(result) and not result.get("is_error") and "error" not in meta
@@ -298,7 +316,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         jobs = [(p["id"], p["prompt"], out / "runs" / p["id"] / str(n))
                 for p in spec["probes"] if not wanted or p["id"] in wanted
                 for n in range(1, args.runs + 1)]
-    pending = [job for job in jobs if not _completed(job[2])]
+    pending = [job for job in jobs if args.rerun or not _completed(job[2])]
     print(f"{len(jobs) - len(pending)} of {len(jobs)} runs already completed; running {len(pending)}",
           flush=True)
 
@@ -332,6 +350,10 @@ def cmd_export(args: argparse.Namespace) -> int:
             target.mkdir(parents=True, exist_ok=True)
             for name in STORED_FILES:
                 shutil.copyfile(run_dir / name, target / name)
+            events, _ = reduce_transcript(
+                (run_dir / "raw.jsonl").read_text(encoding="utf-8").splitlines(), run_scrub(run_dir, tree))
+            (target / "transcript.jsonl").write_text(
+                "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events), encoding="utf-8")
     record = {
         "build": args.build,
         "identity_sha256": sha256_file(tree / "agents" / "gaia-orchestrator.md"),
@@ -365,6 +387,7 @@ def main(argv: Optional[list] = None) -> int:
     run.add_argument("--model")
     run.add_argument("--agent", help="main agent, when the tree's settings.json does not select it")
     run.add_argument("--smoke", action="store_true", help="one session with a prompt that is no probe")
+    run.add_argument("--rerun", action="store_true", help="run the selected runs again even if completed")
     run.set_defaults(func=cmd_run)
 
     export = sub.add_parser("export", help="store completed runs and their scores as a record")
