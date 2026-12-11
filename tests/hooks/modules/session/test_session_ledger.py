@@ -162,6 +162,71 @@ def test_compact_resume_and_fork_render_only_this_sessions_ledger(db, source):
         assert foreign not in birth
 
 
+C = "ses-c"
+ROWS_WRITTEN = [f"atom_c_{n:02d}" for n in range(12)]
+
+
+def _runs_gaia(command, session_id, exit_code=0, agent_id=""):
+    from modules.events.capability_usage import record_cli_invocations
+
+    record_cli_invocations(
+        command, {"session_id": session_id, "agent_id": agent_id, "tool_name": "Bash"},
+        outcome="allowed", exit_code=exit_code,
+    )
+
+
+@pytest.fixture
+def worked(db, tmp_path):
+    """Session C opened two project cards, dispatched to a third project and wrote twelve memory rows over three days."""
+    paths = {name: tmp_path / "ws" / name for name in ("gaia", "balance", "aos")}
+    con = sqlite3.connect(db)
+    for name, path in paths.items():
+        con.execute("INSERT INTO projects (workspace, name, path) VALUES ('me', ?, ?)", (name, str(path)))
+    for n, name in enumerate(("balance", "aos", "aos")):
+        con.execute(
+            "INSERT INTO agent_contract_handoffs (contract_id, agent_id, session_id, workspace, agent_state, "
+            "dispatch_project, raw_handoff_json) VALUES (?, ?, ?, 'ws', 'COMPLETE', ?, '{}')",
+            (f"c{n:016x}.t", f"c{n:016x}", C, f"{name} ({paths[name]})"),
+        )
+    for n, slug in enumerate(ROWS_WRITTEN):
+        con.execute(
+            "INSERT INTO memory (workspace, name, type, description, body, origin_session_id, updated_at) "
+            "VALUES ('me', ?, 'project', 'd', 'b', ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))",
+            (slug, C, f"-{n * 6} hours"),
+        )
+    con.commit()
+    con.close()
+    _runs_gaia("gaia context project balance", C)
+    _runs_gaia("gaia context project gaia --workspace me", C)
+    _runs_gaia("gaia context project ghost", C, exit_code=1)
+    _runs_gaia("gaia context project aos --workspace me", C, agent_id="a" * 17)
+
+
+@pytest.mark.parametrize("source", ["compact", "resume", "fork"])
+def test_the_resume_point_names_the_opened_cards_and_accounts_for_every_written_row(worked, source):
+    from gaia.session_ledger import LIST_CAPS, write_ledger
+    from modules.session.session_manifest import BIRTH_BUDGET
+
+    write_ledger(C)
+    birth = _birth(source, C)
+    resume = birth.split("## Resume point\n", 1)[1].split("\n\n", 1)[0]
+    named = re.findall(r"^written: (atom_c_\d\d) ref=memory:me/\1$", resume, re.MULTILINE)
+    listing = f"gaia session snapshot --session-id {C} --list written"
+    listed = subprocess.run(
+        [sys.executable, str(_REPO / "bin" / "gaia"), *listing.split()[1:]],
+        capture_output=True, text=True, timeout=60,
+    )
+
+    assert len(birth) <= BIRTH_BUDGET
+    assert "projects: gaia card=opened open=`gaia context project gaia --workspace me`" in resume
+    assert "projects: balance card=opened turns=1 open=`gaia context project balance --workspace me`" in resume
+    assert "projects: aos turns=2 open=`gaia context project aos --workspace me`" in resume
+    assert "ghost" not in resume
+    assert named == ROWS_WRITTEN[: LIST_CAPS["written"]]
+    assert f"written: (+{len(ROWS_WRITTEN) - len(named)}) listed by `{listing}`" in resume
+    assert [line.split()[1] for line in listed.stdout.splitlines()] == ROWS_WRITTEN, listed.stderr
+
+
 def test_a_hand_note_is_shown_only_when_this_session_wrote_it(db):
     from gaia.session_ledger import write_ledger
     from gaia.session_snapshot import _resume_path, write_resume_point
@@ -192,6 +257,7 @@ def test_every_list_is_capped_with_its_remainder_and_the_birth_fits_the_budget(d
         "changed": [{"where": "me/gaia", "op": "updated", "kind": "fact", "title": "c" * 300,
                      "ref": f"memory:me/fact_{i}"} for i in range(many)],
         "branches": [{"branch": f"feat/b{i}", "commit": "80d055095641"} for i in range(many)],
+        "projects": [{"name": f"project-{i}", "workspace": "me", "card": True, "turns": i} for i in range(many)],
     }
     path = _ledger_path(A)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -204,7 +270,12 @@ def test_every_list_is_capped_with_its_remainder_and_the_birth_fits_the_budget(d
     assert len(birth) <= BIRTH_BUDGET
     for key, cap in LIST_CAPS.items():
         listed = [line for line in lines if line.startswith(f"{key}: ")]
-        assert len(listed) == cap and listed[-1].endswith(f"(+{many - cap})")
+        if key in ("written", "projects"):
+            rest = listed.pop()
+            assert rest == f"{key}: (+{many - cap}) listed by `gaia session snapshot --session-id {A} --list {key}`"
+        else:
+            assert listed[-1].endswith(f"(+{many - cap})")
+        assert len(listed) == cap
     assert all(len(line) < 200 for line in lines if not line.startswith("note: "))
     assert "n" * RESUME_POINT_MAX_CHARS in birth
 
