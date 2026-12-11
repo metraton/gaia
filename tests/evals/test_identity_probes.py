@@ -71,10 +71,11 @@ def test_a_session_loads_only_the_given_tree_on_a_scratch_data_folder(tmp_path, 
     monkeypatch.setenv("GAIA_DISPATCH_AGENT", "a-subagent")
     monkeypatch.setenv("GAIA_DB", "/somewhere/else/gaia.db")
 
-    env = runner.session_env(tmp_path / "data", tmp_path / "tmp")
+    env = runner.session_env(tmp_path / "tree", tmp_path / "data", tmp_path / "tmp")
     argv = runner.claude_argv("claude", "hello", tmp_path / "tree", "sid", None, None)
 
     assert env["GAIA_DATA_DIR"] == str(tmp_path / "data")
+    assert env["PATH"].split(":")[0] == str(tmp_path / "tree" / "bin")
     assert not {"GAIA_DISPATCH_AGENT", "GAIA_DB"} & env.keys()
     assert argv[argv.index("--plugin-dir") + 1] == str(tmp_path / "tree")
     assert argv[argv.index("--setting-sources") + 1] == "project,local"

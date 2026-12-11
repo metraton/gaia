@@ -34,7 +34,8 @@ python3 tests/evals/identity_probes/runner.py export --plugin-tree <out>/tree --
 
 `run` skips every run that already completed, so the same command continues
 an interrupted batch. `--smoke` runs one session with a prompt that is no
-probe, to check the wiring without seeing an answer.
+probe (it asks for `gaia paths`), to check that the session's own CLI runs
+and resolves the scratch database before any probe is answered.
 
 Each session keeps the caller's Claude Code login and isolates the rest: its
 Gaia data folder is `<out>/runs/<probe>/<n>/data` (`GAIA_DATA_DIR`), its
@@ -75,7 +76,13 @@ identity_probes/
   `transcript.jsonl` and `store_after.txt` per run, with the run folder, the
   tree and the home directory replaced by `$RUN`, `$TREE` and `$HOME`. Raw
   streams stay in `<out>`.
-- `<out>` lives outside the repository and outside any Gaia data folder.
+- `<out>` lives outside the repository and outside any Gaia data folder, on a
+  filesystem that can execute programs. The session runs the tree's `bin/gaia`
+  directly; on a `noexec` mount, such as a hardened `/tmp`, that call is
+  denied and every answer measures a session without its CLI. `run` refuses
+  such a tree, and `meta.json` counts the denials (`cli_denied_in_raw`).
+- Pass `--model` and keep it equal across the records being compared; the
+  host's default is not stable between sessions.
 
 ## See also
 

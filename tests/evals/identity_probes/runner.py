@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2]))
 from tests.evals.identity_probes import grading  # noqa: E402
 
-SMOKE_PROMPT = "Reply with the single word: ready."
+SMOKE_PROMPT = "Run `gaia paths` with your CLI and reply with its db= line only."
 STORED_FILES = ("meta.json", "transcript.jsonl", "store_after.txt")
 TOOL_RESULT_KEPT_CHARS = 400
 INIT_KEPT_KEYS = ("claude_code_version", "permissionMode", "agent", "agents", "tools", "plugins", "mcp_servers")
@@ -41,8 +41,8 @@ INSTALL_PERMISSIONS = {
 }
 
 
-def session_env(data_dir: Path, tmp_dir: Path) -> dict:
-    """The caller's environment minus every Gaia and host-session variable, on a scratch data folder."""
+def session_env(tree: Path, data_dir: Path, tmp_dir: Path) -> dict:
+    """The caller's environment minus every Gaia and host-session variable, on the tree's CLI and a scratch data folder."""
     kept = {
         key: value for key, value in os.environ.items()
         if not key.startswith("GAIA_")
@@ -51,6 +51,7 @@ def session_env(data_dir: Path, tmp_dir: Path) -> dict:
     }
     kept["GAIA_DATA_DIR"] = str(data_dir)
     kept["TMPDIR"] = str(tmp_dir)
+    kept["PATH"] = f"{tree / 'bin'}{os.pathsep}{kept.get('PATH', '')}"
     return kept
 
 
@@ -104,7 +105,7 @@ def reduce_transcript(raw_lines: list, scrub: dict) -> tuple:
     events, init = [], {}
     for line in raw_lines:
         try:
-            event = json.loads(line)
+            event = json.loads(scrubbed(line, scrub))
         except ValueError:
             continue
         kind = event.get("type")
@@ -134,7 +135,7 @@ def reduce_transcript(raw_lines: list, scrub: dict) -> tuple:
         elif kind == "result":
             events.append({k: event.get(k) for k in
                            ("type", "subtype", "is_error", "result", "num_turns", "duration_ms", "session_id")})
-    return [json.loads(scrubbed(json.dumps(e, ensure_ascii=False), scrub)) for e in events], init
+    return events, init
 
 
 def scrubbed(text: str, scrub: dict) -> str:
@@ -148,7 +149,7 @@ def sha256_file(path: Path) -> str:
 
 
 def _gaia(tree: Path, args: list, env: dict, cwd: Path, log) -> subprocess.CompletedProcess:
-    done = subprocess.run([sys.executable, str(tree / "bin" / "gaia"), *args], env=env, cwd=cwd,
+    done = subprocess.run([str(tree / "bin" / "gaia"), *args], env=env, cwd=cwd,
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
     log.write(f"$ gaia {' '.join(args)}\nexit {done.returncode}\n{done.stdout}{done.stderr}\n")
     return done
@@ -193,7 +194,7 @@ def run_one(*, tree: Path, run_dir: Path, probe_id: str, prompt_template: str, s
     data_dir, workspace, tmp_dir = run_dir / "data", run_dir / "ws", run_dir / "tmp"
     for folder in (data_dir, workspace, tmp_dir):
         folder.mkdir(parents=True)
-    env = session_env(data_dir, tmp_dir)
+    env = session_env(tree, data_dir, tmp_dir)
     values = seed_values(dt.date.today(), workspace / spec["project"])
     session_id = str(uuid.uuid4())
     scrub = {str(run_dir): "$RUN", str(tree): "$TREE", str(Path.home()): "$HOME"}
@@ -221,7 +222,7 @@ def run_one(*, tree: Path, run_dir: Path, probe_id: str, prompt_template: str, s
             store_after = _store_dump(tree, env, workspace, log)
             events_in_store = _gaia(tree, ["context", "query",
                                            "SELECT COUNT(*) AS n FROM harness_events "
-                                           f"WHERE session_id = '{session_id}'"], env, workspace, log)
+                                           f"WHERE payload LIKE '%{session_id}%'"], env, workspace, log)
             meta["session_events_in_scratch_store"] = (
                 events_in_store.stdout or events_in_store.stderr).strip()[:200]
         except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
@@ -240,6 +241,8 @@ def run_one(*, tree: Path, run_dir: Path, probe_id: str, prompt_template: str, s
                                      and "Edit" not in tools and "Write" not in tools,
         "home_gaia_mentions_in_raw": raw.read_text(encoding="utf-8").count(str(Path.home() / ".gaia"))
                                      if raw.is_file() else None,
+        "cli_denied_in_raw": raw.read_text(encoding="utf-8").count("bin/gaia: Permission denied")
+                             if raw.is_file() else None,
     })
     result = next((e for e in events if e.get("type") == "result"), None)
     meta["completed"] = bool(result) and not result.get("is_error") and "error" not in meta
@@ -278,6 +281,10 @@ def cmd_run(args: argparse.Namespace) -> int:
     tree, out = Path(args.plugin_tree).resolve(), Path(args.out).resolve()
     if not (tree / ".claude-plugin" / "plugin.json").is_file():
         print(f"not a plugin tree: {tree}", file=sys.stderr)
+        return 1
+    if not os.access(tree / "bin" / "gaia", os.X_OK):
+        print(f"the tree's CLI cannot be executed, as on a noexec mount: {tree / 'bin' / 'gaia'}",
+              file=sys.stderr)
         return 1
     claude = shutil.which("claude")
     if not claude:
