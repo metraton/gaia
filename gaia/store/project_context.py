@@ -51,8 +51,8 @@ def _slug_rows(con: sqlite3.Connection, name: str) -> list:
 
 def _holds_slug(payload: Any, wanted: set) -> bool:
     return isinstance(payload, dict) and any(
-        str(slug).lower() in wanted
-        or (isinstance(entry, dict) and str(entry.get("name") or "").lower() in wanted)
+        isinstance(entry, dict)
+        and (str(slug).lower() in wanted or str(entry.get("name") or "").lower() in wanted)
         for slug, entry in payload.items()
     )
 

@@ -216,6 +216,41 @@ session opened in another workspace landed where no reader of the project looked
   fallback would hide every unmoved section of a project as soon as one
   section was written. For the same reason a first write merges into the
   section the project's readers saw, so a delta never hides old keys.
+- **A `project_identity` delta lands in the project's own entry**
+  (`modules/context/context_writer.py::merge_into_section`): the project's row
+  is merged whole, so a key the delta does not name survives. A delta key that
+  matches no top-level key of that row, in either underscore or hyphen
+  spelling, becomes a field of the entry keyed by the project's slug
+  (`_own_identity_entry`); a row with no such entry keeps its flat keys and
+  takes the delta beside them. Only a first write, read from the old workspace
+  row, takes a subset: the project's entry and the keys the delta names, never
+  the entries of sibling projects.
+- **A `project_identity` key that names another project is refused**
+  (`modules/context/context_writer.py::_other_projects_named`, called from
+  `_route`): an entry that names one project while one of its keys names
+  another registered project is written nowhere. Folded into the named
+  project's entry, that key would be a field no later write can remove, and
+  the project it is about would never read it. The refusal names that project
+  and the `"project"` value that reaches it, and the accept verbs leave the
+  proposal pending.
+  - A key names a project by itself (identity, path, name, or the slug of an
+    entry in that project's row), by the `local_path` its value carries, or by
+    the `local_path` or `name` of the entry the named project's readers
+    already see under it.
+  - The last case is what covers an old workspace row that still holds
+    several projects' entries: a first write takes the project's own entry,
+    under whatever slug it is stored, and any entry no registered project
+    owns, and is refused for a sibling's entry instead of copying it into the
+    wrong row.
+  - A key that names no registered project is still a field of the entry. A
+    top-level key holding text is not a slug
+    (`gaia/store/project_context.py::_holds_slug`), so a flat key another
+    project's row holds does not name that project.
+- **A payload that wraps an entry is refused**
+  (`modules/agents/contract_validator.py::update_contracts_entry_problem`): a
+  `payload` holding its own `payload` and `drift` objects would store both as
+  section keys, so `gaia contract set/add/fill`, `finalize` and the accept
+  verbs drop the entry and name the repair.
 - **A workspace is a container, not an owner**: `project_context` holds
   project facts only. Scanner promotion (`tools/scan/promote.py`) moves each
   `project_identity` entry that resolves to a project (path, then name) into

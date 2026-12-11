@@ -112,20 +112,12 @@ def _memory_refusal(envelope: dict) -> list:
 def _context_refusal(clause: Any) -> list:
     """The refusal lines for an update_contracts clause the close would drop, whole or in part."""
     _hooks_importable()
-    from modules.agents.contract_validator import update_contracts_entry_problem
     from modules.context.context_writer import _parse_clause
 
     _entries, _note, errors = _parse_clause(clause)
     if not errors:
         return []
-    lines = [f"refused at write -- {error}" for error in errors]
-    if isinstance(clause, list):
-        problems = (
-            (index, update_contracts_entry_problem(entry)) for index, entry in enumerate(clause)
-        )
-        lines += [f"update_contracts[{index}] {problem}" for index, problem in problems if problem]
-    lines.append(_UPDATE_CONTRACTS_FIX)
-    return lines
+    return [f"refused at write -- {error}" for error in errors] + [_UPDATE_CONTRACTS_FIX]
 
 
 def refusal_message(envelope: Any) -> Optional[str]:

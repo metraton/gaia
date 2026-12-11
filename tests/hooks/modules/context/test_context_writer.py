@@ -14,6 +14,7 @@ import pytest
 
 from hooks.modules.context.context_writer import (
     _merge_section_payload,
+    apply_proposal,
     apply_update,
 )
 
@@ -71,6 +72,27 @@ def _read_contract(db_path: Path, workspace: str, contract_name: str):
     section = workspace_sections(con, workspace).get(contract_name)
     con.close()
     return section["payload"] if section else None
+
+
+def _seed_project_row(db_path: Path, contract_name: str, payload: dict, identity: str = PROJECT_ID) -> None:
+    con = sqlite3.connect(str(db_path))
+    con.execute(
+        "INSERT INTO project_context (project_identity, contract_name, payload, updated_at) "
+        "VALUES (?, ?, ?, '2026-01-01T00:00:00Z')",
+        (identity, contract_name, json.dumps(payload)),
+    )
+    con.commit()
+    con.close()
+
+
+def _register_project(db_path: Path, name: str, identity: str) -> None:
+    con = sqlite3.connect(str(db_path))
+    con.execute(
+        "INSERT INTO projects (workspace, name, path, project_identity) VALUES ('me', ?, ?, ?)",
+        (name, f"/home/u/ws/{name}", identity),
+    )
+    con.commit()
+    con.close()
 
 
 def _project_rows(db_path: Path, contract_name: str) -> list:
@@ -375,5 +397,183 @@ class TestApplyUpdateMerges:
         assert _project_rows(tmp_db, "stack") == [(PROJECT_ID, {"a": 1, "b": 2})], (
             "the first project write starts from the workspace row its readers saw"
         )
+
+
+ENTRY = {
+    "name": "gaia",
+    "local_path": "/home/u/ws/gaia",
+    "remote_url": "git@github.com:org/gaia.git",
+    "workflow": "each task in its own worktree",
+}
+CLONE = {"name": "gaia-clone", "copy_of": "gaia"}
+NOTE = {"workflow_drift_note": "work now integrates on release/5.7.2"}
+
+
+class TestIdentityMergeKeepsTheProjectEntry:
+    """A project_identity proposal changes only what it carries; the 2026-11-09 loss is the first case."""
+
+    @pytest.mark.parametrize(
+        "stored,delta,expected",
+        [
+            ({"gaia": ENTRY}, NOTE, {"gaia": {**ENTRY, **NOTE}}),
+            (
+                {"gaia": ENTRY, "gaia_clone": CLONE},
+                {"gaia": {"workflow": "through the draft PR"}},
+                {"gaia": {**ENTRY, "workflow": "through the draft PR"}, "gaia_clone": CLONE},
+            ),
+            (NOTE, {"gaia": ENTRY}, {**NOTE, "gaia": ENTRY}),
+            (NOTE, {"reviewed": "2026-12-11"}, {**NOTE, "reviewed": "2026-12-11"}),
+        ],
+        ids=["flat-delta-on-entry", "entry-delta-beside-a-sibling", "entry-delta-on-flat", "flat-delta-on-flat"],
+    )
+    def test_the_projects_own_row_keeps_what_the_delta_does_not_name(
+        self, tmp_db: Path, stored, delta, expected
+    ):
+        _seed_project_row(tmp_db, "project_identity", stored)
+
+        audit = apply_update(
+            {"contract": "project_identity", "project": PROJECT_ID, "payload": delta},
+            "gaia-operator", workspace="me", db_path=tmp_db,
+        )
+
+        assert audit["success"] is True, audit["error"]
+        assert _project_rows(tmp_db, "project_identity") == [(PROJECT_ID, expected)]
+
+    def test_a_first_write_takes_only_the_projects_entry_from_the_workspace_row(self, tmp_db: Path):
+        _seed_contract(tmp_db, "me", "project_identity", TestApplyUpdateMerges.IDENTITY)
+
+        apply_update(
+            {"contract": "project_identity", "project": PROJECT_ID, "payload": NOTE},
+            "gaia-operator", workspace="me", db_path=tmp_db,
+        )
+
+        assert _project_rows(tmp_db, "project_identity") == [
+            (PROJECT_ID, {"gaia": {**TestApplyUpdateMerges.IDENTITY["gaia"], **NOTE}}),
+        ]
+
+
+BALANCE_ID = "github.com/org/balance"
+SITE_ID = "github.com/org/metraton.github.io"
+SHARED = TestApplyUpdateMerges.IDENTITY
+DECLARED = {"workflow": "direct to main"}
+
+
+@pytest.fixture()
+def three_projects(tmp_db: Path) -> Path:
+    _register_project(tmp_db, "balance", BALANCE_ID)
+    _register_project(tmp_db, "metraton.github.io", SITE_ID)
+    return tmp_db
+
+
+def _seed_identity(db_path: Path, own_rows: dict, shared: dict | None) -> None:
+    for identity, payload in own_rows.items():
+        _seed_project_row(db_path, "project_identity", payload, identity)
+    if shared is not None:
+        _seed_contract(db_path, "me", "project_identity", shared)
+
+
+class TestIdentityKeyThatNamesAnotherProject:
+    """An entry that names one project is refused when one of its keys names another registered project."""
+
+    @pytest.mark.parametrize(
+        "own_rows,shared,delta,named",
+        [
+            ({PROJECT_ID: {"gaia": ENTRY}}, None, {"balance": DECLARED}, BALANCE_ID),
+            ({}, SHARED, {"balance": DECLARED}, BALANCE_ID),
+            ({}, SHARED, {"metraton_github_io": DECLARED}, SITE_ID),
+        ],
+        ids=["its-name-on-the-projects-row", "its-entry-in-the-shared-row", "its-entry-by-name-in-the-shared-row"],
+    )
+    def test_it_is_refused_naming_that_project_and_nothing_is_written(
+        self, three_projects: Path, own_rows, shared, delta, named
+    ):
+        _seed_identity(three_projects, own_rows, shared)
+        entry = {"contract": "project_identity", "project": PROJECT_ID, "payload": delta}
+
+        def stored():
+            return (
+                _read_contract(three_projects, "me", "project_identity"),
+                _project_rows(three_projects, "project_identity"),
+            )
+
+        before = stored()
+        outcome = apply_proposal([entry], "me", db_path=three_projects)
+        audit = apply_update(entry, "gaia-operator", workspace="me", db_path=three_projects)
+
+        assert stored() == before
+        assert outcome["applied"] == [] and audit["success"] is False
+        for error in (*outcome["errors"], audit["error"]):
+            assert f'"project": "{named}"' in error, error
+
+    @pytest.mark.parametrize(
+        "own_rows,shared,target,delta,expected",
+        [
+            (
+                {PROJECT_ID: {"gaia": ENTRY}}, None, PROJECT_ID, {"sandbox": {"owner": "qa"}},
+                {"gaia": {**ENTRY, "sandbox": {"owner": "qa"}}},
+            ),
+            (
+                {PROJECT_ID: {"gaia": ENTRY}, BALANCE_ID: {"reviewed": "2026-11-01"}}, None, PROJECT_ID,
+                {"reviewed": "2026-12-11"}, {"gaia": {**ENTRY, "reviewed": "2026-12-11"}},
+            ),
+            (
+                {PROJECT_ID: {"gaia": ENTRY}}, None, PROJECT_ID, {"gaia": DECLARED},
+                {"gaia": {**ENTRY, **DECLARED}},
+            ),
+            (
+                {}, SHARED, SITE_ID, {"metraton_github_io": DECLARED},
+                {"metraton_github_io": {**SHARED["metraton_github_io"], **DECLARED}},
+            ),
+            (
+                {}, SHARED, PROJECT_ID, {"context_design_agentic_deployment": DECLARED},
+                {
+                    "gaia": SHARED["gaia"],
+                    "context_design_agentic_deployment": {
+                        **SHARED["context_design_agentic_deployment"], **DECLARED,
+                    },
+                },
+            ),
+        ],
+        ids=[
+            "an-unregistered-word-is-a-field",
+            "a-flat-key-of-another-row-is-a-field",
+            "its-own-slug",
+            "its-own-entry-by-name-in-the-shared-row",
+            "an-entry-no-project-owns-in-the-shared-row",
+        ],
+    )
+    def test_a_key_that_names_no_other_project_still_merges(
+        self, three_projects: Path, own_rows, shared, target, delta, expected
+    ):
+        _seed_identity(three_projects, own_rows, shared)
+
+        audit = apply_update(
+            {"contract": "project_identity", "project": target, "payload": delta},
+            "gaia-operator", workspace="me", db_path=three_projects,
+        )
+
+        assert audit["success"] is True, audit["error"]
+        assert dict(_project_rows(three_projects, "project_identity"))[target] == expected
+
+
+WRAPPED = {
+    "payload": {"autoscalers": "dev voice-agent HPA 1..3 cpu AverageValue 1100m"},
+    "drift": {"key_path": "cluster_details.autoscalers", "old": "825m", "new": "1100m"},
+}
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [[{"contract": "cluster_details", "payload": WRAPPED}], {"cluster_details": WRAPPED}],
+    ids=["entry", "section-object"],
+)
+def test_a_payload_wrapping_a_payload_and_a_drift_is_refused_naming_the_repair(tmp_db: Path, clause):
+    _seed_project_row(tmp_db, "cluster_details", {"autoscalers": "825m"})
+
+    outcome = apply_proposal(clause, "me", db_path=tmp_db, project=PROJECT)
+
+    assert outcome["applied"] == []
+    assert any('"drift" beside "contract"' in error for error in outcome["errors"]), outcome["errors"]
+    assert _project_rows(tmp_db, "cluster_details") == [(PROJECT_ID, {"autoscalers": "825m"})]
 
 
