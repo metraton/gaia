@@ -73,7 +73,9 @@ refusal names the right home.
 
 **Which role it plays -- its class.** An `anchor` is durable and reaches its
 readers; a `thread` is one live concern that must reappear until it is closed;
-a `log` is kept for audit and never reinjected.
+a `log` is kept for audit and never reinjected. With no `--class`, a fact,
+preference, decision or lesson is born `anchor`; a row meant only for audit
+takes `--class=log`, and the write then says no index lists it.
 
 Both tables are what `gaia map memory` and `gaia memory add --help` print, and
 both render from `gaia/store/memory_placement.py::KINDS_BY_OWNER` and

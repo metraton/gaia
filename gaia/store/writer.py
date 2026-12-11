@@ -2680,11 +2680,11 @@ def upsert_memory(
     A ``type='user'`` row lands in :data:`USER_WORKSPACE`.
 
     ``class_`` -- the class a brand-new row is born with. ``None`` means
-    ``anchor`` for a ``type='user'`` row, because what the user tells Gaia
-    about himself is standing until a newer row supersedes it, and the
-    schema's ``log`` for every other type. ``class_`` and ``status`` given
+    ``memory_placement.default_class`` of its owner and kind, since the card
+    and kernel readers take anchors only. ``class_`` and ``status`` given
     explicitly are applied with :func:`reclassify_memory`'s rules, so an update
-    changes the class only when the caller names one.
+    changes the class only when the caller names one. The result's ``class``
+    and ``memory_status`` are what the row holds after the write.
 
     ``measured_at`` / ``method`` -- when and how the row's fact was measured.
     Coalesce-or-omit like ``audience``: ``None`` never clears a stamp already
@@ -2707,10 +2707,9 @@ def upsert_memory(
             f"invalid memory audience {audience!r}; must be one of "
             f"{list(VALID_MEMORY_AUDIENCES)}"
         )
-    born_class = class_ or ("anchor" if type == "user" else "log")
-    if born_class not in VALID_MEMORY_CLASSES:
+    if class_ is not None and class_ not in VALID_MEMORY_CLASSES:
         raise ValueError(
-            f"invalid class {born_class!r}; must be one of "
+            f"invalid class {class_!r}; must be one of "
             f"{list(VALID_MEMORY_CLASSES)}"
         )
     if not body or not body.strip():
@@ -2723,17 +2722,18 @@ def upsert_memory(
         origin_session_id = os.environ.get("GAIA_SESSION_ID") or None
 
     from gaia.store.memory_placement import (
-        default_kind, derive_owner_level, parse_until, placement_refusal, surface_refusal,
-        tool_refusal,
+        default_class, default_kind, derive_owner_level, parse_until, placement_refusal,
+        surface_refusal, tool_refusal,
     )
 
     if until is not None:
         until = parse_until(until)
-    kind = kind or default_kind(type, description, born_class)
+    kind = kind or default_kind(type, description, class_)
 
     con = _connect(db_path)
     try:
         owner_level = derive_owner_level(type, initiative, project_ref, con)
+        born_class = class_ or default_class(owner_level, kind)
         refusal = (placement_refusal(owner_level, kind, until)
                    or tool_refusal(kind, description, binary, replaces)
                    or surface_refusal(kind, surface))
@@ -2832,6 +2832,9 @@ def upsert_memory(
                 result["class"], result["memory_status"] = _apply_class_status(
                     con, workspace, name, class_=class_, status=status, now=now,
                 )
+            else:
+                held = _live_memory_row(con, workspace, name, "class, status")
+                result["class"], result["memory_status"] = held["class"], held["status"]
             con.commit()
             return result
         except Exception:
