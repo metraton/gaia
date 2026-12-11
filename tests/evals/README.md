@@ -143,6 +143,10 @@ tests/evals/
 |-- test_reporter.py                  # save_result + JSON shape tests.
 |-- test_baseline.py                  # Drift reporter + regression gate tests.
 |-- test_catalog.py                   # Catalog loader + schema tests.
+|-- test_identity_probes.py           # identity_probes graders + stored-record regrade.
+|-- identity_probes/                  # Ten probes run in real orchestrator sessions
+|                                     #   against a chosen plugin tree; by hand, never
+|                                     #   in CI. See its README.
 |-- catalogs/
 |   |-- __init__.py
 |   |-- context_consumption.yaml      # Behavioural cases (S4).
