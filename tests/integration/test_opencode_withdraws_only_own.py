@@ -26,7 +26,7 @@ PUSH_ELSEWHERE = "helm upgrade app ./chart --kube-context prod"
 def _dispatch(call_id, child):
     return [
         {"kind": "before", "label": f"dispatch-{child}", "sessionID": ROOT, "callID": call_id,
-         "tool": "task", "args": {"subagent_type": AGENT}},
+         "tool": "task", "args": {"subagent_type": AGENT, "prompt": "project=none"}},
         {"kind": "task-part", "label": f"bound-{child}", "sessionID": ROOT, "callID": call_id,
          "childSessionID": child},
     ]

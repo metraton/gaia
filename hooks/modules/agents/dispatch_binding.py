@@ -520,6 +520,43 @@ def _classify_free_kind(prompt: str) -> str:
     return _INVESTIGATION_KIND
 
 
+_KNOWN_NAMES_SHOWN = 20
+
+
+def _spelling(name: str) -> str:
+    return name.lower().replace("_", "-")
+
+
+def project_token_refusal(agent: str, token: "Optional[str]", names: "list[str]") -> "Optional[str]":
+    """Why a seeded dispatch is refused for its ``project=`` token, or None; an empty ``names`` judges no name."""
+    import difflib
+
+    if token is None:
+        cause = "its goal names no project"
+    elif token == NO_PROJECT or not names:
+        return None
+    elif _spelling(token) in {_spelling(name) for name in names}:
+        return None
+    else:
+        cause = f"project={token} names no project or group the store holds"
+    lines = [
+        f"Dispatch to '{agent}' refused: {cause}.",
+        "",
+        "Write one of these in the prompt and dispatch again:",
+        "  project=NAME   the project the work is about",
+        f"  project={NO_PROJECT}   the work is about no project (the machine, the user's "
+        "own memory, several unrelated projects)",
+    ]
+    if names:
+        closest = difflib.get_close_matches(token or "", names, n=3)
+        ordered = list(dict.fromkeys(closest + list(names)))
+        more = len(ordered) - _KNOWN_NAMES_SHOWN
+        tail = f" (+{more} more; `gaia map <name>` resolves one)" if more > 0 else ""
+        lead = "Closest and other known names" if closest else "Known names, this workspace's first"
+        lines += ["", f"{lead}: {', '.join(ordered[:_KNOWN_NAMES_SHOWN])}{tail}"]
+    return "\n".join(lines)
+
+
 def extract_dispatch_binding(metadata: "Mapping[str, Any]") -> dict:
     """Best-effort extraction of the binding from PreToolUse:Agent metadata.
 
@@ -569,8 +606,8 @@ def extract_dispatch_binding(metadata: "Mapping[str, Any]") -> dict:
     # path-based resolution never matches). The name travels in the same token
     # channel as task_id=/plan_id= and is resolved at birth
     # (``ToolPolicy._kernel_dispatch_facts``), with cwd resolution as the
-    # fallback. It is NOT a binding coordinate: it never gates a birth, so it
-    # plays no part in the kind classification below.
+    # fallback. It is NOT a binding coordinate, so it plays no part in the kind
+    # classification below; :func:`project_token_refusal` is what requires it.
     # The name may hold inner dots (``metraton.github.io``) but must end on a
     # word character, so a sentence's closing ``.`` is not read as part of it.
     names = _re.findall(
