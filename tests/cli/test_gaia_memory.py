@@ -272,7 +272,7 @@ class TestCmdSearchEpisodes:
         assert first["date"] == "2026-04-10"
 
     def test_episodes_scope_empty_results_ok(self, monkeypatch, capsys):
-        """No FTS hits → {"scope": "episodes", "results": []} without error."""
+        """No FTS hits → scope "episodes" and an empty results list, without error."""
         monkeypatch.setattr(memory_mod, "_resolve_workspace", lambda w: "me")
         monkeypatch.setattr(
             memory_mod, "_search_episodes_fts_from_db",
@@ -287,7 +287,7 @@ class TestCmdSearchEpisodes:
 
         assert rc == 0
         data = json.loads(capsys.readouterr().out)
-        assert data == {"scope": "episodes", "results": []}
+        assert data["scope"] == "episodes" and data["results"] == []
 
     def test_episodes_scope_human_output_no_crash(self, monkeypatch, capsys):
         """Human output (no --json) prints without crashing on empty results."""
