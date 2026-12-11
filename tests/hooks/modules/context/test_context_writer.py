@@ -14,6 +14,7 @@ import pytest
 
 from hooks.modules.context.context_writer import (
     _merge_section_payload,
+    apply_proposal,
     apply_update,
 )
 
@@ -71,6 +72,17 @@ def _read_contract(db_path: Path, workspace: str, contract_name: str):
     section = workspace_sections(con, workspace).get(contract_name)
     con.close()
     return section["payload"] if section else None
+
+
+def _seed_project_row(db_path: Path, contract_name: str, payload: dict) -> None:
+    con = sqlite3.connect(str(db_path))
+    con.execute(
+        "INSERT INTO project_context (project_identity, contract_name, payload, updated_at) "
+        "VALUES (?, ?, ?, '2026-01-01T00:00:00Z')",
+        (PROJECT_ID, contract_name, json.dumps(payload)),
+    )
+    con.commit()
+    con.close()
 
 
 def _project_rows(db_path: Path, contract_name: str) -> list:
@@ -375,5 +387,79 @@ class TestApplyUpdateMerges:
         assert _project_rows(tmp_db, "stack") == [(PROJECT_ID, {"a": 1, "b": 2})], (
             "the first project write starts from the workspace row its readers saw"
         )
+
+
+ENTRY = {
+    "name": "gaia",
+    "local_path": "/home/u/ws/gaia",
+    "remote_url": "git@github.com:org/gaia.git",
+    "workflow": "each task in its own worktree",
+}
+CLONE = {"name": "gaia-clone", "copy_of": "gaia"}
+NOTE = {"workflow_drift_note": "work now integrates on release/5.7.2"}
+
+
+class TestIdentityMergeKeepsTheProjectEntry:
+    """A project_identity proposal changes only what it carries; the 2026-11-09 loss is the first case."""
+
+    @pytest.mark.parametrize(
+        "stored,delta,expected",
+        [
+            ({"gaia": ENTRY}, NOTE, {"gaia": {**ENTRY, **NOTE}}),
+            (
+                {"gaia": ENTRY, "gaia_clone": CLONE},
+                {"gaia": {"workflow": "through the draft PR"}},
+                {"gaia": {**ENTRY, "workflow": "through the draft PR"}, "gaia_clone": CLONE},
+            ),
+            (NOTE, {"gaia": ENTRY}, {**NOTE, "gaia": ENTRY}),
+            (NOTE, {"reviewed": "2026-12-11"}, {**NOTE, "reviewed": "2026-12-11"}),
+        ],
+        ids=["flat-delta-on-entry", "entry-delta-beside-a-sibling", "entry-delta-on-flat", "flat-delta-on-flat"],
+    )
+    def test_the_projects_own_row_keeps_what_the_delta_does_not_name(
+        self, tmp_db: Path, stored, delta, expected
+    ):
+        _seed_project_row(tmp_db, "project_identity", stored)
+
+        audit = apply_update(
+            {"contract": "project_identity", "project": PROJECT_ID, "payload": delta},
+            "gaia-operator", workspace="me", db_path=tmp_db,
+        )
+
+        assert audit["success"] is True, audit["error"]
+        assert _project_rows(tmp_db, "project_identity") == [(PROJECT_ID, expected)]
+
+    def test_a_first_write_takes_only_the_projects_entry_from_the_workspace_row(self, tmp_db: Path):
+        _seed_contract(tmp_db, "me", "project_identity", TestApplyUpdateMerges.IDENTITY)
+
+        apply_update(
+            {"contract": "project_identity", "project": PROJECT_ID, "payload": NOTE},
+            "gaia-operator", workspace="me", db_path=tmp_db,
+        )
+
+        assert _project_rows(tmp_db, "project_identity") == [
+            (PROJECT_ID, {"gaia": {**TestApplyUpdateMerges.IDENTITY["gaia"], **NOTE}}),
+        ]
+
+
+WRAPPED = {
+    "payload": {"autoscalers": "dev voice-agent HPA 1..3 cpu AverageValue 1100m"},
+    "drift": {"key_path": "cluster_details.autoscalers", "old": "825m", "new": "1100m"},
+}
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [[{"contract": "cluster_details", "payload": WRAPPED}], {"cluster_details": WRAPPED}],
+    ids=["entry", "section-object"],
+)
+def test_a_payload_wrapping_a_payload_and_a_drift_is_refused_naming_the_repair(tmp_db: Path, clause):
+    _seed_project_row(tmp_db, "cluster_details", {"autoscalers": "825m"})
+
+    outcome = apply_proposal(clause, "me", db_path=tmp_db, project=PROJECT)
+
+    assert outcome["applied"] == []
+    assert any('"drift" beside "contract"' in error for error in outcome["errors"]), outcome["errors"]
+    assert _project_rows(tmp_db, "cluster_details") == [(PROJECT_ID, {"autoscalers": "825m"})]
 
 

@@ -88,6 +88,38 @@ def _merge_section_payload(stored: Any, delta: dict) -> dict:
     return merge_section_payload(stored, delta)
 
 
+def _own_identity_entry(payload: dict, owner: dict) -> Optional[str]:
+    """The key of ``owner``'s entry in an identity payload, by slug then by entry name; None when it holds none."""
+    from gaia.identity_shape import is_reserved_slug
+    from gaia.store.project_context import name_variants
+
+    if not owner.get("name"):
+        return None
+    wanted = {variant.lower() for variant in name_variants(owner["name"])}
+    entries = {k: v for k, v in payload.items() if isinstance(v, dict) and not is_reserved_slug(k)}
+    by_slug = [key for key in entries if key.lower() in wanted]
+    by_name = [key for key, entry in entries.items() if str(entry.get("name") or "").lower() in wanted]
+    return next(iter(by_slug + by_name), None)
+
+
+def _identity_delta(delta: dict, stored: dict, own: str) -> dict:
+    """``delta`` with each key that names no top-level key of ``stored`` moved inside ``own``, the project's entry."""
+    from gaia.identity_shape import is_reserved_slug
+    from gaia.store.project_context import merge_section_payload, name_variants
+
+    rekeyed: dict = {}
+    fields: dict = {}
+    for key, value in delta.items():
+        held = next((variant for variant in name_variants(key) if variant in stored), None)
+        if held is None and not is_reserved_slug(key):
+            fields[key] = value
+        else:
+            rekeyed[held or key] = value
+    if fields:
+        rekeyed[own] = merge_section_payload(rekeyed.get(own), fields)
+    return rekeyed
+
+
 def merge_into_section(
     con: sqlite3.Connection,
     owner: dict,
@@ -105,9 +137,13 @@ def merge_into_section(
     write_mode = "insert"
     if seen is not None:
         stored = seen["payload"] if isinstance(seen["payload"], dict) else None
-        if stored is not None and contract_name == "project_identity":
-            stored = {k: v for k, v in stored.items() if k in delta}
         write_mode = "merge" if stored is not None else "replace"
+    if stored is not None and contract_name == "project_identity":
+        own = _own_identity_entry(stored, owner)
+        if seen["source"] != f"project:{owner['identity']}":
+            stored = {k: v for k, v in stored.items() if k in delta or k == own}
+        if own is not None:
+            delta = _identity_delta(delta, stored, own)
     merged_payload = _merge_section_payload(stored, delta)
     write_section(
         con, owner["identity"], contract_name, json.dumps(merged_payload), now,
@@ -405,18 +441,14 @@ def _parse_clause(raw: Any) -> tuple:
     if error:
         return [], None, [error]
     try:
-        from ..agents.contract_validator import parse_update_contracts
+        from ..agents.contract_validator import parse_update_contracts, update_contracts_entry_problem
 
         entries = parse_update_contracts({"update_contracts": clause})
+        problems = [(index, update_contracts_entry_problem(entry)) for index, entry in enumerate(clause)]
     except Exception as exc:
         logger.warning("parse_update_contracts failed: %s", exc)
         return [], note, [f"update_contracts not recorded: the clause could not be parsed ({exc})"]
-    errors = []
-    if len(entries) < len(clause):
-        errors.append(
-            f"update_contracts: {len(clause) - len(entries)} of {len(clause)} entries not "
-            "recorded: each must be an object with 'contract' and an object 'payload'"
-        )
+    errors = [f"update_contracts[{index}] not recorded: {problem}" for index, problem in problems if problem]
     return entries, note, errors
 
 

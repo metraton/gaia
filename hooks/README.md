@@ -216,6 +216,20 @@ session opened in another workspace landed where no reader of the project looked
   fallback would hide every unmoved section of a project as soon as one
   section was written. For the same reason a first write merges into the
   section the project's readers saw, so a delta never hides old keys.
+- **A `project_identity` delta lands in the project's own entry**
+  (`modules/context/context_writer.py::merge_into_section`): the project's row
+  is merged whole, so a key the delta does not name survives. A delta key that
+  matches no top-level key of that row, in either underscore or hyphen
+  spelling, becomes a field of the entry keyed by the project's slug
+  (`_own_identity_entry`); a row with no such entry keeps its flat keys and
+  takes the delta beside them. Only a first write, read from the old workspace
+  row, takes a subset: the project's entry and the keys the delta names, never
+  the entries of sibling projects.
+- **A payload that wraps an entry is refused**
+  (`modules/agents/contract_validator.py::update_contracts_entry_problem`): a
+  `payload` holding its own `payload` and `drift` objects would store both as
+  section keys, so `gaia contract set/add/fill`, `finalize` and the accept
+  verbs drop the entry and name the repair.
 - **A workspace is a container, not an owner**: `project_context` holds
   project facts only. Scanner promotion (`tools/scan/promote.py`) moves each
   `project_identity` entry that resolves to a project (path, then name) into

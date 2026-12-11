@@ -453,15 +453,22 @@ UPDATE_CONTRACTS_ENTRY_KEYS = ("contract", "payload")
 
 
 def update_contracts_entry_problem(entry: Any) -> Optional[str]:
-    """Why ``parse_update_contracts`` drops ``entry``, naming the literal keys it lacks, or None when it keeps it."""
+    """Why ``parse_update_contracts`` drops ``entry``, naming what to repair, or None when it keeps it."""
     if not isinstance(entry, dict):
         return f"is a {type(entry).__name__}, not an object"
     missing = [f'"{key}"' for key in UPDATE_CONTRACTS_ENTRY_KEYS if key not in entry]
     if missing:
         found = ", ".join(f'"{key}"' for key in sorted(map(str, entry))) or "no keys"
         return f"has {found} and lacks the literal key {' and '.join(missing)}"
-    if not isinstance(entry["payload"], dict):
-        return f'"payload" is a {type(entry["payload"]).__name__}, not an object'
+    payload = entry["payload"]
+    if not isinstance(payload, dict):
+        return f'"payload" is a {type(payload).__name__}, not an object'
+    if isinstance(payload.get("payload"), dict) and isinstance(payload.get("drift"), dict):
+        return (
+            'wraps a whole entry inside "payload" (its own "payload" and "drift" objects), which '
+            'would be stored as section keys. Repair: put the inner keys directly under "payload" '
+            'and "drift" beside "contract"'
+        )
     return None
 
 
@@ -470,8 +477,8 @@ def parse_update_contracts(contract: dict) -> List[Dict[str, Any]]:
 
     The clause is an array of ``{contract, payload}`` objects.  Each
     structurally well-formed entry (has both ``contract`` and ``payload`` keys,
-    is a dict, and carries a ``payload`` that is itself a JSON object) is
-    returned as-is.
+    is a dict, and carries a ``payload`` that is itself a JSON object and does
+    not wrap another entry) is returned as-is.
 
     A non-object ``payload`` is rejected here because a payload is a DELTA the
     writer deep-merges into the stored section: any other type could only
