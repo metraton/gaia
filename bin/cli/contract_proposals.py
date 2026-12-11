@@ -35,6 +35,10 @@ def _summary(item: dict) -> str:
     if item["kind"] == "memory":
         operation = payload.get("operation", "?")
         body = payload.get(operation) or {}
+        if body.get("correction"):
+            return f"correction to {target_slug(payload)}: {body.get('body', '')}"
+        if operation == "confirm":
+            return f"{target_slug(payload)} holds, checked: {body.get('body', '')}"
         return (f"{operation} {target_slug(payload) or body.get('name') or '(no slug)'}: "
                 f"{body.get('description', '')}")
     if item["kind"] == "thread":
@@ -124,7 +128,8 @@ def _operation_argv(payload: dict, slug: str) -> Optional[list]:
     operation = payload["operation"]
     change = payload[operation]
     if operation == "append" and change.get("body"):
-        return ["append", slug, f"--body={change['body']}", *_flags(change, ("description",))]
+        body = f"Correction: {change['body']}" if change.get("correction") else change["body"]
+        return ["append", slug, f"--body={body}", *_flags(change, ("description",))]
     if operation == "reclassify" and (change.get("class") or change.get("status")):
         return ["reclassify", slug, *_flags(change, ("class", "status"))]
     if operation == "link" and change.get("to_slug") and change.get("kind"):
@@ -140,7 +145,8 @@ def _apply_operation(payload: dict, owner: Optional[dict], workspace: Optional[s
     argv = _operation_argv(payload, slug) if slug else None
     if argv is None:
         return False, f"the {operation} names no row or no change to make; dismiss it"
-    scope = workspace or (owner["workspace"] if owner else None)
+    held_in = (payload.get(operation) or {}).get("workspace")
+    scope = workspace or held_in or (owner["workspace"] if owner else None)
     ok, said = _run_memory(argv + ([f"--workspace={scope}"] if scope else []))
     return _memory_result(ok, said, f"memory {slug}: {operation} applied", operation)
 
@@ -149,6 +155,8 @@ def _accept_memory(item: dict, owner: Optional[dict], workspace: Optional[str]) 
     from gaia.store.writer import HOST_SCOPED_INITIATIVES, HOST_WORKSPACE
 
     payload = item["payload"]
+    if payload.get("operation") == "confirm":
+        return True, f"memory {payload['confirm'].get('slug')}: checked and holds; nothing written"
     if payload.get("operation") != "create":
         return _apply_operation(payload, owner, workspace)
     create = payload["create"]
@@ -349,7 +357,8 @@ def register_proposals(sub) -> None:
         "accept", help="Write a proposal and record the decision",
         description="Land one proposal by id, or every pending proposal of --contract-id, each in "
                     "its own write: a memory create (with its measured_at and method), an append, "
-                    "reclassify or link on the row it names, a recurring gap as a pending thread "
+                    "reclassify or link on the row it names (a confirmation that a row holds writes "
+                    "nothing and is only recorded as decided), a recurring gap as a pending thread "
                     "of its project, a project-context entry. A write that is refused leaves its "
                     "proposal pending and exits 1; the others still land.")
     p_accept.add_argument("proposal_id", type=int, nargs="?")
@@ -358,7 +367,8 @@ def register_proposals(sub) -> None:
     p_accept.add_argument("--project", help="Project identity or name; required when it has none, except for an owner-gaia "
                           "(--initiative gaia_system) proposal, which lands host-scoped without one")
     p_accept.add_argument("--workspace", help="Workspace to write under, or that holds the row an "
-                                              "operation names; default: the project's")
+                                              "operation names; default: the workspace the "
+                                              "operation names, else the project's")
     p_accept.add_argument("--json", action="store_true")
     p_accept.set_defaults(func=_cmd_accept)
 

@@ -244,12 +244,19 @@ minted, `approval_id`, copied verbatim from the request's output.
   the line against `conclusion` in `agent-protocol`.
 - `memory_delta`: the one memory proposal channel, never write authority --
   `{"version": 1, "proposals": [...]}`, each proposal an `operation` and its
-  object (`create`, `append`, `reclassify`, `link`). A non-user `create` lands
+  object (`create`, `append`, `reclassify`, `link`, `confirm`). A non-user `create` lands
   on the contract's project; a Gaia defect or lesson carries
   `"initiative": "gaia_system"` and lands on owner gaia. `gaia contract
   set/add/fill` and `finalize` refuse a `memory_delta` whose shape would
   record nothing, or a proposal `gaia memory add` would reject, naming the
-  repair (`gaia/store/proposals.py::refusal_message`).
+  repair (`gaia/store/proposals.py::refusal_message`). A row a turn checked
+  is answered with a correction, `{"operation": "append", "append": {"slug",
+  "workspace", "correction": true, "body"}}`, or a confirmation that it
+  holds, `{"operation": "confirm", "confirm": {"slug", "workspace",
+  "body"}}`, which writes nothing when accepted; either needs a body in the
+  turn's own words. `finalize` refuses a row whose `open_gaps` name a live
+  memory row with no `memory_delta` entry for it, printing both commands
+  (`gaia/context_drift.py::unanswered_rows`); `report_prose` never triggers it.
 - `update_contracts`: `{contract, payload}` entries, a proposal for any
   section and never write authority: project context is written by the
   orchestrator alone. SubagentStop writes nothing for them, whatever
