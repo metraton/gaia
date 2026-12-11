@@ -721,19 +721,25 @@ class ToolPolicy:
     def _dispatch_refusal(
         parameters: dict, agent_name: str, hook_data: Optional[dict],
     ) -> Optional[str]:
-        """Why a valid dispatch is refused before its row is born, or None; only a seeded, fresh one is asked."""
+        """Why a valid, fresh dispatch is refused before its row is born, or None: a seeded agent names its project, a declared host-native one its exception."""
         from modules.agents.dispatch_binding import (
             NO_PROJECT,
             extract_dispatch_binding,
+            host_native_refusal,
             project_token_refusal,
         )
-        from modules.tools.task_validator import NATIVE_AGENTS
+        from modules.tools.task_validator import DECLARED_NATIVE_AGENTS, NATIVE_AGENTS
 
-        if agent_name in NATIVE_AGENTS or parameters.get("task_id"):
+        if parameters.get("task_id"):
             return None
-        token = extract_dispatch_binding(
+        binding = extract_dispatch_binding(
             {"prompt": parameters.get("prompt", ""), "subagent_type": agent_name},
-        ).get("project")
+        )
+        if agent_name in DECLARED_NATIVE_AGENTS:
+            return host_native_refusal(agent_name, binding.get("host_native"))
+        if agent_name in NATIVE_AGENTS:
+            return None
+        token = binding.get("project")
         if token == NO_PROJECT:
             return None
         try:

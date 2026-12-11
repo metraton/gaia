@@ -124,7 +124,14 @@ four binding coordinates (`plan_task_id`, `plan_id`, `parent_handoff_id`,
 - `extract_dispatch_binding(metadata)` — best-effort parse of the dispatch
   prompt: `plan_id=`, `task_id=` (dropped for a verifier turn, which binds by
   parent), `parent_handoff_id=`, and `turn_role`/`kind` inferred from the
-  target agent name.
+  target agent name. It also reads the dispatch data that binds nothing:
+  `project=`, `ceiling=` and `host_native=`.
+- `host_native_refusal(agent, declared)` — the denial for a dispatch to
+  `general-purpose`, `Explore` or `Plan`
+  (`tools/task_validator.py::DECLARED_NATIVE_AGENTS`) whose prompt declares
+  neither `host_native=message` nor `host_native=m365`; it names the seeded
+  route. `adapters/tool_policy.py::ToolPolicy._dispatch_refusal` calls it
+  before the row is born.
 - `validate_dispatch_binding(...)` — a `task_execution` kind requires a
   resolvable, dispatchable (`status='pending'`) `plan_task_id` whose plan is
   `active` (a draft or closed plan refuses it with
