@@ -259,13 +259,19 @@ minted, `approval_id`, copied verbatim from the request's output.
   (`--dry-run` shows the target workspaces). Accepting deep-merges the
   payload; lists replace whole and no delete sentinel exists. A single
   `{section: payload}` object is read as the array it abbreviates, any other
-  shape is refused with a repair hint, at `gaia contract set/add/fill` and at
+  shape, a `payload` that wraps a whole entry (its own `payload` and `drift`)
+  included, is refused with a repair hint, at `gaia contract set/add/fill` and at
   `finalize`, before the row is persisted
   (`gaia/store/proposals.py::refusal_message`). A `project_identity` payload is split
   by project key: each key is written into the workspace that owns that
   project, underscore and hyphen spellings alike, and a key no workspace owns
   is refused, never written to the dispatch's workspace
-  (`hooks/modules/context/context_writer.py::apply_proposal`). Refusals are
+  (`hooks/modules/context/context_writer.py::apply_proposal`). A key that
+  matches no top-level key of the project's stored row is written as a field
+  of that project's own entry (`context_writer.py::_identity_delta`), and an
+  entry carrying `project` is not split: it is refused whole when one of its
+  keys names another registered project
+  (`context_writer.py::_other_projects_named`). Refusals are
   stamped on the contract row as `update_contracts_refused`, one reason per
   entry or key (`gaia/store/writer.py::record_update_contracts_outcome`), and
   the dispatch result names them to the orchestrator beside the proposal
