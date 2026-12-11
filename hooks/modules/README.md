@@ -164,7 +164,7 @@ SendMessage is validated as a PreToolUse event (not a separate hook event):
 - Grant activation is not part of this validation. It happens on PostToolUse, when the `AskUserQuestion` matcher reaches `adapters/claude_code.py::_handle_ask_user_question_result`, which decides each signature shown in that call by the option chosen at its own position; an Approve that activates no grant is named back to the orchestrator in the same response
 
 ### Context Enforcement
-A dispatched subagent receives its project context at SubagentStart, as the `# Project context` block of the kernel `context/kernel_builder.py` renders: the dispatch project's `can_read` sections, whole when they fit, else one `gaia context get-contract` pointer per section, else a count line.
+A dispatched subagent receives its project context at SubagentStart, as the `# Project context` block of the kernel `context/kernel_builder.py` renders: the dispatch project's `can_read` sections, whole when they fit, else one `gaia context get-contract` pointer per section, else a count line. A dispatch with no project gets one line saying so (`context/kernel_builder.py::build_no_project_block`); a project that resolves to no stored section gets no block.
 
 ### State Sharing
 Pre-hook saves a `HookState` per `(session_id, tool_use_id)` under `.claude/.hooks_state/` (`.claude/.hooks_state.json` when either id is missing), which post-hook reads to get:

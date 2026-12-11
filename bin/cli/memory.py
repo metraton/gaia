@@ -3425,6 +3425,52 @@ def _link_line(r: dict) -> str:
 # gaia memory search: --scope for memory/episodes/both
 # ---------------------------------------------------------------------------
 
+def _searched_when_empty(found: list, workspace: str, table: str) -> dict:
+    """``{"searched": {workspace, other_workspaces}}`` when nothing was ``found`` in a workspace with no active project, counting ``table`` rows the search did not read; ``{}`` otherwise and on any store error."""
+    if found:
+        return {}
+    try:
+        from gaia.store.workspace_retire import workspace_scope
+        from gaia.store.writer import USER_WORKSPACE, _connect
+
+        con = _connect()
+        try:
+            if con.execute(
+                "SELECT 1 FROM projects WHERE workspace = ? AND status = 'active' LIMIT 1", (workspace,),
+            ).fetchone():
+                return {}
+            read = [*workspace_scope(con, workspace), USER_WORKSPACE]
+            live = " AND deleted_at IS NULL" if table == "memory" else ""
+            others = con.execute(
+                f"SELECT workspace, COUNT(*) FROM {table} "
+                f"WHERE workspace NOT IN ({', '.join('?' for _ in read)}){live} "
+                "GROUP BY workspace ORDER BY COUNT(*) DESC, workspace",
+                read,
+            ).fetchall()
+        finally:
+            con.close()
+    except Exception:
+        return {}
+    return {"searched": {
+        "workspace": workspace,
+        "other_workspaces": [{"workspace": name, "rows": count} for name, count in others],
+    }}
+
+
+def _print_searched(note: dict, noun: str) -> None:
+    """Print the line an empty search owes: the workspace it read and the others holding ``noun``."""
+    if not note:
+        return
+    searched = note["searched"]
+    head = f"Nothing matched in workspace {searched['workspace']!r}, which holds no registered project"
+    others = ", ".join(f"{o['workspace']} ({o['rows']})" for o in searched["other_workspaces"])
+    print()
+    if others:
+        print(f"{head}. Other workspaces holding {noun}: {others}; repeat with --workspace <w>.")
+    else:
+        print(f"{head}; no other workspace holds {noun}.")
+
+
 def _cmd_search_scoped(args) -> int:
     """Handle ``gaia memory search`` with a ``--scope`` selector.
 
@@ -3464,8 +3510,9 @@ def _cmd_search_scoped(args) -> int:
                 "date": (ep.get("timestamp") or "")[:10],
                 "snippet": (ep.get("enriched_prompt") or ep.get("prompt") or "")[:120],
             })
+        note = _searched_when_empty(episodes_out, workspace, "episodes")
         if as_json:
-            print(json.dumps({"scope": "episodes", "results": episodes_out},
+            print(json.dumps({"scope": "episodes", "results": episodes_out, **note},
                              indent=2, default=str))
         else:
             if not episodes_out:
@@ -3475,6 +3522,7 @@ def _cmd_search_scoped(args) -> int:
                     print(f"\n{i}. [{r['rank']:.4f}] {r['title'] or r['id']}")
                     print(f"   Date: {r['date']}")
                     print(f"   {r['snippet']}")
+            _print_searched(note, "episodes")
         _print_memory_pointer(as_json)
         return 0
 
@@ -3492,8 +3540,9 @@ def _cmd_search_scoped(args) -> int:
     )
 
     if scope == "memory":
+        note = _searched_when_empty(curated, workspace, "memory")
         if as_json:
-            print(json.dumps({"scope": "memory", "results": curated},
+            print(json.dumps({"scope": "memory", "results": curated, **note},
                              indent=2, default=str))
         else:
             if not curated:
@@ -3505,6 +3554,7 @@ def _cmd_search_scoped(args) -> int:
                         print(f"   {r['description']}")
                     if r.get("snippet"):
                         print(f"   {r['snippet']}")
+            _print_searched(note, "curated rows")
         _print_memory_pointer(as_json)
         return 0
 
@@ -3518,9 +3568,10 @@ def _cmd_search_scoped(args) -> int:
             "rank": float(ep.get("fts_rank", 0.0) or 0.0),
         })
 
+    note = _searched_when_empty([*episodes_out, *curated], workspace, "memory")
     if as_json:
         print(json.dumps(
-            {"scope": "both", "episodes": episodes_out, "curated": curated},
+            {"scope": "both", "episodes": episodes_out, "curated": curated, **note},
             indent=2, default=str,
         ))
     else:
@@ -3530,6 +3581,7 @@ def _cmd_search_scoped(args) -> int:
         print(f"Curated ({len(curated)}):")
         for r in curated:
             print(f"  [{r['rank']:.4f}] {r['name']}  ({r['type']})")
+        _print_searched(note, "curated rows")
     _print_memory_pointer(as_json)
     return 0
 
@@ -3596,7 +3648,13 @@ def register(subparsers):
             "English stopwords are dropped from a multi-word query; a query "
             "with FTS5 syntax "
             "(quotes, parentheses, *, ^, AND, OR, NOT, NEAR) is passed as "
-            "written."
+            "written. Reads ONE workspace, plus the user's rows: --workspace, "
+            "else GAIA_DISPATCH_WORKSPACE or GAIA_WORKSPACE, else the declared "
+            "workspace holding the current folder. A search that matches "
+            "nothing in a workspace "
+            "holding no registered project names that workspace and the others "
+            "holding rows (the `searched` key under --json); in a project's "
+            "workspace an empty result prints no such line."
         ),
         formatter_class=_argparse.RawDescriptionHelpFormatter,
         epilog="Examples:\n"

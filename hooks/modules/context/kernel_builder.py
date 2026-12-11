@@ -733,6 +733,16 @@ def build_project_context_block(workspace: str, project: str, sections: list, *,
     return "\n".join(head + lines)
 
 
+def build_no_project_block(workspace: str) -> str:
+    """Render ``# Project context`` for a dispatch born with no project: one line saying so and naming the read that locates a project."""
+    scope = f" and the scope is workspace {workspace} alone" if workspace else ""
+    return "\n".join([
+        PROJECT_CONTEXT_HEADING, "",
+        f"none: this dispatch names no project, so no project context is preloaded{scope} — "
+        "`gaia context project <name>` prints a project's workspace and its context",
+    ])
+
+
 KERNEL_TOOL_LINES = 5
 
 
@@ -788,12 +798,15 @@ def build_kernel_context(
 
     if room() < 0 and skills:
         skills = build_skills_block(agent_name, agents_dir=agents_dir, names_only=True)
-    context = build_project_context_block(
-        project.get("workspace", ""), project.get("identity", ""), sections, max_chars=room(),
-    ) or build_group_context_block(
-        str(row.get("dispatch_project") or ""), _readable_group_sections(row, db_path=db_path),
-        max_chars=room(),
-    )
+    if not row.get("dispatch_project"):
+        context = build_no_project_block(workspace)
+    else:
+        context = build_project_context_block(
+            project.get("workspace", ""), project.get("identity", ""), sections, max_chars=room(),
+        ) or build_group_context_block(
+            str(row.get("dispatch_project") or ""), _readable_group_sections(row, db_path=db_path),
+            max_chars=room(),
+        )
 
     def size() -> int:
         return len(_joined(kernel, memory, context, environment, cli, skills))
