@@ -74,12 +74,22 @@ def _read_contract(db_path: Path, workspace: str, contract_name: str):
     return section["payload"] if section else None
 
 
-def _seed_project_row(db_path: Path, contract_name: str, payload: dict) -> None:
+def _seed_project_row(db_path: Path, contract_name: str, payload: dict, identity: str = PROJECT_ID) -> None:
     con = sqlite3.connect(str(db_path))
     con.execute(
         "INSERT INTO project_context (project_identity, contract_name, payload, updated_at) "
         "VALUES (?, ?, ?, '2026-01-01T00:00:00Z')",
-        (PROJECT_ID, contract_name, json.dumps(payload)),
+        (identity, contract_name, json.dumps(payload)),
+    )
+    con.commit()
+    con.close()
+
+
+def _register_project(db_path: Path, name: str, identity: str) -> None:
+    con = sqlite3.connect(str(db_path))
+    con.execute(
+        "INSERT INTO projects (workspace, name, path, project_identity) VALUES ('me', ?, ?, ?)",
+        (name, f"/home/u/ws/{name}", identity),
     )
     con.commit()
     con.close()
@@ -440,6 +450,110 @@ class TestIdentityMergeKeepsTheProjectEntry:
         assert _project_rows(tmp_db, "project_identity") == [
             (PROJECT_ID, {"gaia": {**TestApplyUpdateMerges.IDENTITY["gaia"], **NOTE}}),
         ]
+
+
+BALANCE_ID = "github.com/org/balance"
+SITE_ID = "github.com/org/metraton.github.io"
+SHARED = TestApplyUpdateMerges.IDENTITY
+DECLARED = {"workflow": "direct to main"}
+
+
+@pytest.fixture()
+def three_projects(tmp_db: Path) -> Path:
+    _register_project(tmp_db, "balance", BALANCE_ID)
+    _register_project(tmp_db, "metraton.github.io", SITE_ID)
+    return tmp_db
+
+
+def _seed_identity(db_path: Path, own_rows: dict, shared: dict | None) -> None:
+    for identity, payload in own_rows.items():
+        _seed_project_row(db_path, "project_identity", payload, identity)
+    if shared is not None:
+        _seed_contract(db_path, "me", "project_identity", shared)
+
+
+class TestIdentityKeyThatNamesAnotherProject:
+    """An entry that names one project is refused when one of its keys names another registered project."""
+
+    @pytest.mark.parametrize(
+        "own_rows,shared,delta,named",
+        [
+            ({PROJECT_ID: {"gaia": ENTRY}}, None, {"balance": DECLARED}, BALANCE_ID),
+            ({}, SHARED, {"balance": DECLARED}, BALANCE_ID),
+            ({}, SHARED, {"metraton_github_io": DECLARED}, SITE_ID),
+        ],
+        ids=["its-name-on-the-projects-row", "its-entry-in-the-shared-row", "its-entry-by-name-in-the-shared-row"],
+    )
+    def test_it_is_refused_naming_that_project_and_nothing_is_written(
+        self, three_projects: Path, own_rows, shared, delta, named
+    ):
+        _seed_identity(three_projects, own_rows, shared)
+        entry = {"contract": "project_identity", "project": PROJECT_ID, "payload": delta}
+
+        def stored():
+            return (
+                _read_contract(three_projects, "me", "project_identity"),
+                _project_rows(three_projects, "project_identity"),
+            )
+
+        before = stored()
+        outcome = apply_proposal([entry], "me", db_path=three_projects)
+        audit = apply_update(entry, "gaia-operator", workspace="me", db_path=three_projects)
+
+        assert stored() == before
+        assert outcome["applied"] == [] and audit["success"] is False
+        for error in (*outcome["errors"], audit["error"]):
+            assert f'"project": "{named}"' in error, error
+
+    @pytest.mark.parametrize(
+        "own_rows,shared,target,delta,expected",
+        [
+            (
+                {PROJECT_ID: {"gaia": ENTRY}}, None, PROJECT_ID, {"sandbox": {"owner": "qa"}},
+                {"gaia": {**ENTRY, "sandbox": {"owner": "qa"}}},
+            ),
+            (
+                {PROJECT_ID: {"gaia": ENTRY}, BALANCE_ID: {"reviewed": "2026-11-01"}}, None, PROJECT_ID,
+                {"reviewed": "2026-12-11"}, {"gaia": {**ENTRY, "reviewed": "2026-12-11"}},
+            ),
+            (
+                {PROJECT_ID: {"gaia": ENTRY}}, None, PROJECT_ID, {"gaia": DECLARED},
+                {"gaia": {**ENTRY, **DECLARED}},
+            ),
+            (
+                {}, SHARED, SITE_ID, {"metraton_github_io": DECLARED},
+                {"metraton_github_io": {**SHARED["metraton_github_io"], **DECLARED}},
+            ),
+            (
+                {}, SHARED, PROJECT_ID, {"context_design_agentic_deployment": DECLARED},
+                {
+                    "gaia": SHARED["gaia"],
+                    "context_design_agentic_deployment": {
+                        **SHARED["context_design_agentic_deployment"], **DECLARED,
+                    },
+                },
+            ),
+        ],
+        ids=[
+            "an-unregistered-word-is-a-field",
+            "a-flat-key-of-another-row-is-a-field",
+            "its-own-slug",
+            "its-own-entry-by-name-in-the-shared-row",
+            "an-entry-no-project-owns-in-the-shared-row",
+        ],
+    )
+    def test_a_key_that_names_no_other_project_still_merges(
+        self, three_projects: Path, own_rows, shared, target, delta, expected
+    ):
+        _seed_identity(three_projects, own_rows, shared)
+
+        audit = apply_update(
+            {"contract": "project_identity", "project": target, "payload": delta},
+            "gaia-operator", workspace="me", db_path=three_projects,
+        )
+
+        assert audit["success"] is True, audit["error"]
+        assert dict(_project_rows(three_projects, "project_identity"))[target] == expected
 
 
 WRAPPED = {

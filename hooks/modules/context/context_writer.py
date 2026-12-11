@@ -318,6 +318,43 @@ def _identity_key(con: sqlite3.Connection, owner: dict, key: str) -> str:
     return next((variant for variant in name_variants(key) if variant in held), key)
 
 
+def _other_projects_named(con: sqlite3.Connection, owner: dict, payload: dict) -> dict:
+    """``{key: project}`` for each identity key that names a registered project other than ``owner``."""
+    from gaia.identity_shape import is_reserved_slug
+    from gaia.store.project_context import name_variants, project_sections, resolve_project
+
+    seen = (project_sections(con, owner).get("project_identity") or {}).get("payload")
+    seen = seen if isinstance(seen, dict) else {}
+    others: dict = {}
+    for key, value in payload.items():
+        if is_reserved_slug(key):
+            continue
+        held = next((seen[variant] for variant in name_variants(key) if variant in seen), None)
+        refs = [key] + [
+            entry.get(field)
+            for entry, fields in ((value, ("local_path",)), (held, ("local_path", "name")))
+            if isinstance(entry, dict)
+            for field in fields
+        ]
+        named = next(filter(None, (resolve_project(con, ref, owner["workspace"]) for ref in refs)), None)
+        if named is not None and named["identity"] != owner["identity"]:
+            others[key] = named
+    return others
+
+
+def _other_project_error(owner: dict, others: dict) -> str:
+    named = " and ".join(f"its key {key!r} names project {project['name']}" for key, project in others.items())
+    routes = "; ".join(
+        f"what is about {project['name']} in an entry of its own carrying \"project\": \"{project['identity']}\""
+        for project in {project["identity"]: project for project in others.values()}.values()
+    )
+    return (
+        f"update_contracts 'project_identity': the entry names project {owner['name']}, but {named}, "
+        f"so nothing was written. Repair: propose {routes}; a key meant as a field of {owner['name']} "
+        f"goes inside {owner['name']}'s own entry. Then propose it again."
+    )
+
+
 def _route(
     entry: dict,
     workspace: str,
@@ -330,7 +367,8 @@ def _route(
     ``project_identity``, the one each key names (a key's value may also name
     it by ``local_path``), else the dispatch project. Nothing is ever
     defaulted to ``workspace``: a section about a project that lands in the
-    session's workspace is invisible to every reader of that project.
+    session's workspace is invisible to every reader of that project. A
+    ``project_identity`` key naming another project than the entry's is refused.
     """
     from gaia.store.project_context import resolve_group, resolve_project
 
@@ -339,6 +377,10 @@ def _route(
         named = entry.get("project") or dispatch_project
         owner = resolve_project(con, named, workspace)
         if owner is not None:
+            identity = contract_name == "project_identity"
+            others = _other_projects_named(con, owner, entry["payload"]) if identity else {}
+            if others:
+                return [], [_other_project_error(owner, others)]
             return [(owner, entry)], []
         members = resolve_group(con, named, workspace)
         if members:
