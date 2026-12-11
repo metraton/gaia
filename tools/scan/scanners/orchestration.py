@@ -7,13 +7,12 @@ is detected -- returns empty dict for projects with no orchestration files.
 """
 
 import logging
-import os
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from tools.scan.scanners.base import BaseScanner, ScanResult
-from tools.scan.walk import walk_project, walk_project_named
+from tools.scan.walk import project_files
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +78,8 @@ _CONSUL_INDICATORS = frozenset({
     "connect-inject",
 })
 
+_KUSTOMIZATION_NAMES = frozenset({"kustomization.yaml", "kustomization.yml", "Kustomization"})
+
 # Maximum number of YAML files to scan to stay within performance budget
 _MAX_YAML_FILES = 500
 
@@ -93,10 +94,9 @@ class OrchestrationScanner(BaseScanner):
 
     Pure Function Contract:
     - No file writes
-    - No state modification beyond the per-instance YAML file list cache
+    - No state modification beyond the project file list of the current run
     - No network calls
-    - No command execution
-    - Only filesystem reads
+    - Only reads :func:`tools.scan.walk.project_files`, listed once per ``scan``
     """
 
     @property
@@ -125,6 +125,7 @@ class OrchestrationScanner(BaseScanner):
         warnings: List[str] = []
 
         try:
+            self._files = project_files(root)
             kubernetes = self._detect_kubernetes(root, warnings)
             gitops = self._detect_gitops(root, warnings)
             helm = self._detect_helm(root, warnings)
@@ -174,7 +175,7 @@ class OrchestrationScanner(BaseScanner):
     def _detect_kubernetes(
         self, root: Path, warnings: List[str]
     ) -> Dict[str, Any]:
-        """Detect Kubernetes indicators from manifests, kubeconfig, etc."""
+        """Detect Kubernetes from the resource kinds of the project's manifests."""
         indicators: List[str] = []
         manifest_patterns: List[str] = []
 
@@ -182,10 +183,6 @@ class OrchestrationScanner(BaseScanner):
         if yaml_kinds:
             indicators.append("kubernetes manifests found")
             manifest_patterns.extend(sorted(yaml_kinds))
-
-        kubeconfig_path = self._find_kubeconfig()
-        if kubeconfig_path:
-            indicators.append(f"kubeconfig: {kubeconfig_path}")
 
         return {
             "detected": len(indicators) > 0,
@@ -218,19 +215,9 @@ class OrchestrationScanner(BaseScanner):
 
         return sorted(kinds_found)
 
-    def _find_kubeconfig(self) -> Optional[str]:
-        """Check for kubeconfig presence via env var or default path."""
-        kubeconfig_env = os.environ.get("KUBECONFIG")
-        if kubeconfig_env:
-            for kc_path in kubeconfig_env.split(os.pathsep):
-                if Path(kc_path).is_file():
-                    return kc_path
-
-        default_kc = Path.home() / ".kube" / "config"
-        if default_kc.is_file():
-            return str(default_kc)
-
-        return None
+    def _has_dir(self, *parts: str) -> bool:
+        """True when a project file lies under the folder ``parts`` name from the root."""
+        return any(f.parts[: len(parts)] == parts and len(f.parts) > len(parts) for f in self._files)
 
     def _detect_gitops(
         self, root: Path, warnings: List[str]
@@ -313,22 +300,13 @@ class OrchestrationScanner(BaseScanner):
         candidates = ["clusters", "flux-system", "gitops"]
 
         for candidate in candidates:
-            candidate_path = root / candidate
-            if candidate_path.is_dir():
+            if self._has_dir(candidate):
                 return candidate
 
-        try:
-            for entry in sorted(root.iterdir()):
-                if not entry.is_dir() or entry.name.startswith("."):
-                    continue
-                if entry.name in ("node_modules", "vendor", "__pycache__"):
-                    continue
-                for candidate in candidates:
-                    nested = entry / candidate
-                    if nested.is_dir():
-                        return str(nested.relative_to(root))
-        except OSError:
-            pass
+        for top in sorted({f.parts[0] for f in self._files if len(f.parts) > 1}):
+            for candidate in candidates:
+                if self._has_dir(top, candidate):
+                    return str(Path(top, candidate))
 
         return None
 
@@ -336,8 +314,7 @@ class OrchestrationScanner(BaseScanner):
         """Find the ArgoCD configuration root directory."""
         candidates = ["argocd", "argo-cd", "applications"]
         for candidate in candidates:
-            candidate_path = root / candidate
-            if candidate_path.is_dir():
+            if self._has_dir(candidate):
                 return candidate
         return None
 
@@ -345,13 +322,10 @@ class OrchestrationScanner(BaseScanner):
         self, root: Path
     ) -> Optional[str]:
         """Check for Flux directory conventions (clusters/, infrastructure/, apps/)."""
-        matched_dirs = []
-        for dirname in _FLUX_DIR_CONVENTIONS:
-            if (root / dirname).is_dir():
-                matched_dirs.append(dirname)
+        matched_dirs = [d for d in _FLUX_DIR_CONVENTIONS if self._has_dir(d)]
 
         if len(matched_dirs) >= 2:
-            return "clusters" if (root / "clusters").is_dir() else matched_dirs[0]
+            return "clusters" if "clusters" in matched_dirs else matched_dirs[0]
 
         return None
 
@@ -362,39 +336,20 @@ class OrchestrationScanner(BaseScanner):
         found on the path of a kustomization file, in walk order; None when
         there is none.
         """
-        gitops_dirs: List[str] = []
-
-        try:
-            for kust_file in walk_project_named(
-                root, ["kustomization.yaml", "kustomization.yml", "Kustomization"]
-            ):
-                rel = kust_file.relative_to(root)
-                parts = rel.parent.parts
-                for i, part in enumerate(parts):
-                    if part.lower() in ("gitops", "flux", "argocd", "deploy", "k8s"):
-                        gitops_path = str(Path(*parts[: i + 1]))
-                        if gitops_path not in gitops_dirs:
-                            gitops_dirs.append(gitops_path)
-                        break
-        except Exception:
-            pass
-
-        if gitops_dirs:
-            return gitops_dirs[0]
+        for rel in self._files:
+            if rel.name not in _KUSTOMIZATION_NAMES:
+                continue
+            parts = rel.parent.parts
+            for i, part in enumerate(parts):
+                if part.lower() in ("gitops", "flux", "argocd", "deploy", "k8s"):
+                    return str(Path(*parts[: i + 1]))
         return None
 
     def _detect_helm(
         self, root: Path, warnings: List[str]
     ) -> Dict[str, Any]:
         """Detect Helm charts from Chart.yaml files."""
-        charts: List[str] = []
-
-        try:
-            for chart_yaml in walk_project_named(root, ["Chart.yaml"]):
-                rel_path = str(chart_yaml.relative_to(root))
-                charts.append(rel_path)
-        except Exception:
-            warnings.append("Failed to scan for Helm Chart.yaml files")
+        charts = [str(f) for f in self._files if f.name == "Chart.yaml"]
 
         return {
             "detected": len(charts) > 0,
@@ -405,15 +360,7 @@ class OrchestrationScanner(BaseScanner):
         self, root: Path, warnings: List[str]
     ) -> Dict[str, Any]:
         """Detect Kustomize from kustomization.yaml files."""
-        files: List[str] = []
-
-        try:
-            for kust_file in walk_project_named(root, ["kustomization.yaml", "kustomization.yml", "Kustomization"]):
-                rel_path = str(kust_file.relative_to(root))
-                if rel_path not in files:
-                    files.append(rel_path)
-        except Exception:
-            warnings.append("Failed to scan for kustomization.yaml files")
+        files = [str(f) for f in self._files if f.name in _KUSTOMIZATION_NAMES]
 
         return {
             "detected": len(files) > 0,
@@ -481,39 +428,9 @@ class OrchestrationScanner(BaseScanner):
         }
 
     def _find_yaml_files(self, root: Path) -> List[Path]:
-        """Find YAML files in the project, respecting scan limits.
-
-        Uses walk_project for filtered os.walk (skips node_modules, .git, etc.)
-        instead of rglob which traverses all directories.
-
-        Caches the list on the instance, keyed by ``root``, so the detection
-        methods share one walk.
-        """
-        cache_attr = "_yaml_files_cache"
-        cache_root_attr = "_yaml_files_root"
-
-        cached_root = getattr(self, cache_root_attr, None)
-        if cached_root == root:
-            cached = getattr(self, cache_attr, None)
-            if cached is not None:
-                return cached
-
-        yaml_files: List[Path] = []
-        count = 0
-
-        try:
-            for p in walk_project(root, [".yaml", ".yml"]):
-                yaml_files.append(p)
-                count += 1
-                if count >= _MAX_YAML_FILES:
-                    break
-        except Exception:
-            pass
-
-        object.__setattr__(self, cache_attr, yaml_files)
-        object.__setattr__(self, cache_root_attr, root)
-
-        return yaml_files
+        """Return the project's first ``_MAX_YAML_FILES`` YAML files."""
+        yaml_files = [root / f for f in self._files if f.suffix in (".yaml", ".yml")]
+        return yaml_files[:_MAX_YAML_FILES]
 
     def _safe_read(self, path: Path) -> Optional[str]:
         """Read a file safely, returning None on failure or if too large."""
