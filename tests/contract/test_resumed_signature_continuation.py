@@ -150,17 +150,6 @@ def _resume_start() -> str:
     return result.additional_context or ""
 
 
-def _send_resume(message: str) -> dict:
-    adapter = ClaudeCodeAdapter()
-    payload = {
-        "hook_event_name": "PreToolUse",
-        "session_id": SESSION_ID,
-        "tool_name": "SendMessage",
-        "tool_input": {"to": HARNESS_ID, "summary": "Approved", "message": message},
-    }
-    return adapter.adapt_pre_tool_use(adapter.parse_event(json.dumps(payload))).output
-
-
 def _contract_id_named_in(context: str) -> str:
     for line in context.splitlines():
         if line.startswith("contract_id: "):
@@ -254,42 +243,6 @@ def test_the_resumed_turn_is_born_into_a_live_continuation_it_writes_and_closes(
     first = _row(db, FIRST_CONTRACT)
     assert first["agent_state"] == "APPROVAL_REQUEST" and first["cut_reason"] is None
     assert json.loads(first["raw_handoff_json"])["approval_request"]["approval_id"] == APPROVAL_ID
-
-
-def test_the_resume_message_names_the_live_continuation_the_agent_writes(env, db, tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    _request_signature(env, db, tmp_path)
-    _grant_approval(db)
-    message = f"Approval {APPROVAL_ID} is approved. Run it now."
-
-    specific = _send_resume(message).get("hookSpecificOutput", {})
-
-    assert specific.get("permissionDecision") == "allow", specific
-    updated = specific.get("updatedInput") or {}
-    assert updated.get("to") == HARNESS_ID and updated.get("summary") == "Approved"
-    assert updated.get("message", "").startswith(message)
-    live = _contract_id_named_in(updated["message"])
-    assert live and live != FIRST_CONTRACT, (
-        "SubagentStart context never reaches a SendMessage resume, so the message "
-        f"itself must name the live contract; it reads {updated.get('message')!r}"
-    )
-    assert FIRST_CONTRACT in updated["message"]
-    assert _row(db, live)["continues_handoff_id"] == _row(db, FIRST_CONTRACT)["id"]
-
-    restarted = _resume_start()
-    assert _contract_id_named_in(restarted) == live and FIRST_CONTRACT in restarted
-
-
-def test_a_message_to_a_turn_still_open_is_left_as_written(env, db, tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    insert_dispatched_handoff(
-        contract_id=FIRST_CONTRACT, agent_id=AGENT_ID, workspace=WORKSPACE,
-        session_id=SESSION_ID, kind="investigation", agent_name=AGENT_NAME,
-        dispatch_prompt_id="prompt-1", db_path=db,
-    )
-    stamp_harness_agent_id(FIRST_CONTRACT, HARNESS_ID, db_path=db)
-
-    assert _send_resume("Heads-up: the base branch moved.") == {}
 
 
 def test_a_write_addressed_to_the_closed_contract_lands_on_the_live_one_and_says_so(env, db, tmp_path):

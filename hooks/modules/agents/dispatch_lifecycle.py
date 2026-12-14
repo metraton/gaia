@@ -120,16 +120,6 @@ def open_resumed_turn(*, host_agent_id: Optional[str]) -> Optional[str]:
     return build_resumed_contract_block(*links)
 
 
-def open_resumed_continuation(*, host_agent_id: Optional[str]) -> Optional[str]:
-    """``open_resumed_turn``'s block when the live contract continues a closed one, else None: a turn still on its own contract already holds its id."""
-    links = _resumed_links(host_agent_id)
-    if links is None or links[1] is None:
-        return None
-    from ..context.kernel_builder import build_resumed_contract_block
-
-    return build_resumed_contract_block(*links)
-
-
 def _resumed_links(host_agent_id: Optional[str]) -> Optional[tuple]:
     """``(live, continued)`` for a resumed host id, opening the live link when the last one closed and reading an open link's parent."""
     if not host_agent_id:

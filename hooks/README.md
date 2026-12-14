@@ -64,8 +64,9 @@ Orchestrator dispatches agent (Task/Agent tool call)
         |        refuses a dispatch to `general-purpose`, `Explore` or `Plan` whose prompt
         |        declares neither `host_native=message` nor `host_native=m365`, and names
         |        the seeded route (modules/agents/dispatch_binding.py::host_native_refusal)
-        |  SendMessage calls: a resume whose contract closed opens the continuation and appends
-        |        `# Your Contract (resumed)` to the message (dispatch_lifecycle.open_resumed_continuation)
+        |  SendMessage calls: run as written, never with updatedInput; the resumed agent's first
+        |        tool call carries `# Your Contract (resumed)` as additionalContext, opening the
+        |        continuation when its contract closed (ClaudeCodeAdapter._with_late_claim)
         |  Write/Edit calls: protected path validation (protected_paths.is_protected_hook_path)
         |  NOTE: .claude/ tree is protected on BOTH surfaces -- is_protected_hook_path for Write/Edit
         |        file_path, protected_path_guard.py for Bash command strings (categorical deny)

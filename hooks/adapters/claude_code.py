@@ -868,11 +868,8 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
     ) -> HookResponse:
         """Deny a SendMessage whose ``to`` is not an agent id or whose message is blank.
 
-        An accepted call records which agent_id this session resumes, the
-        mapping ``adapt_subagent_start`` reads to hand the resumed agent its
-        own draft back. When the resumed turn's last contract closed, the
-        message also carries ``# Your Contract (resumed)`` through
-        ``updatedInput``: this host drops SubagentStart context on a resume.
+        An accepted call runs as written and marks the resume pending for
+        ``_with_late_claim``: this host drops SubagentStart context on a resume.
         """
         from modules.core.state import create_pre_hook_state, save_hook_state
         # The agent_id shape is owned by gaia.contract.validator and re-exported
@@ -912,6 +909,7 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         # A failure to record the mapping must never block a legitimate resume.
         try:
             self._cache_resume_mapping(session_id or "unknown", agent_id)
+            self._resume_pending_marker(agent_id).touch()
         except Exception:
             logger.debug("Resume mapping cache write failed (non-fatal)", exc_info=True)
 
@@ -926,20 +924,7 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         save_hook_state(state)
 
         logger.info("ALLOWED SendMessage: agent %s - message length: %d", agent_id, len(message))
-        from modules.agents.dispatch_lifecycle import open_resumed_continuation
-
-        resumed_contract = open_resumed_continuation(host_agent_id=agent_id)
-        if not resumed_contract:
-            return HookResponse(output={}, exit_code=0)
-        return HookResponse(
-            output={_HOOK_SPECIFIC_OUTPUT: {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": PermissionDecision.ALLOW.value,
-                "permissionDecisionReason": f"Resume of {agent_id} names its live contract",
-                "updatedInput": {**parameters, "message": f"{message}\n\n{resumed_contract}"},
-            }},
-            exit_code=0,
-        )
+        return HookResponse(output={}, exit_code=0)
 
     def adapt_post_tool_use(self, event: HookEvent) -> HookResponse:
         """Record the call through the shared policy, or decide an AskUserQuestion answer.
@@ -1400,6 +1385,28 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
             except (json.JSONDecodeError, OSError):
                 f.unlink(missing_ok=True)
 
+    @staticmethod
+    def _resume_pending_marker(agent_id: str) -> Path:
+        """The file whose presence says ``agent_id`` was resumed and has not yet made a tool call."""
+        marker_dir = tmp_dir() / "gaia-resume-pending"
+        marker_dir.mkdir(parents=True, exist_ok=True)
+        return marker_dir / agent_id
+
+    @classmethod
+    def _take_resumed_contract(cls, agent_id: str) -> Optional[str]:
+        """``open_resumed_turn``'s block for the first call after a resume of ``agent_id``, consuming the mark; None otherwise."""
+        from modules.agents.response_contract import _AGENT_ID_PATTERN
+
+        if not _AGENT_ID_PATTERN.match(agent_id):
+            return None
+        marker = cls._resume_pending_marker(agent_id)
+        if not marker.is_file():
+            return None
+        from modules.agents.dispatch_lifecycle import open_resumed_turn
+
+        marker.unlink(missing_ok=True)
+        return open_resumed_turn(host_agent_id=agent_id)
+
     def _build_resume_draft_context(self, session_id: str) -> Optional[str]:
         """Build the additionalContext hint pointing a resumed agent at its own draft.
 
@@ -1498,7 +1505,7 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
 
     @classmethod
     def _with_late_claim(cls, event: HookEvent, verdict: PolicyVerdict) -> PolicyVerdict:
-        """Claim a subagent's born row by call id at the first call the policy lets run, adding its kernel."""
+        """Add a subagent's contract at the first call the policy lets run: the resumed block after a SendMessage, else its born row claimed by call id."""
         if verdict.refusal is not None or verdict.consent is not None:
             return verdict
         if verdict.decision not in (None, "allow"):
@@ -1506,21 +1513,24 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         agent_id = event.payload.get("agent_id")
         if not agent_id:
             return verdict
-        tool_use_id = cls._subagent_meta(event.payload).get("toolUseId")
-        if not tool_use_id:
-            return verdict
         try:
             from modules.agents.dispatch_lifecycle import claim_dispatch_kernel
+
+            kernel = cls._take_resumed_contract(str(agent_id))
         except Exception as exc:
             logger.debug("late dispatch claim failed (non-fatal): %s", exc)
             return verdict
-        kernel = claim_dispatch_kernel(
-            agent_name=event.payload.get("agent_type") or None,
-            dispatch_prompt_id=None,
-            dispatch_description=None,
-            host_agent_id=str(agent_id),
-            dispatch_tool_use_id=str(tool_use_id),
-        )
+        if not kernel:
+            tool_use_id = cls._subagent_meta(event.payload).get("toolUseId")
+            if not tool_use_id:
+                return verdict
+            kernel = claim_dispatch_kernel(
+                agent_name=event.payload.get("agent_type") or None,
+                dispatch_prompt_id=None,
+                dispatch_description=None,
+                host_agent_id=str(agent_id),
+                dispatch_tool_use_id=str(tool_use_id),
+            )
         if not kernel:
             return verdict
         logger.info("Late dispatch claim at first tool call: harness_agent_id=%s", agent_id)
