@@ -1,4 +1,4 @@
-"""A form the user declared a read runs free only as declared, with its script and depth-1 files unchanged."""
+"""A declaration never frees a command: a declared form classifies exactly as it does undeclared."""
 
 import sqlite3
 import sys
@@ -33,61 +33,41 @@ def project(tmp_path, monkeypatch):
 
     db = db_path()
     _connect(db).close()
-    root, other = tmp_path / "proj", tmp_path / "other"
+    root = tmp_path / "proj"
     root.mkdir()
-    other.mkdir()
     con = sqlite3.connect(db)
-    for name, path in (("proj", root), ("other", other)):
-        con.execute("INSERT INTO projects (workspace, name, path, status) VALUES ('me', ?, ?, 'active')",
-                    (name, str(path)))
+    con.execute("INSERT INTO projects (workspace, name, path, status) VALUES ('me', 'proj', ?, 'active')",
+                (str(root),))
     con.commit()
     con.close()
     (root / "report.py").write_text(_REPORT)
     (root / "helper.py").write_text("def stamp():\n    return '{}'\n")
     (root / "config.json").write_text('{"command": ["gh", "api", "repos/o/r/actions/runs"]}')
     (root / "write.py").write_text("from gaia.approvals import store\nstore.approve('P-x')\n")
-    return root, other
+    return root
 
 
-def _declare(form, effect="read"):
+def _declare(form, effect):
     from gaia.store.declarations import declare_command
 
     return declare_command("me", "proj", form, effect)
 
 
-def _free(command, cwd):
-    result = BashValidator().validate(command, is_subagent=True, agent_type="developer", cwd=str(cwd))
-    return result.allowed and not detect_mutative_command(command, cwd=str(cwd)).is_mutative
+def _verdict(command, cwd):
+    validated = BashValidator().validate(command, is_subagent=True, agent_type="developer", cwd=str(cwd))
+    classified = detect_mutative_command(command, cwd=str(cwd))
+    return validated.allowed, validated.rule, classified.is_mutative, classified.verb
 
 
-def test_the_declared_form_runs_free_while_its_files_are_unchanged(project):
-    root, _ = project
-    form = f"python3 {root}/report.py report"
-    assert not _free(form, root)
-    _declare(form)
-    assert _free(form, root)
-
-
-@pytest.mark.parametrize("change", [
-    "other-arguments", "edited-entry", "edited-callee", "withdrawn", "other-project", "local-effect",
-])
-def test_anything_but_the_declared_form_and_files_signs_as_today(project, change):
-    root, other = project
-    form = f"python3 {root}/report.py report"
-    command, cwd = form, root
-    _declare(form, "local" if change == "local-effect" else "read")
-    if change == "other-arguments":
-        command = f"{form} 2026-12-01"
-    elif change == "edited-entry":
-        (root / "report.py").write_text(_REPORT + "print('x')\n")
-    elif change == "edited-callee":
-        (root / "helper.py").write_text("def stamp():\n    return '[]'\n")
-    elif change == "withdrawn":
-        _declare(form, None)
-    elif change == "other-project":
-        cwd = other
-    assert not _free(command, cwd)
-    assert detect_mutative_command(command, cwd=str(cwd)).is_mutative
+@pytest.mark.parametrize("effect", ["read", "local", "runs-project-code", "withdrawn"])
+def test_a_declared_form_with_its_files_unchanged_signs_as_undeclared(project, effect):
+    form = f"python3 {project}/report.py report"
+    undeclared = _verdict(form, project)
+    assert undeclared[0] is False and undeclared[2] is True
+    if effect == "withdrawn":
+        _declare(form, "read")
+    assert _declare(form, None if effect == "withdrawn" else effect) == form
+    assert _verdict(form, project) == undeclared
 
 
 @pytest.mark.parametrize("form, rule", [
@@ -95,16 +75,7 @@ def test_anything_but_the_declared_form_and_files_signs_as_today(project, change
     ("python3 {root}/write.py", "floor.gaia-db-write"),
 ])
 def test_a_declaration_never_lowers_a_floor(project, form, rule):
-    root, _ = project
-    form = form.format(root=root)
-    _declare(form)
-    result = BashValidator().validate(form, is_subagent=True, agent_type="developer", cwd=str(root))
+    form = form.format(root=project)
+    _declare(form, "read")
+    result = BashValidator().validate(form, is_subagent=True, agent_type="developer", cwd=str(project))
     assert (result.allowed, result.rule, result.approval_id) == (False, rule, None)
-
-
-def test_a_read_declaration_binds_a_script_it_can_seal(project):
-    from gaia.store.declarations import DeclarationRefused
-
-    with pytest.raises(DeclarationRefused):
-        _declare("make build")
-    assert _declare("make build", "local") == "make build"
