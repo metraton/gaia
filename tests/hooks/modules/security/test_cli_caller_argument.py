@@ -110,6 +110,39 @@ def test_a_heredoc_body_naming_gaia_is_data_not_a_call():
     assert _validate(command, SUBAGENT).rule != "floor.cli-caller"
 
 
+@pytest.mark.parametrize("command", [
+    "gaia context query 'SELECT count(*) FROM briefs'",
+    "gaia ac list some-brief",
+    "gaia contract chain --contract-id x.y --json",
+    "gaia cleanup --prune --dry-run",
+    "gaia task --workspace me list",
+])
+def test_a_subagent_read_outside_the_orchestrator_lane_needs_no_caller(command):
+    assert caller_guard.check(command, TURN) == (True, None)
+
+
+def test_every_verb_the_cli_defines_is_classified():
+    from modules.events.gaia_cli_grammar import SUBCOMMANDS
+
+    leaves = {f"{group} {verb}".strip() for group, verbs in SUBCOMMANDS.items() for verb in verbs.split()
+              if f"{group} {verb}".strip() not in SUBCOMMANDS}
+    assert leaves - caller_guard.READ_VERBS - caller_guard.WRITE_VERBS == set()
+
+
+def _other_install(tmp_path):
+    root = tmp_path / "node_modules" / "@jaguilar87" / "gaia"
+    (root / "bin").mkdir(parents=True)
+    (root / "package.json").write_text('{"name": "@jaguilar87/gaia", "version": "5.7.0"}')
+    (root / "bin" / "gaia").write_text("#!/usr/bin/env python3\n")
+    return root
+
+
+def test_another_install_may_wire_itself_but_never_writes_unnamed(tmp_path):
+    gaia = _other_install(tmp_path) / "bin" / "gaia"
+    assert caller_guard.check(f"{gaia} update --workspace {tmp_path}", TURN, str(tmp_path)) == (True, None)
+    assert not caller_guard.check(f"{gaia} memory add --name x", TURN, str(tmp_path))[0]
+
+
 def test_the_orchestrator_lane_admits_the_caller_on_any_of_its_verbs(monkeypatch):
     gaia = "/abs/path/bin/gaia"
     monkeypatch.setattr(orchestrator_lane, "is_trusted_gaia_binary", lambda token: token == gaia)

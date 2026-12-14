@@ -61,6 +61,16 @@ def test_a_read_needs_no_caller(data):
     assert _run(data, "now", CLAUDE_CODE_SESSION_ID="host-session").returncode == 0
 
 
+@pytest.mark.parametrize("args", [
+    ("context", "query", "SELECT count(*) FROM briefs"),
+    ("contract", "chain", "--contract-id", "a0000000000000000.none"),
+    ("scan", "--dry-run"),
+])
+def test_a_read_outside_the_orchestrator_lane_needs_no_caller(data, args):
+    done = _run(data, *args, CLAUDE_CODE_SESSION_ID="host-session")
+    assert "names no caller" not in done.stderr
+
+
 def test_the_exported_dispatch_agent_still_names_a_subagent(data):
     done = _run(data, "paths", CLAUDE_CODE_SESSION_ID="host-session",
                 GAIA_DISPATCH_AGENT="gaia-system", GAIA_DISPATCH_TURN="turn-me")

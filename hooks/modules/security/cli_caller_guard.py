@@ -8,60 +8,89 @@ from typing import Iterator, List, Optional, Sequence, Tuple
 
 from gaia.agent_identity import CALLER_FLAG, MAIN_SESSION_CALLER, split_caller
 
+from ..events.gaia_cli_grammar import OPTIONS, SUBCOMMANDS
 from .gaia_cli_only_guard import (
     ALLOWED_BARE_READ_FLAGS,
-    ALLOWED_READ_PHRASES,
-    ALLOWED_WRITE_PHRASES,
-    EXPLICITLY_DENIED_PHRASES,
+    _READ_PHRASE_FORBIDDEN_FLAGS,
+    _forbidden_flag_hit,
     _is_help_or_bare_stage,
-    _validate_read_flags,
-    match_allowed_phrase,
 )
 from .mutative_verbs import peel_leading_command_wrappers
 from .shell_write_guard import _split_components, _tokenize
 
-_DRAFT_ID_VERBS = frozenset({"set", "add", "fill", "finalize"})
-_KNOWN_WRITE_PHRASES = ALLOWED_WRITE_PHRASES | EXPLICITLY_DENIED_PHRASES
+READ_VERBS = frozenset({
+    "defects", "doctor", "history", "map", "metrics", "now", "open", "query", "signals", "status",
+    "approvals history", "approvals list", "approvals pending", "approvals question", "approvals show",
+    "approvals stats", "brief decision list", "brief deps", "brief history", "brief list", "brief search",
+    "brief show", "brief verify", "context get", "context get-contract", "context project", "context query",
+    "context show", "contract chain", "contract list", "contract proposals list", "contract validate",
+    "contract view", "evidence list", "evidence show", "lint comments", "login status", "memory conflicts",
+    "memory episode-show", "memory get-relevant", "memory list", "memory search", "memory show",
+    "memory stats", "memory story", "migrate diagnose", "migrate plan", "notifications list",
+    "notifications show", "plan change list", "plan history", "plan list", "plan show", "session preview",
+    "session snapshot", "task gate list", "task list", "task show", "usage show", "workspace current",
+    "workspace info", "workspace list", "worktree list", "worktree show", "worktree show-capture",
+})
+WRITE_VERBS = frozenset({
+    "cleanup", "dev", "install", "scan", "uninstall", "update", "paths", "paths data", "paths db",
+    "ac add", "ac edit", "ac remove", "ac set-status", "approvals approve", "approvals audit-secrets",
+    "approvals clean", "approvals opencode-decide", "approvals opencode-present", "approvals reject",
+    "approvals reject-all", "approvals replay", "approvals request-file-write", "approvals request-set",
+    "approvals revoke", "brief ac add", "brief ac edit", "brief ac remove", "brief close",
+    "brief decision add", "brief delete", "brief edit", "brief milestone add", "brief milestone remove",
+    "brief new", "brief retire", "brief set-project", "brief set-status", "context accept", "context dump",
+    "context move-contracts", "context move-memory", "context move-project", "context prune-workspaces",
+    "context relocate", "context scan", "context wipe", "contract add", "contract fill",
+    "contract fill-rate", "contract finalize", "contract init", "contract proposals accept",
+    "contract proposals backfill", "contract proposals dismiss", "contract proposals reconcile",
+    "contract reap", "contract reconcile", "contract set", "evidence add", "evidence orphans",
+    "login start", "memory add", "memory append", "memory checkpoint", "memory declare", "memory delete",
+    "memory edit", "memory link", "memory move", "memory reclassify", "migrate apply", "migrate backup",
+    "migrate restore", "milestone add", "milestone edit", "milestone remove", "milestone set-status",
+    "notifications ack", "notifications add", "notifications cancel", "notifications snooze",
+    "plan change apply", "plan change approve", "plan change propose", "plan change request",
+    "plan change withdraw", "plan delete", "plan pause", "plan resume", "plan save", "plan set-status",
+    "project move", "release check", "release publish", "release smoke", "session resume-point set",
+    "task add", "task cover", "task depend", "task edit", "task remove", "task reorder", "task set-status",
+    "task gate add", "task gate edit", "task gate remove", "task gate reverify", "task gate set-status",
+    "usage ingest", "workspace curate", "workspace declare", "workspace merge", "workspace retire",
+    "worktree create", "worktree prune-branches", "worktree release",
+})
+_DRAFT_ID_VERBS = frozenset({"contract set", "contract add", "contract fill", "contract finalize"})
+_SELF_WIRING = frozenset({"install", "update"})
+_SIMULATION_FLAG = "--dry-run"
 
 
-def _verb_phrase(candidate: Tuple[str, ...]) -> Tuple[str, ...]:
-    known = match_allowed_phrase(candidate, _KNOWN_WRITE_PHRASES)
-    if known is not None:
-        return known
-    words = []
-    for word in candidate[:2]:
-        if word.startswith("-"):
+def _verb_path(words: Sequence[str]) -> str:
+    """The verb path *words* reach in the CLI grammar, skipping the options and values between its words."""
+    path = ""
+    for word in words:
+        verbs = SUBCOMMANDS.get(path)
+        if verbs is None:
             break
-        words.append(word)
-    return tuple(words)
-
-
-def _names_draft(candidate: Tuple[str, ...]) -> bool:
-    return (
-        candidate[:1] == ("contract",)
-        and len(candidate) > 1 and candidate[1] in _DRAFT_ID_VERBS
-        and any(w == "--draft-id" or w.startswith("--draft-id=") for w in candidate[2:])
-    )
+        if word in verbs.split():
+            path = f"{path} {word}".strip()
+    return path
 
 
 def unnamed_write(words: Sequence[str]) -> Optional[Tuple[str, ...]]:
-    """Return the verb phrase when *words* (a gaia call's arguments) write naming no caller, else None."""
+    """Return the verb path when *words* (a gaia call's arguments) write naming no caller, else None."""
     named, rest = split_caller(words)
     if named:
         return None
-    rest_t = tuple(rest)
-    if _is_help_or_bare_stage(rest_t) or (len(rest_t) == 1 and rest_t[0] in ALLOWED_BARE_READ_FLAGS):
+    if _is_help_or_bare_stage(tuple(rest)) or (len(rest) == 1 and rest[0] in ALLOWED_BARE_READ_FLAGS):
         return None
-    index = 0
-    while index < len(rest_t) and rest_t[index].startswith("-"):
-        index += 1
-    leading, candidate = rest_t[:index], rest_t[index:]
-    read = match_allowed_phrase(candidate, ALLOWED_READ_PHRASES)
-    if read is not None and _validate_read_flags(candidate, read, leading) is None:
+    path = _verb_path(rest)
+    if not path or (path in SUBCOMMANDS and path not in WRITE_VERBS):
         return None
-    if _names_draft(candidate):
+    forbidden = _READ_PHRASE_FORBIDDEN_FLAGS.get(tuple(path.split()), frozenset())
+    if path in READ_VERBS and not any(_forbidden_flag_hit(w, forbidden) for w in rest):
         return None
-    return _verb_phrase(candidate)
+    if _SIMULATION_FLAG in rest and _SIMULATION_FLAG in OPTIONS.get(path, "").split():
+        return None
+    if path in _DRAFT_ID_VERBS and any(w == "--draft-id" or w.startswith("--draft-id=") for w in rest):
+        return None
+    return tuple(path.split())
 
 
 def _another_install(program: str, cwd: Optional[str]) -> bool:
@@ -82,9 +111,13 @@ def _gaia_calls(command: str, cwd: Optional[str]) -> Iterator[List[str]]:
             continue
         peeled, _ = peel_leading_command_wrappers(component.strip())
         tokens = _tokenize(peeled)
-        # Another install's CLI reaching here is its self-wiring install/update, which predates --caller.
-        if tokens and os.path.basename(tokens[0]) == "gaia" and not _another_install(tokens[0], cwd):
-            yield tokens[1:]
+        if not tokens or os.path.basename(tokens[0]) != "gaia":
+            continue
+        # Another install's own install/update is how it wires itself and predates --caller;
+        # any other verb of it reaches this store and names its caller like ours.
+        if _verb_path(tokens[1:]) in _SELF_WIRING and _another_install(tokens[0], cwd):
+            continue
+        yield tokens[1:]
 
 
 def _form(phrase: Tuple[str, ...], caller: str) -> str:
