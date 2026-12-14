@@ -21,6 +21,7 @@ Public API::
         worktrees_dir,
         tmp_dir,
         dispatch_tmp_dir,
+        session_tmp_dir,
         rejected_turns_dir,
         ensure_layout,
         workspace_id,  # alias for gaia.project.current()
@@ -46,6 +47,7 @@ from gaia.paths.resolver import (
     rejected_turns_dir,
     scratch_dir,
     session_dir,
+    session_tmp_dir,
     snapshot_dir,
     state_dir,
     tmp_dir,
@@ -73,6 +75,7 @@ __all__ = [
     "worktrees_dir",
     "tmp_dir",
     "dispatch_tmp_dir",
+    "session_tmp_dir",
     "rejected_turns_dir",
     "ensure_layout",
     "workspace_id",

@@ -87,6 +87,7 @@ modules/
 │   ├── session_lifecycle.py # Host-neutral SessionStart core: registry, sweeps, the dead-turn reaper, the birth block
 │   ├── session_manifest.py  # Assembles the birth block, the behind-gaia.db line included
 │   ├── install_integrity.py # Session-start notice when install links or settings keys drift from the install manifest
+│   ├── session_tmpdir.py    # Writes export TMPDIR=<data dir>/tmp/s-<hash> into the host's session env file
 │   └── session_registry.py  # Heartbeat-based registry of live sessions
 │
 ├── events/

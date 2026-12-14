@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SessionStart hook — first-time setup, the declared-workspace notice, context injection.
+"""SessionStart hook — the session's TMPDIR, first-time setup, the declared-workspace notice, context injection.
 
 It registers and scans no workspace; outside every declared one it says so and
 names `gaia workspace declare <name> <path>`.
@@ -115,9 +115,14 @@ if __name__ == "__main__":
             event_data = {}
 
         from modules.core.state import resolve_session_id
+        from modules.session.session_tmpdir import export_session_tmpdir
+
+        session_id = resolve_session_id(event_data)
+        if session_id != "default":
+            export_session_tmpdir(os.environ.get("CLAUDE_ENV_FILE"), session_id)
 
         outcome = start_session(SessionStart(
-            session_id=resolve_session_id(event_data),
+            session_id=session_id,
             source=event_data.get("source", ""),
             is_headless=_detect_headless(),
             pinned_build=_pinned_build(),

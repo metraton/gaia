@@ -10,7 +10,7 @@ import pytest
 
 from tests.integration.test_opencode_consent_retry_e2e import (
     db_env, _request_set, _approve_set, _drive, _before, _grant,
-    SESSION_ID, CALL_ID, DRIVER, DISPATCH_STEPS,
+    SESSION_ID, ROOT_SESSION_ID, CALL_ID, DRIVER, DISPATCH_STEPS,
 )
 
 #: A T3 publication: a request-set signs only T3 commands, and `gh pr create` runs free.
@@ -73,20 +73,25 @@ def test_exact_command_env_child_and_single_settlement(db_env):
     assert grant["reservation_tool_use_id"] is None
 
 
-def test_dispatch_tmpdir_opencode_shell_env_uses_gaia_tmp(db_env):
+def test_session_tmpdir_opencode_shell_env_uses_the_root_session_folder(db_env):
     env, _db = db_env
-    driven = _drive(env, [_before("read", "git status"), _step("shell-env", "identity")])
+    driven = _drive(env, [
+        _before("read", "git status"),
+        _step("shell-env", "child"),
+        {**_step("shell-env", "orchestrator"), "sessionID": ROOT_SESSION_ID, "callID": ""},
+    ])
     assert _result(driven, "read")["allowed"], driven
-    observed = _result(driven, "identity")
-    assert Path(observed.get("childTmpdir", "")).parent == Path(env["GAIA_DATA_DIR"]).resolve() / "tmp", observed
     # The plugin derives the path in TypeScript; the Python resolver owns the
     # rule, and db_env gives both the same GAIA_DATA_DIR, so they must agree.
-    from gaia.paths import dispatch_tmp_dir
-    expected = str(dispatch_tmp_dir(SESSION_ID))
-    assert observed["childTmpdir"] == expected, observed
-    # tempfile falls back to /tmp when TMPDIR does not exist; equality proves
-    # the plugin created it before the shell ran.
-    assert observed["childTempdir"] == expected, observed
+    from gaia.paths import session_tmp_dir
+    expected = str(session_tmp_dir(ROOT_SESSION_ID))
+    assert Path(expected).parent == Path(env["GAIA_DATA_DIR"]).resolve() / "tmp"
+    for label in ("child", "orchestrator"):
+        observed = _result(driven, label)
+        assert observed["childTmpdir"] == expected, observed
+        # tempfile falls back to /tmp when TMPDIR does not exist; equality
+        # proves the plugin created it before the shell ran.
+        assert observed["childTempdir"] == expected, observed
 
 
 @pytest.mark.parametrize("other_call", [CALL_ID, "different-call"])
