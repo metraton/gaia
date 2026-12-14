@@ -46,6 +46,7 @@ REMEDIATION: Dict[str, str] = {
     "floor.memory-skill-not-loaded": "Load Skill('memory') first, then run the memory write again.",
     "floor.subagent-resume-point": "Leave the resume point to the orchestrator and report the state in your contract.",
     "floor.contract-ownership": "Address your own contract with --draft-id <contract_id>.",
+    "floor.cli-caller": "Name your caller after the gaia verb: --caller with the turn id your kernel gives, or --caller main from the main session.",
     "floor.protected-path": "Edit the source in the Gaia repository and install it; never write the installed copy.",
     "floor.shell-write": "Write the file with the Write or Edit tool; a throwaway dump belongs under ~/.gaia/scratch.",
     "floor.obfuscated-nesting": "Run the innermost command directly, with no shell wrapper around it.",

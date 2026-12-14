@@ -133,6 +133,28 @@ def test_orchestrator_main_session_not_injected(adapter):
     assert cmd is None or "GAIA_DISPATCH_AGENT" not in cmd
 
 
+def _denied(response) -> bool:
+    if response.exit_code == 2:
+        return True
+    output = response.output if isinstance(response.output, dict) else {}
+    return output.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
+
+
+def test_subagent_gaia_write_must_name_its_own_turn(adapter):
+    """The turn is the payload's agent_id; a write naming none is denied, never rewritten."""
+    turn = "a1b2c3d0f1e2d3c4b"
+    hook_data = {"session_id": "sess-4", "agent_id": turn, "agent_type": "developer"}
+    unnamed = "gaia evidence add --brief b --ac AC-1"
+
+    denied = adapter._adapt_bash("Bash", {"command": unnamed}, hook_data=hook_data)
+    assert _denied(denied)
+    assert _updated_command(denied) is None
+
+    named = f"gaia evidence add --brief b --ac AC-1 --caller {turn}"
+    allowed = adapter._adapt_bash("Bash", {"command": named}, hook_data=hook_data)
+    assert not _denied(allowed)
+
+
 # ---------------------------------------------------------------------------
 # Layer 3: the injected command actually reaches a child subprocess
 # ---------------------------------------------------------------------------

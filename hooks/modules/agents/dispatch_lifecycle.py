@@ -98,7 +98,7 @@ def claim_dispatch_kernel(
                 )
         except Exception as exc:
             logger.debug("Harness agent id stamp failed (non-fatal): %s", exc)
-        kernel = build_kernel_context(row, agent_name=agent_name)
+        kernel = build_kernel_context(row, agent_name=agent_name, caller=host_agent_id or "")
         if kernel:
             logger.info(
                 "Dispatch kernel injected (contract_id=%s, agent=%s)",
