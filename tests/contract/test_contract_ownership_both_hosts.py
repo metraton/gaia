@@ -134,6 +134,17 @@ def test_foreign_row_write_is_denied_naming_the_owner(host):
     assert not result.allowed
 
 
+def test_a_cli_write_names_the_turn_its_host_stamps(host):
+    from modules.security import cli_caller_guard
+
+    _stamped, agent_id, _session, _call = host["me"]
+    _stamped, other_agent_id, _session, _call = host["other"]
+    command = "gaia evidence add --brief b --ac AC-1 --caller {}"
+    assert cli_caller_guard.check(command.format(agent_id), agent_id) == (True, None)
+    allowed, reason = cli_caller_guard.check(command.format(other_agent_id), agent_id)
+    assert not allowed and other_agent_id in reason
+
+
 def test_init_by_a_turn_that_owns_a_row_is_denied(host):
     own = _born(host["me"], "owner")
     allowed, reason = _check(host["me"], "gaia contract init")

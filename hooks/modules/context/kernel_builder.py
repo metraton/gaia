@@ -118,8 +118,11 @@ _CLI_CONTRACT_LINES = (
     "  gaia contract fill --draft-id {draft} --json '<object>'   # deep-merge; writes a list only while it is empty",
     "  gaia contract fill --draft-id {draft} --json-file -   # the same, the object read from a quoted heredoc",
     "  gaia contract finalize --draft-id {draft}   # last, once agent_status.agent_state holds the closing state",
-    "  gaia --help                      # everything else",
 )
+_CLI_CALLER_LINE = (
+    "  gaia <verb> ... --caller {caller}   # every other gaia write names you; one naming no caller is refused"
+)
+_CLI_HELP_LINE = "  gaia --help                      # everything else"
 
 
 def _workspace_flag(workspace: Optional[str]) -> str:
@@ -475,15 +478,18 @@ def build_skills_block(
 
 def build_cli_block(
     agent_name: str = "", *, agents_dir: "Path | None" = None,
-    workspace: str = "", contract_id: str = "", contract_only: bool = False,
+    workspace: str = "", contract_id: str = "", contract_only: bool = False, caller: str = "",
 ) -> str:
     """Render ``# Your CLI``: the base lines plus any per-role extras.
 
-    A known ``workspace`` adds the workspace-scoped ``get-contract`` line, and a
+    A known ``workspace`` adds the workspace-scoped ``get-contract`` line, a
     known ``contract_id`` is written into every ``gaia contract`` line in place
-    of ``<contract_id>``.
+    of ``<contract_id>``, and a known ``caller`` adds the ``--caller`` line.
     """
     contract = [line.format(draft=contract_id or "<contract_id>") for line in _CLI_CONTRACT_LINES]
+    if caller:
+        contract.append(_CLI_CALLER_LINE.format(caller=caller))
+    contract.append(_CLI_HELP_LINE)
     if contract_only:
         return "\n".join([CLI_HEADING, "", *contract])
     lines = [CLI_HEADING, "", _CLI_CONTEXT_LINE]
@@ -779,6 +785,7 @@ def build_kernel_context(
     agents_dir: "Path | None" = None,
     db_path=None,
     with_skills: bool = False,
+    caller: str = "",
 ) -> Optional[str]:
     """The kernel payload, shrunk toward ``KERNEL_BUDGET`` in a fixed order (project context, skills, CLI index, preferences) and opened by a line saying so when still over; None without a contract block."""
     kernel = build_dispatch_kernel(row, db_path=db_path, agent_name=agent_name)
@@ -789,7 +796,9 @@ def build_kernel_context(
     scope = _read_scope_memory(row, db_path=db_path)
     memory = scope.render()
     environment = build_environment_block(db_path=db_path)
-    cli = build_cli_block(agent_name, agents_dir=agents_dir, workspace=workspace, contract_id=contract_id)
+    cli = build_cli_block(
+        agent_name, agents_dir=agents_dir, workspace=workspace, contract_id=contract_id, caller=caller,
+    )
     skills = build_skills_block(agent_name, agents_dir=agents_dir) if with_skills else ""
     project, sections = _readable_project_sections(row, db_path=db_path)
 
@@ -812,7 +821,7 @@ def build_kernel_context(
         return len(_joined(kernel, memory, context, environment, cli, skills))
 
     if size() > KERNEL_BUDGET:
-        cli = build_cli_block(contract_id=contract_id, contract_only=True)
+        cli = build_cli_block(contract_id=contract_id, contract_only=True, caller=caller)
     keep = len(scope.preferences)
     while size() > KERNEL_BUDGET and keep:
         keep -= 1

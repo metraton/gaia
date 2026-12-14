@@ -1,0 +1,8 @@
+{
+ "task": 1321,
+ "truth_rows": [
+  "floor-cli-caller-unnamed-write"
+ ],
+ "reviews": {},
+ "justification": "Task 1321 (plan 104, design E of contract a4c0f58e2710268cd.61add5db9616): a gaia CLI write names its caller with --caller and the hook denies one that names none or another turn (floor.cli-caller). New row floor-cli-caller-unnamed-write is FREE -> BLOCKED by design. The five gaia write rows that run as subagent atruthtable01 (gaia-request-set-stores-a-push-to-a-branch, gaia-request-set-stores-a-push-to-a-declared-protected-branch, gaia-approvals-request-file-write-free, gaia-task-gate-set-status-keeps-its-verdict, gaia-approvals-approve-keeps-its-signature) now name --caller atruthtable01 and keep their verdicts. Not replayed in this task: every historical gaia write that named no caller becomes newly BLOCKED, so the history caps are expected to be exceeded until the orchestrator decides how the caps read a fail-closed change."
+}

@@ -197,6 +197,8 @@ import os
 import re
 from typing import Any, Dict, FrozenSet, Optional, Tuple
 
+from gaia.agent_identity import split_caller
+
 from ..tools.stage_decomposer import StageDecomposer
 from .canonical_path import native_path
 
@@ -882,7 +884,9 @@ def _check_stage(stage) -> Tuple[bool, Optional[str]]:
             f"why. Denied outright, not approvable. Instead: {instead}"
         )
 
-    rest = args[1:]
+    # bin/gaia removes --caller before any parser runs, so it is no verb's flag
+    # here; cli_caller_guard judges its value.
+    _, rest = split_caller(args[1:])
 
     # Bare `gaia` and `-h`/`--help` anywhere in the remaining tokens are reads,
     # even on a mutative verb (`gaia install --help`): argparse's help action

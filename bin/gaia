@@ -506,10 +506,47 @@ def _run_with_plugins(argv, plugins):
     return 1
 
 
+def _caller_refusal(argv):
+    """Bind the ``--caller`` *argv* names; return (refusal or None, argv without it)."""
+    from gaia.agent_identity import (
+        CALLER_FLAG, MAIN_SESSION_CALLER, bind_caller, caller_conflict,
+        dispatch_agent_from_env, host_session_from_env, split_caller,
+    )
+
+    named, rest = split_caller(argv)
+    if named:
+        conflict = caller_conflict(named)
+        if conflict is None:
+            bind_caller(named[0])
+        return conflict, rest
+    if not host_session_from_env() or dispatch_agent_from_env():
+        return None, rest
+    hooks_dir = str(_PACKAGE_ROOT / "hooks")
+    if hooks_dir not in sys.path:
+        sys.path.insert(0, hooks_dir)
+    from modules.security.cli_caller_guard import unnamed_write
+
+    phrase = unnamed_write(rest)
+    if phrase is None:
+        return None, rest
+    verb = " ".join(("gaia", *phrase))
+    return (
+        f"'{verb}' writes under a host session and names no caller, so it did not run. "
+        f"Name it after the verb: `{verb} {CALLER_FLAG} <your turn id>` from a dispatched "
+        f"turn (the id your kernel's CLI block gives), or `{verb} {CALLER_FLAG} "
+        f"{MAIN_SESSION_CALLER}` from the main session."
+    ), rest
+
+
 def main(argv=None):
     """CLI entry point. Returns exit code."""
     raw_argv = sys.argv[1:] if argv is None else list(argv)
     os.environ.setdefault("GAIA_STORE_ENTRY_POINT", "bin/gaia")
+
+    refusal, raw_argv = _caller_refusal(raw_argv)
+    if refusal is not None:
+        print(f"gaia: {refusal}", file=sys.stderr)
+        return 2
 
     if not os.environ.get(_FAST_PATH_DISABLE_ENV):
         fast_name = _fast_path_subcommand(raw_argv)

@@ -11,8 +11,8 @@ Only Gaia's own namespace is removed. A name carrying any other plugin's
 namespace (``other:gaia-orchestrator``) is returned unchanged, so it never
 equals a bare Gaia name and cannot borrow the permissions of one.
 
-The orchestrator's name, and what an install artifact must carry for a host to
-start as it, are owned here too.
+The orchestrator's name, what an install artifact must carry for a host to
+start as it, and how a CLI call names its caller are owned here too.
 """
 
 from __future__ import annotations
@@ -35,6 +35,10 @@ DISPATCH_AGENT_ENV = "GAIA_DISPATCH_AGENT"
 DISPATCH_TURN_ENV = "GAIA_DISPATCH_TURN"
 
 HOST_SESSION_ENVS = ("GAIA_HOST_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID")
+
+CALLER_FLAG = "--caller"
+
+MAIN_SESSION_CALLER = "main"
 
 
 def canonical_agent_name(name: object) -> str:
@@ -65,6 +69,48 @@ def dispatch_turn_from_env() -> str:
 def host_session_from_env() -> str:
     """Return the host session id this process runs under, or "" outside a host."""
     return next((os.environ[name] for name in HOST_SESSION_ENVS if os.environ.get(name)), "")
+
+
+def split_caller(argv) -> tuple[list[str], list[str]]:
+    """Return the values ``--caller`` names in *argv* and the words left, in order."""
+    named: list[str] = []
+    rest: list[str] = []
+    words = list(argv)
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if word == CALLER_FLAG:
+            named.append(words[index + 1] if index + 1 < len(words) else "")
+            index += 2
+            continue
+        if word.startswith(f"{CALLER_FLAG}="):
+            named.append(word.split("=", 1)[1])
+        else:
+            rest.append(word)
+        index += 1
+    return named, rest
+
+
+def caller_conflict(named: list[str]) -> str | None:
+    """Say why the callers *named* disagree with the identity this shell was exported, or None."""
+    if not named or not all(name.strip() for name in named):
+        return f"{CALLER_FLAG} needs a value: your turn id, or {MAIN_SESSION_CALLER}"
+    if len(set(named)) > 1:
+        return f"{CALLER_FLAG} names {len(set(named))} different callers; name one"
+    caller = named[0]
+    agent, turn = dispatch_agent_from_env(), dispatch_turn_from_env()
+    if caller == MAIN_SESSION_CALLER and agent:
+        return (f"{CALLER_FLAG} {caller} names the main session, but this shell runs "
+                f"the {agent} turn {turn or '(unnamed)'}")
+    if caller != MAIN_SESSION_CALLER and turn and caller != turn:
+        return f"{CALLER_FLAG} {caller} names another turn; this shell runs the turn {turn}"
+    return None
+
+
+def bind_caller(caller: str) -> None:
+    """Make a verified *caller* the turn every reader in this process and its children sees."""
+    if caller != MAIN_SESSION_CALLER:
+        os.environ[DISPATCH_TURN_ENV] = caller
 
 
 def _frontmatter_name(agent_file: Path) -> str | None:

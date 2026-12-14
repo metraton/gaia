@@ -1088,6 +1088,21 @@ class BashValidator:
                 ],
             )
 
+        if hook_payload is not None:
+            # Function-local for the reason phase 0's guard is: both import
+            # modules.tools, which imports this module.
+            from ..security.cli_caller_guard import check as check_cli_caller
+
+            caller_allowed, caller_reason = check_cli_caller(write_guard_scope, turn)
+            if not caller_allowed:
+                logger.warning("BLOCKED gaia write naming no or another caller: %s", command[:100])
+                return BashValidationResult(
+                    allowed=False,
+                    tier=SecurityTier.T3_BLOCKED,
+                    reason=caller_reason,
+                    rule="floor.cli-caller",
+                )
+
         # The Write/Edit backstop never sees a Bash command string, so a writer
         # such as `git mv x .claude/hooks/y.py` (local-safe, non-mutative) needs
         # this categorical guard.

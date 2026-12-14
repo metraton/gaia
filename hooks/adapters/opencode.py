@@ -1496,7 +1496,10 @@ class OpenCodeAdapter(HookAdapter):
         """
         from modules.context.kernel_builder import build_kernel_context
 
-        return build_kernel_context(row, agent_name=agent_name, with_skills=True)
+        return build_kernel_context(
+            row, agent_name=agent_name, with_skills=True,
+            caller=str(row.get("dispatch_tool_use_id") or ""),
+        )
 
     @classmethod
     def _bound_child_kernel(cls, session_id: str, agent_name: str) -> str | None:
