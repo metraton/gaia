@@ -445,7 +445,7 @@ def validate_request_set(
             raise CommandSetValidationError(
                 f"command[{index}] is refused at run time by {floor.rule}: {floor.reason.splitlines()[0]}"
             )
-        escalates = len(stages) > 1 and _require_executable_pipeline(index, raw)
+        composition = _require_executable_pipeline(index, raw) if len(stages) > 1 else ""
 
         for body in bodies:
             body_flag = classify_by_flags(body)
@@ -459,12 +459,15 @@ def validate_request_set(
                     f"command[{index}] assignment substitution $({body}) must be a read-only command"
                 )
         try:
-            is_t3 = escalates or _signed_by_gate(raw, classified, stage_cwd, scratch_owner)
+            signer = (composition, "MUTATIVE", "", raw) if composition else _signed_by_gate(
+                raw, classified, stage_cwd, scratch_owner)
         except CommandSetValidationError as exc:
             raise CommandSetValidationError(f"command[{index}] {exc}") from exc
         item = {"command": raw, "fingerprint": command_fingerprint(raw), "rationale": "",
-                "signed": bool(is_t3)}
-        if is_t3:
+                "signed": signer is not None}
+        if signer is not None:
+            verb, category, rule, words = signer
+            item["verdict"] = sealed_verdict(words, stage_cwd, verb=verb, category=category, rule=rule)
             try:
                 files = sealed_files(program, stage_cwd or os.getcwd())
             except (CommandSetValidationError, ValueError) as exc:
@@ -477,8 +480,21 @@ def validate_request_set(
     return normalized
 
 
-def _signed_by_gate(raw: str, classified: str, cwd: str | None, scratch_owner: str) -> bool:
-    """Whether the gate signs ``raw``; raises CommandSetValidationError for a stage the flag classifier blocks."""
+def sealed_verdict(command: str, cwd: str | None, *, verb: str, category: str, rule: str = "") -> dict:
+    """The classifier verdict a signed item is sealed with: its verb, effect rule, resolved target and whether the effect can be undone."""
+    _hooks_importable()
+    from modules.security.targets import resolved_target
+    from modules.security.verdict import UNDOABLE_RULES, signing_rule
+
+    effect = signing_rule(verb, category, command, rule)[0]
+    return {"verb": verb, "rule": effect, "target": resolved_target(command, cwd=cwd),
+            "undoable": effect in UNDOABLE_RULES}
+
+
+def _signed_by_gate(
+    raw: str, classified: str, cwd: str | None, scratch_owner: str,
+) -> tuple[str, str, str, str] | None:
+    """The (verb, category, rule, words) of the first lane that signs ``raw``, else None; raises for a flag-blocked stage."""
     from modules.security.composition_rules import (
         build_composition_stages,
         fed_unknown_program,
@@ -487,6 +503,7 @@ def _signed_by_gate(raw: str, classified: str, cwd: str | None, scratch_owner: s
     from modules.security.flag_classifiers import OUTCOME_BLOCKED, OUTCOME_MUTATIVE, classify_by_flags
     from modules.security.mutative_verbs import LocalWorkCaller, local_work_callers
     from modules.security.signing_guards import signing_guard
+    from modules.security.verdict import UNKNOWN_SPAN
     from modules.tools.bash_validator import command_verdict
     from modules.tools.stage_decomposer import StageDecomposer
 
@@ -499,25 +516,29 @@ def _signed_by_gate(raw: str, classified: str, cwd: str | None, scratch_owner: s
         callers = [LocalWorkCaller(scratch_owner, cwd)]
     else:
         callers = local_work_callers(classified, stages, cwd, scratch_owner)
-    signed = (
-        signing_guard(raw, cwd, is_subagent=True) is not None
-        or bool(redirected_into_unknown(raw))
-        or bool(fed_unknown_program(build_composition_stages(decomposer.decompose(classified).stages)))
-    )
+    guard = signing_guard(raw, cwd, is_subagent=True)
+    signer = None if guard is None else (guard.verb, "MUTATIVE", guard.rule, raw)
+    if signer is None and (
+        redirected_into_unknown(raw)
+        or fed_unknown_program(build_composition_stages(decomposer.decompose(classified).stages))
+    ):
+        signer = ("unknown_sink", "MUTATIVE", UNKNOWN_SPAN, raw)
     for stage, caller, feeder in zip(stages, callers, decomposer.pipe_feeders(classified, stages)):
         flag = classify_by_flags(stage, caller, piped_from=feeder)
         if flag is not None and flag.outcome == OUTCOME_BLOCKED:
             raise CommandSetValidationError("is permanently blocked")
-        signed = signed or command_verdict(stage, cwd=cwd, caller=caller).is_mutative or (
-            flag is not None
-            and flag.outcome == OUTCOME_MUTATIVE
-            and not flag.command_family.startswith("git_")
-        )
-    return signed
+        if signer is not None:
+            continue
+        verdict = command_verdict(stage, cwd=cwd, caller=caller)
+        if verdict.is_mutative:
+            signer = (verdict.verb, verdict.category, verdict.rule, stage)
+        elif flag is not None and flag.outcome == OUTCOME_MUTATIVE and not flag.command_family.startswith("git_"):
+            signer = (flag.matched_pattern or flag.command_family, "MUTATIVE", "", stage)
+    return signer
 
 
-def _require_executable_pipeline(index: int, command: str) -> bool:
-    """Refuse a pipeline the Bash policy refuses before any grant is consulted; return whether its composition escalates to a signature.
+def _require_executable_pipeline(index: int, command: str) -> str:
+    """Refuse a pipeline the Bash policy refuses before any grant is consulted; return the composition pattern that escalates it to a signature, else "".
 
     The Bash policy denies a piped cloud CLI output, a blocked stage
     composition and a secret read ahead of its COMMAND_SET match, so signing
@@ -547,4 +568,6 @@ def _require_executable_pipeline(index: int, command: str) -> bool:
         raise CommandSetValidationError(
             f"command[{index}] reads a secret, which the Bash policy refuses"
         )
-    return composition.decision == CompositionDecision.ESCALATE
+    if composition.decision != CompositionDecision.ESCALATE:
+        return ""
+    return composition.pattern or "composition"
