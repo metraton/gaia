@@ -17,11 +17,16 @@ from .gaia_cli_only_guard import (
     _forbidden_flag_hit,
     _is_help_or_bare_stage,
 )
-from .execution_scan import _COMMENT_MARKS, _LITERAL, execution_texts
+from .execution_scan import _COMMENT_MARKS, _LITERAL, _SCRIPT_SUFFIXES, execution_texts
 from .mutative_verbs import peel_leading_command_wrappers
 from .shell_write_guard import _split_components, _tokenize
 
 _GAIA_WORD = re.compile(r"(?<![\w.-])gaia(?![\w.-])")
+_ASSIGNMENT = re.compile(r"^\w+=")
+_EXECUTION_PROGRAM = re.compile(
+    r"python(?:\d+(?:\.\d+)?)?|bash|sh|zsh|dash|ksh|node|bun|deno|tsx|ts-node|ruby|perl|php|npm|pnpm|yarn|make|just|go|cargo"
+)
+_WRAPPERS = frozenset({"sudo", "doas", "env", "exec", "command", "time", "nohup", "timeout", "nice", "ionice", "stdbuf", "!"})
 READ_VERBS = frozenset({
     "defects", "doctor", "history", "map", "metrics", "now", "open", "query", "signals", "status",
     "approvals history", "approvals list", "approvals pending", "approvals question", "approvals show",
@@ -186,12 +191,25 @@ def check(command: str, agent_id: str, cwd: Optional[str] = None) -> Tuple[bool,
     return True, None
 
 
+def _may_execute(component: str) -> bool:
+    for word in component.split():
+        if _ASSIGNMENT.match(word):
+            continue
+        name = os.path.basename(word.strip("'\""))
+        return (word.startswith(("./", "../", "~/")) or word.endswith(_SCRIPT_SUFFIXES) or name in _WRAPPERS
+                or _EXECUTION_PROGRAM.fullmatch(name) is not None)
+    return False
+
+
 def _executions(command: str) -> Iterator[str]:
-    """*command* whole, then each of its components with leading wrappers peeled: the executions a script may start."""
-    yield command
+    """Each component of *command* whose program may start a script, wrappers peeled; a heredoc program whole."""
     components = [c.strip() for c in _split_components(command) if c.strip()]
-    if len(components) > 1 or (components and components[0] != command.strip()):
-        for component in components:
+    if not any(_may_execute(c) for c in components):
+        return
+    if "<<" in command:
+        yield command
+    for component in components:
+        if _may_execute(component):
             yield peel_leading_command_wrappers(component)[0]
 
 
