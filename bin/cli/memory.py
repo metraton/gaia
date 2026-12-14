@@ -2811,7 +2811,7 @@ _EDIT_RETIRED = (
 
 
 def _cmd_declare(args) -> int:
-    """Write one signed tool-effect or project-command declaration; recorded, not read by the validator yet."""
+    """Write one signed tool-effect or project-command declaration; the validator reads a sealed read form."""
     as_json = getattr(args, "json", False)
     effect = None if args.withdraw else args.effect
     if not args.withdraw and effect is None:
@@ -3906,17 +3906,21 @@ def register(subparsers):
         allow_abbrev=False,
         help="T3: declare a tool's effect or a project's exact command form",
         description=(
-            "Record what a command does. The declaration is recorded, not read by the "
-            "validator yet: no hook consults it, so the command is still judged as if it "
-            "were undeclared (open pending: "
-            "thread_gaia_memory_declare_sin_lector_tras_1130_20261106). --binary names a "
-            "live user tool row (one that replaces no CLI); --project with --command names "
-            "one exact literal form of that project. T3 for every caller, so the user signs "
-            "it; a subagent is refused and proposes it instead."
+            "Record what a command does. --project with --command names one exact literal "
+            "form of that project; the declaration seals the script the form runs and the "
+            "local files it names, resolved from the project's root. The validator reads a "
+            "form declared --effect read: run from inside that project with exactly those "
+            "words, and with every sealed file unchanged, it runs free; any other arguments, "
+            "an edited file or a withdrawn declaration sign as before, and no declaration "
+            "lowers a refusal. A read declaration needs a script file to seal. Other effects, "
+            "and --binary (a live user tool row that replaces no CLI), are recorded and not "
+            "read yet. T3 for every caller, so the user signs it; a subagent is refused and "
+            "proposes it instead."
         ),
         formatter_class=_argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Examples:\n"
+            "  gaia memory declare --project gaia --command 'python3 tools/report.py daily' --effect read\n"
             "  gaia memory declare --binary ghq --effect read\n"
             "  gaia memory declare --project gaia --command 'make build' --effect local\n"
             "  gaia memory declare --project gaia --command 'make build' --withdraw\n"

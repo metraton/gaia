@@ -1201,12 +1201,14 @@ END;
 
 -- v74: an exact literal command form a project declares with an effect
 -- (gaia/store/declarations.py), written only by the signed `gaia memory declare`.
+-- v77: files holds the JSON seals of the script and its depth-1 files at declare time.
 CREATE TABLE IF NOT EXISTS command_declarations (
     workspace   TEXT NOT NULL,
     project     TEXT NOT NULL,
     command     TEXT NOT NULL,
     effect      TEXT NOT NULL CHECK (effect IN ('read', 'local', 'runs-project-code')),
     declared_at TEXT NOT NULL,
+    files       TEXT,
     PRIMARY KEY (workspace, project, command)
 );
 
