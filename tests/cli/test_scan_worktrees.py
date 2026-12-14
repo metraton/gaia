@@ -208,6 +208,18 @@ def test_worktree_facets_report_path_and_branch(workspace_with_worktree):
     }]
 
 
+def test_worktree_facets_leave_out_the_worktrees_agents_work_in(workspace_with_worktree, tmp_db):
+    base = workspace_with_worktree["base"]
+    scratch = tmp_db.parent / "scratch" / "a0123456789abcdef.0123456789ab"
+    managed = workspace_with_worktree["root"] / ".project-worktrees" / "widget" / "0123abcd"
+    _git(base, "worktree", "add", "--quiet", "--detach", str(scratch))
+    _git(base, "worktree", "add", "--quiet", "--detach", str(managed))
+
+    keys = [facet["key"] for facet in worktree_facets(base)]
+
+    assert keys == [str(workspace_with_worktree["worktree"].resolve())]
+
+
 def test_worktree_facets_empty_for_a_repo_without_worktrees(workspace_with_worktree):
     assert worktree_facets(workspace_with_worktree["plain"]) == []
 

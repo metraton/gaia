@@ -1000,7 +1000,7 @@ def worktree_facets(project_path: Path) -> list[dict]:
     One row per linked worktree: ``key`` = the worktree's absolute path,
     ``value`` = the branch it has checked out (``"detached"`` when it holds no
     branch). The main worktree -- the repo root itself, which IS the project row
-    -- is never emitted.
+    -- is never emitted, nor is one under :func:`_is_tool_worktree`.
 
     Read-only; never raises (no git, not a repo, timeout -> empty list).
     """
@@ -1030,7 +1030,8 @@ def worktree_facets(project_path: Path) -> list[dict]:
 
     def _flush() -> None:
         nonlocal current, branch
-        if current is not None and current != repo_root:
+        placed = current is not None and current != repo_root
+        if placed and not _is_tool_worktree(Path(current), Path(repo_root)):
             facets.append({
                 "scope": "worktree",
                 "key": current,
@@ -1053,6 +1054,21 @@ def worktree_facets(project_path: Path) -> list[dict]:
             branch = ref.rpartition("refs/heads/")[2] or ref
     _flush()
     return facets
+
+
+def _is_tool_worktree(worktree: Path, repo_root: Path) -> bool:
+    """True for a worktree a tool keeps for its own turns: under Gaia's data dir, or behind a folder the walk skips."""
+    import os
+
+    from gaia.paths import data_dir
+
+    if worktree.is_relative_to(data_dir().resolve()):
+        return True
+    try:
+        common = Path(os.path.commonpath([worktree, repo_root]))
+    except ValueError:
+        return False
+    return any(part in _REPO_WALK_SKIP for part in worktree.relative_to(common).parts)
 
 
 def copy_facet(copy_path: Path) -> dict:
