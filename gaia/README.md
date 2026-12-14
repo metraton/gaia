@@ -18,7 +18,8 @@ What breaks if you get it wrong here: a module that imports from `hooks/` or a t
 paths/                 data-root paths, directory layout and database backups
 store/                 the SQLite store: schema.sql, reader and writer (and its real-store write wall), memory placement,
                        project context, workspace retire and curation, and the declaration channel (declarations.py,
-                       written by `gaia memory declare`, recorded but not read by the validator yet)
+                       written by `gaia memory declare`; the validator frees a form declared a read while
+                       its sealed script and depth-1 files are unchanged)
 approvals/             signature requests, grants and their rendering for each host (surface.py)
 contract/              agent contract drafts, validation, cross-checks and the harness record
 state/                 the state machines for tasks, gates and permissions

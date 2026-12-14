@@ -1,0 +1,6 @@
+{
+ "task": 1326,
+ "truth_rows": [],
+ "reviews": {},
+ "justification": "Replay 2445b73d -> task/1326 (sample 2000; truth 1163, history 1617, approvals 413, cases 18): 0 changes, 0 errors, violations none. A declared read frees a form only through a command_declarations row in the store the validator reads, and every replay worker classifies against its own empty store, so no verdict moves here; the loosening is exercised by tests/hooks/modules/security/test_declared_read_form.py."
+}
