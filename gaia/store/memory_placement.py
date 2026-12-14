@@ -33,6 +33,8 @@ KINDS_BY_OWNER = {
 
 STANDING_KINDS = ("fact", "preference", "decision", "lesson")
 
+WORK_KINDS = ("pending", "defect")
+
 KIND_MEANING = {
     "fact": "true, commands nothing",
     "preference": "a rule every output on a surface obeys; the title IS the rule",
@@ -111,7 +113,9 @@ def default_kind(mem_type: str, description: str | None, class_: str | None) -> 
 
 
 def default_class(owner_level: str, kind: str) -> str:
-    """The class a row gets when none is given: anchor for the user's rows and for a workspace, group or project's standing kinds, else log."""
+    """The class a row gets when none is given: thread for work owed, anchor for the user's rows and for a workspace, group or project's standing kinds, else log."""
+    if kind in WORK_KINDS:
+        return "thread"
     if owner_level == "user":
         return "anchor"
     if owner_level in ("workspace", "group", "project") and kind in STANDING_KINDS:

@@ -2681,7 +2681,8 @@ def upsert_memory(
 
     ``class_`` -- the class a brand-new row is born with. ``None`` means
     ``memory_placement.default_class`` of its owner and kind, since the card
-    and kernel readers take anchors only. ``class_`` and ``status`` given
+    and kernel readers take anchors only and the worklists open threads; a
+    thread chosen that way is born ``open``. ``class_`` and ``status`` given
     explicitly are applied with :func:`reclassify_memory`'s rules, so an update
     changes the class only when the caller names one. The result's ``class``
     and ``memory_status`` are what the row holds after the write.
@@ -2734,6 +2735,7 @@ def upsert_memory(
     try:
         owner_level = derive_owner_level(type, initiative, project_ref, con)
         born_class = class_ or default_class(owner_level, kind)
+        born_status = "open" if class_ is None and born_class == "thread" else None
         refusal = (placement_refusal(owner_level, kind, until)
                    or tool_refusal(kind, description, binary, replaces)
                    or surface_refusal(kind, surface))
@@ -2767,10 +2769,10 @@ def upsert_memory(
                 """
                 INSERT INTO memory (workspace, name, type, description, body,
                                     project_ref, initiative, origin_session_id,
-                                    updated_at, audience, created_at, class,
+                                    updated_at, audience, created_at, class, status,
                                     measured_at, method, kind, owner_level, until,
                                     binary, replaces, surface)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 'any'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 'any'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(workspace, name) DO UPDATE SET
                     type              = excluded.type,
                     description       = excluded.description,
@@ -2804,7 +2806,7 @@ def upsert_memory(
                 # mistaken for it being born.
                 (workspace, name, type, description, body,
                  project_ref, initiative, origin_session_id, now, audience,
-                 now, born_class, measured_at, method, kind, owner_level, until,
+                 now, born_class, born_status, measured_at, method, kind, owner_level, until,
                  binary, replaces, surface, audience),
             )
             if retires:
