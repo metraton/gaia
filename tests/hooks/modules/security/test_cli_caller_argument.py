@@ -102,6 +102,30 @@ def test_every_gaia_call_of_a_chain_is_judged():
     assert not allowed
 
 
+def test_a_gaia_write_in_a_script_a_subagent_runs_meets_the_caller_rule(tmp_path):
+    (tmp_path / "helper.sh").write_text("gaia evidence add --brief b --ac AC-1\n")
+    script = tmp_path / "write.sh"
+    script.write_text("#!/bin/bash\nbash helper.sh\n")
+
+    result = _validate(f"bash {script}", dict(SUBAGENT, cwd=str(tmp_path)))
+    assert not result.allowed and result.rule == "floor.cli-caller"
+    (tmp_path / "helper.sh").write_text(f"gaia evidence add --brief b --ac AC-1 --caller {TURN}\n")
+    assert caller_guard.check_scripts(f"bash {script}", TURN, str(tmp_path)) == (True, None)
+    assert caller_guard.check_scripts(f"bash {script}", "", str(tmp_path)) == (True, None)
+
+
+def test_a_script_running_a_file_gaia_cannot_read_asks_a_subagent(tmp_path):
+    (tmp_path / "tool").write_bytes(b"\x7fELF\x00\x00gaia evidence add --caller main")
+    script = tmp_path / "run.sh"
+    script.write_text("#!/bin/bash\n./tool\n")
+
+    result = _validate(f"bash {script}", dict(SUBAGENT, cwd=str(tmp_path)))
+    assert not result.allowed and result.withheld[0] == "unknown.dynamic-span"
+    assert caller_guard.runs_unread_script(f"bash {script}", str(tmp_path)) == f"bash {script}"
+    (tmp_path / "tool").write_text("echo built\n")
+    assert _validate(f"bash {script}", dict(SUBAGENT, cwd=str(tmp_path))).allowed
+
+
 def test_a_heredoc_body_naming_gaia_is_data_not_a_call():
     command = (
         f"gaia contract fill --draft-id x.y --json-file - <<'EOF'\n"

@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 import os
+import re
+import shlex
 from pathlib import Path
-from typing import Iterator, List, Optional, Sequence, Tuple
+from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 
 from gaia.agent_identity import CALLER_FLAG, MAIN_SESSION_CALLER, split_caller
 
-from ..events.gaia_cli_grammar import OPTIONS, SUBCOMMANDS
+from ..events.gaia_cli_grammar import OPTIONS, SUBCOMMANDS, VALUE_OPTIONS
 from .gaia_cli_only_guard import (
     ALLOWED_BARE_READ_FLAGS,
     _READ_PHRASE_FORBIDDEN_FLAGS,
     _forbidden_flag_hit,
     _is_help_or_bare_stage,
 )
+from .execution_scan import _COMMENT_MARKS, _LITERAL, execution_texts
 from .mutative_verbs import peel_leading_command_wrappers
 from .shell_write_guard import _split_components, _tokenize
 
+_GAIA_WORD = re.compile(r"(?<![\w.-])gaia(?![\w.-])")
 READ_VERBS = frozenset({
     "defects", "doctor", "history", "map", "metrics", "now", "open", "query", "signals", "status",
     "approvals history", "approvals list", "approvals pending", "approvals question", "approvals show",
@@ -61,13 +65,49 @@ _SELF_WIRING = frozenset({"install", "update"})
 _SIMULATION_FLAG = "--dry-run"
 
 
+_ARITY: Dict[str, Dict[str, str]] = {
+    path: {name: nargs or "1" for name, _, nargs in (o.partition(":") for o in names.split())}
+    for path, names in VALUE_OPTIONS.items()
+}
+_NEGATIVE_NUMBER = re.compile(r"-\d+$|-\d*\.\d+$")
+
+
+def _option_like(word: str) -> bool:
+    """Whether argparse reads *word* as an option string rather than a value (its ``_parse_optional``)."""
+    return word.startswith("-") and word != "-" and " " not in word and not _NEGATIVE_NUMBER.match(word)
+
+
+def _values_taken(nargs: str, following: Sequence[str]) -> int:
+    """How many of the *following* words an option of *nargs* consumes, as argparse's greedy match does."""
+    if nargs in ("...", "A..."):
+        return len(following)
+    run = 0
+    while run < len(following) and not _option_like(following[run]):
+        run += 1
+    limit = {"1": 1, "?": 1, "*": run, "+": run}.get(nargs)
+    return min(run, int(nargs) if limit is None else limit)
+
+
 def _verb_path(words: Sequence[str]) -> str:
-    """The verb path *words* reach in the CLI grammar, skipping the options and values between its words."""
+    """The verb path *words* reach, read as the CLI's parser reads them: each option of a level takes its values with it."""
     path = ""
-    for word in words:
+    index = 0
+    positional_only = False
+    while index < len(words):
         verbs = SUBCOMMANDS.get(path)
         if verbs is None:
             break
+        word = words[index]
+        index += 1
+        if word == "--" and not positional_only:
+            positional_only = True
+            continue
+        if not positional_only and _option_like(word):
+            name, attached, _ = word.partition("=")
+            arity = _ARITY.get(path, {})
+            if not attached and name in arity:
+                index += _values_taken(arity[name], words[index:])
+            continue
         if word in verbs.split():
             path = f"{path} {word}".strip()
     return path
@@ -115,7 +155,7 @@ def _gaia_calls(command: str, cwd: Optional[str]) -> Iterator[List[str]]:
             continue
         # Another install's own install/update is how it wires itself and predates --caller;
         # any other verb of it reaches this store and names its caller like ours.
-        if _verb_path(tokens[1:]) in _SELF_WIRING and _another_install(tokens[0], cwd):
+        if _verb_path(split_caller(tokens[1:])[1]) in _SELF_WIRING and _another_install(tokens[0], cwd):
             continue
         yield tokens[1:]
 
@@ -144,3 +184,49 @@ def check(command: str, agent_id: str, cwd: Optional[str] = None) -> Tuple[bool,
                 f"arguments as written."
             )
     return True, None
+
+
+def _executions(command: str) -> Iterator[str]:
+    """*command* whole, then each of its components with leading wrappers peeled: the executions a script may start."""
+    yield command
+    components = [c.strip() for c in _split_components(command) if c.strip()]
+    if len(components) > 1 or (components and components[0] != command.strip()):
+        for component in components:
+            yield peel_leading_command_wrappers(component)[0]
+
+
+def _calls_in(text: str) -> Iterator[str]:
+    """Each command a script line may run that names gaia: the line, its spaced string literals, its literal argv."""
+    for raw in text.replace("\\\n", " ").splitlines():
+        line = raw.strip()
+        if not line or line.startswith(_COMMENT_MARKS) or not _GAIA_WORD.search(line):
+            continue
+        yield line
+        literals = [m.group(2) for m in _LITERAL.finditer(line)]
+        yield from (literal for literal in literals if " " in literal.strip())
+        if len(literals) > 1:
+            yield shlex.join(literals)
+
+
+def check_scripts(command: str, agent_id: str, cwd: Optional[str] = None) -> Tuple[bool, Optional[str]]:
+    """Under a subagent's *agent_id*, judge every gaia call in the scripts *command* runs as :func:`check` judges a literal one."""
+    if not agent_id:
+        return True, None
+    for execution in _executions(command or ""):
+        found = execution_texts(execution, cwd)
+        for label, text in (found[0] if found else ()):
+            directory = os.path.dirname(label) if os.path.isabs(label) else cwd
+            for call in _calls_in(text):
+                allowed, reason = check(call, agent_id, directory)
+                if not allowed:
+                    return False, f"{label} runs `{call[:160]}`. {reason}"
+    return True, None
+
+
+def runs_unread_script(command: str, cwd: Optional[str]) -> Optional[str]:
+    """The execution of *command* that runs a file Gaia cannot read, which could reach gaia unseen; None when it runs none."""
+    for execution in _executions(command or ""):
+        found = execution_texts(execution, cwd)
+        if found is not None and found[1]:
+            return execution
+    return None
