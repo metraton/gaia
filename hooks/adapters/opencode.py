@@ -1493,8 +1493,6 @@ class OpenCodeAdapter(HookAdapter):
         """Claude Code's SubagentStart kernel for *row* plus the skills block, or None without a contract.
 
         The skills block stands in for the preload OpenCode does not perform.
-        The child's caller is its Task call id, the agent_id the bridge puts
-        in each of its hook payloads.
         """
         from modules.context.kernel_builder import build_kernel_context
 

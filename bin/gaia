@@ -507,12 +507,7 @@ def _run_with_plugins(argv, plugins):
 
 
 def _caller_refusal(argv):
-    """Bind the ``--caller`` *argv* names; return (refusal or None, argv without it).
-
-    Under a host session a write must name its caller: the argument, or until
-    the hook stops exporting it, ``GAIA_DISPATCH_AGENT``. A terminal outside a
-    host session names none.
-    """
+    """Bind the ``--caller`` *argv* names; return (refusal or None, argv without it)."""
     from gaia.agent_identity import (
         CALLER_FLAG, MAIN_SESSION_CALLER, bind_caller, caller_conflict,
         dispatch_agent_from_env, host_session_from_env, split_caller,

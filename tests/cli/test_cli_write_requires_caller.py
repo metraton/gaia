@@ -1,12 +1,4 @@
-"""Under a host session, a gaia CLI write that names no caller does not run.
-
-The caller is the ``--caller`` argument the agent writes; until the hook stops
-exporting it, ``GAIA_DISPATCH_AGENT`` still names a subagent. A terminal with
-no host session is unaffected, and on OpenCode the argument must agree with the
-turn the plugin exported. Each case runs the real ``bin/gaia`` against a
-temporary data directory; ``gaia paths`` is the write because it only creates
-that directory's layout, so whether it ran is visible on disk.
-"""
+"""Under a host session a gaia write naming no caller does not run; `gaia paths` is the write, seen on disk."""
 
 from __future__ import annotations
 

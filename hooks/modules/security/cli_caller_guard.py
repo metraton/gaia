@@ -1,21 +1,4 @@
-"""
-cli_caller_guard.py -- PreToolUse Bash guard: a gaia CLI write names its caller.
-
-The agent writes the caller into the call as ``--caller <id>``: a subagent's
-id is the hook payload's ``agent_id`` (the turn its kernel names), the main
-session's is ``MAIN_SESSION_CALLER``, accepted only from a payload with no
-``agent_id``. A literal ``gaia`` write naming nobody, or anybody else, is
-denied with the form to run; the command is never edited. A read needs no
-caller, and ``--draft-id`` on a contract write already names the turn, which
-contract_ownership_guard holds to the payload.
-
-A write hidden in a script is not seen here; the CLI refuses it itself when it
-runs under a host session naming no caller (bin/gaia, ``unnamed_write``).
-
-Public API:
-    check(command, agent_id) -> (allowed, reason)
-    unnamed_write(words) -> the verb phrase of a write naming no caller, or None
-"""
+"""PreToolUse Bash guard: a literal gaia write names its caller with ``--caller``, the payload's turn or ``main``."""
 
 from __future__ import annotations
 
@@ -96,11 +79,7 @@ def _form(phrase: Tuple[str, ...], caller: str) -> str:
 
 
 def check(command: str, agent_id: str) -> Tuple[bool, Optional[str]]:
-    """Deny a literal gaia write whose ``--caller`` is missing or is not *agent_id*'s.
-
-    *agent_id* is the hook payload's; empty means the main session, whose
-    caller is ``MAIN_SESSION_CALLER``.
-    """
+    """Deny a gaia write whose ``--caller`` is not the payload's *agent_id*, or ``main`` when it has none."""
     expected = agent_id or MAIN_SESSION_CALLER
     who = f"this turn ({agent_id})" if agent_id else "the main session"
     for words in _gaia_calls(command):

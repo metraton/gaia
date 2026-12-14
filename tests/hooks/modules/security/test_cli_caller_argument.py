@@ -1,11 +1,4 @@
-"""A gaia CLI write names its caller, and the hook holds that name to the host's.
-
-The agent writes ``--caller <turn>`` (a subagent: the payload ``agent_id``;
-the main session: ``main``). The hook compares it with the payload and denies a
-write that names nobody or somebody else, naming the exact form to run; it
-never edits the command. Reads need no caller, and a contract write's
-``--draft-id`` already names its turn.
-"""
+"""A gaia CLI write names its caller, and the hook holds that name to the host's payload."""
 
 from __future__ import annotations
 

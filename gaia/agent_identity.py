@@ -36,10 +36,6 @@ DISPATCH_TURN_ENV = "GAIA_DISPATCH_TURN"
 
 HOST_SESSION_ENVS = ("GAIA_HOST_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID")
 
-# The argument a gaia CLI call names its caller with: a subagent's turn (the
-# hook payload's agent_id) or MAIN_SESSION_CALLER. bin/gaia removes it before
-# any parser runs, and hooks/modules/security/cli_caller_guard.py holds it to
-# the payload, so both must read it with split_caller.
 CALLER_FLAG = "--caller"
 
 MAIN_SESSION_CALLER = "main"
@@ -96,11 +92,7 @@ def split_caller(argv) -> tuple[list[str], list[str]]:
 
 
 def caller_conflict(named: list[str]) -> str | None:
-    """Say why the callers *named* cannot run in this shell, or None when they can.
-
-    The shell's exported identity, while a host still exports one, must agree:
-    a subagent's shell may not name the main session or another turn.
-    """
+    """Say why the callers *named* disagree with the identity this shell was exported, or None."""
     if not named or not all(name.strip() for name in named):
         return f"{CALLER_FLAG} needs a value: your turn id, or {MAIN_SESSION_CALLER}"
     if len(set(named)) > 1:

@@ -1,10 +1,4 @@
-"""Every caller is told the exact value its gaia writes must name.
-
-A subagent's caller is the host's id for its turn, which differs from its
-contract's agent_id, so it can only learn it from the kernel: the Claude Code
-start stamps it as the harness id, and an OpenCode child is the Task call id
-the plugin exports. The orchestrator learns its fixed value from its own text.
-"""
+"""Every caller is told the exact --caller value its gaia writes must name: the kernel for a turn, its text for the orchestrator."""
 
 from __future__ import annotations
 

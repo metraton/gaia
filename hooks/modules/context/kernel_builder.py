@@ -484,8 +484,7 @@ def build_cli_block(
 
     A known ``workspace`` adds the workspace-scoped ``get-contract`` line, a
     known ``contract_id`` is written into every ``gaia contract`` line in place
-    of ``<contract_id>``, and a known ``caller`` adds the line naming the
-    ``--caller`` value every other gaia write carries.
+    of ``<contract_id>``, and a known ``caller`` adds the ``--caller`` line.
     """
     contract = [line.format(draft=contract_id or "<contract_id>") for line in _CLI_CONTRACT_LINES]
     if caller:
@@ -788,11 +787,7 @@ def build_kernel_context(
     with_skills: bool = False,
     caller: str = "",
 ) -> Optional[str]:
-    """The kernel payload, shrunk toward ``KERNEL_BUDGET`` in a fixed order (project context, skills, CLI index, preferences) and opened by a line saying so when still over; None without a contract block.
-
-    ``caller`` is the id the host's hook payload carries for this turn, the
-    value its gaia writes name with ``--caller``.
-    """
+    """The kernel payload, shrunk toward ``KERNEL_BUDGET`` in a fixed order (project context, skills, CLI index, preferences) and opened by a line saying so when still over; None without a contract block."""
     kernel = build_dispatch_kernel(row, db_path=db_path, agent_name=agent_name)
     if not kernel:
         return None
