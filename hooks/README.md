@@ -153,7 +153,7 @@ hooks/
 ├── post_tool_use.py       # Audit logging (PostToolUse, PostToolUseFailure)
 ├── subagent_stop.py       # Contract validation + approval cleanup + memory (SubagentStop)
 ├── subagent_start.py      # Subagent start — additional context injection
-├── session_start.py       # SessionStart entry; manifest and registry work run in modules/session/session_lifecycle.py
+├── session_start.py       # SessionStart entry; points CLAUDE_ENV_FILE's TMPDIR at the session's tmp folder, and runs manifest and registry work in modules/session/session_lifecycle.py
 ├── session_end_hook.py    # Unregister session from heartbeat registry (SessionEnd)
 ├── stop_hook.py           # Stop event handler
 ├── task_completed.py      # Task completed event handler

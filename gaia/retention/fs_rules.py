@@ -27,6 +27,9 @@ for 24h (``hooks/modules/session/session_registry.py::unregister_session``,
 A session still present with a stale heartbeat already reads DEAD after 30
 minutes, so the stale window is the stricter of the two.
 
+A session's tmp folder (``gaia.paths.session_tmp_dir``) goes once a readable
+registry holds no session naming it and it was quiet for the grace window.
+
 With ``stale_days``, an entry with no owner on record (``backups``,
 ``validator-replay-*``, a contract with no row) is collectible once nothing
 inside it changed for that many days. ``gaia cleanup`` passes it for scratch
@@ -44,7 +47,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set
 
 from gaia.contract.validator import AGENT_ID_MIN_HEX
-from gaia.paths import dispatch_tmp_dir
+from gaia.paths import dispatch_tmp_dir, session_tmp_dir, tmp_dir
+from gaia.paths.resolver import SESSION_TMP_PREFIX
 from gaia.retention.infra import (
     DEFAULT_GRACE_HOURS,
     GRACE_HOURS_ENV,
@@ -67,6 +71,7 @@ _PAUSED_STATES = frozenset(CLOSED_TURN_PLAN_STATUSES) - _CLOSED_STATES
 
 _CONTRACT_ID_RE = re.compile(r"^a[0-9a-f]{%d,}\.[0-9a-f]{6,}$" % AGENT_ID_MIN_HEX)
 _TMP_NAME_RE = re.compile(r"^[0-9a-f]{12}$")
+_SESSION_TMP_NAME_RE = re.compile(r"^%s[0-9a-f]{12}$" % re.escape(SESSION_TMP_PREFIX))
 
 _REJECTED_TURN_SUFFIX = ".txt"
 
@@ -257,6 +262,13 @@ def judge_turn_scoped(
     entries = _iter_entries(root)
     if not entries:
         return []
+    held = _open_paths()
+    registered = registered_sessions()
+    in_tmp = root.resolve() == tmp_dir().resolve()
+    sessions = [entry for entry in entries if in_tmp and _SESSION_TMP_NAME_RE.match(entry.name)]
+    entries = [entry for entry in entries if entry not in sessions]
+    out = [v for v in (_session_tmp_verdict(e, registered, held, hours, cutoff) for e in sessions) if v]
+
     named = {entry.name: _entry_contract_id(entry.name) for entry in entries}
     tmp_owners = _tmp_owners(
         {name for name, cid in named.items() if cid is None and _TMP_NAME_RE.match(name)}
@@ -264,11 +276,8 @@ def judge_turn_scoped(
     owners = {name: ({cid} if cid else tmp_owners.get(name, set())) for name, cid in named.items()}
     states = _contract_states(set().union(*owners.values()))
     if states is None:
-        return []
-    held = _open_paths()
-    registered = registered_sessions()
+        return out
 
-    out: List[Dict[str, object]] = []
     for entry in entries:
         known = {cid: states[cid] for cid in owners[entry.name] if cid in states}
         refusal = None
@@ -300,6 +309,24 @@ def judge_turn_scoped(
             "reason": reason,
         })
     return out
+
+
+def _session_tmp_verdict(entry: Path, registered, held, hours: int, cutoff: float) -> Optional[Dict[str, object]]:
+    try:
+        if held and _holds_open(entry, held):
+            verdict, reason = "keep", "a running process holds a file or its cwd inside"
+        elif registered is None:
+            verdict, reason = "refuse", "the session registry cannot be read"
+        elif entry.name in {session_tmp_dir(session).name for session in registered}:
+            verdict, reason = "keep", "its session is registered"
+        elif _newest_mtime(entry) >= cutoff:
+            verdict, reason = "keep", f"its session ended, but it changed within {hours}h"
+        else:
+            verdict, reason = "remove", f"its session ended, quiet {hours}h"
+        action = "delete-dir" if entry.is_dir() else "delete-file"
+    except OSError:
+        return None
+    return {"verdict": verdict, "action": action, "path": str(entry), "reason": reason}
 
 
 def _owned_reasons(entry, mtime, known, hours, current, cutoff, stale_cutoff, stale_days,
