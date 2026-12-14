@@ -1014,7 +1014,7 @@ def resolved_target(command: str, *, cwd: Optional[str] = None) -> str:
         targets = command_targets(command, cwd=cwd)
     except Exception:
         return "could not be determined"
-    spelled = {UNDETERMINED: "could not be determined", UNREADABLE: "unreadable"}
+    spelled = {UNDETERMINED: "could not be determined", UNREADABLE: "unreadable", UNSET: "not set"}
     return ", ".join(f"{spelled.get(t.name, t.name)} ({t.kind})" for t in targets) or "none"
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -63,7 +64,7 @@ def _plan_first(repo: str) -> str:
 def test_a_plan_first_set_seals_the_verdict_of_each_signed_step(host):
     items = _payload(_plan_first(host))["items"]
 
-    assert items[0]["verdict"] == {"verb": "push", "rule": "sign.lands", "target": "main (branch)", "undoable": True}
+    assert items[0]["verdict"] == {"verb": "push", "rule": "sign.lands", "target": "main (branch)", "undoable": False}
     assert items[1]["verdict"] == {
         "verb": "delete", "rule": "sign.destroys", "target": "gke_acme_prod (flag)", "undoable": False,
     }
@@ -74,7 +75,7 @@ def test_a_plan_first_set_seals_the_verdict_of_each_signed_step(host):
     ("git push --force origin feature-x", "push", "",
      {"verb": "push", "rule": "sign.destroys", "target": "feature-x (branch)", "undoable": False}),
     ("git push", "push", "",
-     {"verb": "push", "rule": "sign.lands", "target": "could not be determined (branch)", "undoable": True}),
+     {"verb": "push", "rule": "sign.lands", "target": "could not be determined (branch)", "undoable": False}),
     (PUSH, "unknown_sink", "unknown.dynamic-span",
      {"verb": "unknown_sink", "rule": "unknown.dynamic-span", "target": "main (branch)", "undoable": False}),
 ])
@@ -89,6 +90,73 @@ def test_a_reactive_block_seals_the_verdict_it_was_decided_on(host, command, ver
     assert _payload(result.approval_id)["items"][0]["verdict"] == expected
 
 
+def _sealed_set(repo: str, commands: list[str], extra: dict | None = None) -> list[dict]:
+    items = [{"command": c, "cwd": repo, "expect_exit": [], "does": "Runs the step.",
+              "impact": "Changes what the step names.", **(extra or {})} for c in commands]
+    return _payload(core.request_command_set(
+        items, what="Probe", question="Probe?", session_id=SESSION, agent_id=AGENT_TYPE,
+        rollback="None.", verification="none", shared_state="Yes.",
+    ))["items"]
+
+
+@pytest.mark.parametrize("command", [
+    "npm publish",
+    "twine upload dist/pkg-1.0.tar.gz",
+    "docker push registry.example.com/app:1.0",
+    "cat ./deploy.sh | bash",
+    "tee /etc/hosts",
+])
+def test_an_effect_gaia_cannot_show_reversible_is_sealed_not_undoable(host, command):
+    assert _sealed_set(host, [command])[0]["verdict"]["undoable"] is False
+
+
+def test_a_forged_verdict_on_a_signed_step_is_replaced(host):
+    forged = {"verb": "forged", "rule": "sign.lands", "target": "none", "undoable": True}
+
+    verdict = _sealed_set(host, [DELETE], {"verdict": forged})[0]["verdict"]
+
+    assert verdict["verb"] == "delete" and verdict["undoable"] is False
+
+
+def test_a_reactive_publish_is_sealed_not_undoable(host):
+    from modules.tools.bash_validator import decide_t3_outcome
+
+    result = decide_t3_outcome(
+        "npm publish", verb="publish", category="MUTATIVE", has_orchestrator_above=True,
+        session_id=SESSION, agent_type=AGENT_TYPE, cwd=host,
+    )
+
+    assert _payload(result.approval_id)["items"][0]["verdict"]["undoable"] is False
+
+
+def test_a_target_the_configuration_leaves_unset_is_sealed_in_words(host, tmp_path, monkeypatch):
+    docker_config = tmp_path / "docker"
+    docker_config.mkdir()
+    (docker_config / "config.json").write_text("{}")
+    monkeypatch.setenv("DOCKER_CONFIG", str(docker_config))
+    monkeypatch.delenv("DOCKER_CONTEXT", raising=False)
+
+    target = _sealed_set(host, ["docker push registry.example.com/app:1.0"])[0]["verdict"]["target"]
+
+    assert target == "not set (docker-context)"
+
+
+def test_an_unknown_sink_block_is_sealed_in_the_folder_the_command_runs_in(host):
+    from adapters.claude_code import ClaudeCodeAdapter
+
+    adapter = ClaudeCodeAdapter()
+    response = adapter.adapt_pre_tool_use(adapter.parse_event(json.dumps({
+        "session_id": SESSION, "transcript_path": "/nonexistent/transcript.jsonl", "cwd": host,
+        "permission_mode": "acceptEdits", "hook_event_name": "PreToolUse", "agent_id": "a0f1e2d3c4b5a6978",
+        "agent_type": AGENT_TYPE, "tool_name": "Bash", "tool_input": {"command": "cat notes.txt | frobnicate-tool"},
+        "tool_use_id": "call-1",
+    })))
+    approval_id = re.search(r"P-[0-9a-f]{32}", json.dumps(response.output)).group(0)
+
+    item = _payload(approval_id)["items"][0]
+    assert (item["cwd"], item["verdict"]["verb"]) == (host, "unknown_sink")
+
+
 def test_approvals_show_prints_each_verdict_beside_the_short_id(host, capsys):
     approval_id = _plan_first(host)
 
@@ -96,7 +164,7 @@ def test_approvals_show_prints_each_verdict_beside_the_short_id(host, capsys):
 
     out = capsys.readouterr().out
     assert f"Classifier verdict ({display._short_id(approval_id)}):" in out
-    assert "[0] verb=push  effect=sign.lands  target=main (branch)  undoable=yes" in out
+    assert "[0] verb=push  effect=sign.lands  target=main (branch)  undoable=no" in out
     assert "[1] verb=delete  effect=sign.destroys  target=gke_acme_prod (flag)  undoable=no" in out
     assert "[2] unsigned step" in out
 
