@@ -137,6 +137,55 @@ def test_every_proposal_of_a_closed_contract_lands(store, one_command):
     assert threads == [{"kind": "pending", "status": "open", "project_ref": GAIA}]
 
 
+OWED = {"operation": "create", "create": {
+    "slug": "project_landing_owed_smoke", "type": "project", "kind": "pending",
+    "description": "Pending: run the marketplace smoke.", "body": "Owed since the landing test."}}
+
+
+def _write_owed_work(via: str, class_: str | None) -> None:
+    rows = [{**p, "create": {**p["create"], **({"class": class_} if class_ else {})}}
+            for p in (OWNER_GAIA, OWED)]
+    if via == "proposals accept":
+        contract = _close("0000000000e0", proposals=rows)
+        assert _gaia("contract", "proposals", "accept", "--contract-id", contract) == 0
+        return
+    for row in (p["create"] for p in rows):
+        scope = (["--initiative", row["initiative"]] if row.get("initiative")
+                 else ["--project-ref", GAIA])
+        assert _gaia("memory", "add", "--name", row["slug"], "--type", row["type"],
+                     "--kind", row["kind"], "--description", row["description"],
+                     "--body", row["body"], *(["--class", class_] if class_ else []),
+                     *scope, "--workspace", "me") == 0
+
+
+def _worklist(capsys, initiative: str) -> set:
+    capsys.readouterr()
+    assert _gaia("memory", "get-relevant", "--initiative", initiative, "--json") == 0
+    return {item["name"] for item in json.loads(capsys.readouterr().out)["items"]}
+
+
+@pytest.mark.parametrize("via", ["memory add", "proposals accept"])
+def test_a_defect_and_a_pending_written_with_no_class_are_born_open_threads(store, capsys, via):
+    _write_owed_work(via, class_=None)
+
+    for name, initiative in (("feedback_landing_gate_defect", "gaia_system"),
+                             ("project_landing_owed_smoke", "gaia")):
+        row = _memory(name)
+        assert (row["class"], row["status"]) == ("thread", "open")
+        assert name in _worklist(capsys, initiative)
+
+
+@pytest.mark.parametrize("via", ["memory add", "proposals accept"])
+def test_an_explicit_class_on_owed_work_still_wins(store, capsys, via):
+    _write_owed_work(via, class_="log")
+
+    for name, initiative in (("feedback_landing_gate_defect", "gaia_system"),
+                             ("project_landing_owed_smoke", "gaia")):
+        row = _memory(name)
+        assert (row["class"], row["status"]) == ("log", None)
+        assert name not in _worklist(capsys, initiative)
+
+
 def test_an_owner_gaia_proposal_of_a_projectless_contract_lands_with_no_scope(store):
     contract = _close("0000000000c0", proposals=[OWNER_GAIA], project=None)
     (proposal,) = _proposals(contract)

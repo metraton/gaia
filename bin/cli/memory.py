@@ -4322,10 +4322,12 @@ def _add_parser(actions):
         "--class", dest="class_", default=None,
         choices=("anchor", "thread", "log"),
         help=(
-            "Set memory.class at insertion time. Default: anchor for "
-            "--type=user and for a fact, preference, decision or lesson of a "
-            "workspace, group or project (the project card and the kernel "
-            "index anchors only), log for every other row. --class=log keeps "
+            "Set memory.class at insertion time. Default: thread with "
+            "status=open for a pending or a defect (the worklists list open "
+            "threads), anchor for --type=user and for a fact, preference, "
+            "decision or lesson of a workspace, group or project (the project "
+            "card and the kernel index anchors only), log for every other "
+            "row. --class=log keeps "
             "a row for audit: no index lists it, and the write says so."
         ),
     )
