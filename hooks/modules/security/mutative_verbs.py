@@ -5809,28 +5809,6 @@ def detect_mutative_command(
     command: str, from_source_code: bool = False, cwd: "Optional[str]" = None,
     _depth: int = 0, _in_prefix: bool = False, caller: "Optional[LocalWorkCaller]" = None,
 ) -> MutativeResult:
-    """Classify *command*; a form the user declared a read, its script unchanged, reads unless a floor holds it."""
-    result = _undeclared_verdict(command, from_source_code, cwd, _depth, _in_prefix, caller)
-    if not result.is_mutative or from_source_code or _depth or result.rule.startswith("floor."):
-        return result
-    try:
-        from gaia.store.declarations import is_declared_read
-
-        declared = is_declared_read(command, cwd)
-    except Exception:
-        declared = False
-    if not declared:
-        return result
-    return MutativeResult(
-        is_mutative=False, category=CATEGORY_READ_ONLY, verb="declared-read", confidence="high",
-        reason=f"the user declared this exact form a read with gaia memory declare; undeclared it is {result.verb}",
-    )
-
-
-def _undeclared_verdict(
-    command: str, from_source_code: bool = False, cwd: "Optional[str]" = None,
-    _depth: int = 0, _in_prefix: bool = False, caller: "Optional[LocalWorkCaller]" = None,
-) -> MutativeResult:
     """Classify *command*, then hold the result to a non-regression floor.
 
     ``BOOLEAN_SHORT_FLAGS`` decides, per CLI, which short flags take no value.

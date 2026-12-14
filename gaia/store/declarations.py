@@ -1,5 +1,5 @@
-"""Signed declarations of a tool's effect or a project's exact command form; the validator reads only a
-form declared a read, free while its script seals as declared (:func:`is_declared_read`)."""
+"""Signed declarations of a tool's effect or a project's exact command form: recorded, never read by the
+validator, so no declaration frees a command (pending thread_gaia_memory_declare_sin_lector_tras_1130_20261106)."""
 
 from __future__ import annotations
 
@@ -108,11 +108,6 @@ def declare_command(
         if row is None:
             raise DeclarationRefused(f"no active project {project!r} in workspace {workspace!r}")
         seals = script_seals(form, row[0]) if effect and row[0] else None
-        if effect == "read" and seals is None:
-            raise DeclarationRefused(
-                "a read declaration binds the script the form runs; this form runs no script file "
-                "Gaia can read and seal from the project's root"
-            )
         with con:
             if effect is None:
                 con.execute(
@@ -184,17 +179,3 @@ def project_commands(
         return {}
     finally:
         con.close()
-
-
-def is_declared_read(command: str, cwd: Optional[str], db_path: Optional[Path] = None) -> bool:
-    """True when *command* is a form the project holding *cwd* declared a read and its files seal as declared."""
-    words = literal_form(command)
-    if words is None or not cwd:
-        return False
-    effect, files = project_commands(cwd, db_path).get(words, (None, None))
-    if effect != "read" or not files:
-        return False
-    try:
-        return script_seals(" ".join(words), cwd) == json.loads(files)
-    except Exception:
-        return False
