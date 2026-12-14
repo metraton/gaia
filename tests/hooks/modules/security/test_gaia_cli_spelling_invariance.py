@@ -70,7 +70,7 @@ def _verdict(command: str, cwd: str) -> tuple:
 def test_a_gaia_verb_keeps_its_verdict_in_every_spelling(template, expected, spelling, world):
     program = "gaia" if spelling == "bare" else world["gaia"]
     args = template.format(push=shlex.quote(PUSH.format(repo=world["repo"])), repo=world["repo"])
-    verdict, reason = _verdict(f"{program} {args}", world["repo"])
+    verdict, reason = _verdict(f"{program} {args} --caller aspelling00000001", world["repo"])
     assert verdict == expected, reason
 
 

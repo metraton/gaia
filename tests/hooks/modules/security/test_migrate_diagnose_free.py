@@ -58,7 +58,7 @@ def _verdict(command: str, cwd: str) -> tuple[str, str]:
 @pytest.mark.parametrize("args,expected", CASES.items())
 def test_only_diagnose_and_plan_run_free_under_gaia_migrate(args, expected, spelling, world):
     program = "gaia" if spelling == "bare" else world["gaia"]
-    verdict, reason = _verdict(f"{program} {args}", world["cwd"])
+    verdict, reason = _verdict(f"{program} {args} --caller adiagnose00000001", world["cwd"])
     assert verdict == expected, reason
     if expected == "FREE":
         assert tiers.classify_command_tier(f"{program} {args}") != tiers.SecurityTier.T3_BLOCKED

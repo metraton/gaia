@@ -26,6 +26,15 @@ def test_a_reviewed_tightening_does_not_count_against_the_history_cap():
     assert replay.check_caps(_result("jq . spool.txt"), CAPS, declared) == []
 
 
+def test_a_tightening_by_a_declared_rule_does_not_count_while_any_other_rule_does():
+    result = _result("jq . spool.txt")
+    result["changes"].append({"corpus": "history", "key": "gaia paths", "command": "gaia paths",
+                              "old": "FREE", "new": "BLOCKED", "old_rule": "", "new_rule": "floor.cli-caller"})
+    declared = {"tightened_rules": {"floor.cli-caller": "intended: a gaia write names its caller"}}
+    assert replay.check_caps(result, CAPS, declared) == [
+        "history_newly_asking_max_count: 1 > 0", "history_newly_asking_max_fraction: 0.01 > 0.0"]
+
+
 def test_an_undeclared_tightening_still_counts():
     declared = {"reviews": {"jq . spool.txt": "intended"}}
     violations = replay.check_caps(_result("jq . spool.txt", "awk 1 spool.txt"), CAPS, declared)

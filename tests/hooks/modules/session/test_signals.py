@@ -22,11 +22,12 @@ USER = "_gaia_user"
 
 
 def _gaia(session, *argv):
-    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("CLAUDE_CODE_SESSION_ID", "GAIA_DISPATCH_AGENT", "GAIA_DISPATCH_TURN")}
     if session:
         env["CLAUDE_CODE_SESSION_ID"] = session
     result = subprocess.run(
-        [sys.executable, str(_GAIA), *argv], env=env, capture_output=True, text=True, timeout=60,
+        [sys.executable, str(_GAIA), *argv, "--caller", "main"], env=env, capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stderr
     return result.stdout

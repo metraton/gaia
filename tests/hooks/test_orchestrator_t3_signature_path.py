@@ -23,7 +23,7 @@ from tests.hooks.test_terminal_event_close import (  # noqa: F401 - the fixture 
     host,
 )
 
-T3 = "gaia brief set-project demo --force"
+T3 = "gaia brief set-project demo --force --caller main"
 PHRASES = {
     "--what": "Rebind the demo brief",
     "--question": "Rebind it now?",
@@ -95,7 +95,7 @@ def test_a_main_session_t3_is_signed_through_the_orchestrator_question(host, tmp
                         if line.strip().startswith("gaia approvals request-set"))
     assert "--agent-id claude-code-primary" in request_line
 
-    words = _phrased(request_line)
+    words = _phrased(request_line) + ["--caller", "main"]
     assert _bash(adapter, shlex.join(words), "toolu_request", repo).get("permissionDecision") != "deny"
     requested = _gaia(host, words[1:] + ["--json"])
     assert requested.returncode == 0, requested.stdout + requested.stderr

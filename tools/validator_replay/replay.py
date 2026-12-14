@@ -130,10 +130,11 @@ def _loosens(change: dict) -> bool:
 def check_caps(result: dict, caps: dict, declared: dict) -> List[str]:
     """Each cap the diff exceeds, as ``name: value > cap``."""
     reviews = declared.get("reviews", {})
+    tightened_rules = declared.get("tightened_rules", {})
     allowed = set(declared.get("truth_rows", []))
     changes = result["changes"]
     asking = [c for c in changes if c["corpus"] == "history" and c["old"] == "FREE" and c["new"] != "FREE"
-              and not (reviews.get(c["key"]) or reviews.get(c["command"]))]
+              and not (reviews.get(c["key"]) or reviews.get(c["command"]) or tightened_rules.get(c["new_rule"]))]
     measured = {
         "history_newly_asking_max_count": len(asking),
         "history_newly_asking_max_fraction": len(asking) / max(result["sizes"]["history"], 1),

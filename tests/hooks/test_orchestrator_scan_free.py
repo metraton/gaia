@@ -40,7 +40,7 @@ def test_the_orchestrator_lane_admits_scan(trusted_gaia, command):
 @pytest.mark.parametrize("command", SCANS)
 def test_the_orchestrator_runs_scan_without_an_approval(trusted_gaia, command):
     result = BashValidator().validate(
-        command, is_subagent=False, session_id="s-scan",
+        command + " --caller main", is_subagent=False, session_id="s-scan",
         agent_type="gaia-orchestrator", hook_payload=ORCHESTRATOR,
     )
     assert result.allowed, result.reason

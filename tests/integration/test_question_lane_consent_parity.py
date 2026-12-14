@@ -105,9 +105,10 @@ def _request_set(tmp_path, commands=(FIRST_COMMAND, SECOND_COMMAND)):
         "--shared-state", "Sí: publica en el remoto compartido.",
         "--agent-id", AGENT_ID,
         "--session-id", SUBAGENT_SESSION,
+        "--caller", "main",
         "--json",
     ]
-    env = dict(os.environ)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GAIA_DISPATCH_")}
     result = subprocess.run(
         argv, cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=180,
     )

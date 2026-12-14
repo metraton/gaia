@@ -136,6 +136,6 @@ def test_the_orchestrator_session_still_withdraws_all(held):
     env, db, driven, ids = held
     root_env = _step(driven, "env-root")
     assert root_env["allowed"], root_env
-    done = _gaia(env, root_env["env"], "reject-all")
+    done = _gaia(env, root_env["env"], "reject-all", "--caller", "main")
     assert done.returncode == 0, done.stdout + done.stderr
     assert {_approval_status(db, value) for value in ids.values()} == {"rejected"}, (root_env["env"], done.stdout)

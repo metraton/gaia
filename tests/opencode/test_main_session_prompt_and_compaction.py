@@ -178,7 +178,9 @@ def test_primary_compaction_leaves_the_child_kernel_reinjection_as_is(isolated):
     bind_harness_child_session(
         dispatch_tool_use_id="call-t7", harness_agent_id=CHILD_SESSION, db_path=isolated,
     )
-    kernel = build_kernel_context(find_dispatch_row_by_harness_agent_id(CHILD_SESSION, db_path=isolated))
+    kernel = build_kernel_context(
+        find_dispatch_row_by_harness_agent_id(CHILD_SESSION, db_path=isolated), caller="call-t7",
+    )
 
     response = bridge.handle({"event": "session.compacting", "sessionID": CHILD_SESSION, "main": False})
 

@@ -20,7 +20,7 @@ import pytest
 from tests.hooks.adapters.test_opencode_attestation_provenance import bare_gaia_on_path
 from tests.integration import test_opencode_consent_retry_e2e as e2e
 
-T3 = "gaia brief set-project demo --force"
+T3 = "gaia brief set-project demo --force --caller main"
 PHRASES = {
     "--what": "Rebind the demo brief",
     "--question": "Rebind it now?",
@@ -77,7 +77,7 @@ def test_a_main_session_t3_is_signed_through_the_orchestrator_question(db_env):
                         if line.strip().startswith("gaia approvals request-set"))
     assert "--agent-id gaia-orchestrator" in request_line
 
-    words = _phrased(request_line)
+    words = _phrased(request_line) + ["--caller", "main"]
     requested = _orchestrator_gaia(env, words[1:] + ["--json"])
     assert requested.returncode == 0, requested.stdout + requested.stderr
     approval_id = json.loads(requested.stdout.strip().splitlines()[-1])["approval_id"]

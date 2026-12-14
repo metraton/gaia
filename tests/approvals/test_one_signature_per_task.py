@@ -43,7 +43,7 @@ def _env(data_dir, **extra) -> dict:
 
 def _gaia(host, *argv, **extra) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, str(_REPO_ROOT / "bin" / "gaia"), "approvals", *argv],
+        [sys.executable, str(_REPO_ROOT / "bin" / "gaia"), "approvals", *argv, "--caller", "main"],
         cwd=host["repo"], env=_env(host["db"].parent, **extra),
         capture_output=True, text=True, timeout=180,
     )

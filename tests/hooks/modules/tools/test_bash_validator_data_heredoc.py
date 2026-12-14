@@ -80,7 +80,7 @@ class TestQuotedHeredocToGaiaContentFlagIsData:
 
     def test_prose_redirect_passes_when_the_hook_names_the_checkout(self, checkout):
         command = _heredoc(
-            "gaia plan save --brief=b --content-file=-", "'PLAN'", "PLAN",
+            "gaia plan save --brief=b --content-file=- --caller a1", "'PLAN'", "PLAN",
             "Write the summary > notes.md and review it.\n",
         )
         payload = {

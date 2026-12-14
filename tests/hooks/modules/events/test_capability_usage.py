@@ -284,7 +284,7 @@ def test_the_memory_skill_keeps_its_guard_event_beside_the_new_one():
 
     assert [row["meta"]["skill"] for row in _rows(SKILL_LOADED)] == ["gaia:memory"]
     assert len(_rows("memory.skill_loaded")) == 1
-    assert _claude_pre("gaia memory add --type project --name n --body b")["decision"] != "deny"
+    assert _claude_pre("gaia memory add --type project --name n --body b --caller main")["decision"] != "deny"
 
 
 def test_opencode_records_its_skill_tool():

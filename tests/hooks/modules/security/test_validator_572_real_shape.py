@@ -164,7 +164,7 @@ REQUEST_SET = (
     "--what 'Upgrade the npm install of Gaia' --question 'Upgrade Gaia?' "
     "--does 'Rewrites node_modules/@jaguilar87/gaia/package.json and the installed code' "
     "--impact 'The host runs the new hooks' --verification 'gaia doctor' --shared-state 'None' "
-    "--rollback 'Install the previous version again'"
+    "--rollback 'Install the previous version again' --caller " + HARNESS
 )
 
 CASES = [

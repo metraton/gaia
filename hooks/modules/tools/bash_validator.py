@@ -1093,7 +1093,7 @@ class BashValidator:
             # modules.tools, which imports this module.
             from ..security.cli_caller_guard import check as check_cli_caller
 
-            caller_allowed, caller_reason = check_cli_caller(write_guard_scope, turn)
+            caller_allowed, caller_reason = check_cli_caller(write_guard_scope, turn, cwd)
             if not caller_allowed:
                 logger.warning("BLOCKED gaia write naming no or another caller: %s", command[:100])
                 return BashValidationResult(
