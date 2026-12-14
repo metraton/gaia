@@ -410,7 +410,7 @@ def _rules_t3_outcome(decide):
     """Name the rule of a T3 outcome; an undeterminable span the decision reads makes it UNKNOWN."""
     @functools.wraps(decide)
     def wrapper(command: str, verb: str, category: str, *, rule: str = "", **kwargs) -> BashValidationResult:
-        result = decide(command, verb, category, **kwargs)
+        result = decide(command, verb, category, rule=rule, **kwargs)
         signing, undetermined = signing_rule(verb, category, command, rule)
         if signing.startswith("unknown.") and not undetermined:
             undetermined = "the span the decision reads"
@@ -2430,6 +2430,7 @@ def _build_sealed_payload(
     cwd: str | None = None,
     session_id: str = "",
     turn: str = "",
+    rule: str = "",
 ) -> dict:
     """Build a sealed_payload dict from hook-intercepted command context.
 
@@ -2499,10 +2500,14 @@ def _build_sealed_payload(
     # (command bytes) nor request_fingerprint (ordered commands) reads these
     # fields, so they cannot move what a retry must keep byte-identical.
     authored = _authored_statements(verb, category)
+    from gaia.approvals.command_set import sealed_verdict
     from gaia.approvals.core import seal_request
 
     directory = cwd or os.getcwd()
-    items = normalized_set if is_command_set else [{"command": command, "rationale": ""}]
+    items = normalized_set if is_command_set else [{
+        "command": command, "rationale": "",
+        "verdict": sealed_verdict(command, directory, verb=verb, category=category, rule=rule),
+    }]
     # The program's name, not its path: the title is limited to 120 characters.
     base = os.path.basename(command.split()[0]) if command.strip() else "unknown"
     return seal_request(
@@ -2751,6 +2756,7 @@ def decide_t3_outcome(
     cwd: str | None = None,
     tool_use_id: str | None = None,
     turn: str = "",
+    rule: str = "",
 ) -> BashValidationResult:
     """Single decision point for the outcome of a T3 (state-mutating) command.
 
@@ -2893,6 +2899,7 @@ def decide_t3_outcome(
         cwd=cwd,
         session_id=session_id,
         turn=turn,
+        rule=rule,
     )
     try:
         from gaia.approvals.store import insert_requested

@@ -95,6 +95,18 @@ def print_approvals_table(rows: List[Dict[str, Any]]) -> None:
     print(f"\n{len(rows)} approval(s).")
 
 
+def _verdict_cell(item: Dict[str, Any]) -> str:
+    """The sealed classifier verdict of one item; each field reads ``not sealed`` on a row sealed before verdicts were."""
+    if item.get("signed") is False:
+        return "unsigned step"
+    verdict = item.get("verdict")
+    if not verdict:
+        return "  ".join(f"{name}=not sealed" for name in ("verb", "effect", "target", "undoable"))
+    undoable = "yes" if verdict.get("undoable") else "no"
+    return (f"verb={verdict.get('verb') or '-'}  effect={verdict.get('rule') or '-'}  "
+            f"target={verdict.get('target') or '-'}  undoable={undoable}")
+
+
 def _window_note(expires_at: str) -> str:
     """Say whether a grant's window is still open, in words a reader can act on."""
     try:
@@ -221,6 +233,10 @@ def print_approval_detail(
             lines.append(f"    commands ({len(commands)}):")
             for i, cmd in enumerate(commands):
                 lines.append(f"      [{i}] {mask_clear_secrets(cmd)}")
+            lines.append("")
+            lines.append(f"  Classifier verdict ({_short_id(approval_id)}):")
+            items = payload.get("items") or [{"command": cmd} for cmd in commands]
+            lines.extend(f"    [{i}] {_verdict_cell(item)}" for i, item in enumerate(items))
 
     if events:
         lines.append("")

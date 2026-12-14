@@ -63,6 +63,9 @@ REMEDIATION: Dict[str, str] = {
     "floor.composition-decode-to-exec": "Decode the payload to a file, read it, and run it as a separate step only if it is yours to run.",
 }
 
+# Destroying, speaking to others and running foreign code cannot be taken back; neither can an undetermined effect.
+UNDOABLE_RULES: FrozenSet[str] = frozenset({"sign.lands", "sign.lands-on-protected", "sign.system-path"})
+
 COMPOSITION_RULES: Dict[str, str] = {
     "exfiltration": "floor.secret-read",
     "rce": "floor.composition-network-to-exec",

@@ -182,6 +182,8 @@ def _seal_items(kind: str, items: Iterable[Mapping[str, Any]]) -> list[dict]:
                 item["signed"] = False
             if raw.get("files"):
                 item["files"] = list(raw["files"])
+            if raw.get("verdict"):
+                item["verdict"] = dict(raw["verdict"])
         for phrase in ("does", "impact"):
             if _optional_text(raw.get(phrase)):
                 item[phrase] = raw[phrase].strip()
@@ -555,8 +557,8 @@ def request_command_set(
     and ``shared_state`` included. The requester's phraseless reactive
     requests the set covers are replaced, and so is any older request or live
     grant of its own still holding a command the set signs, unconsumed, in the
-    same directory. Each signed step is sealed with the
-    content of the files its command runs or reads. ``requested_from`` is the
+    same directory. Each signed step is sealed with the classifier verdict and
+    the content of the files its command runs or reads. ``requested_from`` is the
     requester's shell folder.
     """
     from gaia.approvals.command_set import CommandSetValidationError, validate_request_set
@@ -568,7 +570,7 @@ def request_command_set(
     except CommandSetValidationError as exc:
         raise SealError(str(exc)) from exc
     sealed_items = [
-        {**item, "signed": checked["signed"], "files": checked.get("files")}
+        {**item, "signed": checked["signed"], "files": checked.get("files"), "verdict": checked.get("verdict")}
         for item, checked in zip(items, validated)
     ]
     _require_phrases(
