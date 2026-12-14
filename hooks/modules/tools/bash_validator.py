@@ -1331,7 +1331,7 @@ class BashValidator:
         if result.allowed and (fed_unknown or fed_unknown_program(build_composition_stages(decomposed.stages))):
             result = decide_t3_outcome(
                 run_command, verb="unknown_sink", category="MUTATIVE", has_orchestrator_above=is_subagent,
-                session_id=session_id, agent_type=agent_type, rule=UNKNOWN_SPAN, turn=turn,
+                session_id=session_id, agent_type=agent_type, rule=UNKNOWN_SPAN, turn=turn, cwd=payload_cwd,
             )
         result = _reserve_signed_item_run_free(
             result, run_command, session_id=session_id, agent_type=agent_type,

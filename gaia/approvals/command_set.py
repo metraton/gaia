@@ -481,14 +481,16 @@ def validate_request_set(
 
 
 def sealed_verdict(command: str, cwd: str | None, *, verb: str, category: str, rule: str = "") -> dict:
-    """The classifier verdict a signed item is sealed with: its verb, effect rule, resolved target and whether the effect can be undone."""
+    """The classifier verdict a signed item is sealed with: its verb, effect rule, resolved target and whether the effect can be undone.
+
+    ``undoable`` is no unless Gaia can show the effect reversible, and no signed effect has such a proof today.
+    """
     _hooks_importable()
     from modules.security.targets import resolved_target
-    from modules.security.verdict import UNDOABLE_RULES, signing_rule
+    from modules.security.verdict import signing_rule
 
-    effect = signing_rule(verb, category, command, rule)[0]
-    return {"verb": verb, "rule": effect, "target": resolved_target(command, cwd=cwd),
-            "undoable": effect in UNDOABLE_RULES}
+    return {"verb": verb, "rule": signing_rule(verb, category, command, rule)[0],
+            "target": resolved_target(command, cwd=cwd), "undoable": False}
 
 
 def _signed_by_gate(
