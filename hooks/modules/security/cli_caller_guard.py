@@ -1,4 +1,4 @@
-"""PreToolUse Bash guard: a literal gaia write names its caller with ``--caller``, the payload's turn or ``main``."""
+"""PreToolUse Bash guard: a gaia write names its caller with ``--caller``, the payload's turn or ``main``."""
 
 from __future__ import annotations
 
@@ -6,27 +6,42 @@ import os
 import re
 import shlex
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 from gaia.agent_identity import CALLER_FLAG, MAIN_SESSION_CALLER, split_caller
 
 from ..events.gaia_cli_grammar import OPTIONS, SUBCOMMANDS, VALUE_OPTIONS
+from ..tools.shell_commands import DATA_COMPOUNDS, assignment_value, program_words, simple_commands
 from .gaia_cli_only_guard import (
     ALLOWED_BARE_READ_FLAGS,
     _READ_PHRASE_FORBIDDEN_FLAGS,
     _forbidden_flag_hit,
     _is_help_or_bare_stage,
 )
-from .execution_scan import _COMMENT_MARKS, _LITERAL, _SCRIPT_SUFFIXES, execution_texts
-from .mutative_verbs import peel_leading_command_wrappers
-from .shell_write_guard import _split_components, _tokenize
+from .execution_scan import MAX_CALLEES, PARTIAL, _LITERAL, _SCRIPT_SUFFIXES, execution_texts
+from .gaia_cli_invocation import _module_argv, entry_group, is_shell_resolved
 
-_GAIA_WORD = re.compile(r"(?<![\w.-])gaia(?![\w.-])")
-_ASSIGNMENT = re.compile(r"^\w+=")
 _EXECUTION_PROGRAM = re.compile(
     r"python(?:\d+(?:\.\d+)?)?|bash|sh|zsh|dash|ksh|node|bun|deno|tsx|ts-node|ruby|perl|php|npm|pnpm|yarn|make|just|go|cargo"
 )
-_WRAPPERS = frozenset({"sudo", "doas", "env", "exec", "command", "time", "nohup", "timeout", "nice", "ionice", "stdbuf", "!"})
+_WRAPPERS = frozenset({"sudo", "doas", "env", "exec", "command", "time", "nohup", "timeout", "nice", "ionice", "stdbuf",
+                       "xargs", "find", "watch", "flock", "setsid", "chroot", "runuser", "su", "source", "."})
+_SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "mksh", "ash", "fish", "busybox"})
+# Programs that never run an argument as a command; any other program's arguments are read for a gaia call.
+_DATA_PROGRAMS = frozenset({
+    "echo", "printf", "grep", "egrep", "fgrep", "rg", "ls", "cat", "head", "tail", "wc", "file", "stat", "du",
+    "realpath", "readlink", "basename", "dirname", "pwd", "cd", "pushd", "popd", "mkdir", "rmdir", "touch", "cp", "mv",
+    "rm", "ln", "chmod", "chown", "cmp", "cut", "tr", "test", "[", "true", "false", ":", "which", "type", "whereis",
+    "jq", "yq", "printenv", "date", "sleep", "id", "whoami", "uname", "hostname", "unset", "return", "exit", "shift",
+})
+_MESSAGE_PROGRAMS = frozenset({"git", "gh", "ghx", "glab", "curl", "wget"})
+_MAX_DEPTH = 8
+_MAKE_PREFIX = re.compile(r"^[ \t]*[@+-]+", re.M)
+_SHELL_TEXT = re.compile(r"\.(?:sh|bash|zsh)$|^package\.json:|(?:^|/)(?:GNU)?[Mm]akefile$|\.mk$")
+_SHELL_SHEBANG = re.compile(r"#!\S*/(?:env\s+)?(?:ba|z|da|k)?sh\b")
+_BACKTICK_RUNS = (".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".tsx", ".jsx", ".rb", ".pl", ".php")
+_BACKTICK_SPAN = re.compile(r"`([^`]+)`")
+_HELP = frozenset({"--help", "-h"})
 READ_VERBS = frozenset({
     "defects", "doctor", "history", "map", "metrics", "now", "open", "query", "signals", "status",
     "approvals history", "approvals list", "approvals pending", "approvals question", "approvals show",
@@ -93,8 +108,8 @@ def _values_taken(nargs: str, following: Sequence[str]) -> int:
     return min(run, int(nargs) if limit is None else limit)
 
 
-def _verb_path(words: Sequence[str]) -> str:
-    """The verb path *words* reach, read as the CLI's parser reads them: each option of a level takes its values with it."""
+def _parse_path(words: Sequence[str]) -> Tuple[str, bool]:
+    """The verb path *words* reach, as the CLI's parser reads them, and whether a computed word stood where a verb goes."""
     path = ""
     index = 0
     positional_only = False
@@ -113,9 +128,16 @@ def _verb_path(words: Sequence[str]) -> str:
             if not attached and name in arity:
                 index += _values_taken(arity[name], words[index:])
             continue
+        if is_shell_resolved(word):
+            return path, True
         if word in verbs.split():
             path = f"{path} {word}".strip()
-    return path
+    return path, False
+
+
+def _verb_path(words: Sequence[str]) -> str:
+    """The verb path *words* reach, read as the CLI's parser reads them: each option of a level takes its values with it."""
+    return _parse_path(words)[0]
 
 
 def unnamed_write(words: Sequence[str]) -> Optional[Tuple[str, ...]]:
@@ -138,6 +160,19 @@ def unnamed_write(words: Sequence[str]) -> Optional[Tuple[str, ...]]:
     return tuple(path.split())
 
 
+def _unproven_write(words: Sequence[str]) -> Optional[Tuple[str, ...]]:
+    """The verb path of a call whose computed words could make it a write, when nothing literal proves it a read."""
+    named, rest = split_caller(words)
+    if named or _HELP & set(rest):
+        return None
+    path, open_verb = _parse_path(rest)
+    computed_flag = path in READ_VERBS and _READ_PHRASE_FORBIDDEN_FLAGS.get(tuple(path.split())) and any(
+        is_shell_resolved(w) for w in rest)
+    if open_verb or computed_flag:
+        return tuple(path.split()) or ("<a verb the shell computes>",)
+    return None
+
+
 def _another_install(program: str, cwd: Optional[str]) -> bool:
     if not any(sep in program for sep in "/\\"):
         return False
@@ -149,102 +184,208 @@ def _another_install(program: str, cwd: Optional[str]) -> bool:
     return root is not None and root != _HOOK_ROOT
 
 
-def _gaia_calls(command: str, cwd: Optional[str]) -> Iterator[List[str]]:
-    """Yield the arguments of each literal ``gaia`` component of *command* this install's CLI runs."""
-    for component in _split_components(command or ""):
-        if not component.strip():
-            continue
-        peeled, _ = peel_leading_command_wrappers(component.strip())
-        tokens = _tokenize(peeled)
-        if not tokens or os.path.basename(tokens[0]) != "gaia":
-            continue
+def _gaia_argv(words: Sequence[str], index: int, runs_computed: bool) -> Optional[List[str]]:
+    word = words[index]
+    if is_shell_resolved(word) and not runs_computed:
+        return None
+    module = _module_argv(words, index)
+    if module is not None:
+        return module
+    if os.path.basename(word) == "gaia" and not os.path.isdir(os.path.expanduser(word)):
+        return list(words[index + 1:])
+    group = entry_group(word)
+    if group == "":
+        return list(words[index + 1:])
+    if group and os.path.basename(os.path.dirname(word)) == "cli":
+        return [group, *words[index + 1:]]
+    return None
+
+
+def _calls_of(words: Tuple[str, ...], stdin: Tuple[str, ...], depth: int,
+              arguments: bool) -> Iterator[Tuple[str, List[str]]]:
+    assignments, words_ = program_words(words)
+    for assignment in assignments if arguments else ():
+        yield from _string_calls(assignment_value(assignment) or "", depth)
+    if not words_ or words_[0] in DATA_COMPOUNDS:
+        return
+    argv = _gaia_argv(words_, 0, True)
+    if argv is not None:
+        yield words_[0], argv
+        return
+    if not arguments:
+        return
+    name = os.path.basename(words_[0])
+    if name in _SHELLS:
+        for body in stdin:
+            yield from _calls(body, depth + 1)
+    if name in _DATA_PROGRAMS:
+        return
+    for index in range(1, len(words_)):
+        argv = _gaia_argv(words_, index, name in _WRAPPERS)
+        if argv is not None:
+            yield words_[index], argv
+        elif name not in _MESSAGE_PROGRAMS:
+            value = assignment_value(words_[index])
+            yield from _string_calls(words_[index] if value is None else value, depth)
+
+
+def _string_calls(text: str, depth: int) -> Iterator[Tuple[str, List[str]]]:
+    if any(c.isspace() for c in text.strip()):
+        yield from _calls(text, depth + 1)
+
+
+def _calls(text: str, depth: int = 0, arguments: bool = True) -> Iterator[Tuple[str, List[str]]]:
+    if depth > _MAX_DEPTH:
+        return
+    names: Set[str] = set()
+    for command in simple_commands(text):
+        _, words = program_words(command.words)
+        names.update(_names_for_gaia(words))
+        if words and words[0] in names:
+            yield words[0], list(words[1:])
+        yield from _calls_of(command.words, command.stdin, depth, arguments)
+
+
+def _names_for_gaia(words: Sequence[str]) -> Iterator[str]:
+    """The names an ``alias`` or ``hash -p`` in *words* makes run the gaia program."""
+    if words[:2] == ["hash", "-p"] and len(words) > 3 and _gaia_argv(words, 2, False) is not None:
+        yield from words[3:]
+    for word in words[1:] if words[:1] == ["alias"] else ():
+        name, _, value = word.partition("=")
+        if value.split() and _gaia_argv(value.split(), 0, False) is not None:
+            yield name
+
+
+def _gaia_calls(command: str, cwd: Optional[str]) -> Iterator[Tuple[str, List[str]]]:
+    """Yield ``(program word, arguments)`` of each gaia call *command* may make that this install's CLI runs."""
+    for program, argv in _calls(command or ""):
         # Another install's own install/update is how it wires itself and predates --caller;
         # any other verb of it reaches this store and names its caller like ours.
-        if _verb_path(split_caller(tokens[1:])[1]) in _SELF_WIRING and _another_install(tokens[0], cwd):
+        if _verb_path(split_caller(argv)[1]) in _SELF_WIRING and _another_install(program, cwd):
             continue
-        yield tokens[1:]
+        yield program, argv
 
 
 def _form(phrase: Tuple[str, ...], caller: str) -> str:
     return f"gaia {' '.join(phrase)} {CALLER_FLAG} {caller}"
 
 
-def check(command: str, agent_id: str, cwd: Optional[str] = None) -> Tuple[bool, Optional[str]]:
-    """Deny a gaia write whose ``--caller`` is not the payload's *agent_id*, or ``main`` when it has none."""
+def _judge(program: str, words: Sequence[str], agent_id: str) -> Optional[str]:
     expected = agent_id or MAIN_SESSION_CALLER
     who = f"this turn ({agent_id})" if agent_id else "the main session"
-    for words in _gaia_calls(command, cwd):
-        named, _ = split_caller(words)
-        wrong = [name.strip("'\"") for name in named if name.strip("'\"") != expected]
-        if wrong:
-            return False, (
-                f"This gaia call names the caller {wrong[0]}, but it comes from {who}, "
-                f"whose caller is {expected}. Name {CALLER_FLAG} {expected} and run it again."
-            )
-        phrase = unnamed_write(words)
-        if phrase is not None:
-            return False, (
-                f"'gaia {' '.join(phrase)}' writes, and a gaia write names its caller. "
-                f"Run it as `{_form(phrase, expected)}` followed by the rest of its "
-                f"arguments as written."
-            )
+    named, _ = split_caller(words)
+    wrong = [name.strip("'\"") for name in named if name.strip("'\"") != expected]
+    if wrong:
+        return (f"This gaia call names the caller {wrong[0]}, but it comes from {who}, "
+                f"whose caller is {expected}. Name {CALLER_FLAG} {expected} and run it again.")
+    phrase = unnamed_write(words) or (None if is_shell_resolved(program) else _unproven_write(words))
+    if phrase is None:
+        return None
+    return (f"'gaia {' '.join(phrase)}' writes, and a gaia write names its caller. "
+            f"Run it as `{_form(phrase, expected)}` followed by the rest of its "
+            f"arguments as written.")
+
+
+def check(command: str, agent_id: str, cwd: Optional[str] = None) -> Tuple[bool, Optional[str]]:
+    """Deny a gaia write whose ``--caller`` is not the payload's *agent_id*, or ``main`` when it has none."""
+    for program, words in _gaia_calls(command, cwd):
+        reason = _judge(program, words, agent_id)
+        if reason:
+            return False, reason
     return True, None
 
 
-def _may_execute(component: str) -> bool:
-    for word in component.split():
-        if _ASSIGNMENT.match(word):
-            continue
-        name = os.path.basename(word.strip("'\""))
-        return (word.startswith(("./", "../", "~/")) or word.endswith(_SCRIPT_SUFFIXES) or name in _WRAPPERS
-                or _EXECUTION_PROGRAM.fullmatch(name) is not None)
-    return False
+def _may_execute(word: str, first: bool) -> bool:
+    name = os.path.basename(word)
+    if word.startswith(("./", "../")) or _EXECUTION_PROGRAM.fullmatch(name) is not None or name in ("source", "."):
+        return True
+    return first and (word.startswith(("/", "~/")) or word.endswith(_SCRIPT_SUFFIXES) or name in _WRAPPERS)
 
 
-def _executions(command: str) -> Iterator[str]:
-    """Each component of *command* whose program may start a script, wrappers peeled; a heredoc program whole."""
-    components = [c.strip() for c in _split_components(command) if c.strip()]
-    if not any(_may_execute(c) for c in components):
-        return
+def _executions(command: str, cwd: Optional[str]) -> Iterator[Tuple[str, Optional[str]]]:
     if "<<" in command:
-        yield command
-    for component in components:
-        if _may_execute(component):
-            yield peel_leading_command_wrappers(component)[0]
-
-
-def _calls_in(text: str) -> Iterator[str]:
-    """Each command a script line may run that names gaia: the line, its spaced string literals, its literal argv."""
-    for raw in text.replace("\\\n", " ").splitlines():
-        line = raw.strip()
-        if not line or line.startswith(_COMMENT_MARKS) or not _GAIA_WORD.search(line):
+        yield command, cwd
+    for parsed in simple_commands(command):
+        _, words = program_words(parsed.words)
+        if not words or os.path.basename(words[0]) in _DATA_PROGRAMS:
             continue
-        yield line
-        literals = [m.group(2) for m in _LITERAL.finditer(line)]
-        yield from (literal for literal in literals if " " in literal.strip())
-        if len(literals) > 1:
-            yield shlex.join(literals)
+        for index, word in enumerate(words):
+            if not _may_execute(word, index == 0):
+                continue
+            argv = list(words[index:words.index(";", index) if ";" in words[index:] else len(words)])
+            where = cwd
+            if os.path.basename(word) in ("source", "."):
+                argv[0] = "bash"
+            elif word.startswith(("/", "~/")):
+                path = os.path.expanduser(word)
+                where, argv[0] = os.path.dirname(path), "./" + os.path.basename(path)
+            yield shlex.join(argv), where
+
+
+def _script_texts(command: str, cwd: Optional[str]) -> Tuple[List[Tuple[str, str]], Optional[str]]:
+    texts: List[Tuple[str, str]] = []
+    seen: Set[str] = set()
+    unread: Optional[str] = None
+    queue = [(command, cwd)]
+    while queue and len(seen) <= MAX_CALLEES:
+        text, where = queue.pop(0)
+        for execution, run_cwd in _executions(text, where):
+            found = execution_texts(execution, run_cwd)
+            if found is None:
+                continue
+            if found[1] and unread is None:
+                unread = execution
+            for label, body in found[0]:
+                if label in seen or body == PARTIAL:
+                    continue
+                seen.add(label)
+                directory = os.path.dirname(label) if os.path.isabs(label) else run_cwd
+                texts.append((label, body))
+                if _is_shell_text(label, body):
+                    queue.append((_MAKE_PREFIX.sub("", body), directory))
+    return texts, unread
+
+
+def _is_shell_text(label: str, text: str) -> bool:
+    if _SHELL_TEXT.search(label) or _SHELL_SHEBANG.match(text):
+        return True
+    return not text.startswith("#!") and not label.startswith("<") and "." not in os.path.basename(label)
+
+
+def _code_calls(text: str, backticks: bool) -> Iterator[List[str]]:
+    """Each argv a program's code hands the gaia program as string literals, read to the bracket that closes the call."""
+    for span in _BACKTICK_SPAN.findall(text) if backticks else ():
+        yield from (argv for _, argv in _calls(span, 1, arguments=False))
+    for match in _LITERAL.finditer(text):
+        value = match.group(2)
+        if os.path.basename(value) != "gaia":
+            if " " in value.strip():
+                yield from (argv for _, argv in _calls(value.replace("`", " "), 1, arguments=False))
+            continue
+        depth, end = 0, match.end()
+        while end < len(text) and depth >= 0:
+            depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(text[end], 0)
+            end += 1
+        yield [literal.group(2) for literal in _LITERAL.finditer(text, match.end(), end)]
 
 
 def check_scripts(command: str, agent_id: str, cwd: Optional[str] = None) -> Tuple[bool, Optional[str]]:
     """Under a subagent's *agent_id*, judge every gaia call in the scripts *command* runs as :func:`check` judges a literal one."""
     if not agent_id:
         return True, None
-    for execution in _executions(command or ""):
-        found = execution_texts(execution, cwd)
-        for label, text in (found[0] if found else ()):
-            directory = os.path.dirname(label) if os.path.isabs(label) else cwd
-            for call in _calls_in(text):
-                allowed, reason = check(call, agent_id, directory)
-                if not allowed:
-                    return False, f"{label} runs `{call[:160]}`. {reason}"
+    for label, text in _script_texts(command or "", cwd)[0]:
+        directory = os.path.dirname(label) if os.path.isabs(label) else cwd
+        if _is_shell_text(label, text):
+            calls = list(_gaia_calls(_MAKE_PREFIX.sub("", text), directory))
+        else:
+            calls = [("gaia", argv) for argv in _code_calls(text, label.endswith(_BACKTICK_RUNS))]
+        for program, words in calls:
+            reason = _judge(program, words, agent_id)
+            if reason:
+                return False, f"{label} runs `gaia {shlex.join(words)[:160]}`. {reason}"
     return True, None
 
 
 def runs_unread_script(command: str, cwd: Optional[str]) -> Optional[str]:
     """The execution of *command* that runs a file Gaia cannot read, which could reach gaia unseen; None when it runs none."""
-    for execution in _executions(command or ""):
-        found = execution_texts(execution, cwd)
-        if found is not None and found[1]:
-            return execution
-    return None
+    return _script_texts(command or "", cwd)[1]
