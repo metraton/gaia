@@ -385,7 +385,7 @@ def test_approval_core_contract_request_set_under_opencode_seals_the_exported_se
         [sys.executable, str(e2e.GAIA_CLI), "approvals", "request-set", "--command", COMMANDS[0],
          "--cwd", env["WORKSPACE"], "--what", "Publish the branch", "--question", QUESTION,
          "--does", DOES, "--impact", IMPACT, "--rollback", ROLLBACK, "--verification", OWED["verification"],
-         "--shared-state", OWED["shared_state"], "--json"],
+         "--shared-state", OWED["shared_state"], "--caller", exported["GAIA_DISPATCH_TURN"], "--json"],
         cwd=env["WORKSPACE"], env=shell, capture_output=True, text=True, timeout=180,
     )
     assert result.returncode == 0, result.stdout + result.stderr
