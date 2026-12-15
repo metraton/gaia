@@ -137,7 +137,7 @@ def test_a_redirect_the_gate_refuses_is_refused_at_request_naming_the_floor(host
 def test_a_step_the_host_runs_undecorated_is_refused_naming_the_form_it_runs(host, decorated):
     log = f"{host['tmp']}/merge.log"
 
-    with pytest.raises(CommandSetValidationError, match=f"runs as '{MERGE} > {log}'"):
+    with pytest.raises(CommandSetValidationError, match=f"must be requested as '{MERGE} > {log}'"):
         validate_request_set([decorated.format(merge=MERGE, log=log)], cwd=host["repo"])
 
 

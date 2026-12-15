@@ -172,21 +172,15 @@ class TestNonceApprovalRelayE2E:
         assert activation.success, f"Activation should succeed: {activation.reason}"
         assert not _has_pending()
 
-        # After grant activation, the byte-identical retry is auto-allowed.
-        # The real subagent lane allows WITH updatedInput: the dispatch
-        # identity (GAIA_DISPATCH_AGENT) is stamped onto the command's env.
+        # After grant activation, the byte-identical retry runs as written: no decision, no changed input.
         retry = adapter_fx.compat_shape(
             adapter_fx.run_subagent_bash(command, session_id=self.SESSION)
         )
-        assert isinstance(retry, dict)
-        retry_out = retry["hookSpecificOutput"]
-        assert retry_out["permissionDecision"] == "allow"
-        effective = retry_out.get("updatedInput", {}).get("command", "")
-        assert effective.endswith(command)
+        assert retry is None, retry
 
         retry_state = core_state.get_hook_state()
         assert retry_state is not None
-        assert retry_state.command.endswith(command)
+        assert retry_state.command == command
 
     def test_approved_nonce_does_not_bleed_into_different_command(self, isolated_nonce_env):
         """Grant for one command does not cover a different command."""

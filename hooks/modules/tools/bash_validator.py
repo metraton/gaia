@@ -145,7 +145,6 @@ from .shell_parser import arithmetic_end, get_shell_parser, shell_split, strip_c
 from .cloud_pipe_validator import validate_cloud_pipe, violation_kind
 from .hook_response import (
     build_hook_permission_response,
-    inject_updated_input,
     read_permission_decision,
     read_permission_reason,
 )
@@ -164,7 +163,6 @@ class BashValidationResult:
     tier: SecurityTier
     reason: str
     suggestions: List[str] = None
-    modified_input: Optional[Dict[str, Any]] = None
     # When set, the caller should return this dict (exit 0) instead of a
     # plain error string (exit 2).  Used for structured block responses that
     # should correct the agent rather than terminate execution.
@@ -204,7 +202,6 @@ def _carries_ruling(validate):
             decision = read_permission_decision(result.block_response) or "deny"
             result.block_response = build_hook_permission_response(
                 decision, f"{read_permission_reason(result.block_response)}\n{line}",
-                updated_input=result.modified_input if decision == "ask" else None,
             )
         return result
     return wrapper
@@ -951,6 +948,17 @@ class BashValidator:
 
         command = command.strip()
 
+        # The redactor form a [SECRET_OUTPUT] denial prints runs its inner command, which decides
+        # the verdict; ahead of the lanes that would judge the installed redactor's path instead.
+        from gaia.secret_reads import redacted_inner
+
+        inner = redacted_inner(command)
+        if inner is not None:
+            return BashValidator.validate.__wrapped__(
+                self, inner, is_subagent=is_subagent, session_id=session_id,
+                agent_type=agent_type, hook_payload=hook_payload, cwd=cwd,
+            )
+
         # The OpenCode plugin's consent verbs run from its own spawn; from a
         # shell they would let a requester approve itself. Categorical, and ahead
         # of the sealed-retry lane so no signature can carry them.
@@ -979,17 +987,13 @@ class BashValidator:
                 agent_type=agent_type, hook_payload=hook_payload,
             )
 
-        # EARLY NORMALIZATION: footers are stripped first so every later check
-        # and the pending-approval lookup see the same string on retry.
+        # A correctable form is denied naming the corrected command, never rewritten; that command
+        # meets the attribution and permanent floors first, so a denial never names one that cannot run.
         submitted = command
-        command_was_modified = False
-        if self._detect_claude_footers(command):
+        if self._detect_claude_footers(command) and data_heredoc_header(command) is None:
             command = self._strip_claude_footers(command)
-            command_was_modified = True
-            logger.info("Auto-stripped Claude Code footer from commit command")
-        # What the host runs, redirects included: every grant lookup and seal reads
-        # it, so a signature never covers a redirect it was not shown.
-        run_command = self._strip_run_decorators(command)[0]
+        command = self._strip_run_decorators(command)[0]
+        run_command = command
 
         # Refuses a publishing command whose text or named body file still
         # carries Claude attribution after the strip; ahead of tier
@@ -997,6 +1001,8 @@ class BashValidator:
         attribution_allowed, attribution_reason = check_publish_attribution(
             command, cwd,
         )
+        if attribution_allowed and command != submitted and not is_blocked_command(command).is_blocked:
+            return _correctable_form_denial(command, submitted)
         if not attribution_allowed:
             logger.warning("BLOCKED Claude attribution in published text: %s", command[:100])
             return BashValidationResult(
@@ -1173,7 +1179,7 @@ class BashValidator:
         guarded = signing_guard(command, cwd, is_subagent, comment_push)
         if guarded is not None:
             call_id = str((hook_payload or {}).get("tool_use_id", ""))
-            return self._runs(_granted_result(
+            return _granted_result(
                 run_command, session_id=session_id, agent_type=agent_type, cwd=cwd,
                 tool_use_id=call_id, turn=turn,
             ) or decide_t3_outcome(
@@ -1188,14 +1194,13 @@ class BashValidator:
                 guidance=guarded.guidance,
                 rule=guarded.rule,
                 turn=turn,
-            ), run_command, submitted)
+            )
         fed_unknown = redirected_into_unknown(write_guard_scope)
 
         # After the write guards, so their refusals win; the operator splitter
         # would otherwise cut a data heredoc's prose into "components".
         data_heredoc_result = self._validate_data_heredoc(
             command,
-            command_was_modified=command_was_modified,
             is_subagent=is_subagent,
             session_id=session_id,
             agent_type=agent_type,
@@ -1308,7 +1313,7 @@ class BashValidator:
             as_written=as_written,
         )
         if _composition_result is not None:
-            return self._runs(_composition_result, run_command, submitted)
+            return _composition_result
 
         # PHASE 5: AGGREGATE (3e). The invocation directory seeds the cwd fold; a
         # fold from None would resolve a relative script against the hook's own
@@ -1347,20 +1352,10 @@ class BashValidator:
                 run_command, verb="unknown_sink", category="MUTATIVE", has_orchestrator_above=is_subagent,
                 session_id=session_id, agent_type=agent_type, rule=UNKNOWN_SPAN, turn=turn, cwd=payload_cwd,
             )
-        result = _reserve_signed_item_run_free(
+        return _reserve_signed_item_run_free(
             result, run_command, session_id=session_id, agent_type=agent_type,
             cwd=payload_cwd, tool_use_id=tool_use_id, turn=turn,
         )
-        return self._runs(result, run_command, submitted)
-
-    @staticmethod
-    def _runs(result: BashValidationResult, run_command: str, submitted: str) -> BashValidationResult:
-        """Name *run_command* as the host's input when it differs from what was submitted, the ask dialog included."""
-        if run_command != submitted:
-            result.modified_input = {"command": run_command}
-            if result.block_response is not None and read_permission_decision(result.block_response) == "ask":
-                inject_updated_input(result.block_response, {"command": run_command})
-        return result
 
     def _fail_closed_on_code_heredoc(
         self, heredocs: List[_Heredoc], result: BashValidationResult, *, is_subagent: bool, cwd: Optional[str],
@@ -1429,7 +1424,6 @@ class BashValidator:
     def _validate_data_heredoc(
         self,
         command: str,
-        command_was_modified: bool,
         is_subagent: bool,
         session_id: str,
         agent_type: str,
@@ -1438,12 +1432,10 @@ class BashValidator:
         """Classify a data-heredoc command by its header alone, or return None.
 
         None hands the command back to the ordinary pipeline unchanged. Only an
-        allowed verdict with nothing to rewrite is adopted: a T3 header must
-        be consented over bytes that include its body, so it is refused before
-        the header is classified (classifying it would mint a pending approval
-        for the body-less string), and a sanitizer rewrite of the header would
-        otherwise become updatedInput and drop the body from what runs. The
-        permanent-deny floor reads the header too: the body is stdin the CLI
+        allowed verdict is adopted: a T3 header must be consented over bytes
+        that include its body, so it is refused before the header is classified
+        (classifying it would mint a pending approval for the body-less string).
+        The permanent-deny floor reads the header too: the body is stdin the CLI
         stores, so a force push it merely names runs nowhere.
         """
         header = data_heredoc_header(command)
@@ -1462,12 +1454,9 @@ class BashValidator:
         if (
             not result.allowed
             or result.tier == SecurityTier.T3_BLOCKED
-            or result.modified_input is not None
             or result.block_response is not None
         ):
             return None
-        if command_was_modified:
-            result.modified_input = {"command": command}
         return result
 
     @staticmethod
@@ -1497,22 +1486,13 @@ class BashValidator:
         """Validate the one compound accepted as its sealed command run alone in its sealed directory.
 
         The chain rules never see it, and every check a single command gets
-        applies to the sealed command. A rewrite of that command keeps the
-        ``cd`` so the host still runs it where it was sealed.
+        applies to the sealed command.
         """
-        from gaia.approvals.core import sealed_invocation
-
         sealed_cwd, sealed_command = sealed
-        result = self.validate(
+        return self.validate(
             sealed_command, is_subagent=is_subagent, session_id=session_id,
             agent_type=agent_type, hook_payload={**hook_payload, "cwd": sealed_cwd},
         )
-        if result.modified_input and "command" in result.modified_input:
-            result.modified_input = {
-                **result.modified_input,
-                "command": sealed_invocation(sealed_cwd, result.modified_input["command"]),
-            }
-        return result
 
     def _command_floor(
         self,
@@ -2165,10 +2145,30 @@ def command_verdict(command: str, *, cwd: Optional[str], caller: Optional[LocalW
 
 
 def gate_forms(command: str) -> Tuple[str, str]:
-    """What the gate makes of *command*: (the form the host runs, the form it classifies, trailing redirect stripped too)."""
+    """What the gate makes of *command*: (the form it lets run, without nohup or a trailing &; the form it classifies, trailing redirect stripped too)."""
     validator = BashValidator()
     sanitized = validator._try_sanitize_command(command)
     return validator._strip_run_decorators(command)[0], sanitized[0] if sanitized else command
+
+
+CORRECTABLE_FORM_RULE = "floor.correctable-form"
+_FOOTER_WHY = "carries an AI attribution footer, which no commit or published text here carries"
+_DECORATOR_WHY = (
+    "starts with nohup or ends with a background &; a command that must outlive the call "
+    "runs with the tool's run_in_background instead, its output sent to your scratch entry"
+)
+
+
+def _correctable_form_denial(corrected: str, submitted: str) -> BashValidationResult:
+    """Deny *submitted*, naming *corrected*: its text without attribution footers, nohup or a trailing &."""
+    why = _DECORATOR_WHY if BashValidator()._strip_run_decorators(submitted)[1] else _FOOTER_WHY
+    return BashValidationResult(
+        allowed=False,
+        tier=SecurityTier.T3_BLOCKED,
+        reason=(f"[CORRECTABLE_FORM] Gaia runs a command exactly as written, and this one {why}. "
+                f"Run instead exactly the command below:\n{corrected}"),
+        rule=CORRECTABLE_FORM_RULE,
+    )
 
 
 def _shell_write_floor(write_guard_scope: str, cwd: Optional[str]) -> Optional[BashValidationResult]:
@@ -2196,7 +2196,6 @@ def _pipe_floor(classified: str) -> Optional[BashValidationResult]:
         tier=SecurityTier.T3_BLOCKED,
         reason=read_permission_reason(pipe_block),
         suggestions=[],
-        modified_input=None,
         block_response=pipe_block,
         rule="floor.shell-write" if violation_kind(classified) == "redirect" else "floor.cloud-pipe",
     )

@@ -76,8 +76,6 @@ class TestQuotedHeredocToGaiaContentFlagIsData:
         )
         result = _validate(command)
         assert result.allowed is True, result.reason
-        assert result.modified_input is None
-
     def test_prose_redirect_passes_when_the_hook_names_the_checkout(self, checkout):
         command = _heredoc(
             "gaia plan save --brief=b --content-file=- --caller a1", "'PLAN'", "PLAN",
@@ -120,8 +118,6 @@ class TestPlannerRewriteWithQuotedReasonIsData:
         result = _validate(command)
         assert result.allowed is True, result.reason
         assert result.tier.value != "T3"
-        assert result.modified_input is None
-
 
 class TestQuotedHeaderGainsNoWiderExemption:
     @pytest.mark.parametrize("header", [

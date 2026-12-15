@@ -66,6 +66,11 @@ def dispatch_turn_from_env() -> str:
     return (os.environ.get(DISPATCH_TURN_ENV) or "").strip()
 
 
+def host_exported_agent() -> str:
+    """The dispatched agent the host exported to this shell, or "": only OpenCode's plugin exports one, Claude Code none."""
+    return dispatch_agent_from_env() if os.environ.get(HOST_SESSION_ENVS[0]) else ""
+
+
 def host_session_from_env() -> str:
     """Return the host session id this process runs under, or "" outside a host."""
     return next((os.environ[name] for name in HOST_SESSION_ENVS if os.environ.get(name)), "")

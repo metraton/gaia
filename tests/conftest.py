@@ -457,10 +457,10 @@ def _isolate_gaia_data_dir(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _isolate_dispatch_identity(monkeypatch):
-    """Test-env isolation from the (now-live) dispatch-identity injection.
+    """Test-env isolation from a dispatched shell's identity.
 
-    The PreToolUse hook rewrites a subagent's Bash command to
-    ``export GAIA_DISPATCH_AGENT=<agent>; <command>`` so the DB-side guards
+    OpenCode's plugin exports ``GAIA_DISPATCH_AGENT`` to a dispatched shell, and
+    a verified ``--caller`` binds it inside a gaia process, so the DB-side guards
     (memory / evidence / brief+plan content / state transitions) fail CLOSED for
     a dispatched subagent. A consequence: when the test suite itself is run BY a
     Gaia subagent, the pytest process (and every subprocess it spawns) inherits

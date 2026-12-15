@@ -510,7 +510,7 @@ def _caller_refusal(argv):
     """Bind the ``--caller`` *argv* names; return (refusal or None, argv without it)."""
     from gaia.agent_identity import (
         CALLER_FLAG, MAIN_SESSION_CALLER, bind_caller, bind_caller_agent, caller_conflict,
-        dispatch_agent_from_env, host_session_from_env, split_caller,
+        host_exported_agent, host_session_from_env, split_caller,
     )
 
     named, rest = split_caller(argv)
@@ -520,7 +520,7 @@ def _caller_refusal(argv):
             bind_caller(named[0])
             conflict = bind_caller_agent(named[0])
         return conflict, rest
-    if not host_session_from_env() or dispatch_agent_from_env():
+    if not host_session_from_env() or host_exported_agent():
         return None, rest
     hooks_dir = str(_PACKAGE_ROOT / "hooks")
     if hooks_dir not in sys.path:

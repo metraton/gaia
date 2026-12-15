@@ -256,28 +256,15 @@ class TestClaudeFooterStripping:
     that the block response contains the cleaned command (without footers).
     """
 
-    def test_footer_stripping_occurs_before_validation(self, validator):
-        """Test that footer stripping happens before validation.
+    def test_a_generated_with_footer_is_denied_naming_the_commit_without_it(self, validator):
+        result = validator.validate('git commit -m "feat(test): add feature\n\nGenerated with Claude Code"')
+        assert result.allowed is False and result.rule == "floor.correctable-form"
+        assert 'below:\ngit commit -m "feat(test): add feature"\nRule: ' in result.reason
 
-        git commit is no longer mutative (v5), so the command is allowed.
-        Footer stripping still occurs; verify via the internal method and
-        that modified_input reflects the stripped command.
-        """
-        cmd = 'git commit -m "feat(test): add feature\n\nGenerated with Claude Code"'
-        result = validator.validate(cmd)
-        # git commit is no longer blocked
-        assert result.allowed is True
-        # Footer stripping still produces modified_input
-        if result.modified_input:
-            assert "Generated with Claude Code" not in result.modified_input.get("command", "")
-
-    def test_strips_co_authored_by_before_validation(self, validator):
-        """Test that Co-Authored-By footer is stripped before validation.
-
-        git commit is no longer mutative (v5), so the command is allowed.
-        """
+    def test_a_co_authored_by_footer_is_denied_naming_the_commit_without_it(self, validator):
         result = validator.validate('git commit -m "feat(test): add feature\n\nCo-Authored-By: Claude Opus 4.6"')
-        assert result.allowed is True
+        assert result.allowed is False and result.rule == "floor.correctable-form"
+        assert 'below:\ngit commit -m "feat(test): add feature"\nRule: ' in result.reason
 
     def test_clean_commit_allowed_in_v5(self, validator):
         """git commit was removed from MUTATIVE_VERBS in v5 -- now allowed."""
@@ -298,11 +285,9 @@ class TestClaudeFooterStripping:
         assert "Co-Authored-By" not in stripped
         assert "feat(test): add feature" in stripped
 
-    def test_no_modified_input_for_non_commit_commands(self, validator):
-        """Test that non-commit commands don't have modified_input."""
+    def test_a_command_without_footers_is_not_a_correctable_form(self, validator):
         result = validator.validate("ls -la")
-        assert result.allowed is True
-        assert result.modified_input is None
+        assert result.allowed is True and result.rule != "floor.correctable-form"
 
 
 class TestClaudeFooterHardening:

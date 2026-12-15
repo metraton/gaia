@@ -59,8 +59,3 @@ def read_permission_decision(output: dict) -> str | None:
 def read_permission_reason(output: dict) -> str:
     """Read a permission reason through the active host adapter."""
     return get_adapter().read_permission_reason(output)
-
-
-def inject_updated_input(output: dict, updated_input: dict) -> dict:
-    """Attach rewritten tool input through the active host adapter."""
-    return get_adapter().inject_updated_input(output, updated_input)

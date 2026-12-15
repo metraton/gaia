@@ -77,7 +77,6 @@ def _run_pretool_bash_flow(command: str, session_id: str = "", agent_type: str =
         allowed=bash_result.allowed,
         reason=bash_result.reason,
         tier=str(bash_result.tier),
-        modified_input=bash_result.modified_input,
         nonce=None,
     )
 

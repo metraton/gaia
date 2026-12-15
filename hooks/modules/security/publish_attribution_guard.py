@@ -1,8 +1,8 @@
 """
 publish_attribution_guard.py -- refuse to publish text that carries Claude attribution.
 
-The footer stripper in ``bash_validator`` rewrites attribution lines that
-arrive as literal text in the command string. That leaves two ways for a
+``bash_validator`` denies a command whose string carries literal attribution
+lines, naming the footer-free command to run. That leaves two ways for a
 ``Co-Authored-By: Claude`` trailer, a ``Generated with Claude Code`` footer, or
 a claude.ai session link to reach GitHub or git history anyway:
 
@@ -18,8 +18,7 @@ the command string as it stands after stripping, plus every body file the
 command names -- and refuses with the source and line to remove.
 
 It refuses instead of rewriting because cleaning a file would mutate it outside
-any tool call that named it, and because a refusal behaves the same on every
-host while a rewritten command depends on the host honouring ``updatedInput``.
+any tool call that named it, and because Gaia never changes a command it judges.
 The refusal is categorical and carries no ``approval_id``: the user's rule is
 that this text is never published, so there is no consent that could lift it.
 
