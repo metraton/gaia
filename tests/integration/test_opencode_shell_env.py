@@ -118,7 +118,10 @@ def test_invalid_grant_cannot_acquire_env_delivery(db_env, status):
     # db_env verifies both Gaia path routing and PRAGMA database_list against this test's database.
     with sqlite3.connect(db) as con:
         if status == "deadline":
-            con.execute("UPDATE approval_grants SET expires_at='2000-01-01T00:00:00Z' WHERE approval_id=?", (approval,))
+            con.execute(
+                "UPDATE approval_grants SET expires_at='2000-01-01T00:00:00Z', created_at='2000-01-01T00:00:00Z' "
+                "WHERE approval_id=?", (approval,),
+            )
         else:
             con.execute("UPDATE approval_grants SET status=? WHERE approval_id=?", (status, approval))
     driven = _drive(env, [_before("denied", COMMAND), _step("shell-env", "no-env")])

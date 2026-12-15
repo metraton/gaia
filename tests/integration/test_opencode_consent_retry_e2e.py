@@ -144,6 +144,7 @@ def _request_set(env, commands=(FIRST_COMMAND, SECOND_COMMAND), session_id=SESSI
         "--shared-state", "Sí: publica en el remoto compartido.",
         "--agent-id", AGENT_ID,
         "--session-id", session_id,
+        "--caller", DISPATCH_CALL_ID,
         "--json",
     ]
     result = subprocess.run(argv, cwd=env["WORKSPACE"], env=env, capture_output=True, text=True, timeout=180)

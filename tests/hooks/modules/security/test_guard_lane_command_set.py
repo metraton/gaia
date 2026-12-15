@@ -114,8 +114,12 @@ def _request_as_spelled(denial: str) -> str:
     parser = argparse.ArgumentParser()
     approvals.register(parser.add_subparsers(dest="group"))
     args = parser.parse_args(["approvals", *words, "--json"])
+    from unittest.mock import patch
+
+    from gaia import agent_identity
+
     out = io.StringIO()
-    with redirect_stdout(out):
+    with redirect_stdout(out), patch.object(agent_identity, "_bound_caller", HARNESS_ID):
         code = approvals.cmd_request_set(args)
     assert code == 0, out.getvalue()
     return json.loads(out.getvalue().strip().splitlines()[-1])["approval_id"]
