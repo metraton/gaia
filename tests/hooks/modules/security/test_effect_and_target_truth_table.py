@@ -465,6 +465,9 @@ PASSTHROUGH_SITES = {
 UNCOVERED_SITES = {
     "_command_floor::Command blocked by flag classifier: {fla": "reached by a destructive git command the verb ladder leaves free (git stash drop); test_validator_by_principle.py pins it inside a chain",
     "validate::The command is {len(command)} characters": "a command over 64 KiB; test_validator_by_principle.py pins it",
+    "validate::The host event names its turn '{turn}', ": (
+        "a host payload whose agent_id is literally main; test_grant_bound_to_turn.py pins it"
+    ),
     "_granted_result::_uncorrelated_set_denial(pending_set, se": "store failure path; needs an injected database failure",
     "decide_t3_outcome::T3 degraded-block: approval persistence ": "store failure path: approval persistence failed; needs an injected database failure",
     "_granted_result::refusal[0]": (
