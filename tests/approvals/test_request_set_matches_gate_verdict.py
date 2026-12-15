@@ -58,7 +58,7 @@ def _approve(commands, cwd):
     approval_id = core.request_command_set(
         _items(commands, cwd),
         what="Merge the PR.", question="Merge it?", session_id=SESSION, agent_id=AGENT_TYPE,
-        rollback="Revert the merge.", verification="gh pr view 41", shared_state="Yes: main.",
+        rollback="Revert the merge.", verification="gh pr view 41", shared_state="Yes: main.", turn=AGENT_ID,
     )
     core.record_presentation(approval_id, native_ref="toolu_q", session_id=SESSION, agent_id="gaia-orchestrator")
     assert core.decide(native_ref="toolu_q", option_key="approve", session_id=SESSION).status == "activated"

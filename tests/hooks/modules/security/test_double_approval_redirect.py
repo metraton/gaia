@@ -213,9 +213,9 @@ class TestSignedBytesOnly:
         )
         approval_id = astore.insert_requested(payload, session_id=session_id)
 
-        assert _find_pending_in_db(session_id, "git push 2>&1", "t") == approval_id
-        assert _find_pending_in_db(session_id, "git push", "t") is None
-        assert _find_pending_in_db(session_id, "git pull", "t") is None
+        assert _find_pending_in_db(session_id, "git push 2>&1", "t", "main") == approval_id
+        assert _find_pending_in_db(session_id, "git push", "t", "main") is None
+        assert _find_pending_in_db(session_id, "git pull", "t", "main") is None
 
 
 # ---------------------------------------------------------------------------
@@ -265,5 +265,5 @@ class TestChdirPathPolicy:
         )
         approval_id = astore.insert_requested(payload, session_id=session_id)
 
-        assert _find_pending_in_db(session_id, "git -C /repo/a push", "t") == approval_id
-        assert _find_pending_in_db(session_id, "git -C /repo/b push", "t") is None
+        assert _find_pending_in_db(session_id, "git -C /repo/a push", "t", "main") == approval_id
+        assert _find_pending_in_db(session_id, "git -C /repo/b push", "t", "main") is None

@@ -1163,7 +1163,7 @@ class BashValidator:
             call_id = str((hook_payload or {}).get("tool_use_id", ""))
             return self._runs(_granted_result(
                 run_command, session_id=session_id, agent_type=agent_type, cwd=cwd,
-                tool_use_id=call_id,
+                tool_use_id=call_id, turn=turn,
             ) or decide_t3_outcome(
                 run_command,
                 verb=guarded.verb,
@@ -1337,7 +1337,7 @@ class BashValidator:
             )
         result = _reserve_signed_item_run_free(
             result, run_command, session_id=session_id, agent_type=agent_type,
-            cwd=payload_cwd, tool_use_id=tool_use_id,
+            cwd=payload_cwd, tool_use_id=tool_use_id, turn=turn,
         )
         return self._runs(result, run_command, submitted)
 
@@ -1574,6 +1574,7 @@ class BashValidator:
         if result.is_mutative:
             granted = _granted_result(
                 signed, session_id=session_id, agent_type=agent_type, cwd=cwd, tool_use_id=tool_use_id,
+                turn=turn,
             )
             if granted is not None:
                 return granted
@@ -1611,7 +1612,7 @@ class BashValidator:
                 else:
                     granted = _granted_result(
                         signed, session_id=session_id, agent_type=agent_type, cwd=cwd,
-                        tool_use_id=tool_use_id,
+                        tool_use_id=tool_use_id, turn=turn,
                     )
                     if granted is not None:
                         return granted
@@ -1727,7 +1728,7 @@ class BashValidator:
         if has_t3:
             signed = self._match_signed_pipeline(
                 run_form or command, components, session_id=session_id, agent_type=agent_type,
-                tool_use_id=tool_use_id, cwd=cwd,
+                tool_use_id=tool_use_id, cwd=cwd, turn=turn,
             )
             if signed is not None:
                 return signed
@@ -1840,8 +1841,9 @@ class BashValidator:
         agent_type: str,
         tool_use_id: str,
         cwd: Optional[str],
+        turn: str,
     ) -> Optional[BashValidationResult]:
-        """Reserve a pipeline whose exact bytes are a live signed set item, else None.
+        """Reserve a pipeline whose exact bytes are a live signed set item of *turn*, else None.
 
         Only a chain whose every separator is a pipe qualifies: the component
         count must equal the unquoted pipe-stage count ``request-set`` sealed.
@@ -1858,7 +1860,7 @@ class BashValidator:
             from gaia.approvals.core import match_command
             cs_match = match_command(
                 command, cwd=cwd or os.getcwd(), session_id=session_id,
-                agent_id=agent_type or None, tool_use_id=tool_use_id,
+                agent_id=agent_type or None, tool_use_id=tool_use_id, turn=turn,
             )
         except Exception as exc:
             refusal = lookup_refusal(command, exc)
@@ -1925,21 +1927,26 @@ class BashValidator:
 
         if result.decision == CompositionDecision.ESCALATE:
             # A signable pipe runs on its grant here: returning the T3 outcome
-            # first would leave the signed set item unreachable.
-            if check_sensitive_read(decomposed.raw, cwd)[0]:
+            # first would leave its signed set item or single grant unreachable.
+            signed_form = run_form or decomposed.raw
+            if check_sensitive_read(decomposed.raw, cwd)[0] and _categorical_refusal(signed_form, cwd) is None:
                 signed = self._match_signed_pipeline(
-                    run_form or decomposed.raw, decomposed.stages, session_id=session_id,
-                    agent_type=agent_type, tool_use_id=tool_use_id, cwd=cwd,
+                    signed_form, decomposed.stages, session_id=session_id,
+                    agent_type=agent_type, tool_use_id=tool_use_id, cwd=cwd, turn=turn,
+                ) or _consumed_single_grant(
+                    signed_form, session_id=session_id, agent_type=agent_type, cwd=cwd, turn=turn,
                 )
                 if signed is not None:
                     return signed
             return decide_t3_outcome(
-                run_form or decomposed.raw,
+                signed_form,
                 verb=result.pattern,
                 category="MUTATIVE",
                 has_orchestrator_above=is_subagent,
                 session_id=session_id,
                 agent_type=agent_type,
+                cwd=cwd,
+                tool_use_id=tool_use_id,
                 turn=turn,
             )
 
@@ -2211,13 +2218,12 @@ def run_time_floor(command: str, cwd: Optional[str]) -> Optional[BashValidationR
     return _pipe_floor(_scan_heredocs(gate_forms(command)[1])[0])
 
 
-def _pending_requests_of(session_id: str, agent_id: str) -> list:
-    """Return the pending requests, oldest first, whose sealed requester is this session and agent.
+def _pending_requests_of(session_id: str, agent_id: str, turn: str) -> list:
+    """Return the pending requests, oldest first, whose sealed requester is this session and agent and whose turn is *turn*.
 
-    A pending is reused only by its own requester: approving it seals a
-    grant bound to ``requested_by``, so naming it to anyone else yields a
-    grant that requester cannot consume and a second signature for the same
-    command. A payload that names no requester is never reused.
+    Approving a pending seals a grant only its own requester and turn can
+    consume, so naming it to anyone else yields a second signature for the
+    same command.
     """
     from gaia.approvals.store import get_pending
     import json as _json
@@ -2229,12 +2235,15 @@ def _pending_requests_of(session_id: str, agent_id: str) -> list:
             payload = _json.loads(row.get("payload_json") or "")
         except Exception:
             continue
-        if isinstance(payload, dict) and payload.get("requested_by") == requester:
+        if (
+            isinstance(payload, dict) and payload.get("requested_by") == requester
+            and payload.get("requested_turn") == turn
+        ):
             own.append((row, payload))
     return own
 
 
-def _find_pending_in_db(session_id: str, command: str, agent_id: str) -> Optional[str]:
+def _find_pending_in_db(session_id: str, command: str, agent_id: str, turn: str) -> Optional[str]:
     """Return the requester's newest pending request sealed for exactly these command bytes, else None.
 
     Byte for byte, as its grant will match: naming a request sealed for other
@@ -2242,7 +2251,7 @@ def _find_pending_in_db(session_id: str, command: str, agent_id: str) -> Optiona
     is not the one blocked.
     """
     try:
-        for row, payload in reversed(_pending_requests_of(session_id, agent_id)):
+        for row, payload in reversed(_pending_requests_of(session_id, agent_id, turn)):
             if payload.get("exact_content") == command:
                 return row.get("id")
     except Exception as _err:
@@ -2250,7 +2259,7 @@ def _find_pending_in_db(session_id: str, command: str, agent_id: str) -> Optiona
     return None
 
 
-def _find_pending_plan_set_in_db(command: str, session_id: str, agent_id: str) -> Optional[str]:
+def _find_pending_plan_set_in_db(command: str, session_id: str, agent_id: str, turn: str) -> Optional[str]:
     """Return the id of this requester's pending plan-first COMMAND_SET that carries ``command``.
 
     A blocked command that is an item of a set its requester has not had
@@ -2272,7 +2281,7 @@ def _find_pending_plan_set_in_db(command: str, session_id: str, agent_id: str) -
     Args:
         command: The Bash command that was classified T3.
         session_id: Session of the host event that was blocked.
-        agent_id: Agent of the host event that was blocked.
+        agent_id: Agent of the host event that was blocked; ``turn`` its ``core.event_turn``.
 
     Returns:
         The approval_id (P-{hex}) of the pending set, else None.
@@ -2280,7 +2289,7 @@ def _find_pending_plan_set_in_db(command: str, session_id: str, agent_id: str) -
     try:
         # Newest-first, mirroring _find_pending_in_db: the most recently
         # requested set is the one the user is being asked about.
-        for row, payload in reversed(_pending_requests_of(session_id, agent_id)):
+        for row, payload in reversed(_pending_requests_of(session_id, agent_id, turn)):
             if payload.get("request_type") != "COMMAND_SET":
                 continue
             request_fingerprint = payload.get("request_fingerprint")
@@ -2455,7 +2464,7 @@ def _build_sealed_payload(
     each item carries the directory it was attempted in (``cwd``, else this
     process's), no declared non-zero exit, its position and fingerprint, and
     the payload names the requesting session and agent exactly as the host
-    event gave them (``core.RequesterError`` when either is missing), and ``turn``.
+    event gave them (``core.RequesterError`` when either is missing), and ``core.event_turn(turn)``.
 
     Called by decide_t3_outcome before it stores the request through
     gaia.approvals.store.insert_requested.
@@ -2518,7 +2527,7 @@ def _build_sealed_payload(
     # fields, so they cannot move what a retry must keep byte-identical.
     authored = _authored_statements(verb, category)
     from gaia.approvals.command_set import sealed_verdict
-    from gaia.approvals.core import seal_request
+    from gaia.approvals.core import event_turn, seal_request
 
     directory = cwd or os.getcwd()
     items = normalized_set if is_command_set else [{
@@ -2533,7 +2542,7 @@ def _build_sealed_payload(
         what=f"Run {base} {verb} ({category.lower()})",
         session_id=session_id,
         agent_id=agent_type,
-        turn=turn,
+        turn=event_turn(turn),
         rollback=authored.get("rollback"),
         verification=authored.get("verification"),
         impact=authored.get("impact"),
@@ -2554,16 +2563,17 @@ def _own_install_cli() -> str:
 
 
 def _granted_result(
-    command: str, *, session_id: str, agent_type: str, cwd: str | None, tool_use_id: str,
+    command: str, *, session_id: str, agent_type: str, cwd: str | None, tool_use_id: str, turn: str,
 ) -> BashValidationResult | None:
     """The one grant lookup every signing lane runs: a reserved set item, else a consumed single grant, else None.
 
-    A refusal is returned instead when the store fails or a signed set item arrives without host correlation.
+    Only a grant sealed under *turn* matches. A refusal is returned instead when the store fails
+    or a signed set item arrives without host correlation.
     """
     refusal = _categorical_refusal(command, cwd)
     if refusal is not None:
         return refusal
-    from gaia.approvals.core import grant_lookup_filter, match_command
+    from gaia.approvals.core import match_command
     from gaia.store.writer import find_pending_plan_command
 
     try:
@@ -2579,7 +2589,7 @@ def _granted_result(
             )
         reserved = match_command(
             command, cwd=cwd or os.getcwd(), session_id=session_id,
-            agent_id=agent_type or None, tool_use_id=tool_use_id,
+            agent_id=agent_type or None, tool_use_id=tool_use_id, turn=turn,
         )
     except Exception as exc:
         refusal = lookup_refusal(command, exc)
@@ -2595,20 +2605,25 @@ def _granted_result(
             consumed_approval_id=reserved["approval_id"],
             command_set_reservation=reserved,
         )
+    return _consumed_single_grant(command, session_id=session_id, agent_type=agent_type, cwd=cwd, turn=turn)
+
+
+def _consumed_single_grant(
+    command: str, *, session_id: str, agent_type: str, cwd: str | None, turn: str,
+) -> BashValidationResult | None:
+    """Allow *command* on the single grant sealed for this directory, requester and *turn*, only when this call's consume landed."""
+    from gaia.approvals.core import grant_lookup_filter
+    from gaia.store.writer import consume_db_semantic_grant
 
     grant = check_approval_grant(
         command, session_id=session_id,
-        requester=grant_lookup_filter(cwd=cwd or os.getcwd(), session_id=session_id, agent_id=agent_type),
+        requester=grant_lookup_filter(
+            cwd=cwd or os.getcwd(), session_id=session_id, agent_id=agent_type, turn=turn,
+        ),
     )
-    if grant is None:
-        return None
     approval_id = getattr(grant, "_db_approval_id", None)
-    if approval_id:
-        try:
-            from gaia.store.writer import consume_db_semantic_grant
-            consume_db_semantic_grant(approval_id)
-        except Exception as exc:
-            logger.warning("DB semantic grant consume failed (non-fatal): %s", exc)
+    if not (approval_id and consume_db_semantic_grant(approval_id)):
+        return None
     return BashValidationResult(
         allowed=True, tier=SecurityTier.T3_BLOCKED,
         reason="Grant confirmed" if grant.confirmed else "Grant active, pending confirmation",
@@ -2639,7 +2654,7 @@ def _signed_script_result(command: str, verdict, cwd: str | None) -> BashValidat
 
 def _reserve_signed_item_run_free(
     result: BashValidationResult, command: str, *, session_id: str, agent_type: str, cwd: str | None,
-    tool_use_id: str,
+    tool_use_id: str, turn: str,
 ) -> BashValidationResult:
     """Reserve an allowed *command* that is this requester's next signed item sealed for *cwd*, so its set advances.
 
@@ -2650,16 +2665,18 @@ def _reserve_signed_item_run_free(
     if not (result.allowed and result.consumed_approval_id is None and session_id and tool_use_id and cwd):
         return result
     try:
-        from gaia.approvals.core import match_command
+        from gaia.approvals.core import event_turn, match_command
         from gaia.store.writer import find_unconsumed_plan_item
 
         held = find_unconsumed_plan_item(
-            command, session_id=session_id, agent_id=agent_type, cwd=cwd, tool_use_id=tool_use_id,
+            command, session_id=session_id, agent_id=agent_type, turn=event_turn(turn), cwd=cwd,
+            tool_use_id=tool_use_id,
         )
         if held is None or held["refusal"] is not None or held["cwd"] != cwd:
             return result
         reserved = match_command(
             command, cwd=cwd, session_id=session_id, agent_id=agent_type or None, tool_use_id=tool_use_id,
+            turn=turn,
         )
     except Exception as exc:
         logger.warning("free-step reservation failed (left unreserved): %s", exc)
@@ -2720,14 +2737,14 @@ def _unreserved_item_cause(held: dict, tool_use_id: str | None, command: str) ->
 
 
 def _approved_signature_denial(
-    command: str, session_id: str, agent_type: str, *, cwd: str | None, tool_use_id: str | None,
+    command: str, session_id: str, agent_type: str, *, cwd: str | None, tool_use_id: str | None, turn: str,
 ) -> BashValidationResult | None:
-    """The denial naming a live, approved set that still holds *command* for this requester and why this call cannot run it, else None."""
+    """The denial naming a live, approved set that still holds *command* for this requester and *turn* and why this call cannot run it, else None."""
     try:
         from gaia.store.writer import find_unconsumed_plan_item
 
         held = find_unconsumed_plan_item(
-            command, session_id=session_id, agent_id=agent_type, cwd=cwd, tool_use_id=tool_use_id,
+            command, session_id=session_id, agent_id=agent_type, turn=turn, cwd=cwd, tool_use_id=tool_use_id,
         )
     except Exception as exc:
         logger.warning("approved-signature probe failed (non-fatal): %s", exc)
@@ -2863,27 +2880,29 @@ def decide_t3_outcome(
             rule="floor.no-requester",
         )
     requester = "" if has_orchestrator_above else agent_type
+    from gaia.approvals.core import event_turn
+    turn = event_turn(turn)
 
     # A chain's pending id is content-derived, so a retry reuses it through the
     # fingerprint dedup in insert_requested; the singular probe would match a
     # leftover pending of one sub-command and degrade the chain to one grant.
     if not is_chain_command_set:
         approved = _approved_signature_denial(
-            command, session_id, agent_type, cwd=cwd, tool_use_id=tool_use_id,
+            command, session_id, agent_type, cwd=cwd, tool_use_id=tool_use_id, turn=turn,
         )
         if approved is not None:
             return approved
         # A pending plan-first COMMAND_SET carrying this exact command is named
         # ahead of the singular probe: only the set's id routes the user's reply
         # into the reservation lane, and a singular id would strand the set.
-        approval_id = _find_pending_plan_set_in_db(command, session_id, agent_type)
+        approval_id = _find_pending_plan_set_in_db(command, session_id, agent_type, turn)
         if approval_id:
             logger.info(
                 "Naming pending plan-first COMMAND_SET approval_id=%s for: %s",
                 approval_id, command[:80],
             )
         else:
-            approval_id = _find_pending_in_db(session_id, command, agent_type)
+            approval_id = _find_pending_in_db(session_id, command, agent_type, turn)
             if approval_id:
                 logger.info(
                     "Reusing pending approval_id=%s for retry: %s",

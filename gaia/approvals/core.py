@@ -451,7 +451,7 @@ def _signed_commands(payload: Mapping[str, Any]) -> list[tuple[Optional[str], st
 
 
 def _replaceable(payload: Mapping[str, Any]) -> list[str]:
-    """The requester's pending requests ``payload`` retires, oldest first.
+    """The pending requests of ``payload``'s requester and turn that it retires, oldest first.
 
     A phraseless one of the same kind whose every target ``payload`` carries,
     and any one asking a signature for a command ``payload`` signs in the same
@@ -462,9 +462,13 @@ def _replaceable(payload: Mapping[str, Any]) -> list[str]:
     is_file = payload.get("operation") == _FILE_OPERATION
     targets = set(_targets(payload))
     signed = _signed_commands(payload)
+    own_turn = [
+        (row, old) for row, old in _own_pendings(payload["requested_by"])
+        if old.get("requested_turn") == payload.get("requested_turn")
+    ]
     return [
         row["id"]
-        for row, old in _own_pendings(payload["requested_by"])
+        for row, old in own_turn
         if holds_any(_signed_items(old), signed) or (
             (old.get("operation") == _FILE_OPERATION) == is_file
             and set(_targets(old)) <= targets
@@ -512,7 +516,8 @@ def _persist_replacing(payload: dict) -> str:
                     except ValueError:
                         continue
                 for old in revoke_grants_holding(
-                    signed, session_id=session_id, agent_id=agent_id, con=con,
+                    signed, session_id=session_id, agent_id=agent_id,
+                    turn=payload.get("requested_turn"), con=con,
                 ):
                     if store.get_by_id(old, con=con) is not None:
                         store.record_event(
@@ -1020,8 +1025,9 @@ def match_command(
     session_id: str,
     agent_id: Optional[str],
     tool_use_id: str,
+    turn: object,
 ) -> Optional[dict]:
-    """Reserve ``command`` if it is exactly the next sealed item for this directory and requester.
+    """Reserve ``command`` if it is exactly the next sealed item for this directory, requester and :func:`event_turn`.
 
     The reservation carries ``command``, the sealed bytes its EXECUTED or
     FAILED event records whatever form the call took (:func:`sealed_elsewhere`).
@@ -1030,6 +1036,7 @@ def match_command(
 
     reserved = reserve_plan_command(
         command, session_id=session_id, tool_use_id=tool_use_id, cwd=cwd, agent_id=agent_id,
+        turn=event_turn(turn),
     )
     return None if reserved is None else {**reserved, "command": command}
 
@@ -1264,18 +1271,25 @@ def reopen_for_retry(
     return None
 
 
-def grant_lookup_filter(*, cwd: str, session_id: object, agent_id: object) -> dict:
+def event_turn(harness_agent_id: object) -> str:
+    """The turn a host event speaks for: its ``agent_id``, or the main-session value when it carries none."""
+    from gaia.agent_identity import MAIN_SESSION_CALLER
+
+    return _optional_text(harness_agent_id) or MAIN_SESSION_CALLER
+
+
+def grant_lookup_filter(*, cwd: str, session_id: object, agent_id: object, turn: object) -> dict:
     """Return the ``requester`` filter a single-command grant lookup applies.
 
-    Resolved like the seal, so a retry names the directory and requester its
-    request was sealed with. An unresolved requester carries ``None`` values,
-    which match only grants sealed before requesters were recorded.
+    Resolved like the seal, so a retry names the directory, requester and turn
+    its request was sealed with. An unresolved requester carries ``None``
+    values, which match no grant.
     """
     try:
         requester = resolve_requester(session_id, agent_id)
     except RequesterError:
         requester = {"session_id": None, "agent_id": None}
-    return {**requester, "cwd": cwd}
+    return {**requester, "cwd": cwd, "turn": event_turn(turn)}
 
 
 # --------------------------------------------------------------------------- #
@@ -1333,7 +1347,7 @@ class ForeignRequestError(WithdrawError):
 
     def __init__(self, approval_id: str, owner: str, *, shell_has_turn: bool):
         self.owner = owner
-        detail = "" if shell_has_turn else "; this shell carries no GAIA_DISPATCH_TURN, so it owns none"
+        detail = "" if shell_has_turn else "; this call names no --caller turn, so it owns none"
         super().__init__(
             f"{approval_id} was not made by this turn but by {owner}{detail}. A dispatched "
             "specialist withdraws only its own turn's requests; this one stays for the user or the orchestrator"
@@ -1341,16 +1355,20 @@ class ForeignRequestError(WithdrawError):
 
 
 def require_own_turn(approval_id: str, row: Optional[Mapping[str, Any]] = None) -> None:
-    """Refuse a dispatched shell's withdrawal of anything not sealed under its GAIA_DISPATCH_TURN; a shell with no GAIA_DISPATCH_AGENT (user, orchestrator) keeps the full scope."""
-    from gaia.agent_identity import dispatch_agent_from_env, dispatch_turn_from_env, host_session_from_env
+    """Refuse a withdrawal of anything not sealed under the verified ``--caller`` turn (else GAIA_DISPATCH_TURN); the main session and the user's terminal keep the full scope."""
+    from gaia.agent_identity import (
+        MAIN_SESSION_CALLER, bound_caller, dispatch_agent_from_env, dispatch_turn_from_env,
+        host_session_from_env,
+    )
     from gaia.approvals import store
 
-    if not dispatch_agent_from_env():
+    caller = bound_caller()
+    if caller == MAIN_SESSION_CALLER or not (caller or dispatch_agent_from_env()):
         return
     row = row if row is not None else store.get_by_id(approval_id)
     payload = _row_payload(row) if row is not None else {}
     sealed_turn = payload.get("requested_turn")
-    turn = dispatch_turn_from_env()
+    turn = caller or dispatch_turn_from_env()
     if turn and sealed_turn == turn:
         return
     requester = payload.get("requested_by") if isinstance(payload.get("requested_by"), dict) else {}

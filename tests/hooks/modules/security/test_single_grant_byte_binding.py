@@ -71,6 +71,7 @@ def _sign(command: str, cwd: str) -> str:
 
     payload = _build_sealed_payload(
         command, verb="push", category="MUTATIVE", agent_type=AGENT, session_id=SESSION, cwd=cwd,
+        turn=HARNESS_ID,
     )
     approval_id = store.insert_requested(payload, agent_id=AGENT, session_id=SESSION)
     _approve(approval_id)
@@ -89,7 +90,7 @@ def _authorised_by(command: str, cwd: str) -> str | None:
 
     grant = check_approval_grant(
         command, session_id=SESSION,
-        requester=grant_lookup_filter(cwd=cwd, session_id=SESSION, agent_id=AGENT),
+        requester=grant_lookup_filter(cwd=cwd, session_id=SESSION, agent_id=AGENT, turn=HARNESS_ID),
     )
     return getattr(grant, "_db_approval_id", None)
 

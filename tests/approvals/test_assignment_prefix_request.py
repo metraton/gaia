@@ -52,6 +52,7 @@ def _request(command: str, repo: str) -> str:
     return core.request_command_set(
         items, what="Merge the PR", question="Merge the PR?", session_id=SESSION, agent_id=AGENT_TYPE,
         rollback="Revert the merge commit.", verification="gh pr view 41", shared_state="Yes: main.",
+        turn=AGENT_ID,
     )
 
 

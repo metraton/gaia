@@ -70,6 +70,7 @@ def _sign(command: str, cwd: Path) -> str:
           "impact": "Nothing changes; it prints the answer."}],
         what="Read the report data.", question="Run the report?", session_id=SESSION, agent_id=AGENT,
         rollback="Nothing to undo.", verification="Read the printed answer.", shared_state="None.",
+        turn=HARNESS_ID,
     )
     activation = store.activate_approval_atomically(approval_id, approver_session="ses-user", agent_id=AGENT)
     assert activation.success, activation.reason

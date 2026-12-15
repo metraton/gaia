@@ -130,10 +130,20 @@ def caller_conflict(named: list[str]) -> str | None:
     return None
 
 
+_bound_caller = ""
+
+
 def bind_caller(caller: str) -> None:
     """Make a verified *caller* the turn every reader in this process and its children sees."""
+    global _bound_caller
+    _bound_caller = caller
     if caller != MAIN_SESSION_CALLER:
         os.environ[DISPATCH_TURN_ENV] = caller
+
+
+def bound_caller() -> str:
+    """The ``--caller`` this process verified and bound (a turn id or the main-session value), else ""."""
+    return _bound_caller
 
 
 def _frontmatter_name(agent_file: Path) -> str | None:

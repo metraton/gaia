@@ -75,7 +75,7 @@ def _request(cwd, *, command=COMMAND, question="¿Publico la rama?", what="Publi
           "impact": "La rama queda publicada."}],
         what=what, question=question, session_id=SESSION, agent_id=AGENT,
         rollback="Borrar la rama remota.",
-        verification="git ls-remote", shared_state="Sí: la rama remota.",
+        verification="git ls-remote", shared_state="Sí: la rama remota.", turn=AGENT_ID,
     )
 
 
@@ -420,7 +420,8 @@ def _request_set_cli(env, cwd, command):
         "--what", "Publicar la rama.", "--question", "¿Publico la rama?",
         "--rollback", "Borrar la rama remota.",
         "--verification", "git ls-remote", "--shared-state", "Sí: la rama remota.",
-        "--agent-id", e2e.AGENT_ID, "--session-id", e2e.SESSION_ID, "--json",
+        "--agent-id", e2e.AGENT_ID, "--session-id", e2e.SESSION_ID,
+        "--caller", e2e.DISPATCH_CALL_ID, "--json",
     ]
     return subprocess.run(
         argv, cwd=env["WORKSPACE"], env=env, capture_output=True, text=True, timeout=180,
