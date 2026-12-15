@@ -159,14 +159,7 @@ def caller_agent(turn: str) -> str:
 
 
 def bind_caller_agent(caller: str) -> str | None:
-    """Judge this process and its children as the agent verified turn *caller* was born as; say why it cannot run, or None.
-
-    The main-session value is no turn and keeps the role an unset agent name
-    has. An exported agent name stands, but must agree with the row's. Under a
-    host session, whose hook verified the caller, a turn whose rows name no
-    agent is refused, never judged as a human; a terminal outside one stays a
-    human, as it is when it names no caller.
-    """
+    """Judge this process as the agent turn *caller* was born as, never as a human under a host session; say why it cannot run, or None."""
     if caller == MAIN_SESSION_CALLER:
         return None
     recorded, exported = caller_agent(caller), dispatch_agent_from_env()

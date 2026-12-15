@@ -58,7 +58,6 @@ def _gaia(data: dict, *args: str, **identity: str) -> subprocess.CompletedProces
 
 
 def _born(turn: str, agent_name: str) -> str:
-    """Birth the contract row the hook writes for *turn* of *agent_name*; return its contract id."""
     from gaia.store import writer
 
     agent_id = "a" + secrets.token_hex(8)

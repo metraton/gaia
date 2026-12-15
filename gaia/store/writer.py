@@ -11416,10 +11416,6 @@ def merge_birth_markers(existing_raw: "str | None", envelope_raw: str) -> str:
     row names, so that name is the hook's, written at birth, never a turn's.
     An envelope that is not a JSON object is returned unchanged -- every writer
     degrades to "write the envelope as-is", never to a failed write.
-
-    Public because every writer that replaces a born row's envelope -- the
-    mirror, finalize, the SubagentStop capture, the cut reconcile -- must keep
-    the same marks. One definition of "which keys are birth marks", used by all.
     """
     try:
         envelope = json.loads(envelope_raw)
