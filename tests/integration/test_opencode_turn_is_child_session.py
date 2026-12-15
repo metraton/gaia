@@ -41,8 +41,8 @@ def _sent(driven, call_id):
                 if item["sent"].get("event") == "tool.execute.before" and item["sent"].get("callID") == call_id)
 
 
-def _request(env, shell_env, caller, session_id=SESSION_ID, agent=AGENT_ID):
-    requester = [] if shell_env.get("GAIA_DISPATCH_AGENT") else ["--agent-id", agent, "--session-id", session_id]
+def _request(env, shell_env, caller):
+    requester = [] if shell_env.get("GAIA_DISPATCH_AGENT") else ["--agent-id", AGENT_ID, "--session-id", SESSION_ID]
     argv = [sys.executable, str(GAIA_CLI), "approvals", "request-set", "--command", COMMAND,
             "--does", "Publica la rama.", "--impact", "Queda visible.", "--what", "Publicar la rama.",
             "--question", "¿Publico la rama?", "--rationale", "Publish the branch",
@@ -120,21 +120,3 @@ def test_the_child_caller_must_be_its_session_and_resolves_its_birth_row(db_env)
     assert accepted.returncode == 0, accepted.stdout + accepted.stderr
     approval = json.loads(accepted.stdout.strip().splitlines()[-1])["approval_id"]
     assert _sealed_turn(db, approval) == SESSION_ID
-
-
-def test_the_primary_session_exports_no_turn_and_names_main(db_env):
-    env, db = db_env
-    driven = _drive(env, [
-        {"kind": "before", "label": "root-read", "sessionID": ROOT_SESSION_ID, "callID": "call-t7-root",
-         "tool": "bash", "command": "gaia approvals list"},
-        _shell_env("root-env", ROOT_SESSION_ID, "call-t7-root"),
-    ], auto_safe_idle=False)
-    assert "agentID" not in _sent(driven, "call-t7-root")
-    assert _step(driven, "root-read")["allowed"], _step(driven, "root-read")
-    root_env = _step(driven, "root-env")
-    assert root_env["allowed"], root_env
-    assert "GAIA_DISPATCH_TURN" not in root_env["env"] and "GAIA_DISPATCH_AGENT" not in root_env["env"]
-    accepted = _request(env, root_env["env"], "main", session_id=ROOT_SESSION_ID, agent="gaia-orchestrator")
-    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
-    approval = json.loads(accepted.stdout.strip().splitlines()[-1])["approval_id"]
-    assert _sealed_turn(db, approval) == "main"

@@ -132,6 +132,21 @@ def test_a_turn_assignment_in_the_command_is_refused_by_the_dispatch_identity_fl
     assert _approval_status(db, ids["b"]) == "pending"
 
 
+def test_the_primary_session_exports_no_turn_and_seals_main(held):
+    env, db, driven, _ids = held
+    sent = next(item["sent"] for item in driven["exchanges"] if item["sent"].get("callID") == "call-root-read")
+    root_env = _step(driven, "env-root")["env"]
+    assert "agentID" not in sent
+    assert "GAIA_DISPATCH_TURN" not in root_env and "GAIA_DISPATCH_AGENT" not in root_env
+    done = _gaia(env, root_env, "request-set", "--command", PUSH_ELSEWHERE, "--does", "Actualiza la app.",
+                 "--impact", "Cambia producción.", "--what", "Actualizar la app.", "--question", "¿Actualizo la app?",
+                 "--rationale", "Upgrade the app", "--verification", "helm status app",
+                 "--rollback", "helm rollback app", "--shared-state", "Sí: el cluster compartido.",
+                 "--agent-id", "gaia-orchestrator", "--session-id", ROOT, "--caller", "main", "--json")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _sealed_turn(db, json.loads(done.stdout.strip().splitlines()[-1])["approval_id"]) == "main"
+
+
 def test_the_orchestrator_session_still_withdraws_all(held):
     env, db, driven, ids = held
     root_env = _step(driven, "env-root")
