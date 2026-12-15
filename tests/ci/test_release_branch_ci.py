@@ -97,6 +97,33 @@ def test_the_verdict_fails_unless_the_windows_probes_succeeded():
     assert check["run"].strip() == "exit 1"
 
 
+@pytest.mark.parametrize("job", ["test-python", "test-opencode", "upgrade", "windows-security", "windows-compat"])
+def test_a_run_that_follows_a_push_run_skips_every_heavy_job(job):
+    assert "decide" in JOBS[job]["needs"]
+    assert "needs.decide.outputs.follow_run == ''" in JOBS[job]["if"]
+
+
+def test_the_reuse_decision_is_given_the_tree_the_jobs_test():
+    (lookup,) = [s for s in JOBS["decide"]["steps"] if s.get("id") == "lookup"]
+    assert "git rev-parse 'HEAD^{tree}'" in lookup["run"]
+    assert '--tested-tree "$tree"' in lookup["run"]
+    assert "follow_run" in JOBS["decide"]["outputs"]
+
+
+def test_a_followed_push_run_must_be_awaited_green_for_the_verdict_to_pass():
+    follow = JOBS["follow-push"]
+    assert follow["needs"] == "decide"
+    assert follow["if"] == "${{ needs.decide.outputs.follow_run != '' }}"
+    assert follow["timeout-minutes"] <= 60
+    assert '--await-run "$FOLLOW_RUN"' in _run_scripts(follow)
+    verdict = JOBS["ci-verdict"]
+    assert "follow-push" in verdict["needs"]
+    (check,) = [s for s in verdict["steps"] if "needs.follow-push.result" in s.get("if", "")]
+    assert "needs.decide.outputs.follow_run != ''" in check["if"]
+    assert "!= 'success'" in check["if"]
+    assert check["run"].strip() == "exit 1"
+
+
 def test_a_stable_tree_passes_the_main_guard(tmp_path, capsys):
     assert _load_guard().main(["--root", str(_tree(tmp_path, "5.8.0"))]) == 0
 

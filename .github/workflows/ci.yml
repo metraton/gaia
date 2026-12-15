@@ -41,20 +41,51 @@ jobs:
       source_run: ${{ steps.lookup.outputs.source_run }}
       source_url: ${{ steps.lookup.outputs.source_url }}
       reason: ${{ steps.lookup.outputs.reason }}
+      follow_run: ${{ steps.lookup.outputs.follow_run }}
+      follow_url: ${{ steps.lookup.outputs.follow_url }}
     steps:
       - uses: actions/checkout@v7
 
       # Exit 1 (nothing reusable) and 2 (lookup failed) both leave
-      # reusable=false; only a crash of the helper itself fails this job.
+      # reusable=false and no run to follow; only a crash of the helper itself
+      # fails this job. The checkout is the tree every job here tests: the
+      # merge for a pull request, which is why its tree is passed.
       - name: Look up a reusable CI verdict
         id: lookup
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
           status=0
-          python3 .github/scripts/ci_verdict.py "$HEAD_SHA" --github-output "$GITHUB_OUTPUT" || status=$?
+          python3 .github/scripts/ci_verdict.py "$HEAD_SHA" --tested-tree "$tree" --github-output "$GITHUB_OUTPUT" || status=$?
           test "$status" -le 2
+
+  # A pull_request run whose push run tests the same tree runs none of the
+  # heavy jobs; this job waits for that push run and succeeds only on its green
+  # "CI verdict", so a red, cancelled, timed-out or unreadable push run leaves
+  # this run red. Re-run all jobs then, not only the failed one: decide must
+  # look again to run the suite here.
+  follow-push:
+    name: Await the push run of this tree
+    needs: decide
+    if: ${{ needs.decide.outputs.follow_run != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Require a green CI verdict from the push run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          FOLLOW_RUN: ${{ needs.decide.outputs.follow_run }}
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          python3 .github/scripts/ci_verdict.py "$HEAD_SHA" --tested-tree "$tree" --await-run "$FOLLOW_RUN"
 
   # The layer-1 suite split across four runners by pytest-split, each shard
   # still under xdist (`-n auto` from pyproject addopts). A single job took
@@ -63,7 +94,7 @@ jobs:
   test-python:
     name: Python ${{ matrix.python-version }} (shard ${{ matrix.group }}/4)
     needs: decide
-    if: ${{ needs.decide.outputs.reusable != 'true' }}
+    if: ${{ needs.decide.outputs.reusable != 'true' && needs.decide.outputs.follow_run == '' }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -166,7 +197,7 @@ jobs:
   test-opencode:
     name: OpenCode TypeScript tests (bun)
     needs: decide
-    if: ${{ needs.decide.outputs.reusable != 'true' }}
+    if: ${{ needs.decide.outputs.reusable != 'true' && needs.decide.outputs.follow_run == '' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -313,6 +344,8 @@ jobs:
   # they took 358 of its 513 s (run 49645878090) and ran before every step there.
   windows-security:
     name: Windows security probes (windows-latest)
+    needs: decide
+    if: ${{ needs.decide.outputs.follow_run == '' }}
     runs-on: windows-latest
     defaults:
       run:
@@ -387,7 +420,8 @@ jobs:
   # ==========================================================================
   windows-compat:
     name: Windows compatibility (windows-latest)
-    needs: pack
+    needs: [decide, pack]
+    if: ${{ needs.decide.outputs.follow_run == '' }}
     runs-on: windows-latest
     defaults:
       run:
@@ -694,7 +728,7 @@ jobs:
   upgrade:
     name: Upgrade v${{ matrix.base }} (${{ matrix.os }})
     needs: [decide, pack]
-    if: ${{ needs.decide.outputs.reusable != 'true' }}
+    if: ${{ needs.decide.outputs.reusable != 'true' && needs.decide.outputs.follow_run == '' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -734,6 +768,7 @@ jobs:
     name: CI verdict
     needs:
       - decide
+      - follow-push
       - test-python
       - test-opencode
       - l2-ci-subset
@@ -763,11 +798,23 @@ jobs:
         run: |
           echo "Suite not rerun: run $SOURCE_RUN already passed this tree ($REASON) $SOURCE_URL"
 
+      - name: Cite the followed push run
+        if: ${{ needs.decide.outputs.follow_run != '' }}
+        env:
+          FOLLOW_RUN: ${{ needs.decide.outputs.follow_run }}
+          FOLLOW_URL: ${{ needs.decide.outputs.follow_url }}
+        run: |
+          echo "Suite not rerun: push run $FOLLOW_RUN tests this same tree; this verdict is its verdict $FOLLOW_URL"
+
       - name: Fail unless every job succeeded or was skipped
         if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: exit 1
 
-      # The probes have no condition of their own, so a skip here means they never ran.
+      # Skipped only while following, so any other skip means the probes never ran.
       - name: Fail unless the Windows security probes passed
-        if: ${{ needs.windows-security.result != 'success' }}
+        if: ${{ needs.windows-security.result != 'success' && needs.decide.outputs.follow_run == '' }}
+        run: exit 1
+
+      - name: Fail unless the followed push run is green
+        if: ${{ needs.decide.outputs.follow_run != '' && needs.follow-push.result != 'success' }}
         run: exit 1
