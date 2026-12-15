@@ -215,7 +215,7 @@ def test_a_kernel_fits_the_cap_on_both_hosts_and_carries_no_user_row(corpus):
         "workspace": "me", "dispatch_project": None, "plan_task_id": None,
     }
     for kernel in (build_kernel_context(row, agent_name="gaia-system"),
-                   OpenCodeAdapter._child_kernel(row, "gaia-system")):
+                   OpenCodeAdapter._child_kernel(row, "gaia-system", "ses_child")):
         assert kernel.startswith(KERNEL_HEADING)
         assert len(kernel) < HOST_CAP, len(kernel)
         assert "".join(row["dispatch_prompt"].split()) in "".join(kernel.split())
