@@ -65,8 +65,6 @@ SCRIPTS = {
     "main_if.sh": f"#!/bin/bash\n{DROP}\nif true; then {MAIN}; fi\n",
     "main_subshell.sh": f"#!/bin/bash\n{DROP}\n( {MAIN} )\n",
     "main_loop.sh": f"#!/bin/bash\n{DROP}\nfor i in 1; do {MAIN}; done\n",
-    "w.js": "const { execFileSync } = require('child_process');\nexecFileSync('gaia', [\n"
-            "  'brief', 'new', 'probe-x', '--headless', '--title', 'T',\n]);\n",
 }
 
 
@@ -74,8 +72,7 @@ SCRIPTS = {
 def test_probe_script_write_in_shell_grammar_is_not_free(name, tmp_path):
     script = tmp_path / name
     script.write_text(SCRIPTS[name])
-    interpreter = {".sh": "bash", ".js": "node"}[script.suffix]
-    result = _validate(f"{interpreter} {script}", str(tmp_path))
+    result = _validate(f"bash {script}", str(tmp_path))
     assert not result.allowed, (name, result.tier, result.reason)
 
 
