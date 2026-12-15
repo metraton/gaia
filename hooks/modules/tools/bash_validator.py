@@ -987,9 +987,8 @@ class BashValidator:
                 agent_type=agent_type, hook_payload=hook_payload,
             )
 
-        # A correctable form is denied naming the exact command to run, never rewritten; the
-        # host runs the bytes the agent wrote. The corrected command meets the attribution
-        # and permanent floors first, so a denial never names one that cannot run.
+        # A correctable form is denied naming the corrected command, never rewritten; that command
+        # meets the attribution and permanent floors first, so a denial never names one that cannot run.
         submitted = command
         if self._detect_claude_footers(command):
             command = self._strip_claude_footers(command)
