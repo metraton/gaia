@@ -146,6 +146,94 @@ def test_a_command_that_calls_no_gaia_keeps_its_verdict(tmp_path):
     assert refused == {}
 
 
+ARGV_WRITES = {
+    "from_import_run": "from subprocess import run\nrun([\"gaia\", \"brief\", \"new\", \"x\"])\n",
+    "names_main": "import subprocess\nsubprocess.run([\"gaia\", \"brief\", \"new\", \"x\", \"--caller\", \"main\"])\n",
+    "names_other": "import subprocess\nsubprocess.call([\"gaia\", \"task\", \"set-status\", \"b\", \"1\", \"done\", "
+                   f"\"--caller\", \"{OTHER_TURN}\"])\n",
+    "popen_evidence": "import subprocess\nsubprocess.Popen([\"gaia\", \"evidence\", \"add\", \"--brief\", \"b\", "
+                      "\"--type\", \"command_output\", \"--text\", \"t\"])\n",
+    "tuple_check_output": "import subprocess\nsubprocess.check_output((\"gaia\", \"task\", \"set-status\", \"b\", \"1\", \"done\"))\n",
+    "two_names": "import subprocess\nG = \"gaia\"\nV = \"new\"\nsubprocess.run([G, \"brief\", V, \"x\"])\n",
+}
+NO_GAIA_CALL = {
+    "own": f"import subprocess\nsubprocess.run([\"gaia\", \"brief\", \"new\", \"x\", \"--caller\", \"{TURN}\"])\n",
+    "read": "import subprocess\nsubprocess.run([\"gaia\", \"brief\", \"list\", \"--json\"])\n",
+    "gitlog": "import subprocess\nsubprocess.run([\"git\", \"-C\", \"/home/u/ws/me/gaia\", \"log\", \"--\", \"bin/cli/update.py\"])\n",
+    "pycompile": "import subprocess\nsubprocess.run([\"python3\", \"-m\", \"py_compile\", \"/home/u/ws/me/gaia/bin/cli/update.py\"])\n",
+    "prints_write": "print(\"gaia brief new x --headless --title T\")\n",
+    "words": "WORDS = [\"gaia\", \"brief\", \"new\", \"x\"]\nprint(\" \".join(WORDS))\n",
+}
+
+
+@pytest.mark.parametrize("name", sorted(ARGV_WRITES))
+def test_a_python_argv_write_naming_no_or_another_caller_is_denied(name, tmp_path):
+    (tmp_path / f"{name}.py").write_text(ARGV_WRITES[name])
+    result = _validate(f"python3 {tmp_path / name}.py", tmp_path)
+    assert not result.allowed and result.rule == "floor.cli-caller" and f"--caller {TURN}" in result.reason, name
+
+
+@pytest.mark.parametrize("command", [
+    "gaia task set-status b 1 done",
+    f"gaia evidence add --brief b --type command_output --text t --caller {OTHER_TURN}",
+])
+def test_a_literal_write_naming_no_or_another_caller_is_denied(command, tmp_path):
+    result = _validate(command, tmp_path)
+    assert not result.allowed and result.rule == "floor.cli-caller"
+
+
+@pytest.mark.parametrize("name", sorted(NO_GAIA_CALL))
+def test_a_python_script_with_no_unnamed_gaia_write_is_not_refused_by_the_caller_rule(name, tmp_path):
+    (tmp_path / f"{name}.py").write_text(NO_GAIA_CALL[name])
+    assert _validate(f"python3 {tmp_path / name}.py", tmp_path).rule != "floor.cli-caller", name
+
+
+@pytest.mark.parametrize("command", [
+    f"git -C {_REPO_ROOT} log -p -3 -- bin/cli/update.py bin/gaia",
+    f"cat {_REPO_ROOT}/bin/cli/update.py",
+    f"rg -n 'gaia brief new' {_REPO_ROOT}/tests/cli",
+    "gh pr view 77 --repo metraton/gaia --json title,state",
+    f"git -C {_REPO_ROOT} show HEAD:bin/cli/install.py",
+])
+def test_a_line_reading_gaia_sources_is_not_refused_by_the_caller_rule(command, tmp_path):
+    assert _validate(command, tmp_path).rule != "floor.cli-caller", command
+
+
+NODE_DATA = {
+    "words.js": "const W = ['gaia', 'brief', 'new', 'x'];\nconsole.log(W.join(' '));\n",
+    "echo.js": "console.log('gaia brief new x --headless --title T');\n",
+    "usage.mjs": "const usage = `Run: gaia task set-status <brief> <n> done`;\n"
+                 "const steps = [\"gaia\", \"evidence\", \"add\"];\nconsole.log(usage, steps.length);\n",
+}
+
+
+@pytest.mark.parametrize("name", sorted(NODE_DATA))
+def test_gaia_words_in_code_gaia_has_no_argv_reader_for_are_data(name, tmp_path):
+    (tmp_path / name).write_text(NODE_DATA[name])
+    result = _validate(f"node {tmp_path / name}", tmp_path)
+    assert result.allowed and result.rule != "floor.cli-caller", name
+
+
+@pytest.mark.parametrize("command", [
+    f"sed -n 887,950p {_REPO_ROOT}/bin/cli/install.py",
+    f"diff {_REPO_ROOT}/bin/cli/install.py {_REPO_ROOT}/bin/cli/update.py",
+    f"uvx ruff check {_REPO_ROOT}/bin/cli/install.py {_REPO_ROOT}/bin/cli/brief.py",
+    "pgrep -f \"gaia cleanup --prune\"",
+    f"timeout 60 grep -rn \"gaia task set-status b 1 done\" {_REPO_ROOT}/tests/cli",
+    "find /nonexistent-probe/gaia -path '*/store' -prune -o -name '*.py' -type f -print0",
+])
+def test_an_argument_of_a_program_that_is_not_gaia_is_data(command, tmp_path):
+    assert _validate(command, tmp_path).rule != "floor.cli-caller", command
+
+
+@pytest.mark.parametrize("command", [
+    "modules/gke/** is in trigger paths and SHARED_CHANGED discovery",
+    "`project_facets` is a wholly scanner-owned table, a full scan is safe",
+])
+def test_a_word_the_parser_rejects_ends_the_verb_path(command, tmp_path):
+    assert _validate(command, tmp_path).rule != "floor.cli-caller", command
+
+
 def test_a_ghx_line_naming_the_repository_is_no_gaia_call(tmp_path):
     """The classifier's own verdict stands (it signed this line, sign.lands, before the caller rule existed)."""
     command = (f"ghx -C {_REPO_ROOT} run view 42442050770 --repo metraton/gaia --json status,conclusion,jobs"

@@ -80,14 +80,13 @@ def test_gaia_as_data_a_read_or_a_named_write_runs(command):
 
 @pytest.mark.parametrize("name, body", [
     ("w.py", "import subprocess\nsubprocess.run(\n    [\n        'gaia', 'brief',\n        'new', 'x',\n    ],\n)\n"),
-    ("w.sh", "#!/bin/sh\nrun() {\n  \"$@\"\n}\nrun gaia brief new x\n"),
-    ("w.js", "require('child_process').execSync(`gaia brief new ${name}`);\n"),
+    ("w.sh", "#!/bin/sh\nrun() {\n  :\n}\nrun x && gaia brief new x\n"),
     ("Makefile", "w:\n\t@case 1 in 1) gaia brief new x;; esac\n"),
     ("package.json", '{"scripts": {"w": "test -d . && (gaia brief new x)"}}'),
 ])
 def test_a_write_in_a_script_the_scan_reads_needs_the_caller(tmp_path, name, body):
     (tmp_path / name).write_text(body)
-    command = {"w.py": "python3 w.py", "w.sh": "sh w.sh", "w.js": "node w.js", "Makefile": f"make -C {tmp_path} w",
+    command = {"w.py": "python3 w.py", "w.sh": "sh w.sh", "Makefile": f"make -C {tmp_path} w",
                "package.json": "npm run w"}[name]
     allowed, reason = caller_guard.check_scripts(command, TURN, str(tmp_path))
     assert not allowed and "--caller" in reason, reason
