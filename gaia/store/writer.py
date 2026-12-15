@@ -8351,13 +8351,10 @@ _PLAN_GRANTS_WITH_TURN = (
 )
 
 
-def _sealed_item_binds(
-    item: dict, grant: dict, cwd: str | None, session_id: str, agent_id: str | None, turn: str | None,
-) -> bool:
-    """Return whether a core-sealed item may run here: its directory, its requester and the turn that requested it."""
+def _sealed_item_binds(grant: dict, session_id: str, agent_id: str | None, turn: str | None) -> bool:
+    """Return whether a core-sealed item's grant belongs to this requester and the turn that requested it."""
     return (
-        item.get("cwd") == cwd
-        and grant.get("session_id") == session_id
+        grant.get("session_id") == session_id
         and grant.get("agent_id") == agent_id
         and turn is not None
         and grant.get("requested_turn") == turn
@@ -8384,7 +8381,7 @@ def _reservation_refusal(
     if "position" in item:
         if cwd is not None and item.get("cwd") != cwd:
             return {"check": "directory", "final": False, "sealed": item.get("cwd"), "call": cwd}
-        if not _sealed_item_binds(item, grant, item.get("cwd"), session_id, agent_id, turn):
+        if not _sealed_item_binds(grant, session_id, agent_id, turn):
             return {"check": "requester", "final": False}
     if tool_use_id is None:
         return None

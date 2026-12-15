@@ -148,6 +148,17 @@ def test_a_main_session_reactive_block_seals_the_main_session_value(repo):
     assert payload["requested_turn"] == agent_identity.MAIN_SESSION_CALLER
 
 
+def test_a_turn_literally_named_main_is_not_the_main_session(repo):
+    blocked = _run(repo, PUSH, turn=None, call="call-main", agent_type="developer")
+    _approve(blocked.approval_id)
+
+    spoof = _run(repo, PUSH, turn=agent_identity.MAIN_SESSION_CALLER, call="call-spoof", agent_type="developer")
+    main = _run(repo, PUSH, turn=None, call="call-main-again", agent_type="developer")
+
+    assert not spoof.allowed and spoof.consumed_approval_id is None and spoof.approval_id is None
+    assert main.allowed and main.consumed_approval_id == blocked.approval_id
+
+
 def _request_set(repo: str, *caller: str, **identity: str) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if k not in _IDENTITY_VARS}
     env.update(CLAUDE_CODE_SESSION_ID=SESSION, **identity)

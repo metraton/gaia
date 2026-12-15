@@ -910,6 +910,18 @@ class BashValidator:
             )
         cwd = (hook_payload or {}).get("cwd") or cwd
         turn = str((hook_payload or {}).get("agent_id") or "")
+        from gaia.agent_identity import MAIN_SESSION_CALLER
+
+        if turn == MAIN_SESSION_CALLER:
+            return BashValidationResult(
+                allowed=False,
+                tier=SecurityTier.T3_BLOCKED,
+                reason=(
+                    f"The host event names its turn '{turn}', the value that stands for the main "
+                    "session, which has no turn; no turn of this call is known, so it does not run."
+                ),
+                rule="floor.no-requester",
+            )
 
         # Phase 0 runs ahead of every transformation of `command`, because the
         # role closure must judge the string exactly as the harness sent it.
