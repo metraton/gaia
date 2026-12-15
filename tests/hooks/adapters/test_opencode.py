@@ -63,17 +63,12 @@ def test_formats_a_rewritten_input_without_claude_protocol_fields():
     }
 
 
-def test_reads_and_updates_only_the_opencode_response_shape():
+def test_reads_only_the_opencode_response_shape():
     adapter = OpenCodeAdapter()
     response = {"action": "ask", "reason": "approval required"}
 
     assert adapter.read_permission_decision(response) == "ask"
     assert adapter.read_permission_reason(response) == "approval required"
-    assert adapter.inject_updated_input(response, {"command": "git status"}) == {
-        "action": "ask",
-        "reason": "approval required",
-        "updated_input": {"command": "git status"},
-    }
 
 
 def test_fails_closed_when_the_policy_rejects_missing_bash_input():

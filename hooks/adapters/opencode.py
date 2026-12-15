@@ -288,12 +288,6 @@ class OpenCodeAdapter(HookAdapter):
         reason = output.get("reason")
         return reason if isinstance(reason, str) else ""
 
-    def inject_updated_input(
-        self, output: Dict[str, object], updated_input: Dict[str, object]
-    ) -> Dict[str, object]:
-        output["updated_input"] = updated_input
-        return output
-
     def request_consent(self, request: ConsentRequest) -> HookResponse:
         return HookResponse(
             output={

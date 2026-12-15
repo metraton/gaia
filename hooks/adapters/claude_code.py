@@ -135,22 +135,6 @@ def read_permission_reason(host_output: Dict[str, Any]) -> str:
     )
 
 
-def inject_updated_input(
-    host_output: Dict[str, Any], updated_input: Dict[str, Any]
-) -> Dict[str, Any]:
-    """Attach ``updatedInput`` to an already-formatted host response, in place.
-
-    Used when business logic must propagate a modified tool input (e.g. a
-    footer-stripped command) through an existing block/ask response so the
-    modification survives the native permission dialog. Returns the same dict
-    for convenience. No-op when ``host_output`` is not a host response.
-    """
-    if not isinstance(host_output, dict):
-        return host_output
-    host_output.setdefault(_HOOK_SPECIFIC_OUTPUT, {})["updatedInput"] = updated_input
-    return host_output
-
-
 # What Claude Code's ``stop_reason`` means for a broken or incomplete envelope is
 # host-specific judgment and lives in this adapter only: the portable core
 # (gaia.contract.validator, gaia.contract.crosscheck) never imports
@@ -309,12 +293,6 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
     def read_permission_reason(self, output: Dict[str, object]) -> str:
         """Read Claude Code's nested permission reason."""
         return read_permission_reason(output)
-
-    def inject_updated_input(
-        self, output: Dict[str, object], updated_input: Dict[str, object]
-    ) -> Dict[str, object]:
-        """Attach rewritten input using Claude Code's hook response shape."""
-        return inject_updated_input(output, updated_input)
 
     def format_completion_response(self, result: CompletionResult) -> HookResponse:
         """Format a CompletionResult for SubagentStop.
