@@ -217,7 +217,7 @@ def _calls_of(words: Tuple[str, ...], stdin: Tuple[str, ...], depth: int) -> Ite
                 yield words_[index], argv
         return
     if name not in _SHELLS:
-        for handed in commands_run_by(shlex.join(words_), _starts_gaia):
+        for handed in commands_run_by(words_):
             yield from _calls(handed, depth + 1)
         return
     for body in stdin:
@@ -228,10 +228,6 @@ def _calls_of(words: Tuple[str, ...], stdin: Tuple[str, ...], depth: int) -> Ite
             yield words_[index], argv
         elif argv is None and _SHELL_CODE_OPTION.fullmatch(words_[index - 1]):
             yield from _string_calls(words_[index], depth)
-
-
-def _starts_gaia(words: Sequence[str], index: int) -> bool:
-    return _gaia_argv(words, index, True, program=False) is not None
 
 
 def _python_program_end(words: Sequence[str]) -> int:
@@ -328,10 +324,6 @@ def _may_execute(word: str, first: bool) -> bool:
     return first and (word.startswith(("/", "~/")) or word.endswith(_SCRIPT_SUFFIXES))
 
 
-def _starts_execution(words: Sequence[str], index: int) -> bool:
-    return _may_execute(words[index], False)
-
-
 def _executions(command: str, cwd: Optional[str], depth: int = 0) -> Iterator[Tuple[str, Optional[str]]]:
     if "<<" in command:
         yield command, cwd
@@ -342,7 +334,9 @@ def _executions(command: str, cwd: Optional[str], depth: int = 0) -> Iterator[Tu
         own = _own_execution(words, cwd)
         if own is not None:
             yield own
-        for handed in commands_run_by(shlex.join(words), _starts_execution) if depth < _MAX_DEPTH else ():
+        if depth >= _MAX_DEPTH:
+            continue
+        for handed in commands_run_by(words):
             yield from _executions(handed, cwd, depth + 1)
 
 
