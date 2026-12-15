@@ -18,14 +18,11 @@ WORKER = Path(__file__).with_name("worker.py")
 STARTUP_TIMEOUT_SECONDS = 300
 COMMAND_TIMEOUT_SECONDS = 60
 POLL_SECONDS = 0.2
+WORKER_LOST = "worker-lost"
 
 
 def _git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
-
-
-def merge_base(repo: Path, base: str) -> str:
-    return _git(repo, "merge-base", "HEAD", base)
 
 
 def checkout(repo: Path, revision: str, cache: Path) -> Path:
@@ -95,7 +92,7 @@ def _batch(root: Path, units: Dict[str, dict], work: Path) -> Dict[str, dict]:
             if not pending:
                 break
             if not lines:
-                results.update({key: {"verdict": "ERROR", "rule": "worker-lost"} for key in pending})
+                results.update({key: {"verdict": "ERROR", "rule": WORKER_LOST} for key in pending})
                 break
             results[pending.pop(0)] = ({"verdict": "ERROR", "rule": "timeout", "seconds": COMMAND_TIMEOUT_SECONDS} if killed
                                        else {"verdict": "ERROR", "rule": "worker-exit"})
