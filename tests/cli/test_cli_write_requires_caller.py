@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import copy_bootstrapped_db
+from tests.fixtures.agent_ids import valid_agent_id
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 GAIA = _REPO_ROOT / "bin" / "gaia"
@@ -97,6 +98,41 @@ def test_a_caller_that_disagrees_with_the_exported_turn_is_refused(data, named):
 def test_a_caller_that_agrees_with_the_exported_turn_writes(data):
     done = _run(data, "paths", "--caller=turn-me", GAIA_HOST_SESSION_ID="ses_child",
                 GAIA_DISPATCH_AGENT="gaia-system", GAIA_DISPATCH_TURN="turn-me")
+    assert done.returncode == 0, done.stderr
+    assert _wrote(data)
+
+
+BORN_TURN = valid_agent_id("cli-caller-born-turn")
+
+
+def _born_as(data: dict, agent_name: str, monkeypatch) -> None:
+    """Write the hook-born row of BORN_TURN, dispatched as *agent_name*."""
+    from gaia.store.writer import insert_dispatched_handoff, stamp_harness_agent_id
+
+    monkeypatch.delenv("GAIA_DISPATCH_AGENT", raising=False)
+    contract_id = f"{BORN_TURN}.born"
+    insert_dispatched_handoff(
+        contract_id=contract_id, agent_id=BORN_TURN, workspace="me", session_id="ses_child",
+        kind="task_execution", agent_name=agent_name, db_path=data["db"],
+    )
+    stamp_harness_agent_id(contract_id, BORN_TURN, db_path=data["db"])
+
+
+def test_an_exported_agent_that_disagrees_with_the_callers_born_row_is_refused(data, monkeypatch):
+    _born_as(data, "gaia-system", monkeypatch)
+    done = _run(data, "paths", "--caller", BORN_TURN, GAIA_HOST_SESSION_ID="ses_child",
+                GAIA_DISPATCH_AGENT="developer", GAIA_DISPATCH_TURN=BORN_TURN)
+    assert done.returncode == 2, done.stderr
+    assert "dispatched as gaia-system" in done.stderr
+    assert "GAIA_DISPATCH_AGENT=developer" in done.stderr
+    assert not _wrote(data)
+
+
+@pytest.mark.parametrize("exported", ["gaia-system", "gaia:gaia-system"])
+def test_an_exported_agent_that_agrees_with_the_callers_born_row_writes(data, monkeypatch, exported):
+    _born_as(data, "gaia-system", monkeypatch)
+    done = _run(data, "paths", "--caller", BORN_TURN, GAIA_HOST_SESSION_ID="ses_child",
+                GAIA_DISPATCH_AGENT=exported, GAIA_DISPATCH_TURN=BORN_TURN)
     assert done.returncode == 0, done.stderr
     assert _wrote(data)
 

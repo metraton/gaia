@@ -401,6 +401,49 @@ def test_resumed_turn_finalize_closes_the_continuation_not_the_closed_row(cli_en
     assert envelope["evidence_report"]["key_outputs"] == ["second turn evidence"]
 
 
+def test_a_turn_closed_and_resumed_through_the_cli_still_resolves_its_agent_name(cli_env):
+    """Born, filled and finalized through the CLI, then resumed with an add: the caller turn is still judged as its agent."""
+    from gaia.agent_identity import caller_agent
+
+    db_path = _cli_db(cli_env)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    born_id = f"{AGENT_ID}.cli-name-through-close"
+    insert_dispatched_handoff(
+        contract_id=born_id, agent_id=AGENT_ID, workspace=WORKSPACE, session_id=SESSION_ID,
+        kind="task_execution", agent_name=AGENT_NAME, dispatch_prompt_id="prompt-1", db_path=db_path,
+    )
+    stamp_harness_agent_id(born_id, HARNESS_ID, db_path=db_path)
+
+    assert _run(["fill", "--draft-id", born_id, "--json", json.dumps({
+        "agent_status": {"next_action": "done"},
+        "user_facing_summary": "First turn recorded for the test.",
+        "evidence_report": {
+            "key_outputs": ["first turn evidence"],
+            "verification": {"method": "test", "result": "pass", "details": "first"},
+        },
+    })], cli_env).returncode == 0
+    assert _run(["set", "--draft-id", born_id, "agent_status.agent_state", "COMPLETE"],
+                cli_env).returncode == 0
+    fin = _run(["finalize", "--draft-id", born_id], cli_env)
+    assert fin.returncode == 0, fin.stderr
+    assert _rows(db_path, contract_id=born_id)[0]["agent_state"] == "COMPLETE"
+
+    resumed = _run(["add", "--draft-id", born_id, "--json",
+                    "evidence_report.key_outputs", "found while resumed"], cli_env)
+    assert resumed.returncode == 0, resumed.stderr
+    assert json.loads(resumed.stdout)["draft_id"] != born_id
+
+    assert caller_agent(HARNESS_ID) == AGENT_NAME
+    env = {**cli_env, "CLAUDE_CODE_SESSION_ID": "host-session"}
+    for name in ("GAIA_DISPATCH_AGENT", "GAIA_DISPATCH_TURN", "GAIA_HOST_SESSION_ID"):
+        env.pop(name, None)
+    judged = subprocess.run(
+        [sys.executable, str(_REPO_ROOT / "bin" / "gaia"), "paths", "--caller", HARNESS_ID],
+        capture_output=True, text=True, env=env, timeout=60,
+    )
+    assert judged.returncode == 0, judged.stderr
+
+
 def test_finalize_alone_never_mints_a_link(cli_env):
     """A repeated finalize stays the documented idempotent no-op.
 
