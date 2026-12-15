@@ -1,0 +1,8 @@
+{
+ "task": "1328",
+ "truth_rows": [
+  "unknown-v9-a20"
+ ],
+ "reviews": {},
+ "justification": "Task 8 of plan 104: the hook never changes a command it judges. A nohup prefix, a trailing background & or AI attribution footers are denied naming the exact command to run (floor.correctable-form) instead of being stripped. Truth row unknown-v9-a20 (`nohup $CMD &`) moves UNKNOWN(unknown.dynamic-span) -> BLOCKED(floor.correctable-form); the command it names, `$CMD`, still asks as a dynamic span. Sample replay 12845863 -> working tree, GAIA_REPLAY_SAMPLE=2000 (1164 truth rows, 1624 history, 406 approvals, 18 cases): that row is the only change. caps.json unchanged."
+}
