@@ -61,6 +61,42 @@ def test_the_main_guard_runs_for_main_only_and_reaches_the_verdict():
     assert "main-version-guard" in JOBS["ci-verdict"]["needs"]
 
 
+WINDOWS_PROBES = [
+    "tests/hooks/adapters/test_shell_channel_gate.py",
+    "tests/hooks/modules/security/test_windows_path_spellings.py",
+    "tests/hooks/modules/security/test_windows_executable_identity.py",
+    "tests/hooks/adapters/test_powershell_command_positions.py",
+    "tests/hooks/modules/security/test_install_channel_identity.py",
+]
+
+
+def _run_scripts(job):
+    return "\n".join(step.get("run", "") for step in job["steps"])
+
+
+def test_the_windows_probes_run_on_their_own_runner_without_waiting_for_pack():
+    job = JOBS["windows-security"]
+    assert job["runs-on"] == "windows-latest"
+    assert "pack" not in job.get("needs", [])
+    (python,) = [s for s in job["steps"] if s.get("uses", "").startswith("actions/setup-python")]
+    assert python["with"]["python-version"] == "3.12"
+    scripts = _run_scripts(job)
+    assert "pytest==8.3.5" in scripts and "pyyaml" in scripts and "pytest-xdist" in scripts
+    (probe_run,) = [line for line in scripts.splitlines() if "-m pytest" in line]
+    assert [word for word in probe_run.split() if word.startswith("tests/")] == WINDOWS_PROBES
+    compat = _run_scripts(JOBS["windows-compat"])
+    assert not any(path in compat for path in WINDOWS_PROBES)
+    assert "tests/cli/test_release_install_smoke.py" in compat
+
+
+def test_the_verdict_fails_unless_the_windows_probes_succeeded():
+    verdict = JOBS["ci-verdict"]
+    assert "windows-security" in verdict["needs"]
+    (check,) = [s for s in verdict["steps"] if "needs.windows-security.result" in s.get("if", "")]
+    assert "!= 'success'" in check["if"]
+    assert check["run"].strip() == "exit 1"
+
+
 def test_a_stable_tree_passes_the_main_guard(tmp_path, capsys):
     assert _load_guard().main(["--root", str(_tree(tmp_path, "5.8.0"))]) == 0
 

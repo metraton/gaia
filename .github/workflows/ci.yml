@@ -308,6 +308,29 @@ jobs:
       - name: Fail on a pre-release version
         run: python3 .github/scripts/main_version_guard.py
 
+  # The Windows security probes; Linux runs them in the test-python shards.
+  # Their own runner, started without waiting for pack: inside windows-compat
+  # they took 358 of its 513 s (run 49645878090) and ran before every step there.
+  windows-security:
+    name: Windows security probes (windows-latest)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: pip install pytest==8.3.5 pyyaml pytest-xdist
+
+      - name: Security probes on Windows
+        run: python -m pytest -q --tb=short tests/hooks/adapters/test_shell_channel_gate.py tests/hooks/modules/security/test_windows_path_spellings.py tests/hooks/modules/security/test_windows_executable_identity.py tests/hooks/adapters/test_powershell_command_positions.py tests/hooks/modules/security/test_install_channel_identity.py
+
   # ==========================================================================
   # Windows compatibility -- the evidence source for the Windows artifact
   # acceptance criteria (brief gaia-windows-compatibility: AC-2/4/6/8).
@@ -391,14 +414,10 @@ jobs:
       - name: AC-2 -- hooks import on Windows
         run: python tests/ci/windows_smoke.py imports
 
-      # The Windows security probes; Linux runs them in the test-python shards.
-      - name: Security probes on Windows
+      - name: Install smoke on Windows
         run: |
           pip install pytest==8.3.5 pyyaml pytest-xdist
-          python -m pytest -q --tb=short tests/hooks/adapters/test_shell_channel_gate.py tests/hooks/modules/security/test_windows_path_spellings.py tests/hooks/modules/security/test_windows_executable_identity.py tests/hooks/adapters/test_powershell_command_positions.py tests/hooks/modules/security/test_install_channel_identity.py
-
-      - name: Install smoke on Windows
-        run: python -m pytest -q --tb=short -n0 tests/cli/test_release_install_smoke.py
+          python -m pytest -q --tb=short -n0 tests/cli/test_release_install_smoke.py
 
       # AC-4 -- `gaia install` must exit 0 on Windows. Exercises the
       # cross-platform bootstrap (no sqlite3 CLI, no bash), the forward-slash
@@ -723,6 +742,7 @@ jobs:
       - validate-manifests
       - main-version-guard
       - windows-compat
+      - windows-security
       - pack
       - upgrade
     if: ${{ always() }}
@@ -745,4 +765,9 @@ jobs:
 
       - name: Fail unless every job succeeded or was skipped
         if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: exit 1
+
+      # The probes have no condition of their own, so a skip here means they never ran.
+      - name: Fail unless the Windows security probes passed
+        if: ${{ needs.windows-security.result != 'success' }}
         run: exit 1
