@@ -64,7 +64,7 @@ __init__.py      package marker
 - `tightened_rules` (optional): a rule id mapped to the review that accepts every history command newly asking under that rule, for a change that asks a whole class by design; it never excuses a loosening or a pinned row.
 - `justification`: the run it was measured on and the changes by class.
 
-Add one per validator change and pass it with `GAIA_REPLAY_DECLARED`.
+Add one per validator change and pass it with `GAIA_REPLAY_DECLARED`. A block of tasks guarded by one replay against a shared base gets one file named for the block (`declared/block-a.json`), whose `task` names the block and whose keys gather what each task declared.
 
 **Reading the report.** `report.md` and `report.json` are written under the out folder.
 
