@@ -352,6 +352,179 @@ def test_cli_exits_two_and_runs_everything_when_the_api_fails(monkeypatch, tmp_p
     assert "reusable=false" in outputs.read_text().splitlines()
 
 
+def _push(run_id, head_sha, tree, status="in_progress", conclusion=None, event="push"):
+    return {**_run(run_id, head_sha, tree, status=status, conclusion=conclusion), "event": event}
+
+
+class FollowApi:
+    """A pull request "pr-head" whose merge tree is "t-merge", with push runs of that head and per-run reads."""
+
+    def __init__(self, push_runs=(), reads=None, verdict="success", head_tree="t-merge"):
+        self.routes = {
+            f"repos/{REPO}/commits/pr-head": _commit("pr-head", head_tree, parents=["p1"], files=["bin/gaia"]),
+            ci_verdict.runs_path(REPO, "ci.yml"): {"workflow_runs": [r for r in push_runs if r["status"] == "completed"]},
+            ci_verdict.push_runs_path(REPO, "ci.yml", "pr-head"): {"workflow_runs": list(push_runs)},
+        }
+        for run in push_runs:
+            self.routes[f"repos/{REPO}/actions/runs/{run['id']}/jobs?per_page=100"] = _jobs(verdict)
+        self.reads = {run_id: iter(states) for run_id, states in (reads or {}).items()}
+
+    def __call__(self, path, gh="gh"):
+        for run_id, states in self.reads.items():
+            if path == f"repos/{REPO}/actions/runs/{run_id}":
+                state = next(states)
+                if isinstance(state, Exception):
+                    raise state
+                return state
+        if path not in self.routes:
+            raise AssertionError(f"unexpected API path: {path}")
+        if isinstance(self.routes[path], Exception):
+            raise self.routes[path]
+        return self.routes[path]
+
+
+def _decide(monkeypatch, tmp_path, api, event="pull_request", run_id="900"):
+    monkeypatch.setattr(ci_verdict, "gh_api", api)
+    outputs = tmp_path / "out"
+    argv = ["pr-head", "--repo", REPO, "--tested-tree", "t-merge", "--event", event, "--run-id", run_id]
+    code = ci_verdict.main([*argv, "--github-output", str(outputs)])
+    return code, outputs.read_text().splitlines()
+
+
+def _await(api, run_id=501, own="900"):
+    return ci_verdict.await_push_run(REPO, run_id, "pr-head", "t-merge", own, api=api, deadline=90)
+
+
+def test_a_pull_request_follows_the_push_run_testing_its_merge_tree(monkeypatch, tmp_path):
+    code, lines = _decide(monkeypatch, tmp_path, FollowApi(push_runs=[_push(501, "pr-head", "t-merge")]))
+    assert code == 0
+    assert "reusable=false" in lines
+    assert "follow_run=501" in lines
+    assert f"follow_url=https://github.com/{REPO}/actions/runs/501" in lines
+
+
+def test_a_merge_tree_other_than_the_pushed_tree_follows_nothing_and_runs(monkeypatch, tmp_path, sleeps):
+    api = FollowApi(push_runs=[_push(501, "pr-head", "t-head")], head_tree="t-head")
+    code, lines = _decide(monkeypatch, tmp_path, api)
+    assert code == 1
+    assert not any(line.startswith("follow_run=") for line in lines)
+
+
+def test_a_finished_green_push_of_the_head_is_not_reused_for_a_merge_with_another_tree():
+    green_push = _push(502, "pr-head", "t-head", status="completed", conclusion="success")
+    api = FollowApi(push_runs=[green_push], head_tree="t-head")
+    verdict = ci_verdict.find_reusable_verdict(REPO, "pr-head", api=api, tested_tree="t-merge")
+    assert verdict is None
+
+
+def test_a_push_run_never_follows_so_each_push_keeps_its_own_verdict(monkeypatch, tmp_path):
+    api = FollowApi(push_runs=[_push(501, "pr-head", "t-merge")])
+    code, lines = _decide(monkeypatch, tmp_path, api, event="push", run_id="777")
+    assert code == 1
+    assert not any(line.startswith("follow_run=") for line in lines)
+
+
+def test_a_run_never_follows_itself(monkeypatch, tmp_path, sleeps):
+    code, lines = _decide(monkeypatch, tmp_path, FollowApi(push_runs=[_push(900, "pr-head", "t-merge")]))
+    assert not any(line.startswith("follow_run=") for line in lines)
+    green, why = _await(FollowApi(), run_id=900)
+    assert not green and "cannot follow itself" in why
+
+
+def test_only_a_push_run_is_followed_never_another_pull_request_run(monkeypatch, tmp_path, sleeps):
+    other_pr = _push(501, "pr-head", "t-merge", event="pull_request")
+    code, lines = _decide(monkeypatch, tmp_path, FollowApi(push_runs=[other_pr]))
+    assert not any(line.startswith("follow_run=") for line in lines)
+    green, _ = _await(FollowApi(reads={501: [other_pr]}))
+    assert not green
+
+
+def test_a_push_run_that_already_failed_is_not_followed_and_the_suite_runs(monkeypatch, tmp_path, sleeps):
+    red = _push(501, "pr-head", "t-merge", status="completed", conclusion="failure")
+    code, lines = _decide(monkeypatch, tmp_path, FollowApi(push_runs=[red]))
+    assert code == 1
+    assert not any(line.startswith("follow_run=") for line in lines)
+
+
+def test_a_push_run_created_after_the_lookup_starts_is_found_on_a_retry(sleeps):
+    path = ci_verdict.push_runs_path(REPO, "ci.yml", "pr-head")
+    answers = iter([{"workflow_runs": []}, {"workflow_runs": [_push(501, "pr-head", "t-merge")]}])
+    api = FollowApi()
+
+    def lagging(requested, gh="gh"):
+        return next(answers) if requested == path else api(requested)
+
+    leader = ci_verdict.find_push_run_to_follow(REPO, "pr-head", "t-merge", "900", api=lagging)
+    assert leader.run_id == 501
+    assert sleeps == [ci_verdict.LEADER_LOOKUP_DELAY]
+
+
+def test_a_failed_follow_lookup_runs_the_suite(monkeypatch, tmp_path):
+    api = FollowApi()
+    api.routes[ci_verdict.push_runs_path(REPO, "ci.yml", "pr-head")] = ci_verdict.ApiError("HTTP 502")
+    code, lines = _decide(monkeypatch, tmp_path, api)
+    assert code == 2
+    assert "reusable=false" in lines
+    assert not any(line.startswith("follow_run=") for line in lines)
+
+
+def test_the_followed_run_green_after_waiting_is_green(sleeps):
+    pending = _push(501, "pr-head", "t-merge")
+    done = _push(501, "pr-head", "t-merge", status="completed", conclusion="success")
+    green, why = _await(FollowApi(push_runs=[done], reads={501: [pending, done]}))
+    assert green, why
+    assert sleeps == [ci_verdict.AWAIT_POLL_SECONDS]
+
+
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out", "skipped"])
+def test_a_followed_run_that_does_not_succeed_is_never_green(sleeps, conclusion):
+    done = _push(501, "pr-head", "t-merge", status="completed", conclusion=conclusion)
+    green, why = _await(FollowApi(push_runs=[done], reads={501: [done]}))
+    assert not green
+    assert conclusion in why
+
+
+def test_a_followed_run_whose_verdict_job_is_not_green_is_never_green(sleeps):
+    done = _push(501, "pr-head", "t-merge", status="completed", conclusion="success")
+    green, _ = _await(FollowApi(push_runs=[done], reads={501: [done]}, verdict="skipped"))
+    assert not green
+
+
+def test_a_followed_run_that_outlasts_the_deadline_is_never_green(sleeps, monkeypatch):
+    clock = iter(range(0, 10_000, 60))
+    monkeypatch.setattr(ci_verdict.time, "monotonic", lambda: next(clock))
+    pending = _push(501, "pr-head", "t-merge")
+    green, why = _await(FollowApi(reads={501: [pending] * 10}))
+    assert not green and "did not finish" in why
+
+
+def test_api_errors_while_waiting_are_never_green(sleeps):
+    error = ci_verdict.ApiError("HTTP 500")
+    green, why = _await(FollowApi(reads={501: [error] * ci_verdict.AWAIT_API_ERRORS_TOLERATED}))
+    assert not green and "could not be read" in why
+
+
+def test_an_unreadable_job_list_of_the_followed_run_is_never_green(sleeps):
+    done = _push(501, "pr-head", "t-merge", status="completed", conclusion="success")
+    api = FollowApi(reads={501: [done]})
+    api.routes[f"repos/{REPO}/actions/runs/501/jobs?per_page=100"] = ci_verdict.ApiError("HTTP 404")
+    green, _ = _await(api)
+    assert not green
+
+
+def test_a_followed_run_on_another_tree_is_never_green(sleeps):
+    moved = _push(501, "pr-head", "t-other", status="completed", conclusion="success")
+    green, why = _await(FollowApi(push_runs=[moved], reads={501: [moved]}))
+    assert not green and "t-merge" in why
+
+
+def test_the_await_cli_exits_one_unless_the_followed_run_is_green(monkeypatch, sleeps):
+    red = _push(501, "pr-head", "t-merge", status="completed", conclusion="failure")
+    monkeypatch.setattr(ci_verdict, "gh_api", FollowApi(push_runs=[red], reads={501: [red]}))
+    argv = ["pr-head", "--repo", REPO, "--tested-tree", "t-merge", "--run-id", "900", "--await-run", "501"]
+    assert ci_verdict.main(argv) == 1
+
+
 def test_gh_api_failure_raises_api_error(monkeypatch):
     class Completed:
         returncode = 1
