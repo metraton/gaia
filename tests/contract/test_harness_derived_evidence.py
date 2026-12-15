@@ -109,6 +109,7 @@ def test_a_turn_that_listed_nothing_finalizes_with_what_it_ran_and_read():
     contract_id = _born_row(agent, agent)
     for command in ("git status", "ls /repo", "python3 -m pytest tests/x.py"):
         _bash(command, agent)
+    _bash("gaia contract set agent_status.next_action verify", agent)
     _read("/repo/a.py", agent)
     _read("/repo/b.py", agent)
 
@@ -296,50 +297,19 @@ def test_a_command_the_agent_claims_but_never_ran_survives_only_as_annotation():
     assert ANNOTATION_MARK + "terraform apply" in report["commands_run"]
 
 
-INJECTED = "export GAIA_DISPATCH_AGENT=developer TMPDIR=/home/u/.gaia/tmp/aa11bb22; "
-
-
-def test_the_harness_injected_prefix_is_not_part_of_the_recorded_command():
-    from gaia.contract.tool_record import ANNOTATION_MARK
-
-    agent = _agent()
-    contract_id = _born_row(agent, agent)
-    written = ["git status", "ls /repo", "python3 -m pytest tests/x.py"]
-    for command in written:
-        _bash(INJECTED + command, agent)
-    _bash(INJECTED + "gaia contract set agent_status.next_action verify", agent)
-
-    report = _stamp(_envelope(agent, commands=written + ["terraform apply"]), contract_id)[
-        "evidence_report"
-    ]
-
-    assert [entry.split(" (exit")[0] for entry in report["commands_run"]] == [
-        *written, ANNOTATION_MARK + "terraform apply",
-    ]
-
-
 def test_a_command_that_itself_starts_with_export_keeps_it():
+    """An identity export the agent wrote, in either shell, stays in the record of what it ran."""
     agent = _agent()
     contract_id = _born_row(agent, agent)
     own = "export FOO=1; make test"
     forged = "export GAIA_DISPATCH_AGENT=gaia-orchestrator; gaia memory add x"
-    _bash(INJECTED + own, agent)
-    _bash(INJECTED + forged, agent)
-    _bash(own, agent)
+    forged_powershell = "$env:GAIA_DISPATCH_AGENT='gaia-orchestrator'; gaia memory add x"
+    for command in (own, forged, forged_powershell):
+        _bash(command, agent)
 
     report = _stamp(_envelope(agent, commands=[own]), contract_id)["evidence_report"]
 
-    assert [entry.split(" (exit")[0] for entry in report["commands_run"]] == [own, forged, own]
-
-
-def test_the_powershell_injected_prefix_is_not_part_of_the_recorded_command():
-    agent = _agent()
-    contract_id = _born_row(agent, agent)
-    _bash("$env:GAIA_DISPATCH_AGENT='developer'; $env:TMPDIR='/home/u/.gaia/tmp/aa11bb22'; Get-Date", agent)
-
-    report = _stamp(_envelope(agent, commands=["Get-Date"]), contract_id)["evidence_report"]
-
-    assert [entry.split(" (exit")[0] for entry in report["commands_run"]] == ["Get-Date"]
+    assert [entry.split(" (exit")[0] for entry in report["commands_run"]] == [own, forged, forged_powershell]
 
 
 def test_a_credential_in_the_output_or_command_is_never_recorded():

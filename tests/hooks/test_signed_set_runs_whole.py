@@ -106,7 +106,7 @@ def test_signed_set_runs_whole_with_a_local_commit_and_a_sealed_folder(host, tmp
     for position, command in enumerate(calls):
         tool_use_id = f"toolu_step_{position}"
         ran = _pre(adapter, command, tool_use_id, repo)
-        assert ran is not None, f"step {position + 1} ({command}) must run under the one signature"
+        assert ran == command, f"step {position + 1} ({command}) must run as written under the one signature"
         _post_success(adapter, ran, tool_use_id, repo)
 
     assert _grant(host["db"], approval_id)["status"] == "CONSUMED"
@@ -252,14 +252,6 @@ def test_signed_single_command_denied_by_the_host_is_not_consumed(host):
     assert _pre(adapter, PUSH, "toolu_retry", repo) is not None, "the retry spends the same signature"
     assert _grant(host["db"], approval_id)["status"] == "CONSUMED"
     assert _pending_count(host["db"]) == 0
-
-
-def test_signed_set_dispatch_identity_still_reaches_the_command(host):
-    """The DB guards fail open without GAIA_DISPATCH_AGENT: the command the host runs must export it."""
-    ran = _pre(_adapter(), "printenv GAIA_DISPATCH_AGENT", "toolu_identity", host["repo"])
-    env = {key: value for key, value in os.environ.items() if key != "GAIA_DISPATCH_AGENT"}
-    shell = subprocess.run(["bash", "-c", ran], env=env, capture_output=True, text=True, timeout=30)
-    assert shell.stdout.strip() == AGENT_TYPE
 
 
 def test_signed_set_an_approve_that_activates_nothing_is_recorded(host):

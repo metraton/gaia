@@ -411,53 +411,28 @@ class TestSubagentRetryReusesPendingNonce:
             f"Retry should reuse the same nonce: first={nonce1}, retry={nonce2}"
         )
 
-    def test_footer_stripping_does_not_break_pending_reuse(self):
-        """Push with footer stripped on first attempt matches on retry.
-
-        Regression test: footer stripping must happen before
-        write_pending_approval so the stored command matches the stripped
-        command on retry (when the footer may or may not be present).
-
-        Note: git commit was removed from MUTATIVE_VERBS in v5.
-        This test now uses git push which is still mutative.
-        """
+    def test_a_footed_push_mints_no_approval_and_names_the_push_that_asks(self):
+        """A footed T3 push is denied naming the footer-free push and mints no pending; the named push asks."""
         command_with_footer = (
             'git push origin main\n\n'
             'Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>'
         )
         command_without_footer = 'git push origin main'
         session_id = "test-cycle-session"
+        pending_before = len(get_pending_approvals_for_session(session_id))
 
-        # First attempt: command includes a Co-Authored-By footer
-        result1 = validate_bash_command(
+        footed = validate_bash_command(
             command_with_footer, is_subagent=True, agent_type="gaia-system", session_id=session_id,
         )
-        assert not result1.allowed
-        reason1 = result1.block_response["hookSpecificOutput"]["permissionDecisionReason"]
-        import re
-        match1 = re.search(r"approval_id:\s*(\w+)", reason1)
-        assert match1, f"Could not extract approval_id from first attempt: {reason1}"
-        nonce1 = match1.group(1)
+        assert not footed.allowed and footed.approval_id is None
+        assert footed.rule == "floor.correctable-form"
+        assert f"below:\n{command_without_footer}\nRule: " in footed.reason, footed.reason
+        assert len(get_pending_approvals_for_session(session_id)) == pending_before
 
-        # Footer should be stripped from the deny message
-        assert "Co-Authored-By" not in reason1, (
-            "Footer should be stripped before building the deny message"
-        )
-
-        # Second attempt: same command without footer (agent stopped adding it)
-        result2 = validate_bash_command(
+        named = validate_bash_command(
             command_without_footer, is_subagent=True, agent_type="gaia-system", session_id=session_id,
         )
-        assert not result2.allowed
-        reason2 = result2.block_response["hookSpecificOutput"]["permissionDecisionReason"]
-        match2 = re.search(r"approval_id:\s*(\w+)", reason2)
-        assert match2, f"Could not extract approval_id from retry: {reason2}"
-        nonce2 = match2.group(1)
-
-        assert nonce1 == nonce2, (
-            f"Footer-stripped pending should match clean retry: "
-            f"first={nonce1}, retry={nonce2}"
-        )
+        assert not named.allowed and named.approval_id, named.reason
 
     def test_t3_blocked_message_instructs_no_retry(self):
         """The T3_BLOCKED deny message must tell the subagent not to retry."""
