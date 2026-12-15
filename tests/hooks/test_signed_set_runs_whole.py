@@ -19,6 +19,7 @@ import sys
 import pytest
 
 from tests.hooks.test_terminal_event_close import (  # noqa: F401 - the fixture is used by name
+    AGENT_ID,
     AGENT_TYPE,
     SESSION,
     _adapter,
@@ -51,7 +52,7 @@ def _request_set(data_dir, steps: list[tuple[str, str]]) -> subprocess.Completed
     argv += ["--what", "Publicar la rama y abrir el PR", "--question", "¿Publico la rama?",
              "--rollback", "Borrar la rama remota y cerrar el PR.",
              "--verification", "gh pr view", "--shared-state", "Sí: la rama remota y el PR.",
-             "--session-id", SESSION, "--agent-id", AGENT_TYPE, "--json"]
+             "--session-id", SESSION, "--agent-id", AGENT_TYPE, "--caller", AGENT_ID, "--json"]
     return subprocess.run(
         argv, cwd=steps[0][1], env=_cli_env(data_dir), capture_output=True, text=True, timeout=180,
     )
@@ -236,7 +237,7 @@ def test_signed_single_command_denied_by_the_host_is_not_consumed(host):
 
     repo = host["repo"]
     payload = _build_sealed_payload(
-        PUSH, "push", "MUTATIVE", agent_type=AGENT_TYPE, cwd=repo, session_id=SESSION,
+        PUSH, "push", "MUTATIVE", agent_type=AGENT_TYPE, cwd=repo, session_id=SESSION, turn=AGENT_ID,
     )
     approval_id = store.insert_requested(payload, agent_id=AGENT_TYPE, session_id=SESSION)
     core.record_presentation(approval_id, native_ref="toolu_q1", session_id=SESSION, agent_id="gaia-orchestrator")

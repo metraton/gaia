@@ -513,6 +513,9 @@ class TestMutativeWithActiveGrant:
             lambda cmd, **kwargs: fake_grant,
         )
 
+        fake_grant._db_approval_id = "P-fake"
+        monkeypatch.setattr("gaia.store.writer.consume_db_semantic_grant", lambda approval_id: True)
+
         result = validator.validate("terraform apply")
         assert result.allowed is True
         assert result.tier == SecurityTier.T3_BLOCKED  # tier stays T3 even when granted
@@ -540,10 +543,28 @@ class TestMutativeWithActiveGrant:
             lambda cmd, **kwargs: fake_grant,
         )
 
+        fake_grant._db_approval_id = "P-fake"
+        monkeypatch.setattr("gaia.store.writer.consume_db_semantic_grant", lambda approval_id: True)
+
         result = validator.validate("terraform apply")
         assert result.allowed is True
         assert result.tier == SecurityTier.T3_BLOCKED
         assert "grant active" in result.reason.lower()
+
+    def test_a_grant_whose_consume_did_not_land_runs_nothing(self, validator, monkeypatch):
+        """Only the call whose compare-and-set consume landed runs; a lost race asks again."""
+        import time
+        from modules.security.approval_grants import ApprovalGrant
+
+        fake_grant = ApprovalGrant(
+            session_id="test-session", approved_verbs=["apply"], approved_scope="terraform apply",
+            granted_at=time.time(), ttl_minutes=10, used=False, confirmed=True,
+        )
+        fake_grant._db_approval_id = "P-fake"
+        monkeypatch.setattr("modules.tools.bash_validator.check_approval_grant", lambda cmd, **kwargs: fake_grant)
+        monkeypatch.setattr("gaia.store.writer.consume_db_semantic_grant", lambda approval_id: False)
+
+        assert validator.validate("terraform apply").allowed is False
 
 
 class TestNonMutativeManagedCLI:

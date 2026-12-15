@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from tests.hooks.test_terminal_event_close import (  # noqa: F401 - the fixture is used by name
+    AGENT_ID,
     AGENT_TYPE,
     SESSION,
     _adapter,
@@ -41,9 +42,9 @@ def _env(data_dir, **extra) -> dict:
     return {**env, "GAIA_DATA_DIR": str(data_dir), **extra}
 
 
-def _gaia(host, *argv, **extra) -> subprocess.CompletedProcess:
+def _gaia(host, *argv, caller="main", **extra) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, str(_REPO_ROOT / "bin" / "gaia"), "approvals", *argv, "--caller", "main"],
+        [sys.executable, str(_REPO_ROOT / "bin" / "gaia"), "approvals", *argv, "--caller", caller],
         cwd=host["repo"], env=_env(host["db"].parent, **extra),
         capture_output=True, text=True, timeout=180,
     )
@@ -58,7 +59,7 @@ def _request(host, commands, *, agent=AGENT_TYPE, session=SESSION, what="Release
              "--rollback", "Revert on main; the published release cannot be undone.",
              "--verification", "gh release view v1.4.0", "--shared-state", "Yes: main and the release.",
              "--session-id", session, "--agent-id", agent, "--json"]
-    return _gaia(host, *argv, **extra)
+    return _gaia(host, *argv, caller=AGENT_ID, **extra)
 
 
 def _requested(host, commands, **kwargs) -> str:

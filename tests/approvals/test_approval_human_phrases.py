@@ -251,9 +251,11 @@ def _retirement(db_path, approval_id):
     return status, events[-1]
 
 
-def test_approval_human_phrases_request_set_replaces_the_reactive_request(db):
+def test_approval_human_phrases_request_set_replaces_the_reactive_request(db, monkeypatch):
     from bin.cli.approvals import cmd_request_set
+    from gaia import agent_identity
 
+    monkeypatch.setattr(agent_identity, "_bound_caller", "a1b2c3")
     reactive, _ = _reactive_bash()
     foreign, _ = _reactive_bash(agent_type="developer")
     code, out = _run(cmd_request_set, _set_args())

@@ -105,7 +105,7 @@ def _request_set(tmp_path, commands=(FIRST_COMMAND, SECOND_COMMAND)):
         "--shared-state", "Sí: publica en el remoto compartido.",
         "--agent-id", AGENT_ID,
         "--session-id", SUBAGENT_SESSION,
-        "--caller", "main",
+        "--caller", AGENT_ID,
         "--json",
     ]
     env = {k: v for k, v in os.environ.items() if not k.startswith("GAIA_DISPATCH_")}
