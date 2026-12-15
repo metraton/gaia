@@ -199,10 +199,9 @@ def test_an_orchestrator_read_is_recorded_once_with_its_outcome():
 def test_a_subagent_call_is_recorded_from_the_command_it_asked_for():
     command = "gaia contract view --draft-id x"
     verdict = _claude_pre(command, agent_id=SUBAGENT_ID, agent_type="developer")
-    rewritten = verdict["updated"]["command"]
-    assert rewritten != command
+    assert verdict["updated"] is None
 
-    _claude_post(rewritten, agent_id=SUBAGENT_ID, agent_type="developer")
+    _claude_post(command, agent_id=SUBAGENT_ID, agent_type="developer")
 
     [row] = _rows(CLI_INVOKED)
     assert row["agent"] == "developer"

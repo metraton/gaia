@@ -192,7 +192,7 @@ def test_session_failure_removes_pending_env_identity(db_env):
     assert not _result(driven, "late-env")["allowed"]
 
 
-def test_legacy_bridge_keeps_prefix_despite_raw_env_claims(db_env):
+def test_legacy_bridge_changes_no_input_despite_raw_env_claims(db_env):
     env, _db = db_env
     command = "git status"
     scenario = {"legacyBridge": True, "injectCarrierClaim": True,
@@ -204,9 +204,7 @@ def test_legacy_bridge_keeps_prefix_despite_raw_env_claims(db_env):
     exchange = next(item for item in driven["exchanges"]
                     if item["sent"].get("event") == "tool.execute.before" and item["sent"].get("tool") == "bash")
     assert exchange["received"]["action"] == "allow"
-    prefixed = exchange["received"]["updated_input"]["command"]
-    assert prefixed.startswith("export GAIA_DISPATCH_AGENT=gaia-system TMPDIR=")
-    assert prefixed.endswith("; " + command)
+    assert "updated_input" not in exchange["received"]
     assert "shell_env" not in exchange["received"]
     # The new plugin refuses a mismatched legacy backend instead of silently losing identity.
     assert not _result(driven, "legacy")["allowed"]

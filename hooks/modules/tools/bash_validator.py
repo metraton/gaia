@@ -990,7 +990,7 @@ class BashValidator:
         # A correctable form is denied naming the corrected command, never rewritten; that command
         # meets the attribution and permanent floors first, so a denial never names one that cannot run.
         submitted = command
-        if self._detect_claude_footers(command):
+        if self._detect_claude_footers(command) and data_heredoc_header(command) is None:
             command = self._strip_claude_footers(command)
         command = self._strip_run_decorators(command)[0]
         run_command = command
