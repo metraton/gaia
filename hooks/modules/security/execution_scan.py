@@ -109,7 +109,7 @@ _JS_SPECIFIER = re.compile(r"""(?:\brequire\s*\(\s*|\bfrom\s+|\bimport\s*\(?\s*)
 _PY_IMPORT = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))", re.M)
 _JS_SUFFIXES = ("", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", "/index.js", "/index.ts")
 
-_PYTHON = re.compile(r"python(?:\d+(?:\.\d+)?)?")
+PYTHON_PROGRAM = re.compile(r"python(?:\d+(?:\.\d+)?)?")
 _SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
 _JS_RUNTIMES = frozenset({"node", "bun", "deno", "tsx", "ts-node"})
 _INLINE_FLAGS = {
@@ -474,7 +474,7 @@ def _execution(command: str, base: Path):
 
 
 def _language(name: str) -> Optional[str]:
-    if _PYTHON.fullmatch(name):
+    if PYTHON_PROGRAM.fullmatch(name):
         return "python"
     if name in _SHELLS:
         return "shell"

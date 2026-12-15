@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import os
 import re
 import shlex
@@ -19,9 +18,9 @@ from .gaia_cli_only_guard import (
     _forbidden_flag_hit,
     _is_help_or_bare_stage,
 )
-from .execution_scan import MAX_CALLEES, PARTIAL, _LITERAL, _PYTHON, _SCRIPT_SUFFIXES, _read, execution_texts
+from .execution_scan import MAX_CALLEES, PARTIAL, PYTHON_PROGRAM, _LITERAL, _SCRIPT_SUFFIXES, _read, execution_texts
 from .gaia_cli_invocation import _module_argv, entry_group, is_shell_resolved, resolve_cat_heredocs
-from .inline_ast_analyzer import _ARGV_PROCESS_CALLS, _AliasResolver, _argv_bindings, _literal_argv, _python_views
+from .inline_ast_analyzer import literal_process_argvs
 from .program_heredoc import heredoc_program
 
 _EXECUTION_PROGRAM = re.compile(
@@ -226,7 +225,7 @@ def _calls_of(words: Tuple[str, ...], stdin: Tuple[str, ...], depth: int,
             yield from _calls(body, depth + 1)
     if name in _DATA_PROGRAMS:
         return
-    runs = _python_program_end(words_) if _PYTHON.fullmatch(name) else len(words_)
+    runs = _python_program_end(words_) if PYTHON_PROGRAM.fullmatch(name) else len(words_)
     for index in range(1, len(words_)):
         argv = _gaia_argv(words_, index, name in _WRAPPERS) if index < runs else None
         if argv is not None and (name in _WRAPPERS or _spells_a_judged_call(argv)):
@@ -237,6 +236,7 @@ def _calls_of(words: Tuple[str, ...], stdin: Tuple[str, ...], depth: int,
 
 
 def _python_program_end(words: Sequence[str]) -> int:
+    """The index of the first word after the script, ``-m`` module or ``-c`` code a python argv runs: the program's own arguments start there."""
     index = 1
     while index < len(words):
         word = words[index]
@@ -382,6 +382,7 @@ def _is_shell_text(label: str, text: str) -> bool:
 
 
 def _is_python(label: str, text: str, execution: str) -> bool:
+    """Whether *text* is Python: a ``.py`` file, a python shebang, or inline or heredoc code a python *execution* runs."""
     if not label.startswith("<"):
         return label.endswith(".py") or _PYTHON_SHEBANG.match(text) is not None
     program = heredoc_program(execution)
@@ -389,23 +390,11 @@ def _is_python(label: str, text: str, execution: str) -> bool:
         name = program.interpreter if program else shlex.split(execution)[0]
     except (ValueError, IndexError):
         return False
-    return _PYTHON.fullmatch(os.path.basename(name)) is not None
-
-
-def _python_argvs(text: str) -> Iterator[Tuple[str, ...]]:
-    """Each argv Python *text* hands a process call, read by the classifier's AST argv reader."""
-    for tree in _python_views(text) or ():
-        aliases = _AliasResolver()
-        aliases.collect(tree)
-        bindings = _argv_bindings(tree, aliases)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and aliases.resolve_call(node.func) in _ARGV_PROCESS_CALLS:
-                argv = _literal_argv(node, bindings)
-                if argv is not None:
-                    yield argv
+    return PYTHON_PROGRAM.fullmatch(os.path.basename(name)) is not None
 
 
 def _literal_program_calls(text: str) -> Iterator[List[str]]:
+    """The argv of each gaia call a string in code spells with a literal program word."""
     return (argv for program, argv in _calls(text, 1, arguments=False) if not is_shell_resolved(program))
 
 
@@ -435,7 +424,7 @@ def check_scripts(command: str, agent_id: str, cwd: Optional[str] = None) -> Tup
         if _is_shell_text(label, text):
             calls = list(_gaia_calls(_MAKE_PREFIX.sub("", text), directory))
         elif python:
-            calls = [(program, words) for argv in _python_argvs(text)
+            calls = [(program, words) for argv in literal_process_argvs(text)
                      for program, words in _gaia_calls(shlex.join(argv), directory) if not is_shell_resolved(program)]
         else:
             calls = [("gaia", argv) for argv in _code_calls(text, label.endswith(_BACKTICK_RUNS))]
