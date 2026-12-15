@@ -398,9 +398,7 @@ def _claude_code_verdict(command, call_id=SUBAGENT_CALL):
         "tool_input": {"command": command},
     }
     adapter = ClaudeCodeAdapter()
-    response = adapter.adapt_pre_tool_use(
-        adapter.parse_event(json.dumps(payload)), _dispatch_identity_in_env=True,
-    )
+    response = adapter.adapt_pre_tool_use(adapter.parse_event(json.dumps(payload)))
     decision = (response.output or {}).get("hookSpecificOutput", {}) \
         if isinstance(response.output, dict) else {}
     return response.exit_code == 0 and decision.get("permissionDecision") != "deny"

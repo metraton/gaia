@@ -7,6 +7,7 @@ command to run, and that command is run here to prove it passes as printed.
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -100,9 +101,9 @@ def _assert_unchanged(verdict: dict) -> None:
 
 
 def _named(verdict: dict) -> str:
-    """The command a correctable-form denial names: the reason's last line before the rule line."""
-    lines = [line for line in verdict["reason"].splitlines() if line.strip()]
-    return next(line for line in reversed(lines) if not line.startswith("Rule: "))
+    """The command a denial names: everything after its "below:" line, without the rule line."""
+    named = verdict["reason"].split("below:\n", 1)[1]
+    return named.split("\nRule: ", 1)[0]
 
 
 @pytest.mark.parametrize("host,tool,call", HOSTS + [("claude", "PowerShell", _claude)])
@@ -169,6 +170,12 @@ def test_a_commit_with_an_attribution_footer_is_denied_naming_the_footer_free_te
 
     rerun = call(tool, FOOTER_FREE, str(tmp_path))
     assert rerun["decision"] is None, rerun
+    (tmp_path / "change.txt").write_text("x", encoding="utf-8")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "change.txt"], check=True)
+    author = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    ran = subprocess.run(["bash", "-c", _named(denied)], cwd=tmp_path, env={**os.environ, **author},
+                         capture_output=True, text=True, timeout=30)
+    assert ran.returncode == 0, ran.stderr
 
 
 @pytest.mark.parametrize("decorated", ["nohup sleep 0", "sleep 0 &", "nohup sleep 0 &"])

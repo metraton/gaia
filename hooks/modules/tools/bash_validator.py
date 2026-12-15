@@ -2167,7 +2167,7 @@ def _correctable_form_denial(corrected: str, submitted: str) -> BashValidationRe
         allowed=False,
         tier=SecurityTier.T3_BLOCKED,
         reason=(f"[CORRECTABLE_FORM] Gaia runs a command exactly as written, and this one {why}. "
-                f"Run exactly the command below instead:\n{corrected}"),
+                f"Run instead exactly the command below:\n{corrected}"),
         rule=CORRECTABLE_FORM_RULE,
     )
 

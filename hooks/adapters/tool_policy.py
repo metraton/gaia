@@ -349,7 +349,7 @@ class ToolPolicy:
                 if tool_name.lower() == "powershell" else
                 "[SECRET_OUTPUT] This command can print secret values, and Gaia does not change "
                 "a command to redact its output. Run it through the redactor, exactly as written "
-                f"on the next line:\n{redacted_command(command, profile)}"
+                f"below:\n{redacted_command(command, profile)}"
             ))
         if parameters.get("run_in_background") is True:
             from modules.tools.background_guard import background_output_refusal
