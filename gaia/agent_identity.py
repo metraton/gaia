@@ -146,6 +146,39 @@ def bound_caller() -> str:
     return _bound_caller
 
 
+def caller_agent(turn: str) -> str:
+    """The agent the hook-born contract row of *turn* names, read from its live link; "" when none does."""
+    from gaia.store.writer import BIRTH_AGENT_NAME_KEY, find_dispatch_row_by_harness_agent_id
+
+    row = find_dispatch_row_by_harness_agent_id(turn) or {}
+    try:
+        envelope = json.loads(row.get("raw_handoff_json") or "{}")
+    except (TypeError, ValueError):
+        return ""
+    return canonical_agent_name(envelope.get(BIRTH_AGENT_NAME_KEY)) if isinstance(envelope, dict) else ""
+
+
+def bind_caller_agent(caller: str) -> str | None:
+    """Judge this process as the agent turn *caller* was born as, never as a human under a host session; say why it cannot run, or None."""
+    if caller == MAIN_SESSION_CALLER:
+        return None
+    recorded, exported = caller_agent(caller), dispatch_agent_from_env()
+    if exported:
+        if recorded and recorded != exported:
+            return (f"{CALLER_FLAG} {caller} was dispatched as {recorded}, but this shell "
+                    f"exports {DISPATCH_AGENT_ENV}={exported}")
+        return None
+    if not recorded and not host_session_from_env():
+        return None
+    if not recorded:
+        return (f"{CALLER_FLAG} {caller} names a dispatched turn, but no contract row the hook "
+                f"wrote for it records its agent, so it cannot be judged as that agent and did "
+                f"not run. A turn whose contract closed before Gaia kept its agent's name "
+                f"cannot write again: it needs a fresh dispatch.")
+    os.environ[DISPATCH_AGENT_ENV] = recorded
+    return None
+
+
 def _frontmatter_name(agent_file: Path) -> str | None:
     """Return the ``name`` an agent file declares in its frontmatter, or None."""
     try:

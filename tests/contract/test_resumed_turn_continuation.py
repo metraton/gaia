@@ -59,6 +59,7 @@ for _p in (_HOOKS_DIR, str(_REPO_ROOT)):
         sys.path.insert(0, _p)
 
 from gaia.store.writer import (  # noqa: E402
+    BIRTH_AGENT_NAME_KEY,
     finalize_agent_contract_handoff,
     insert_dispatched_handoff,
     stamp_harness_agent_id,
@@ -155,7 +156,7 @@ def _rows(db_path: Path, **where) -> list:
 
 
 def _closed_row(db_path: Path, contract_id: str, *, note: str = "first close") -> dict:
-    """A turn that ran and CLOSED -- born, then finalized COMPLETE."""
+    """A turn that ran and CLOSED -- born, then finalized COMPLETE; returns its envelope as stored, birth marks kept."""
     insert_dispatched_handoff(
         contract_id=contract_id,
         agent_id=AGENT_ID,
@@ -177,7 +178,7 @@ def _closed_row(db_path: Path, contract_id: str, *, note: str = "first close") -
         session_id=SESSION_ID,
         db_path=db_path,
     )
-    return envelope
+    return {**envelope, "born_at_dispatch": True, BIRTH_AGENT_NAME_KEY: AGENT_NAME}
 
 
 # ---------------------------------------------------------------------------

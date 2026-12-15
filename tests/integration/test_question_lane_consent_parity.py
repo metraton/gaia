@@ -108,7 +108,8 @@ def _request_set(tmp_path, commands=(FIRST_COMMAND, SECOND_COMMAND)):
         "--caller", AGENT_ID,
         "--json",
     ]
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GAIA_DISPATCH_")}
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("GAIA_DISPATCH_") and k != "CLAUDE_SESSION_ID"}
     result = subprocess.run(
         argv, cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=180,
     )

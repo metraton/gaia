@@ -46,7 +46,7 @@ source_parity.py       whether the installed package still matches the source tr
 hooks_build.py         content identity of a wired or running hooks tree
 dev_builds.py          per-machine count of local dev builds over a base version
 hook_shell.py          whether the host can run the PreToolUse gate so a failure blocks
-agent_identity.py      the one normalization of an agent name from outside Gaia, and the CLI's --caller
+agent_identity.py      the one normalization of an agent name from outside Gaia, and the CLI's --caller and the agent its contract row names
 identity_shape.py      classifier for a project_identity payload
 notifications_time.py  when a reminder or routine is due, in local wall-clock time
 cli_parsing.py         argument-parsing policy shared by the CLI entry points
