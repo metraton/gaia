@@ -18,8 +18,8 @@ from .gaia_cli_only_guard import (
     _forbidden_flag_hit,
     _is_help_or_bare_stage,
 )
-from .execution_scan import MAX_CALLEES, PARTIAL, _LITERAL, _SCRIPT_SUFFIXES, execution_texts
-from .gaia_cli_invocation import _module_argv, entry_group, is_shell_resolved
+from .execution_scan import MAX_CALLEES, PARTIAL, _LITERAL, _SCRIPT_SUFFIXES, _read, execution_texts
+from .gaia_cli_invocation import _module_argv, entry_group, is_shell_resolved, resolve_cat_heredocs
 
 _EXECUTION_PROGRAM = re.compile(
     r"python(?:\d+(?:\.\d+)?)?|bash|sh|zsh|dash|ksh|node|bun|deno|tsx|ts-node|ruby|perl|php|npm|pnpm|yarn|make|just|go|cargo"
@@ -34,7 +34,7 @@ _DATA_PROGRAMS = frozenset({
     "rm", "ln", "chmod", "chown", "cmp", "cut", "tr", "test", "[", "true", "false", ":", "which", "type", "whereis",
     "jq", "yq", "printenv", "date", "sleep", "id", "whoami", "uname", "hostname", "unset", "return", "exit", "shift",
 })
-_MESSAGE_PROGRAMS = frozenset({"git", "gh", "ghx", "glab", "curl", "wget"})
+_MESSAGE_PROGRAMS = frozenset({"git", "gh", "glab", "curl", "wget"})
 _MAX_DEPTH = 8
 _MAKE_PREFIX = re.compile(r"^[ \t]*[@+-]+", re.M)
 _SHELL_TEXT = re.compile(r"\.(?:sh|bash|zsh)$|^package\.json:|(?:^|/)(?:GNU)?[Mm]akefile$|\.mk$")
@@ -238,7 +238,7 @@ def _calls(text: str, depth: int = 0, arguments: bool = True) -> Iterator[Tuple[
     if depth > _MAX_DEPTH:
         return
     names: Set[str] = set()
-    for command in simple_commands(text):
+    for command in simple_commands(resolve_cat_heredocs(text, keep_newlines=True)):
         _, words = program_words(command.words)
         names.update(_names_for_gaia(words))
         if words and words[0] in names:
@@ -316,8 +316,10 @@ def _executions(command: str, cwd: Optional[str]) -> Iterator[Tuple[str, Optiona
             where = cwd
             if os.path.basename(word) in ("source", "."):
                 argv[0] = "bash"
-            elif word.startswith(("/", "~/")):
+            elif word.startswith(("/", "~/")) and _EXECUTION_PROGRAM.fullmatch(os.path.basename(word)) is None:
                 path = os.path.expanduser(word)
+                if _read(Path(path)) is None:
+                    continue
                 where, argv[0] = os.path.dirname(path), "./" + os.path.basename(path)
             yield shlex.join(argv), where
 
