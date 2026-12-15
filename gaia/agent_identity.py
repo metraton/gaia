@@ -71,6 +71,27 @@ def host_session_from_env() -> str:
     return next((os.environ[name] for name in HOST_SESSION_ENVS if os.environ.get(name)), "")
 
 
+def inherited_dispatch() -> tuple[str, str]:
+    """The dispatch agent and turn the nearest ancestor process started with under this host session, else ("", "")."""
+    session = host_session_from_env()
+    pid = os.getppid()
+    for _ in range(64):
+        if not session or pid <= 1:
+            break
+        try:
+            environ = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+            parent = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1]
+        except (OSError, IndexError):
+            break
+        values = dict(item.decode(errors="replace").split("=", 1) for item in environ if b"=" in item)
+        if values.get(DISPATCH_AGENT_ENV):
+            if session not in (values.get(name) for name in HOST_SESSION_ENVS):
+                break
+            return canonical_agent_name(values[DISPATCH_AGENT_ENV]), (values.get(DISPATCH_TURN_ENV) or "").strip()
+        pid = int(parent)
+    return "", ""
+
+
 def split_caller(argv) -> tuple[list[str], list[str]]:
     """Return the values ``--caller`` names in *argv* and the words left, in order."""
     named: list[str] = []
@@ -99,6 +120,8 @@ def caller_conflict(named: list[str]) -> str | None:
         return f"{CALLER_FLAG} names {len(set(named))} different callers; name one"
     caller = named[0]
     agent, turn = dispatch_agent_from_env(), dispatch_turn_from_env()
+    if not agent:
+        agent, turn = inherited_dispatch()
     if caller == MAIN_SESSION_CALLER and agent:
         return (f"{CALLER_FLAG} {caller} names the main session, but this shell runs "
                 f"the {agent} turn {turn or '(unnamed)'}")
