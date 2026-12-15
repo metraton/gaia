@@ -219,6 +219,12 @@ def _calls_of(words: Tuple[str, ...], stdin: Tuple[str, ...], depth: int) -> Ite
             if argv is not None and _spells_a_judged_call(argv):
                 yield words_[index], argv
         return
+    if name == "find":
+        from .mutative_verbs import _find_exec_payloads
+
+        for payload in _find_exec_payloads(words_):
+            yield from _calls(payload, depth + 1)
+        return
     if name in _SHELLS:
         for body in stdin:
             yield from _calls(body, depth + 1)

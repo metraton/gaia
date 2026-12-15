@@ -220,6 +220,7 @@ def test_gaia_words_in_code_gaia_has_no_argv_reader_for_are_data(name, tmp_path)
     f"uvx ruff check {_REPO_ROOT}/bin/cli/install.py {_REPO_ROOT}/bin/cli/brief.py",
     "pgrep -f \"gaia cleanup --prune\"",
     f"timeout 60 grep -rn \"gaia task set-status b 1 done\" {_REPO_ROOT}/tests/cli",
+    "find /nonexistent-probe/gaia -path '*/store' -prune -o -name '*.py' -type f -print0",
 ])
 def test_an_argument_of_a_program_that_is_not_gaia_is_data(command, tmp_path):
     assert _validate(command, tmp_path).rule != "floor.cli-caller", command
