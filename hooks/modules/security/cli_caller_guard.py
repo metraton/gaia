@@ -21,16 +21,13 @@ from .gaia_cli_only_guard import (
 from .execution_scan import MAX_CALLEES, PARTIAL, PYTHON_PROGRAM, _SCRIPT_SUFFIXES, _read, execution_texts
 from .gaia_cli_invocation import _module_argv, entry_group, is_shell_resolved, resolve_cat_heredocs
 from .inline_ast_analyzer import literal_process_argvs
+from .mutative_verbs import commands_run_by
 from .program_heredoc import heredoc_program
 
 _EXECUTION_PROGRAM = re.compile(
     r"python(?:\d+(?:\.\d+)?)?|bash|sh|zsh|dash|ksh|node|bun|deno|tsx|ts-node|ruby|perl|php|npm|pnpm|yarn|make|just|go|cargo"
 )
-# Programs that run an argument as a command (a shell only the string after -c); any other's arguments are data.
-_WRAPPERS = frozenset({"sudo", "doas", "env", "exec", "command", "time", "nohup", "timeout", "nice", "ionice", "stdbuf",
-                       "xargs", "find", "watch", "flock", "setsid", "chroot", "runuser", "su", "source", "."})
 _SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "mksh", "ash", "fish", "busybox"})
-_LINE_RUNNERS = frozenset({"watch", "su", "runuser", "flock"})
 _SHELL_CODE_OPTION = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
 _PYTHON_RUN_OPTION = re.compile(r"-[bBdEIiOPqRsSuvx]*([mc])(.*)")
 _PYTHON_VALUE_OPTIONS = frozenset({"-W", "-X"})
@@ -219,28 +216,22 @@ def _calls_of(words: Tuple[str, ...], stdin: Tuple[str, ...], depth: int) -> Ite
             if argv is not None and _spells_a_judged_call(argv):
                 yield words_[index], argv
         return
-    if name == "find":
-        from .mutative_verbs import _find_exec_payloads
-
-        for payload in _find_exec_payloads(words_):
-            yield from _calls(payload, depth + 1)
+    if name not in _SHELLS:
+        for handed in commands_run_by(shlex.join(words_), _starts_gaia):
+            yield from _calls(handed, depth + 1)
         return
-    if name in _SHELLS:
-        for body in stdin:
-            yield from _calls(body, depth + 1)
-    elif name not in _WRAPPERS:
-        return
+    for body in stdin:
+        yield from _calls(body, depth + 1)
     for index in range(1, len(words_)):
-        word = words_[index]
-        inner = os.path.basename(word)
-        if name in _WRAPPERS and (PYTHON_PROGRAM.fullmatch(inner) or inner in _SHELLS or inner in _WRAPPERS):
-            yield from _calls_of(tuple(words_[index:]), (), depth)
-            return
-        argv = _gaia_argv(words_, index, name in _WRAPPERS, program=False)
-        if argv is not None and (name in _WRAPPERS or _spells_a_judged_call(argv)):
-            yield word, argv
-        elif argv is None and (name in _LINE_RUNNERS or _SHELL_CODE_OPTION.fullmatch(words_[index - 1])):
-            yield from _string_calls(word, depth)
+        argv = _gaia_argv(words_, index, False, program=False)
+        if argv is not None and _spells_a_judged_call(argv):
+            yield words_[index], argv
+        elif argv is None and _SHELL_CODE_OPTION.fullmatch(words_[index - 1]):
+            yield from _string_calls(words_[index], depth)
+
+
+def _starts_gaia(words: Sequence[str], index: int) -> bool:
+    return _gaia_argv(words, index, True, program=False) is not None
 
 
 def _python_program_end(words: Sequence[str]) -> int:
@@ -334,29 +325,41 @@ def _may_execute(word: str, first: bool) -> bool:
     name = os.path.basename(word)
     if word.startswith(("./", "../")) or _EXECUTION_PROGRAM.fullmatch(name) is not None or name in ("source", "."):
         return True
-    return first and (word.startswith(("/", "~/")) or word.endswith(_SCRIPT_SUFFIXES) or name in _WRAPPERS)
+    return first and (word.startswith(("/", "~/")) or word.endswith(_SCRIPT_SUFFIXES))
 
 
-def _executions(command: str, cwd: Optional[str]) -> Iterator[Tuple[str, Optional[str]]]:
+def _starts_execution(words: Sequence[str], index: int) -> bool:
+    return _may_execute(words[index], False)
+
+
+def _executions(command: str, cwd: Optional[str], depth: int = 0) -> Iterator[Tuple[str, Optional[str]]]:
     if "<<" in command:
         yield command, cwd
     for parsed in simple_commands(command):
         _, words = program_words(parsed.words)
         if not words:
             continue
-        for index, word in enumerate(words if os.path.basename(words[0]) in _WRAPPERS else words[:1]):
-            if not _may_execute(word, index == 0):
-                continue
-            argv = list(words[index:words.index(";", index) if ";" in words[index:] else len(words)])
-            where = cwd
-            if os.path.basename(word) in ("source", "."):
-                argv[0] = "bash"
-            elif word.startswith(("/", "~/")) and _EXECUTION_PROGRAM.fullmatch(os.path.basename(word)) is None:
-                path = os.path.expanduser(word)
-                if _read(Path(path)) is None:
-                    continue
-                where, argv[0] = os.path.dirname(path), "./" + os.path.basename(path)
-            yield shlex.join(argv), where
+        own = _own_execution(words, cwd)
+        if own is not None:
+            yield own
+        for handed in commands_run_by(shlex.join(words), _starts_execution) if depth < _MAX_DEPTH else ():
+            yield from _executions(handed, cwd, depth + 1)
+
+
+def _own_execution(words: List[str], cwd: Optional[str]) -> Optional[Tuple[str, Optional[str]]]:
+    """The execution a command's own program word starts, as the scan reads it, or None."""
+    word = words[0]
+    if not _may_execute(word, True):
+        return None
+    argv = list(words[:words.index(";") if ";" in words else len(words)])
+    if os.path.basename(word) in ("source", "."):
+        argv[0] = "bash"
+    elif word.startswith(("/", "~/")) and _EXECUTION_PROGRAM.fullmatch(os.path.basename(word)) is None:
+        path = os.path.expanduser(word)
+        if _read(Path(path)) is None:
+            return None
+        cwd, argv[0] = os.path.dirname(path), "./" + os.path.basename(path)
+    return shlex.join(argv), cwd
 
 
 def _script_texts(command: str, cwd: Optional[str]) -> Tuple[List[Tuple[str, str, bool]], Optional[str]]:

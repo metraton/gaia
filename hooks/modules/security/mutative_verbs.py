@@ -5560,13 +5560,7 @@ def handed_commands(
     if not tokens:
         return ()
     base_cmd = semantics.base_cmd
-    handed = list(_executor_floor_payloads(command))
-    runner = _resolve_prefix_runner_payload(base_cmd, semantics)
-    if runner is not None:
-        handed.append(shlex.join([runner[1], *runner[2]]))
-    effect = reader_effect(base_cmd, tokens[1:])
-    if effect is not None and effect.command:
-        handed.append(effect.command)
+    handed = _grammar_payloads(command, semantics)
     if not _arguments_are_data(base_cmd, semantics):
         handed += [
             word if len(word.split()) > 1 else shlex.join(tokens[index:])
@@ -5574,6 +5568,33 @@ def handed_commands(
             if len(word.split()) > 1 or starts_command(tokens, index)
         ]
     return tuple(dict.fromkeys(handed))
+
+
+def _grammar_payloads(command: str, semantics: "CommandSemantics") -> "List[str]":
+    """What *command* hands to run by a grammar this module holds: an executor's, find's, nested run's, prefix runner's or reader option's payload."""
+    handed = list(_executor_floor_payloads(command))
+    runner = _resolve_prefix_runner_payload(semantics.base_cmd, semantics)
+    if runner is not None:
+        handed.append(shlex.join([runner[1], *runner[2]]))
+    effect = reader_effect(semantics.base_cmd, list(semantics.tokens)[1:])
+    if effect is not None and effect.command:
+        handed.append(effect.command)
+    return handed
+
+
+def commands_run_by(
+    command: str, starts_command: "Callable[[Sequence[str], int], bool]",
+) -> "Tuple[str, ...]":
+    """Every command *command* runs as an argument by this module's grammars: each reading past its wrappers and assignments (``_COMMAND_WRAPPERS``, ``env -S``), each reading's ``_grammar_payloads``, and for a ``COMMAND_EXECUTORS`` shape its grammar misses (``runuser -u U -- cmd``) the words from each argument *starts_command* accepts; a program no rule models hands nothing. ``cli_caller_guard`` reads wrapped gaia calls only through this, so a program these tables learn reaches it with no edit there."""
+    readings, peeled = _peel_wrapper_readings(command)
+    found = list(readings) if peeled else []
+    for reading in readings:
+        semantics = analyze_command(reading)
+        found += _grammar_payloads(reading, semantics)
+        tokens = list(semantics.tokens)
+        if semantics.base_cmd in COMMAND_EXECUTORS and _resolve_executor_payload(semantics.base_cmd, semantics) is None:
+            found += [shlex.join(tokens[index:]) for index in range(1, len(tokens)) if starts_command(tokens, index)]
+    return tuple(text for text in dict.fromkeys(found) if text and text.strip() != command.strip())
 
 
 def _check_launched_payload(
