@@ -99,7 +99,7 @@ The Python suite does not start a real OpenCode host; `tests/opencode/live/`
 requires an already running `opencode serve` and explicit environment variables.
 
 [Early-child and resume coverage](integration/test_opencode_early_child_attestation.py)
-keeps three successful calls, current dispatch handles, authentic identity, stale-binding
+keeps three successful calls, one dispatch handle (the child session) across resumes, authentic identity, stale-binding
 denial, and exact new-row binding unconditional. Its unmarked fixture runs before the
 narrow compaction regression: only `EmptyCompactionContext` for an exactly empty list
 is expected to fail, with `strict=True`. Setup errors and nonempty incorrect context

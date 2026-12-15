@@ -2,9 +2,8 @@
 
 Claude Code: payload ``agent_id`` is the subagent's id and is what the row is
 stamped with; ``session_id`` is the shared parent session.
-OpenCode: payload ``agent_id`` is the Task call id (``dispatchBySession``),
-``session_id`` is the child session, and the row is stamped with the child
-session id.
+OpenCode: payload ``agent_id`` and ``session_id`` are both the child session,
+and the row is stamped with it.
 
 Real DB, real contract CLI, the real validator; the payloads are the two
 shapes the adapters build.
@@ -47,8 +46,8 @@ HOSTS = {
         "other": ("acc-other-harness", "acc-other-harness", "parent-session", "toolu_other"),
     },
     "opencode": {
-        "me": ("ses_child_me", "call_me", "ses_child_me", "call_me"),
-        "other": ("ses_child_other", "call_other", "ses_child_other", "call_other"),
+        "me": ("ses_child_me", "ses_child_me", "ses_child_me", "call_me"),
+        "other": ("ses_child_other", "ses_child_other", "ses_child_other", "call_other"),
     },
 }
 

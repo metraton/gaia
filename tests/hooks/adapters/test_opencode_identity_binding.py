@@ -334,11 +334,8 @@ def test_the_event_plugin_ts_emits_reaches_the_attested_control_plane_lane(
     assert fields["agentID"] == "dispatchHandle(call.sessionID)", (
         f"agentID is not the single dispatch predicate: {fields['agentID']}"
     )
-    # Both bridge calls must ask the same predicate. Reading the dispatch map
-    # directly is the spelling that left agent_id absent for a child's whole
-    # run, because that map is written only once the child has finished.
+    # Both bridge calls must ask the same predicate.
     assert _PLUGIN_SOURCE.count("agentID: dispatchHandle(call.sessionID)") == 2
-    assert "agentID: dispatchBySession" not in _PLUGIN_SOURCE
 
     attested = dict(PLUGIN_CONTROL_PLANE_EVENT, roleContext=attested_orchestrator)
     payload = OpenCodeAdapter().build_policy_payload(
@@ -361,5 +358,5 @@ def test_a_dispatched_child_session_still_classifies_as_a_subagent():
         )
     )
 
-    assert payload["agent_id"] == "call-1"
+    assert payload["agent_id"] == PLUGIN_CONTROL_PLANE_EVENT["sessionID"]
     assert classify_session_role(payload) is SessionRole.SUBAGENT
