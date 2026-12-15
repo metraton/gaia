@@ -340,8 +340,6 @@ jobs:
         run: python3 .github/scripts/main_version_guard.py
 
   # The Windows security probes; Linux runs them in the test-python shards.
-  # Their own runner, started without waiting for pack: inside windows-compat
-  # they took 358 of its 513 s (run 49645878090) and ran before every step there.
   windows-security:
     name: Windows security probes (windows-latest)
     needs: decide
