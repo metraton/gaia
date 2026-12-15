@@ -5079,6 +5079,7 @@ COMMAND_EXECUTORS: Dict[str, _ExecutorGrammar] = {
             "--shell", "--whitelist-environment",
         }),
         command_option=True,
+        trailing="argv",
     ),
     "su": _ExecutorGrammar(
         value_flags=frozenset({
@@ -5582,18 +5583,13 @@ def _grammar_payloads(command: str, semantics: "CommandSemantics") -> "List[str]
     return handed
 
 
-def commands_run_by(
-    command: str, starts_command: "Callable[[Sequence[str], int], bool]",
-) -> "Tuple[str, ...]":
-    """Every command *command* runs as an argument by this module's grammars: each reading past its wrappers and assignments (``_COMMAND_WRAPPERS``, ``env -S``), each reading's ``_grammar_payloads``, and for a ``COMMAND_EXECUTORS`` shape its grammar misses (``runuser -u U -- cmd``) the words from each argument *starts_command* accepts; a program no rule models hands nothing. ``cli_caller_guard`` reads wrapped gaia calls only through this, so a program these tables learn reaches it with no edit there."""
+def commands_run_by(words: "Sequence[str]") -> "Tuple[str, ...]":
+    """The commands the argv *words* runs as arguments, as this module's grammars read them: each reading past its wrappers and assignments, and each reading's ``_grammar_payloads``; a program no rule models runs none."""
+    command = shlex.join(words)
     readings, peeled = _peel_wrapper_readings(command)
     found = list(readings) if peeled else []
     for reading in readings:
-        semantics = analyze_command(reading)
-        found += _grammar_payloads(reading, semantics)
-        tokens = list(semantics.tokens)
-        if semantics.base_cmd in COMMAND_EXECUTORS and _resolve_executor_payload(semantics.base_cmd, semantics) is None:
-            found += [shlex.join(tokens[index:]) for index in range(1, len(tokens)) if starts_command(tokens, index)]
+        found += _grammar_payloads(reading, analyze_command(reading))
     return tuple(text for text in dict.fromkeys(found) if text and text.strip() != command.strip())
 
 
@@ -8481,10 +8477,16 @@ def _peel_prefix(s: str) -> "Tuple[int, Optional[_WrapperGrammar]]":
 
 def _expand_split_string(rest: str, grammar: "Optional[_WrapperGrammar]") -> "Optional[str]":
     """Rewrite ``env -S STRING ARGS`` as ``env STRING ARGS``, and ``env -iS STRING`` as ``env -i STRING``: env reads the split words as its own arguments."""
+    from ..tools.shell_parser import shell_split
+
     if grammar is None or not grammar.split_string_flags:
         return None
     tok_end = consume_shell_word(rest, 0)
-    tok = rest[:tok_end]
+    try:
+        unquoted = shell_split(rest[:tok_end])
+    except ValueError:
+        unquoted = []
+    tok = unquoted[0] if len(unquoted) == 1 else rest[:tok_end]
     if not tok.startswith("-") or not _split_string_flag(tok, grammar):
         return None
     bundled = ""
@@ -8492,17 +8494,15 @@ def _expand_split_string(rest: str, grammar: "Optional[_WrapperGrammar]") -> "Op
         value = tok.split("=", 1)[1] if "=" in tok else None
     else:
         bundled = f"-{tok[1:tok.index('S')]} " if tok.index("S") > 1 else ""
-        attached = tok[tok.index("S") + 1:]
-        value = attached or None
+        value = tok[tok.index("S") + 1:] or None
     if value is None:
         value_start = len(rest) - len(rest[tok_end:].lstrip())
         tok_end = consume_shell_word(rest, value_start)
-        value = rest[value_start:tok_end]
-    try:
-        words = shlex.split(value)
-    except ValueError:
-        words = [value]
-    return f"env {bundled}{' '.join(words)} {rest[tok_end:].strip()}".strip()
+        try:
+            value = " ".join(shlex.split(rest[value_start:tok_end]))
+        except ValueError:
+            value = rest[value_start:tok_end]
+    return f"env {bundled}{value} {rest[tok_end:].strip()}".strip()
 
 
 _GIT_CODE_PATH_KEY_RE = _re.compile(r"core\.hookspath|core\.fsmonitor|include\.path|includeif\..+\.path")

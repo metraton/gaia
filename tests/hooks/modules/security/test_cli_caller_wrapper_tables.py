@@ -14,6 +14,7 @@ for _p in (str(_REPO_ROOT / "hooks"), str(_REPO_ROOT)):
 
 from modules.security import cli_caller_guard as guard  # noqa: E402
 from modules.security import mutative_verbs as classifier  # noqa: E402
+from modules.security import nested_executors  # noqa: E402
 
 TURN = "a1b2c3d4e5f60718"
 CALL = "gaia brief new x"
@@ -41,10 +42,26 @@ def _runner_forms(payload: str):
             yield " ".join([runner, *([subcommand] if subcommand else []), payload])
 
 
+def _nested_forms(payload: str):
+    for name in sorted(classifier.NESTED_EXECUTOR_PROGRAMS):
+        for grammar in nested_executors._GRAMMARS[name]:
+            head = [name, *grammar.path, *["t"] * grammar.targets]
+            if grammar.payload == nested_executors.COMMAND_OPTION:
+                yield " ".join([*head, "--command", f'"{payload}"'])
+            else:
+                yield " ".join([*head, *([] if grammar.dashdash == "none" else ["--"]), payload])
+
+
+def _reader_forms(payload: str):
+    for name, grammar in classifier.READER_GRAMMARS.items():
+        yield from (f'{name} {option} "{payload}"' for option in sorted(grammar.runs))
+        yield from (f"{name} {option} {payload}" for option in sorted(grammar.runs_rest))
+
+
 def _forms(payload: str):
     forms = [_wrapper_form(name, payload) for name in classifier._COMMAND_WRAPPERS]
     forms += [form for name in classifier.COMMAND_EXECUTORS for form in _executor_forms(name, payload)]
-    return forms + list(_runner_forms(payload))
+    return forms + list(_runner_forms(payload)) + list(_nested_forms(payload)) + list(_reader_forms(payload))
 
 
 FIXTURES = {
@@ -81,6 +98,11 @@ VERIFIER_READ = {
     "sh-file": "bash {FX}/w.sh", "taskset": "taskset 1 gaia brief new x", "chronic": "chronic gaia brief new x",
     "unbuffer": "unbuffer gaia brief new x", "uv-run": "uv run gaia brief new x",
     "poetry-run": "poetry run gaia brief new x", "env-S": "env -S 'gaia brief new x'",
+    "env-S-attached": "env -S'gaia brief new x'", "env-S-attached-double": 'env -S"gaia brief new x"',
+    "env-split-string-attached": "env --split-string='gaia brief new x'",
+    "timeout-env-S-attached": "timeout 5 env -S'gaia brief new x'",
+    "timeout-env-S-attached-double": 'timeout 5 env -S"gaia brief new x"',
+    "timeout-env-split-string-attached": "timeout 5 env --split-string='gaia task set-status b 1 done'",
 }
 
 VERIFIER_DATA = {
@@ -94,6 +116,9 @@ VERIFIER_DATA = {
     "dry-run": "gaia worktree prune-branches --dry-run --repo /nonexistent", "help": "gaia brief new --help",
     "ghx": "ghx -C {REPO} run view 1 --repo metraton/gaia --json status",
     "rg-type": "rg -n 'gaia task set-status' -g '*.py' /nonexistent", "awk": "awk 'BEGIN { print \"gaia brief new x\" }'",
+    "runuser-echo": "runuser -u bob -- echo gaia brief new x",
+    "runuser-grep": "runuser -u bob -- grep -rn gaia brief new x",
+    "runuser-printf": "runuser -u bob -- printf '%s ' gaia task set-status b 1 done",
 }
 
 
