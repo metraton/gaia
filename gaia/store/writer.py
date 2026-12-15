@@ -8342,14 +8342,25 @@ def _record_abandoned_reservation(
         return
 
 
+_REQUESTED_TURN = "json_extract(a.payload_json, '$.requested_turn')"
+
+_PLAN_GRANTS_WITH_TURN = (
+    f"SELECT g.*, {_REQUESTED_TURN} AS requested_turn FROM approval_grants g "
+    "LEFT JOIN approvals a ON a.id = g.approval_id "
+    "WHERE g.scope='COMMAND_SET' AND g.source='plan-first' AND g.status='PENDING'"
+)
+
+
 def _sealed_item_binds(
-    item: dict, grant: dict, cwd: str | None, session_id: str, agent_id: str | None
+    item: dict, grant: dict, cwd: str | None, session_id: str, agent_id: str | None, turn: str | None,
 ) -> bool:
-    """Return whether a core-sealed item may run here: its directory and its requester."""
+    """Return whether a core-sealed item may run here: its directory, its requester and the turn that requested it."""
     return (
         item.get("cwd") == cwd
         and grant.get("session_id") == session_id
         and grant.get("agent_id") == agent_id
+        and turn is not None
+        and grant.get("requested_turn") == turn
     )
 
 
@@ -8360,6 +8371,7 @@ def _reservation_refusal(
     cwd: str | None,
     session_id: str,
     agent_id: str | None,
+    turn: str | None,
     tool_use_id: str | None,
     now_iso: str,
 ) -> dict | None:
@@ -8372,7 +8384,7 @@ def _reservation_refusal(
     if "position" in item:
         if cwd is not None and item.get("cwd") != cwd:
             return {"check": "directory", "final": False, "sealed": item.get("cwd"), "call": cwd}
-        if not _sealed_item_binds(item, grant, item.get("cwd"), session_id, agent_id):
+        if not _sealed_item_binds(item, grant, item.get("cwd"), session_id, agent_id, turn):
             return {"check": "requester", "final": False}
     if tool_use_id is None:
         return None
@@ -8391,6 +8403,7 @@ def reserve_plan_command(
     tool_use_id: str,
     cwd: str | None = None,
     agent_id: str | None = None,
+    turn: str | None = None,
     db_path: Path | None = None,
 ) -> dict | None:
     """Reserve the exact next command for one correlated Bash tool call.
@@ -8398,9 +8411,9 @@ def reserve_plan_command(
     An item whose sealed files changed since signing never matches, so the
     grant stays unconsumed and the command asks for a new signature.
     An item sealed by gaia.approvals.core (it carries ``position``) matches only
-    in its sealed ``cwd`` and only for the session and agent the grant is bound
-    to; an item without ``position`` is not bound to a directory, session or
-    agent.
+    in its sealed ``cwd`` and only for the session, agent and ``turn`` its
+    request was sealed under; an item without ``position`` is not bound to a
+    directory, session, agent or turn.
 
     A ``tool_use_id`` that already reserved under this grant is refused: a retry
     must be a different host tool call than the one that was blocked, and both
@@ -8424,8 +8437,7 @@ def reserve_plan_command(
     try:
         con.execute("BEGIN IMMEDIATE")
         rows = con.execute(
-            "SELECT * FROM approval_grants WHERE scope='COMMAND_SET' "
-            "AND source='plan-first' AND status='PENDING' ORDER BY created_at, approval_id"
+            f"{_PLAN_GRANTS_WITH_TURN} ORDER BY g.created_at, g.approval_id"
         ).fetchall()
         for row in rows:
             grant = dict(row)
@@ -8444,7 +8456,7 @@ def reserve_plan_command(
                 continue
             refusal = _reservation_refusal(
                 item, grant, cwd=cwd or "", session_id=session_id, agent_id=agent_id,
-                tool_use_id=tool_use_id, now_iso=now_iso,
+                turn=turn, tool_use_id=tool_use_id, now_iso=now_iso,
             )
             if refusal is not None and refusal["final"]:
                 con.rollback()
@@ -8498,9 +8510,10 @@ def _iter_live_plan_grants(con: sqlite3.Connection, now_iso: str):
     """
     try:
         rows = con.execute(
-            "SELECT approval_id, command_set_json, next_index, created_at, expires_at, "
-            "session_id, agent_id FROM approval_grants "
-            "WHERE scope='COMMAND_SET' AND source='plan-first' AND status='PENDING'"
+            "SELECT g.approval_id, g.command_set_json, g.next_index, g.created_at, g.expires_at, "
+            f"g.session_id, g.agent_id, {_REQUESTED_TURN} FROM approval_grants g "
+            "LEFT JOIN approvals a ON a.id = g.approval_id "
+            "WHERE g.scope='COMMAND_SET' AND g.source='plan-first' AND g.status='PENDING'"
         ).fetchall()
     except sqlite3.OperationalError as exc:
         if "no such column" in str(exc):
@@ -8514,6 +8527,7 @@ def _iter_live_plan_grants(con: sqlite3.Connection, now_iso: str):
             "expires_at": row[4],
             "session_id": row[5],
             "agent_id": row[6],
+            "requested_turn": row[7],
         }
         if not plan_grant_is_live(grant, now_iso):
             continue
@@ -8588,11 +8602,12 @@ def find_unconsumed_plan_item(
     *,
     session_id: str,
     agent_id: str,
+    turn: str,
     cwd: str | None = None,
     tool_use_id: str | None = None,
     db_path: Path | None = None,
 ) -> dict | None:
-    """The requester's live plan-first grant that holds ``command`` at or after its next index, with the check refusing it, else None."""
+    """The live plan-first grant of this requester and ``turn`` that holds ``command`` at or after its next index, with the check refusing it, else None."""
     from gaia.approvals.command_set import command_fingerprint
 
     fingerprint = command_fingerprint(command)
@@ -8600,7 +8615,7 @@ def find_unconsumed_plan_item(
     now_iso = _now_iso()
     try:
         for grant, items in _iter_live_plan_grants(con, now_iso):
-            if (grant["session_id"], grant["agent_id"]) != (session_id, agent_id):
+            if (grant["session_id"], grant["agent_id"], grant["requested_turn"]) != (session_id, agent_id, turn):
                 continue
             for index, item in enumerate(items[grant["next_index"]:], start=grant["next_index"]):
                 if not (isinstance(item, dict) and item.get("command") == command
@@ -8615,7 +8630,7 @@ def find_unconsumed_plan_item(
                     ).fetchone()
                     refusal = _reservation_refusal(
                         item, {**grant, **dict(row)}, cwd=cwd,
-                        session_id=session_id, agent_id=agent_id, tool_use_id=tool_use_id,
+                        session_id=session_id, agent_id=agent_id, turn=turn, tool_use_id=tool_use_id,
                         now_iso=now_iso,
                     )
                 return {
@@ -9048,9 +9063,10 @@ def revoke_grants_holding(
     *,
     session_id: str,
     agent_id: str,
+    turn: str | None,
     con: sqlite3.Connection,
 ) -> list[str]:
-    """Revoke the requester's live command grants still holding one of ``commands``; return their ids.
+    """Revoke the live command grants of this requester and ``turn`` still holding one of ``commands``; return their ids.
 
     A plan-first set holds its items from ``next_index`` on and a
     single-command grant its one command (:func:`holds_any`). Runs inside the
@@ -9058,10 +9074,12 @@ def revoke_grants_holding(
     """
     now = _now_iso()
     rows = con.execute(
-        "SELECT approval_id, scope, command_set_json, next_index, created_at, expires_at "
-        "FROM approval_grants WHERE status='PENDING' AND session_id=? AND agent_id=? "
-        "AND ((scope='COMMAND_SET' AND source='plan-first') OR scope='SCOPE_SEMANTIC_SIGNATURE')",
-        (session_id, agent_id),
+        "SELECT g.approval_id, g.scope, g.command_set_json, g.next_index, g.created_at, g.expires_at "
+        "FROM approval_grants g LEFT JOIN approvals a ON a.id = g.approval_id "
+        "WHERE g.status='PENDING' AND g.session_id=? AND g.agent_id=? "
+        f"AND {_REQUESTED_TURN} IS ? "
+        "AND ((g.scope='COMMAND_SET' AND g.source='plan-first') OR g.scope='SCOPE_SEMANTIC_SIGNATURE')",
+        (session_id, agent_id, turn),
     ).fetchall()
     revoked = []
     for approval_id, scope, stored, next_index, created_at, expires_at in rows:
@@ -9354,10 +9372,10 @@ def check_db_semantic_grant(
     The grant must be PENDING, inside its window, and carry these command
     bytes, their fingerprint and, when it sealed one, the directory in
     ``requester``; its approved target must still be the current one.
-    ``requester`` (``cwd``, ``session_id``, ``agent_id``) also restricts the
-    match to grants whose sealed request names that directory and requester; a
-    ``None`` value in it matches only grants sealed without one. ``session_id``
-    is ignored: the requester binding is ``requester``'s.
+    ``requester`` (``cwd``, ``session_id``, ``agent_id``, ``turn``) also
+    restricts the match to grants whose sealed request names that directory,
+    requester and ``requested_turn``; a ``None`` value in it matches no grant.
+    ``session_id`` is ignored: the requester binding is ``requester``'s.
     """
     from datetime import datetime, timezone
     from pathlib import Path as _Path
@@ -9390,15 +9408,17 @@ def check_db_semantic_grant(
         params: list = []
         if requester is not None:
             # Filtered inside the query so a foreign first candidate cannot
-            # hide the requester's own grant. A request sealed before items
-            # and requesters were recorded keeps its old reach.
+            # hide the requester's own grant.
             clauses.append(
-                "(json_extract(a.payload_json, '$.items') IS NULL OR ("
                 "json_extract(a.payload_json, '$.items[0].cwd') = ? AND "
                 "json_extract(a.payload_json, '$.requested_by.session_id') = ? AND "
-                "json_extract(a.payload_json, '$.requested_by.agent_id') = ?))"
+                "json_extract(a.payload_json, '$.requested_by.agent_id') = ? AND "
+                f"{_REQUESTED_TURN} = ?"
             )
-            params += [requester.get("cwd"), requester.get("session_id"), requester.get("agent_id")]
+            params += [
+                requester.get("cwd"), requester.get("session_id"), requester.get("agent_id"),
+                requester.get("turn"),
+            ]
 
         where = " AND ".join(clauses)
         rows = con.execute(

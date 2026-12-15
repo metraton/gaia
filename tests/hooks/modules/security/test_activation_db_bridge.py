@@ -147,7 +147,8 @@ def _sealed_payload(
 
 def _requester_of(payload: dict) -> dict:
     by = payload["requested_by"]
-    return {"cwd": payload["items"][0]["cwd"], "session_id": by["session_id"], "agent_id": by["agent_id"]}
+    return {"cwd": payload["items"][0]["cwd"], "session_id": by["session_id"], "agent_id": by["agent_id"],
+            "turn": payload["requested_turn"]}
 
 
 def _sealed_command_set_payload(

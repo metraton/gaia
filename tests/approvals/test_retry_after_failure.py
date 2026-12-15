@@ -152,13 +152,13 @@ def test_a_different_command_text_never_reuses_the_grant(host):
     assert _pre(adapter, f"{PUSH} --force", "toolu_forced", repo) is None
 
 
-def test_a_retry_from_another_turn_asks_again(host):
+def test_another_turns_grant_neither_runs_nor_retries_here(host):
     repo, adapter = host["repo"], _adapter()
     approval_id = _approved(repo, [PUSH], turn="a0000000000000000")
-    _fail(adapter, PUSH, "toolu_first", repo)
 
+    assert _pre(adapter, PUSH, "toolu_first", repo) is None
     assert _pre(adapter, PUSH, "toolu_retry", repo) is None
-    assert _grant(host["db"], approval_id)["status"] == "FAILED"
+    assert _grant(host["db"], approval_id)["status"] == "PENDING"
 
 
 def test_a_failed_command_whose_exit_cannot_prove_no_effect_asks_again(host):

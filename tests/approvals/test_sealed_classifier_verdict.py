@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-for _path in (_REPO_ROOT, _REPO_ROOT / "hooks"):
+for _path in (_REPO_ROOT, _REPO_ROOT / "hooks", _REPO_ROOT / "bin"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
@@ -155,6 +155,38 @@ def test_an_unknown_sink_block_is_sealed_in_the_folder_the_command_runs_in(host)
 
     item = _payload(approval_id)["items"][0]
     assert (item["cwd"], item["verdict"]["verb"]) == (host, "unknown_sink")
+
+
+def test_a_signed_pipe_is_sealed_and_spent_in_the_folder_the_command_runs_in(host, tmp_path):
+    import argparse
+
+    from cli.approvals import cmd_approve
+    from modules.tools.bash_validator import BashValidator
+
+    command = "cat ./deploy.sh | bash"
+    other = tmp_path / "other"
+    other.mkdir()
+    for folder in (Path(host), other):
+        (folder / "deploy.sh").write_text("echo deployed\n")
+    assert Path.cwd() != Path(host)
+
+    def run(cwd: str, call: str):
+        payload = {"session_id": SESSION, "cwd": cwd, "agent_id": "a0f1e2d3c4b5a6978", "agent_type": AGENT_TYPE,
+                   "tool_name": "Bash", "tool_input": {"command": command}, "tool_use_id": call}
+        return BashValidator().validate(
+            command, is_subagent=True, session_id=SESSION, agent_type=AGENT_TYPE, hook_payload=payload,
+        )
+
+    blocked = run(host, "call-1")
+    item = _payload(blocked.approval_id)["items"][0]
+    assert (item["cwd"], item["verdict"]["verb"]) == (host, "file_to_exec")
+    assert cmd_approve(argparse.Namespace(approval_id=blocked.approval_id, yes=True, json=True)) == 0
+
+    elsewhere = run(str(other), "call-2")
+    here = run(host, "call-3")
+
+    assert not elsewhere.allowed and elsewhere.consumed_approval_id is None
+    assert here.allowed and here.consumed_approval_id == blocked.approval_id
 
 
 def test_approvals_show_prints_each_verdict_beside_the_short_id(host, capsys):

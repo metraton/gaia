@@ -79,7 +79,8 @@ def _sealed_payload(
 def _lookup_requester(payload: dict) -> dict:
     """The requester a hook retry presents for ``payload``: the sealed cwd and requesting session and agent."""
     by = payload["requested_by"]
-    return {"cwd": payload["items"][0]["cwd"], "session_id": by["session_id"], "agent_id": by["agent_id"]}
+    return {"cwd": payload["items"][0]["cwd"], "session_id": by["session_id"], "agent_id": by["agent_id"],
+            "turn": payload["requested_turn"]}
 
 
 # ---------------------------------------------------------------------------

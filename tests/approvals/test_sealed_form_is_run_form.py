@@ -52,7 +52,7 @@ def _approve(commands, cwd):
         [{"command": c, "cwd": cwd, "expect_exit": [], "does": "Merges it.", "impact": "Lands."}
          for c in commands],
         what="Merge the PR.", question="Merge it?", session_id=SESSION, agent_id=AGENT_TYPE,
-        rollback="Revert the merge.", verification="gh pr view 41", shared_state="Yes: main.",
+        rollback="Revert the merge.", verification="gh pr view 41", shared_state="Yes: main.", turn=AGENT_ID,
     )
     core.record_presentation(approval_id, native_ref="toolu_q", session_id=SESSION, agent_id="gaia-orchestrator")
     assert core.decide(native_ref="toolu_q", option_key="approve", session_id=SESSION).status == "activated"

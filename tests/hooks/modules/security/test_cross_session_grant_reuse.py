@@ -380,11 +380,13 @@ def test_find_pending_in_db_reuses_only_the_requesters_pending(iso_db):
     payload = _sealed_payload(command)
     approval_id = astore.insert_requested(payload, agent_id="test-agent", session_id="S1")
 
-    assert _find_pending_in_db("S1", command, "test-agent") == approval_id
-    assert _find_pending_in_db("S2", command, "test-agent") is None, (
+    turn = "main"
+    assert _find_pending_in_db("S1", command, "test-agent", turn) == approval_id
+    assert _find_pending_in_db("S2", command, "test-agent", turn) is None, (
         "a pending approved for S1 seals a grant S2 cannot consume"
     )
-    assert _find_pending_in_db("S1", command, "other-agent") is None
+    assert _find_pending_in_db("S1", command, "other-agent", turn) is None
+    assert _find_pending_in_db("S1", command, "test-agent", "another-turn") is None
 
 
 # ---------------------------------------------------------------------------

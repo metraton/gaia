@@ -35,7 +35,7 @@ def _request(items):
         [{**item, "does": "Actualiza Gaia.", "impact": "Cambia la copia instalada."} for item in items],
         what="Actualizar Gaia en el workspace.", question="¿Actualizo Gaia?", session_id=SESSION,
         agent_id=AGENT, rollback="Reinstalar la versión anterior.",
-        verification="npm ls", shared_state="No: solo este workspace.",
+        verification="npm ls", shared_state="No: solo este workspace.", turn="main",
     )
 
 

@@ -1672,9 +1672,9 @@ def _requester_identity(args) -> tuple[str, str]:
 
 
 def _requesting_turn() -> str:
-    from gaia.agent_identity import dispatch_agent_from_env, dispatch_turn_from_env
+    from gaia.agent_identity import bound_caller
 
-    return dispatch_turn_from_env() if dispatch_agent_from_env() else ""
+    return bound_caller()
 
 
 def _sealed_elsewhere_lines(steps: list, requested_from: str) -> list[dict]:

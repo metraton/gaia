@@ -476,6 +476,9 @@ def _isolate_dispatch_identity(monkeypatch):
     inherit the cleared env, so the subprocess is hermetic too.
     """
     monkeypatch.delenv("GAIA_DISPATCH_AGENT", raising=False)
+    from gaia import agent_identity
+
+    monkeypatch.setattr(agent_identity, "_bound_caller", "")
     yield
 
 

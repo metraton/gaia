@@ -66,7 +66,7 @@ def _grant_for(command: str = COMMAND, cwd: str = SEALED_DIR) -> str:
 
 
 def _lookup(command: str, cwd: str):
-    requester = grant_lookup_filter(cwd=cwd, session_id=SESSION, agent_id=AGENT)
+    requester = grant_lookup_filter(cwd=cwd, session_id=SESSION, agent_id=AGENT, turn="")
     return writer.check_db_semantic_grant(command, requester=requester)
 
 
@@ -109,7 +109,7 @@ class TestSealedDirectory:
     def test_grant_matches_only_the_requester_it_was_sealed_for(self, isolated_db):
         _grant_for()
 
-        stranger = grant_lookup_filter(cwd=SEALED_DIR, session_id=SESSION, agent_id="agent-other")
+        stranger = grant_lookup_filter(cwd=SEALED_DIR, session_id=SESSION, agent_id="agent-other", turn="")
         assert writer.check_db_semantic_grant(COMMAND, requester=stranger) is None
 
 
