@@ -392,7 +392,7 @@ def _request_set_expecting(env, *extra):
         "--rollback", "revert the published revision",
         "--verification", "git log --oneline -1",
         "--shared-state", "Sí: publica en el remoto compartido.",
-        "--agent-id", e2e.AGENT_ID, "--session-id", e2e.SESSION_ID, "--caller", e2e.DISPATCH_CALL_ID,
+        "--agent-id", e2e.AGENT_ID, "--session-id", e2e.SESSION_ID, "--caller", e2e.SESSION_ID,
         "--json", *extra,
     ]
     result = subprocess.run(argv, cwd=env["WORKSPACE"], env=env, capture_output=True, text=True, timeout=180)

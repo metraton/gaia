@@ -236,3 +236,19 @@ def test_typed_file_proof_with_a_different_target_fails_closed(monkeypatch):
     assert OpenCodeAdapter._consent_retry_rejection(event, "write") == (
         "OpenCode file retry proof path or tool family drifted from this call"
     )
+
+
+@pytest.mark.parametrize("handle,turn", [
+    (ORIGINAL_CALL_ID, SESSION_ID), (SESSION_ID, SESSION_ID), (None, "main"),
+])
+def test_the_retry_is_sealed_and_spent_as_the_child_session_whatever_handle_the_plugin_sent(handle, turn):
+    from gaia.approvals.core import event_turn
+
+    raw = {"event": "tool.execute.before", "sessionID": SESSION_ID, "callID": RETRY_CALL_ID,
+           "tool": "bash", "args": {"command": COMMAND}}
+    if handle:
+        raw["agentID"] = handle
+    adapter = OpenCodeAdapter()
+    payload = adapter.build_policy_payload(adapter.parse_event(json.dumps(raw)))
+
+    assert event_turn(payload["agent_id"]) == turn

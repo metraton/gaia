@@ -80,12 +80,11 @@ def _before_requests(driven):
 def test_a_child_session_carries_a_dispatch_handle_while_it_is_still_running(env):
     """The dispatch window: the child's own tool calls precede the task's after.
 
-    ``dispatchBySession`` is written only when the parent's
-    ``tool.execute.after`` reports the child it produced, which is after that
-    child has finished. Reading it directly left ``agentID`` absent for every
-    tool call the subagent made, Gaia's ``classify_session_role`` read the
-    absent ``agent_id`` as a main thread, and delegate mode denied the
-    specialist its Bash with "NOT RUNNABLE STANDALONE".
+    The parent's ``tool.execute.after`` reports the child only after it has
+    finished. A handle written there left ``agentID`` absent for every tool
+    call the subagent made, Gaia's ``classify_session_role`` read the absent
+    ``agent_id`` as a main thread, and delegate mode denied the specialist its
+    Bash with "NOT RUNNABLE STANDALONE".
     """
     child = "ses-race-child"
     driven = _drive(env, {

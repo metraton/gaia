@@ -1229,8 +1229,6 @@ export const GaiaOpenCodePlugin = async (input: any) => {
   // model's text and may drop or paraphrase the Environment block and the
   // session snapshot, so the next message carries the refresh with both.
   const environmentDue = new Set<string>()
-  // The early host binding names the dispatch before the child finishes.
-  const dispatchBySession = new Map<string, string>()
   // One issuance per session even when two edges reach it at once. Without it a
   // tool call landing while the event handler's attest is still in flight sees
   // a named session with no claim yet and composes no context at all.
@@ -1340,7 +1338,7 @@ export const GaiaOpenCodePlugin = async (input: any) => {
     if (refused) console.error(`[gaia-opencode:subagent-stop] repair prompt not delivered to ${sessionID}: ${refused}`)
   }
 
-  /** The dispatch handle Gaia reads as agent_id, or undefined for the primary.
+  /** The dispatch handle Gaia reads as agent_id and as the turn a grant binds to, or undefined for the primary.
    *
    * One predicate answers "is this session a dispatch?" for every site that
    * asks. A session other than a primary one exists only because a dispatch
@@ -1349,6 +1347,9 @@ export const GaiaOpenCodePlugin = async (input: any) => {
    * Keying the answer on that record alone left agent_id absent for the whole
    * child run, and Gaia's delegate mode reads an absent agent_id as an --agent
    * main thread and denies the specialist its tools.
+   *
+   * The handle is the child session, never the task callID: a resume keeps the
+   * session under a new callID, and the grants it sealed must survive it.
    *
    * The primary must stay undefined here: Gaia reads any truthy agent_id as a
    * subagent before it consults the attested control-plane context, so a handle
@@ -1362,7 +1363,7 @@ export const GaiaOpenCodePlugin = async (input: any) => {
     // Both arms fail closed on an unknown primary: no handle is issued, so an
     // unidentifiable session is never handed the unrestricted subagent lane.
     if (primarySessions.size === 0 || isPrimarySession(sessionID)) return undefined
-    return dispatchBySession.get(sessionID) ?? sessionID
+    return sessionID
   }
 
   /** The host's own record of the session's parent; the host, not this edge, says what is a root. */
@@ -1541,7 +1542,6 @@ export const GaiaOpenCodePlugin = async (input: any) => {
       }
       dispatch.childSessionID = childSessionID
       childBindings.set(childSessionID, reservation)
-      dispatchBySession.set(childSessionID, callID)
       agentBySession.set(childSessionID, dispatch.role)
     }).finally(() => {
       if (provisionalBindings.get(childSessionID) === reservation) {

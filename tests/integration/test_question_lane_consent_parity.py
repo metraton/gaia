@@ -91,7 +91,7 @@ def attestation(substrate):
     ).token
 
 
-def _request_set(tmp_path, commands=(FIRST_COMMAND, SECOND_COMMAND)):
+def _request_set(tmp_path, commands=(FIRST_COMMAND, SECOND_COMMAND), caller=SUBAGENT_SESSION):
     """Seal the set with the real plan-first producer, never by hand."""
     argv = [sys.executable, str(GAIA_CLI), "approvals", "request-set"]
     for command in commands:
@@ -105,7 +105,7 @@ def _request_set(tmp_path, commands=(FIRST_COMMAND, SECOND_COMMAND)):
         "--shared-state", "Sí: publica en el remoto compartido.",
         "--agent-id", AGENT_ID,
         "--session-id", SUBAGENT_SESSION,
-        "--caller", AGENT_ID,
+        "--caller", caller,
         "--json",
     ]
     env = {k: v for k, v in os.environ.items()
@@ -136,7 +136,7 @@ def _bash_event(
         "sessionID": session_id,
         "callID": call_id,
         "agent": AGENT_ID,
-        "agentID": AGENT_ID,
+        "agentID": session_id,
         "roleContext": {
             "role": AGENT_ID,
             "issuer": "opencode-runtime",
@@ -384,7 +384,7 @@ def _isolated_substrate(tmp_path, monkeypatch, name):
     return root, db_path
 
 
-def _claude_code_verdict(command, call_id=SUBAGENT_CALL):
+def _claude_code_verdict(command, call_id=SUBAGENT_CALL, turn=AGENT_ID):
     """Drive the Claude Code adapter over its native spelling of the event."""
     from adapters.claude_code import ClaudeCodeAdapter
 
@@ -392,7 +392,7 @@ def _claude_code_verdict(command, call_id=SUBAGENT_CALL):
         "hook_event_name": "PreToolUse",
         "session_id": SUBAGENT_SESSION,
         "tool_use_id": call_id,
-        "agent_id": AGENT_ID,
+        "agent_id": turn,
         "agent_type": AGENT_ID,
         "tool_name": "Bash",
         "tool_input": {"command": command},
@@ -439,7 +439,7 @@ def test_both_hosts_reach_the_same_verdict_on_the_same_granted_command(
     outcomes = {}
     for host in ("claude_code", "opencode"):
         root, db_path = _isolated_substrate(tmp_path, monkeypatch, host)
-        approval_id = _request_set(root)
+        approval_id = _request_set(root, caller=AGENT_ID if host == "claude_code" else SUBAGENT_SESSION)
         _approve_in_question_lane(approval_id)
         _bind_child_session(db_path)
 
@@ -486,7 +486,7 @@ def test_neither_host_lets_one_call_reserve_twice(substrate, tmp_path, attestati
     ) is True
 
     assert _opencode_verdict(SECOND_COMMAND, attestation) is False
-    assert _claude_code_verdict(SECOND_COMMAND) is False
+    assert _claude_code_verdict(SECOND_COMMAND, turn=SUBAGENT_SESSION) is False
     row = _grant_row(substrate, approval_id)
     assert row["next_index"] == 1
     assert row["reservation_tool_use_id"] is None
@@ -494,7 +494,7 @@ def test_neither_host_lets_one_call_reserve_twice(substrate, tmp_path, attestati
 
     # What was refused is the reused call, not the command or the host: a fresh
     # call id runs the same index the two refusals above could not reach.
-    assert _claude_code_verdict(SECOND_COMMAND, call_id="call-subagent-2") is True
+    assert _claude_code_verdict(SECOND_COMMAND, call_id="call-subagent-2", turn=SUBAGENT_SESSION) is True
     assert json.loads(
         _grant_row(substrate, approval_id)["reserved_tool_use_ids_json"]
     ) == [SUBAGENT_CALL, "call-subagent-2"]
