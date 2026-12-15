@@ -26,11 +26,10 @@ from .program_heredoc import heredoc_program
 _EXECUTION_PROGRAM = re.compile(
     r"python(?:\d+(?:\.\d+)?)?|bash|sh|zsh|dash|ksh|node|bun|deno|tsx|ts-node|ruby|perl|php|npm|pnpm|yarn|make|just|go|cargo"
 )
-# The programs that run an argument as a command; any other program's arguments are data.
+# Programs that run an argument as a command (a shell only the string after -c); any other's arguments are data.
 _WRAPPERS = frozenset({"sudo", "doas", "env", "exec", "command", "time", "nohup", "timeout", "nice", "ionice", "stdbuf",
                        "xargs", "find", "watch", "flock", "setsid", "chroot", "runuser", "su", "source", "."})
 _SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "mksh", "ash", "fish", "busybox"})
-# Of those, the ones that hand a string argument to a shell; a shell runs only the string after its -c.
 _LINE_RUNNERS = frozenset({"watch", "su", "runuser", "flock"})
 _SHELL_CODE_OPTION = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
 _PYTHON_RUN_OPTION = re.compile(r"-[bBdEIiOPqRsSuvx]*([mc])(.*)")
