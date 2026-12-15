@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import shlex
@@ -18,8 +19,10 @@ from .gaia_cli_only_guard import (
     _forbidden_flag_hit,
     _is_help_or_bare_stage,
 )
-from .execution_scan import MAX_CALLEES, PARTIAL, _LITERAL, _SCRIPT_SUFFIXES, _read, execution_texts
+from .execution_scan import MAX_CALLEES, PARTIAL, _LITERAL, _PYTHON, _SCRIPT_SUFFIXES, _read, execution_texts
 from .gaia_cli_invocation import _module_argv, entry_group, is_shell_resolved, resolve_cat_heredocs
+from .inline_ast_analyzer import _ARGV_PROCESS_CALLS, _AliasResolver, _argv_bindings, _literal_argv, _python_views
+from .program_heredoc import heredoc_program
 
 _EXECUTION_PROGRAM = re.compile(
     r"python(?:\d+(?:\.\d+)?)?|bash|sh|zsh|dash|ksh|node|bun|deno|tsx|ts-node|ruby|perl|php|npm|pnpm|yarn|make|just|go|cargo"
@@ -33,8 +36,11 @@ _DATA_PROGRAMS = frozenset({
     "realpath", "readlink", "basename", "dirname", "pwd", "cd", "pushd", "popd", "mkdir", "rmdir", "touch", "cp", "mv",
     "rm", "ln", "chmod", "chown", "cmp", "cut", "tr", "test", "[", "true", "false", ":", "which", "type", "whereis",
     "jq", "yq", "printenv", "date", "sleep", "id", "whoami", "uname", "hostname", "unset", "return", "exit", "shift",
+    "git", "gh", "glab", "curl", "wget",
 })
-_MESSAGE_PROGRAMS = frozenset({"git", "gh", "glab", "curl", "wget"})
+_PYTHON_RUN_OPTION = re.compile(r"-[bBdEIiOPqRsSuvx]*([mc])(.*)")
+_PYTHON_VALUE_OPTIONS = frozenset({"-W", "-X"})
+_PYTHON_SHEBANG = re.compile(r"#!\S*/(?:env\s+)?python[\d.]*\b")
 _MAX_DEPTH = 8
 _MAKE_PREFIX = re.compile(r"^[ \t]*[@+-]+", re.M)
 _SHELL_TEXT = re.compile(r"\.(?:sh|bash|zsh)$|^package\.json:|(?:^|/)(?:GNU)?[Mm]akefile$|\.mk$")
@@ -220,13 +226,34 @@ def _calls_of(words: Tuple[str, ...], stdin: Tuple[str, ...], depth: int,
             yield from _calls(body, depth + 1)
     if name in _DATA_PROGRAMS:
         return
+    runs = _python_program_end(words_) if _PYTHON.fullmatch(name) else len(words_)
     for index in range(1, len(words_)):
-        argv = _gaia_argv(words_, index, name in _WRAPPERS)
-        if argv is not None:
+        argv = _gaia_argv(words_, index, name in _WRAPPERS) if index < runs else None
+        if argv is not None and (name in _WRAPPERS or _spells_a_judged_call(argv)):
             yield words_[index], argv
-        elif name not in _MESSAGE_PROGRAMS:
+        elif argv is None:
             value = assignment_value(words_[index])
             yield from _string_calls(words_[index] if value is None else value, depth)
+
+
+def _python_program_end(words: Sequence[str]) -> int:
+    index = 1
+    while index < len(words):
+        word = words[index]
+        run = _PYTHON_RUN_OPTION.fullmatch(word)
+        if run:
+            return index + (1 if run.group(2) else 2)
+        if word == "--":
+            return index + 2
+        if not word.startswith("-") or word == "-":
+            return index + 1
+        index += 2 if word in _PYTHON_VALUE_OPTIONS else 1
+    return index
+
+
+def _spells_a_judged_call(argv: Sequence[str]) -> bool:
+    """Whether *argv*, found among another program's arguments, names a caller or spells a write; a computed word there is no call Gaia reads."""
+    return bool(split_caller(argv)[0]) or unnamed_write(argv) is not None
 
 
 def _string_calls(text: str, depth: int) -> Iterator[Tuple[str, List[str]]]:
@@ -324,8 +351,8 @@ def _executions(command: str, cwd: Optional[str]) -> Iterator[Tuple[str, Optiona
             yield shlex.join(argv), where
 
 
-def _script_texts(command: str, cwd: Optional[str]) -> Tuple[List[Tuple[str, str]], Optional[str]]:
-    texts: List[Tuple[str, str]] = []
+def _script_texts(command: str, cwd: Optional[str]) -> Tuple[List[Tuple[str, str, bool]], Optional[str]]:
+    texts: List[Tuple[str, str, bool]] = []
     seen: Set[str] = set()
     unread: Optional[str] = None
     queue = [(command, cwd)]
@@ -342,7 +369,7 @@ def _script_texts(command: str, cwd: Optional[str]) -> Tuple[List[Tuple[str, str
                     continue
                 seen.add(label)
                 directory = os.path.dirname(label) if os.path.isabs(label) else run_cwd
-                texts.append((label, body))
+                texts.append((label, body, _is_python(label, body, execution)))
                 if _is_shell_text(label, body):
                     queue.append((_MAKE_PREFIX.sub("", body), directory))
     return texts, unread
@@ -354,15 +381,43 @@ def _is_shell_text(label: str, text: str) -> bool:
     return not text.startswith("#!") and not label.startswith("<") and "." not in os.path.basename(label)
 
 
+def _is_python(label: str, text: str, execution: str) -> bool:
+    if not label.startswith("<"):
+        return label.endswith(".py") or _PYTHON_SHEBANG.match(text) is not None
+    program = heredoc_program(execution)
+    try:
+        name = program.interpreter if program else shlex.split(execution)[0]
+    except (ValueError, IndexError):
+        return False
+    return _PYTHON.fullmatch(os.path.basename(name)) is not None
+
+
+def _python_argvs(text: str) -> Iterator[Tuple[str, ...]]:
+    """Each argv Python *text* hands a process call, read by the classifier's AST argv reader."""
+    for tree in _python_views(text) or ():
+        aliases = _AliasResolver()
+        aliases.collect(tree)
+        bindings = _argv_bindings(tree, aliases)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and aliases.resolve_call(node.func) in _ARGV_PROCESS_CALLS:
+                argv = _literal_argv(node, bindings)
+                if argv is not None:
+                    yield argv
+
+
+def _literal_program_calls(text: str) -> Iterator[List[str]]:
+    return (argv for program, argv in _calls(text, 1, arguments=False) if not is_shell_resolved(program))
+
+
 def _code_calls(text: str, backticks: bool) -> Iterator[List[str]]:
     """Each argv a program's code hands the gaia program as string literals, read to the bracket that closes the call."""
     for span in _BACKTICK_SPAN.findall(text) if backticks else ():
-        yield from (argv for _, argv in _calls(span, 1, arguments=False))
+        yield from _literal_program_calls(span)
     for match in _LITERAL.finditer(text):
         value = match.group(2)
         if os.path.basename(value) != "gaia":
             if " " in value.strip():
-                yield from (argv for _, argv in _calls(value.replace("`", " "), 1, arguments=False))
+                yield from _literal_program_calls(value.replace("`", " "))
             continue
         depth, end = 0, match.end()
         while end < len(text) and depth >= 0:
@@ -375,10 +430,13 @@ def check_scripts(command: str, agent_id: str, cwd: Optional[str] = None) -> Tup
     """Under a subagent's *agent_id*, judge every gaia call in the scripts *command* runs as :func:`check` judges a literal one."""
     if not agent_id:
         return True, None
-    for label, text in _script_texts(command or "", cwd)[0]:
+    for label, text, python in _script_texts(command or "", cwd)[0]:
         directory = os.path.dirname(label) if os.path.isabs(label) else cwd
         if _is_shell_text(label, text):
             calls = list(_gaia_calls(_MAKE_PREFIX.sub("", text), directory))
+        elif python:
+            calls = [(program, words) for argv in _python_argvs(text)
+                     for program, words in _gaia_calls(shlex.join(argv), directory) if not is_shell_resolved(program)]
         else:
             calls = [("gaia", argv) for argv in _code_calls(text, label.endswith(_BACKTICK_RUNS))]
         for program, words in calls:
