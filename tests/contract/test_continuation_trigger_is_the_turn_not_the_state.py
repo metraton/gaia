@@ -209,7 +209,7 @@ def _producer_awaiting_verification(
         session_id=SESSION_ID,
         db_path=db_path,
     )
-    return envelope
+    return {**envelope, "born_at_dispatch": True, "agent_name": AGENT_NAME}
 
 
 # ---------------------------------------------------------------------------
@@ -378,7 +378,7 @@ def test_an_independent_verifier_converges_the_producers_row_in_place(db):
     assert rows[0]["agent_state"] == "COMPLETE", (
         "the independent verifier's verdict must land on the producer's own row"
     )
-    assert json.loads(rows[0]["raw_handoff_json"]) == verdict
+    assert json.loads(rows[0]["raw_handoff_json"]) == {**verdict, "born_at_dispatch": True, "agent_name": AGENT_NAME}
     assert rows[0]["plan_task_id"] == TASK_ID, "the binding survives the convergence"
     assert _rows(db, continues_handoff_id=born_row_id) == [], (
         "convergence by a verifier is not a resumption and mints no link"
@@ -414,7 +414,7 @@ def test_the_verifier_still_converges_after_the_producer_opened_a_continuation(d
     assert _rows(db, contract_id=producer_id)[0]["agent_state"] == "COMPLETE"
     assert json.loads(
         _rows(db, contract_id=producer_id)[0]["raw_handoff_json"]
-    ) == verdict
+    ) == {**verdict, "born_at_dispatch": True, "agent_name": AGENT_NAME}
     link = _rows(db, contract_id=link_id)[0]
     assert link["agent_state"] == "DISPATCHED", (
         "the verifier's verdict belongs to the producer's row alone"

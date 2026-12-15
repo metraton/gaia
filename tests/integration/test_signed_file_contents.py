@@ -50,7 +50,9 @@ def _request_set(cwd, commands, *, omit=()):
             argv += [flag, value]
     argv += ["--agent-id", AGENT_ID, "--session-id", SUBAGENT_SESSION, "--caller", AGENT_ID, "--json"]
     return subprocess.run(
-        argv, cwd=str(cwd), env={k: v for k, v in os.environ.items() if not k.startswith("GAIA_DISPATCH_")}, capture_output=True, text=True, timeout=180,
+        argv, cwd=str(cwd), env={k: v for k, v in os.environ.items()
+                                 if not k.startswith("GAIA_DISPATCH_") and k != "CLAUDE_SESSION_ID"},
+        capture_output=True, text=True, timeout=180,
     )
 
 

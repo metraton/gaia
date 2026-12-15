@@ -58,7 +58,9 @@ def _request(host, commands, *, agent=AGENT_TYPE, session=SESSION, what="Release
     argv += ["--what", what, "--question", "Release version 1.4.0?",
              "--rollback", "Revert on main; the published release cannot be undone.",
              "--verification", "gh release view v1.4.0", "--shared-state", "Yes: main and the release.",
-             "--session-id", session, "--agent-id", agent, "--json"]
+             "--json"]
+    if "GAIA_DISPATCH_AGENT" not in extra:
+        argv += ["--session-id", session, "--agent-id", agent]
     return _gaia(host, *argv, caller=AGENT_ID, **extra)
 
 
@@ -110,7 +112,8 @@ def test_a_task_of_eight_signed_commands_is_one_question_showing_every_command(h
 
 
 def test_the_same_task_in_opencode_still_splits_at_four_commands(host):
-    refused = _request(host, TASK, GAIA_HOST_SESSION_ID="ses-opencode")
+    refused = _request(host, TASK, GAIA_HOST_SESSION_ID="ses-opencode",
+                       GAIA_DISPATCH_AGENT=AGENT_TYPE, GAIA_DISPATCH_TURN=AGENT_ID)
 
     assert refused.returncode != 0
     assert "at most 4 commands on this host" in refused.stdout + refused.stderr
