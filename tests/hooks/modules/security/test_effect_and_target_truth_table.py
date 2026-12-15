@@ -430,6 +430,7 @@ REFUSAL_SITES = {
     "validate::Empty command not allowed": ["floor-empty-command"],
     "validate::consent_verb_reason": ["floor-consent-verb"],
     "validate::attribution_reason": ["floor-claude-attribution"],
+    "_correctable_form_denial::[CORRECTABLE_FORM] Gaia runs a command e": ["unknown-v9-a20"],
     "validate::db_write_reason": ["floor-gaia-db-sqlite", "floor-gaia-db-cp"],
     "validate::mem_write_reason": ["floor-memory-write-subagent"],
     "validate::skill_reason": ["floor-memory-skill-orchestrator"],

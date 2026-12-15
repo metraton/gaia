@@ -13,6 +13,7 @@ for _p in [str(HOOKS_DIR), str(PLUGIN_ROOT)]:
 import pytest
 
 from adapters.claude_code import ClaudeCodeAdapter
+from modules.security import gaia_cli_only_guard
 
 TURN = "a1b2c3d0f1e2d3c4b"
 
@@ -20,6 +21,7 @@ TURN = "a1b2c3d0f1e2d3c4b"
 @pytest.fixture
 def adapter(monkeypatch):
     monkeypatch.delenv("CLAUDE_PLUGIN_ROOT", raising=False)
+    monkeypatch.setattr(gaia_cli_only_guard, "is_trusted_gaia_binary", lambda _: True)
     return ClaudeCodeAdapter()
 
 
