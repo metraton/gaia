@@ -358,8 +358,12 @@ def request_line(payload: Mapping[str, Any], agent_id: str = "") -> str:
     """The request that replaces phraseless ``payload`` with a phrased one; each ``<...>`` is the requester's.
 
     A given *agent_id* is spelled as ``--agent-id``, for a requester whose
-    shell has no ``GAIA_DISPATCH_AGENT`` to seal the request under.
+    shell has no ``GAIA_DISPATCH_AGENT`` to seal the request under. The line
+    names the turn ``payload`` was sealed under as ``--caller``, the only
+    caller whose request its retry can spend.
     """
+    from gaia.agent_identity import CALLER_FLAG
+
     items = _payload_items(payload)
     if payload.get("operation") == _FILE_OPERATION:
         words = ["gaia approvals request-file-write", "--path", shlex.quote(_targets(payload)[0])]
@@ -388,6 +392,7 @@ def request_line(payload: Mapping[str, Any], agent_id: str = "") -> str:
         ]
     if agent_id:
         words += ["--agent-id", shlex.quote(agent_id)]
+    words += [CALLER_FLAG, shlex.quote(event_turn(payload.get("requested_turn")))]
     return " ".join(words)
 
 

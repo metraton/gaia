@@ -1672,8 +1672,13 @@ def _requester_identity(args) -> tuple[str, str]:
 
 
 def _requesting_turn() -> str:
-    from gaia.agent_identity import bound_caller
+    from gaia.agent_identity import CALLER_FLAG, bound_caller, dispatch_agent_from_env
 
+    if not bound_caller() and dispatch_agent_from_env():
+        raise ValueError(
+            f"this shell runs a dispatched turn and the request names no {CALLER_FLAG}, so no turn "
+            f"could spend its signature; run it again with {CALLER_FLAG} <your turn id>"
+        )
     return bound_caller()
 
 

@@ -178,6 +178,9 @@ def test_a_freed_spelling_never_reaches_approve_or_replay(argv, world):
 def test_a_freed_request_set_stores_a_presentable_approval(world, capsys, monkeypatch):
     monkeypatch.setenv("GAIA_HOST_SESSION_ID", "s-request")
     monkeypatch.setenv("GAIA_DISPATCH_AGENT", "arequest000000001")
+    from gaia import agent_identity
+
+    monkeypatch.setattr(agent_identity, "_bound_caller", "arequest000000001")
     module, plugins, _ = _dispatcher()
     from gaia.paths.resolver import db_path
 

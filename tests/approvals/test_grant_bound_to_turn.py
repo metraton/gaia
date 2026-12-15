@@ -173,12 +173,22 @@ def test_request_set_seals_the_turn_its_caller_argument_names(repo, identity):
     assert json.loads(store.get_by_id(approval_id)["payload_json"])["requested_turn"] == TURN_A
 
 
-def test_request_set_never_seals_a_turn_the_environment_alone_names(repo):
+def test_a_dispatched_request_naming_no_caller_is_refused_rather_than_sealed_for_no_turn(repo):
     done = _request_set(repo, GAIA_DISPATCH_AGENT=AGENT_TYPE, GAIA_DISPATCH_TURN=TURN_A)
 
-    assert done.returncode == 0, done.stderr
-    approval_id = json.loads(done.stdout)["approval_id"]
-    assert "requested_turn" not in json.loads(store.get_by_id(approval_id)["payload_json"])
+    assert done.returncode != 0
+    assert "--caller" in done.stdout + done.stderr
+    assert store.get_pending(all_sessions=True) == []
+
+
+@pytest.mark.parametrize("turn, caller", [(TURN_A, TURN_A), (None, agent_identity.MAIN_SESSION_CALLER)],
+                         ids=["subagent", "main-session"])
+def test_the_request_line_a_denial_prints_names_the_caller_that_can_spend_it(repo, turn, caller):
+    blocked = _run(repo, PUSH, turn=turn, call="call-block", agent_type="developer")
+
+    denial = blocked.block_response["hookSpecificOutput"]["permissionDecisionReason"]
+    line = next(text for text in denial.splitlines() if "gaia approvals request-set" in text)
+    assert line.endswith(f"--caller {caller}")
 
 
 @pytest.mark.parametrize("injected", [False, True], ids=["no-injected-identity", "injected-identity"])
