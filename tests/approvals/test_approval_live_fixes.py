@@ -421,7 +421,7 @@ def _request_set_cli(env, cwd, command):
         "--rollback", "Borrar la rama remota.",
         "--verification", "git ls-remote", "--shared-state", "Sí: la rama remota.",
         "--agent-id", e2e.AGENT_ID, "--session-id", e2e.SESSION_ID,
-        "--caller", e2e.DISPATCH_CALL_ID, "--json",
+        "--caller", e2e.SESSION_ID, "--json",
     ]
     return subprocess.run(
         argv, cwd=env["WORKSPACE"], env=env, capture_output=True, text=True, timeout=180,

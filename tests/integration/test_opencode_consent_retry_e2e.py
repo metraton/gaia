@@ -53,7 +53,7 @@ AGENT_ID = "gaia-system"
 # names the callID<->child-session binding (the real host emits this before
 # tool.execute.after or session.idle report the same call complete -- measured
 # in the T15 E2E run), and only then does the child session that comes back
-# carry the dispatch handle the plugin derives from the task's call id. The
+# carry its dispatch handle, which is the child session itself. The
 # backstop (hooks/adapters/opencode.py, gate 1013) denies a dispatched child's
 # first tool call until this binding lands, so it must precede every child-side
 # step below.
@@ -144,7 +144,7 @@ def _request_set(env, commands=(FIRST_COMMAND, SECOND_COMMAND), session_id=SESSI
         "--shared-state", "Sí: publica en el remoto compartido.",
         "--agent-id", AGENT_ID,
         "--session-id", session_id,
-        "--caller", DISPATCH_CALL_ID,
+        "--caller", session_id,
         "--json",
     ]
     result = subprocess.run(argv, cwd=env["WORKSPACE"], env=env, capture_output=True, text=True, timeout=180)

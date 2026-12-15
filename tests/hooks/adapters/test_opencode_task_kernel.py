@@ -218,7 +218,7 @@ def _inject_birthing_what_policy_saw(monkeypatch, prompt: str, *, task_id: str |
 
 def test_prompt_already_carrying_a_kernel_is_reinjected_as_one_contract_block(monkeypatch):
     original = "OBJECTIVE_RESUME_5aa9 " + ("bounded-context " * 20)
-    first, _ = _inject_birthing_what_policy_saw(monkeypatch, original)
+    first, _ = _inject_birthing_what_policy_saw(monkeypatch, original, task_id="ses_existing_child")
     second, born_with = _inject_birthing_what_policy_saw(
         monkeypatch, first, task_id="ses_existing_child"
     )

@@ -84,7 +84,7 @@ def held(db_env):
         _shell_env("env-a", CHILD_A, "call-a-read"),
         _bash("read-root", ROOT, "call-root-read", "gaia approvals list"),
         _shell_env("env-root", ROOT, "call-root-read"),
-        _bash("forge-turn", CHILD_A, "call-a-forge", f"GAIA_DISPATCH_TURN={DISPATCH_B} gaia approvals reject-all"),
+        _bash("forge-turn", CHILD_A, "call-a-forge", f"GAIA_DISPATCH_TURN={CHILD_B} gaia approvals reject-all"),
     ])
     for label in ("read-a", "env-a", "read-root", "env-root"):
         assert _step(driven, label)["allowed"], _step(driven, label)
@@ -101,9 +101,9 @@ def test_shell_env_exports_the_turn_the_bridge_sealed_into_the_childs_request(he
     delivery = _received(driven, "call-a-read")["shell_env"]
     exported = _step(driven, "env-a")
     assert exported["allowed"], exported
-    assert _sealed_turn(db, ids["a"]) == DISPATCH_A
-    assert delivery["turn"] == DISPATCH_A
-    assert exported["env"]["GAIA_DISPATCH_TURN"] == DISPATCH_A
+    assert _sealed_turn(db, ids["a"]) == CHILD_A
+    assert delivery["turn"] == CHILD_A
+    assert exported["env"]["GAIA_DISPATCH_TURN"] == CHILD_A
     assert exported["env"]["GAIA_DISPATCH_AGENT"] == AGENT
 
 

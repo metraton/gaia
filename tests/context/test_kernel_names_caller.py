@@ -53,11 +53,12 @@ def test_the_claude_code_start_names_the_host_turn_as_the_caller(db):
     assert f"--caller {HOST_TURN}" in kernel
 
 
-def test_an_opencode_child_names_its_task_call_as_the_caller(db):
+def test_an_opencode_child_names_its_session_as_the_caller(db):
     from adapters.opencode import OpenCodeAdapter
 
     row = _born(db, "call_child")
-    assert "--caller call_child" in OpenCodeAdapter._child_kernel(row, "gaia-system")
+    assert "--caller ses_child" in OpenCodeAdapter._child_kernel(row, "gaia-system", "ses_child")
+    assert "--caller" not in OpenCodeAdapter._child_kernel(row, "gaia-system", None)
     assert "--caller" not in build_kernel_context(row, agent_name="gaia-system")
 
 
