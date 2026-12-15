@@ -436,8 +436,8 @@ def validate_request_set(
         run_form, classified = gate_forms(raw)
         if run_form != raw:
             raise CommandSetValidationError(
-                f"command[{index}] runs as {run_form!r}: the host drops nohup and a trailing &, "
-                "so request that form -- the signed bytes are the bytes that run"
+                f"command[{index}] must be requested as {run_form!r}: the hook denies nohup and a "
+                "trailing &, so request that form -- the signed bytes are the bytes that run"
             )
         stage_cwd = cwds[index] if cwds else cwd
         floor = run_time_floor(raw, stage_cwd)

@@ -71,8 +71,16 @@ def test_a_read_outside_the_orchestrator_lane_needs_no_caller(data, args):
     assert "names no caller" not in done.stderr
 
 
-def test_the_exported_dispatch_agent_still_names_a_subagent(data):
+def test_an_exported_dispatch_agent_names_no_caller_under_claude_code(data):
+    """Claude Code exports no Gaia identity to a subagent shell, so a variable found there stands for no one."""
     done = _run(data, "paths", CLAUDE_CODE_SESSION_ID="host-session",
+                GAIA_DISPATCH_AGENT="gaia-system", GAIA_DISPATCH_TURN="turn-me")
+    assert done.returncode == 2 and "names no caller" in done.stderr, done.stderr
+    assert not _wrote(data)
+
+
+def test_the_dispatch_agent_opencode_exports_still_names_a_subagent(data):
+    done = _run(data, "paths", GAIA_HOST_SESSION_ID="ses_child",
                 GAIA_DISPATCH_AGENT="gaia-system", GAIA_DISPATCH_TURN="turn-me")
     assert done.returncode == 0, done.stderr
 

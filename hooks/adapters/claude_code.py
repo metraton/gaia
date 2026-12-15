@@ -27,13 +27,10 @@ from .base import HookAdapter
 # The shared tool policy's helpers keep their historical import path here.
 from .tool_policy import (  # noqa: F401
     DISPATCH_BINDING_REJECTED_EVENT,
-    GAIA_DISPATCH_AGENT_ENV,
     PolicyVerdict,
     ToolPolicy,
     _is_anomalous_dispatch_binding_rejection,
     _record_dispatch_binding_rejection,
-    build_dispatch_identity_command,
-    dispatch_tmpdir,
     failure_verdict,
 )
 from .types import (
@@ -641,9 +638,7 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
             request.reason, updated_input=request.updated_input
         )
 
-    def adapt_pre_tool_use(
-        self, event: HookEvent, *, _dispatch_identity_in_env: bool = False,
-    ) -> HookResponse:
+    def adapt_pre_tool_use(self, event: HookEvent) -> HookResponse:
         """Run the shared tool policy, then Claude Code's own tools, as a hook response.
 
         SendMessage and AskUserQuestion exist only in this host, so they are
@@ -657,9 +652,7 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
             return self._format_pre_tool_verdict(self._with_late_claim(
                 event, ungated_command_verdict(tool_name, event.payload.get("tool_input")),
             ))
-        verdict = self.pre_tool_verdict(
-            event, dispatch_identity_in_env=_dispatch_identity_in_env,
-        )
+        verdict = self.pre_tool_verdict(event)
         if verdict.is_silent and isinstance(tool_name, str):
             tool_input = event.payload.get("tool_input", {})
             try:
@@ -749,14 +742,9 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         tool_name: str,
         parameters: dict,
         hook_data: dict | None = None,
-        *,
-        _dispatch_identity_in_env: bool = False,
     ) -> HookResponse:
         """Decide one Bash call through the shared policy, as a hook response."""
-        return self._format_pre_tool_verdict(self._bash_verdict(
-            tool_name, parameters, hook_data=hook_data,
-            dispatch_identity_in_env=_dispatch_identity_in_env,
-        ))
+        return self._format_pre_tool_verdict(self._bash_verdict(tool_name, parameters, hook_data=hook_data))
 
     def _adapt_task(
         self,

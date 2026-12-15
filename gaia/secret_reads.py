@@ -84,6 +84,20 @@ def redacted_command(command: str, profile: str) -> str:
     )
 
 
+def redacted_inner(command: str) -> str | None:
+    """The command *command* runs when it is byte for byte the form ``redacted_command`` prints for it, else None."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return None
+    if len(words) != 4 or words[:2] != [sys.executable, str(Path(__file__).resolve())]:
+        return None
+    profile, inner = words[2], words[3]
+    if redaction_profile(inner) != profile or redacted_command(inner, profile) != command:
+        return None
+    return inner
+
+
 @dataclass
 class _Stage:
     """One simple command as the shell splits it, with the text it hands to other commands."""

@@ -13,8 +13,6 @@ import contextlib
 import json
 import logging
 import os
-import re
-import shlex
 import time
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
@@ -23,12 +21,6 @@ from .types import ConsentRequest, HookEvent, ToolResult
 
 logger = logging.getLogger(__name__)
 
-
-# Environment variable the DB-side dispatch guards read to identify the writing
-# agent (gaia.store.writer, gaia.state.permissions, gaia.evidence.store,
-# gaia.briefs.store). Defined here as the single injection-side constant.
-GAIA_DISPATCH_AGENT_ENV = "GAIA_DISPATCH_AGENT"
-GAIA_DISPATCH_TURN_ENV = "GAIA_DISPATCH_TURN"
 
 SHELL_TOOLS = frozenset({"bash", "powershell", "monitor"})
 FILE_WRITE_TOOLS = frozenset({"write", "edit", "multiedit", "notebookedit"})
@@ -82,106 +74,6 @@ class PolicyVerdict:
             and self.consent is None
             and not self.context
         )
-
-
-def dispatch_tmpdir(agent_id: str) -> str:
-    """Create and return the subagent's own TMPDIR, or "" when it cannot exist.
-
-    Without it, pytest and every other tool in the agent's shell write to the
-    host's ``/tmp`` (a small tmpfs on the hosts this runs on), which a full
-    suite run fills. The directory must exist before the command runs: Python's
-    ``tempfile`` silently falls back to ``/tmp`` for a missing TMPDIR.
-    """
-    from gaia.paths import dispatch_tmp_dir
-
-    path = dispatch_tmp_dir(agent_id)
-    try:
-        path.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        logger.debug("dispatch TMPDIR %s unavailable: %s", path, exc)
-        return ""
-    return str(path)
-
-
-def build_dispatch_identity_command(command: str, agent_type: str, tmpdir: str = "", turn: str = "") -> str:
-    """Prefix a subagent Bash command so ``GAIA_DISPATCH_AGENT`` reaches the CLI.
-
-    ``tmpdir``, when given, is exported as ``TMPDIR`` in the same statement, so
-    the agent's tool temporaries follow the same scope as its identity; ``turn`` as ``GAIA_DISPATCH_TURN``.
-
-    The DB guards fail OPEN when ``GAIA_DISPATCH_AGENT`` is unset (that is the
-    human-CLI / orchestrator-main-session path). To make them fail CLOSED for a
-    dispatched subagent, the agent's identity must reach the ``gaia`` CLI
-    subprocess -- and the only lever a PreToolUse hook has over a subprocess's
-    environment is the command string it executes. So we export the identity at
-    the front of the command line:
-
-        ``export GAIA_DISPATCH_AGENT=<agent>; <original command>``
-
-    An ``export ...;`` statement is used deliberately rather than a bare
-    ``VAR=x <cmd>`` word prefix: a bare prefix binds the variable to ONLY the
-    first stage of a compound command, so ``GAIA_DISPATCH_AGENT=x cd /repo &&
-    gaia ...`` would leave ``gaia`` without the variable. ``export`` makes it
-    visible to every stage and every subprocess of that single Bash invocation
-    (each tool call is a fresh shell, so the scope is exactly this one command).
-
-    ``agent_type`` is the HARNESS-provided dispatch identity, never a value the
-    agent supplies; the caller only invokes this for a real subagent. Returns
-    the command unchanged when ``agent_type`` is empty (no identity to assert --
-    the guards then stay fail-open for that command, the conservative fallback).
-
-    Note (accepted limitation): a deliberately adversarial agent could append an
-    inline ``GAIA_DISPATCH_AGENT=orchestrator`` assignment to a later stage of
-    its own command and shadow the exported value for that stage. This injection
-    closes the ACCIDENTAL over-authority gap (subagents writing as human by
-    default); a forged inline override is a distinct, adversarial threat still
-    covered by the T3 approval layer on the underlying mutation.
-    """
-    agent = (agent_type or "").strip()
-    if not agent:
-        return command
-    exports = " ".join(f"{name}={shlex.quote(value)}" for name, value in _identity_assignments(agent, tmpdir, turn))
-    return f"export {exports}; {command}"
-
-
-def build_powershell_identity_command(command: str, agent_type: str, tmpdir: str = "", turn: str = "") -> str:
-    """Prefix a subagent PowerShell command with the same exports ``build_dispatch_identity_command`` makes."""
-    agent = (agent_type or "").strip()
-    if not agent:
-        return command
-    assignments = _identity_assignments(agent, tmpdir, turn)
-    exports = "; ".join(f"$env:{name}={_powershell_literal(value)}" for name, value in assignments)
-    return f"{exports}; {command}"
-
-
-def _identity_assignments(agent: str, tmpdir: str, turn: str) -> list[tuple[str, str]]:
-    return [(GAIA_DISPATCH_AGENT_ENV, agent)] + [
-        (name, value) for name, value in (("TMPDIR", tmpdir), (GAIA_DISPATCH_TURN_ENV, turn)) if value
-    ]
-
-
-def strip_dispatch_identity_prefix(command: str, agent_type: str) -> str:
-    """The command as the agent wrote it: drop the one prefix the builders above put at the front for ``agent_type``."""
-    agent = (agent_type or "").strip()
-    if not agent:
-        return command
-    bash_word = r"(?:[\w@%+=:,./-]+|'[^']*'(?:\"'\"'[^']*')*)"
-    powershell_word = r"'(?:[^']|'')*'"
-    bash_prefix = (
-        re.escape(f"export {GAIA_DISPATCH_AGENT_ENV}={shlex.quote(agent)}")
-        + f"(?: TMPDIR={bash_word})?(?: {GAIA_DISPATCH_TURN_ENV}={bash_word})?; "
-    )
-    powershell_prefix = (
-        re.escape(f"$env:{GAIA_DISPATCH_AGENT_ENV}={_powershell_literal(agent)}; ")
-        + rf"(?:\$env:TMPDIR={powershell_word}; )?(?:\$env:{GAIA_DISPATCH_TURN_ENV}={powershell_word}; )?"
-    )
-    prefix = re.match(f"{bash_prefix}|{powershell_prefix}", command)
-    return command[prefix.end():] if prefix else command
-
-
-def _powershell_literal(value: str) -> str:
-    # PowerShell ends a single-quoted string on any of these four marks, and a doubled mark is literal.
-    return "'" + re.sub("['‘’‚‛]", lambda mark: mark.group() * 2, value) + "'"
 
 
 def ungated_command_verdict(tool_name: str, tool_input: object) -> "PolicyVerdict":
@@ -305,11 +197,6 @@ def _record_command_run(tool_input: object, tool_result: ToolResult, hook_data: 
         from modules.events.capability_usage import record_command_run
 
         ran = tool_result.ran and hook_data.get("is_interrupt") is not True
-        if isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str):
-            tool_input = {
-                **tool_input,
-                "command": strip_dispatch_identity_prefix(tool_input["command"], str(hook_data.get("agent_type") or "")),
-            }
         record_command_run(
             tool_input, tool_result.output, tool_result.exit_code if ran else None, hook_data,
         )
@@ -362,31 +249,22 @@ class ToolPolicy:
     HOST_NAME = "unattributed"
     AGENT_ID_NAMES_SCRATCH = False
 
-    def pre_tool_verdict(
-        self, event: HookEvent, *, dispatch_identity_in_env: bool = False,
-    ) -> PolicyVerdict:
+    def pre_tool_verdict(self, event: HookEvent) -> PolicyVerdict:
         """Decide one tool call before it runs.
 
-        ``dispatch_identity_in_env`` is set by a host that exports the
-        subagent's identity through the shell environment itself, so the
-        command is not rewritten to carry it. A refused gaia call is recorded
-        here, since no terminal event follows a PreToolUse refusal. A Read,
-        Grep or Glob call the policy lets run is recorded here too, with only
-        its path, so a read costs no PostToolUse process; a refused one is not
-        recorded, since nothing was read.
+        A refused gaia call is recorded here, since no terminal event follows a
+        PreToolUse refusal. A Read, Grep or Glob call the policy lets run is
+        recorded here too, with only its path, so a read costs no PostToolUse
+        process; a refused one is not recorded, since nothing was read.
         """
-        verdict = self._decide_before_call(
-            event, dispatch_identity_in_env=dispatch_identity_in_env,
-        )
+        verdict = self._decide_before_call(event)
         if verdict.refusal is not None or verdict.decision == "deny":
             _record_cli_use(event.payload, outcome="denied")
         elif verdict.consent is None and verdict.decision != "ask":
             _record_file_checked(event.payload)
         return verdict
 
-    def _decide_before_call(
-        self, event: HookEvent, *, dispatch_identity_in_env: bool,
-    ) -> PolicyVerdict:
+    def _decide_before_call(self, event: HookEvent) -> PolicyVerdict:
         from modules.security.approval_grants import cleanup_expired_grants
 
         hook_data = event.payload
@@ -416,10 +294,7 @@ class ToolPolicy:
 
             lowered = tool_name.lower()
             if lowered in SHELL_TOOLS:
-                return self._bash_verdict(
-                    tool_name, tool_input, hook_data=hook_data,
-                    dispatch_identity_in_env=dispatch_identity_in_env,
-                )
+                return self._bash_verdict(tool_name, tool_input, hook_data=hook_data)
             if lowered in ("task", "agent"):
                 return self._task_verdict(
                     tool_name, tool_input,
@@ -452,10 +327,8 @@ class ToolPolicy:
         tool_name: str,
         parameters: dict,
         hook_data: dict | None = None,
-        *,
-        dispatch_identity_in_env: bool = False,
     ) -> PolicyVerdict:
-        """Validate a Bash command, keep its correlation state, and name its identity.
+        """Validate a shell command and keep its correlation state; the command runs as written or not at all.
 
         ``hook_data`` is the full event payload: its ``agent_id`` marks a
         subagent call, and its ``session_id``/``tool_use_id`` key the state the
@@ -468,14 +341,16 @@ class ToolPolicy:
         command = parameters.get("command", "")
         if not command:
             return PolicyVerdict(refusal="Error: Bash tool requires a command")
-        if tool_name.lower() == "powershell" and redaction_profile(command) is not None:
-            return PolicyVerdict(
-                decision="deny",
-                reason=(
-                    "[SECRET_OUTPUT] This command prints secret values, and only the Bash tool "
-                    "redacts a command's output. Run it through the Bash tool."
-                ),
-            )
+        profile = redaction_profile(command)
+        if profile is not None:
+            return PolicyVerdict(decision="deny", reason=(
+                "[SECRET_OUTPUT] This command prints secret values, and only the Bash tool "
+                "redacts a command's output. Run it through the Bash tool."
+                if tool_name.lower() == "powershell" else
+                "[SECRET_OUTPUT] This command can print secret values, and Gaia does not change "
+                "a command to redact its output. Run it through the redactor, exactly as written "
+                f"on the next line:\n{redacted_command(command, profile)}"
+            ))
         if parameters.get("run_in_background") is True:
             from modules.tools.background_guard import background_output_refusal
 
@@ -510,12 +385,10 @@ class ToolPolicy:
                 return self._verdict_from_block_response(result)
             return PolicyVerdict(refusal=self._format_blocked_message(result))
 
-        # The grant is consumed here, so the call's terminal event can only find it through
-        # this state; the host runs the validator's run form, the bytes its grants matched.
-        effective_command = result.modified_input.get("command", command) if result.modified_input else command
+        # The grant is consumed here, so the call's terminal event can only find it through this state.
         state = create_pre_hook_state(
             tool_name=tool_name,
-            command=effective_command,
+            command=command,
             tier=str(result.tier),
             session_id=session_id,
             tool_use_id=tool_use_id,
@@ -539,45 +412,6 @@ class ToolPolicy:
                 logger.debug("reservation settle on state failure errored: %s", exc)
             return PolicyVerdict(
                 refusal="COMMAND_SET denied: host correlation state unavailable",
-            )
-
-        # A subagent's DB writes are gated by guards that read
-        # GAIA_DISPATCH_AGENT, which is never set at the process level; the
-        # host-provided agent_type is exported at the front of the command so
-        # the guards enforce the per-agent model (build_dispatch_identity_command).
-        # The orchestrator and a human CLI call are never injected.
-        # The rewrite comes after classification and the grant match above, so
-        # the sealed bytes stay the command the user signed.
-        final_command = effective_command
-        profile = redaction_profile(effective_command)
-        if profile is not None:
-            final_command = redacted_command(effective_command, profile)
-        if is_subagent and not dispatch_identity_in_env:
-            build_identity = (
-                build_powershell_identity_command if tool_name.lower() == "powershell"
-                else build_dispatch_identity_command
-            )
-            final_command = build_identity(
-                final_command, agent_type,
-                tmpdir=dispatch_tmpdir(hook_data["agent_id"]), turn=hook_data["agent_id"],
-            )
-
-        if final_command != command:
-            if result.modified_input:
-                reason = result.reason
-            elif profile is not None:
-                reason = "output passes through the secret redactor"
-            else:
-                reason = "dispatch-identity injected (GAIA_DISPATCH_AGENT)"
-            logger.info(
-                "MODIFIED: %s -> tier=%s (footer_stripped=%s, dispatch_id=%s)",
-                command[:80], result.tier,
-                bool(result.modified_input), final_command != effective_command,
-            )
-            return PolicyVerdict(
-                decision="allow", reason=reason,
-                updated_input={**parameters, "command": final_command},
-                context=validator.last_warning,
             )
 
         logger.info("ALLOWED: %s - tier=%s", command[:100], result.tier)
@@ -615,20 +449,16 @@ class ToolPolicy:
         """Read a validator's structured block back into a verdict.
 
         The validator formats its block through the active host adapter, so it
-        is read through that adapter's accessors, never by its keys. The only
-        rewritten input a block carries is the footer-stripped command the
-        validator attaches to an ask, which is exactly ``modified_input``.
+        is read through that adapter's accessors, never by its keys.
         """
         from modules.tools.hook_response import (
             read_permission_decision,
             read_permission_reason,
         )
 
-        decision = read_permission_decision(result.block_response) or "deny"
         return PolicyVerdict(
-            decision=decision,
+            decision=read_permission_decision(result.block_response) or "deny",
             reason=read_permission_reason(result.block_response),
-            updated_input=result.modified_input if decision == "ask" else None,
             approval_id=result.approval_id,
         )
 

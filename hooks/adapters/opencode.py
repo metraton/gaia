@@ -538,9 +538,7 @@ class OpenCodeAdapter(HookAdapter):
             return HookResponse(output={"action": "allow"})
         if original_tool == "task":
             return self._adapt_task_with_kernel(_DispatchPolicy(), policy_event)
-        translated = self._format_policy_verdict(policy.pre_tool_verdict(
-            policy_event, dispatch_identity_in_env=env_identity is not None,
-        ))
+        translated = self._format_policy_verdict(policy.pre_tool_verdict(policy_event))
         if env_identity is not None and isinstance(translated.output, dict) and translated.output.get("action") == "allow":
             translated.output["shell_env"] = {
                 "session_id": event.session_id,
