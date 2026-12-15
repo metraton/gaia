@@ -9,13 +9,8 @@ head commit is, in order of preference:
   3. SHA's only parent, when parent..SHA changes version declarations only
      (the chore(release) commit).
 
-When the caller tests another tree than SHA's -- a pull request's merge with a
-base that moved -- only a push run of that very tree is reusable.
-
-A pull_request run whose tree a push run of the same head is testing right now
-follows that run instead of testing the tree again: --await-run then waits for
-it and succeeds only on its green "CI verdict". A push run never follows, so
-every push keeps a verdict of its own and no two runs can wait on each other.
+A pull_request run instead follows the push run of its head testing the same
+tree; a push run never follows, so no two runs wait on each other.
 
 Everything is read through the GitHub API with `gh api`, so the answer does not
 depend on how much history the caller's checkout holds; only a SHA GitHub does
@@ -23,8 +18,7 @@ not know, such as an unpushed merge, has its tree read from the checkout and
 can match by tree alone.
 
 Exit status: 0 a verdict is reusable or a run is followed, 1 neither, 2 the API
-could not answer. With --await-run: 0 the followed run is green, 1 it is not or
-could not be confirmed.
+could not answer; with --await-run, 0 only when the followed run is green.
 """
 
 import argparse
@@ -54,8 +48,6 @@ PROSE_FILE = "CHANGELOG.md"
 FILE_LIST_TRIES = 3
 FILE_LIST_FIRST_DELAY = 2
 
-# The push and pull_request runs of one push are created seconds apart, in
-# either order, so a pull_request run looks for its push run more than once.
 LEADER_LOOKUP_TRIES = 3
 LEADER_LOOKUP_DELAY = 5
 
@@ -129,11 +121,7 @@ def local_tree(sha):
 
 
 def find_reusable_verdict(repo, sha, workflow="ci.yml", api=gh_api, tested_tree=None):
-    """Return the Verdict SHA can reuse, or None when the tree under test still needs testing.
-
-    *tested_tree* is the tree the caller's jobs check out when it is not SHA's
-    own, as with a pull request's merge.
-    """
+    """Return the Verdict SHA can reuse when its jobs test *tested_tree* (default: SHA's), or None."""
     try:
         commit = api(f"repos/{repo}/commits/{sha}")
     except ApiError:
@@ -192,13 +180,7 @@ def find_push_run_to_follow(repo, sha, tested_tree, own_run_id, workflow="ci.yml
 
 
 def await_push_run(repo, run_id, sha, tested_tree, own_run_id, api=gh_api, deadline=AWAIT_DEADLINE_SECONDS):
-    """Wait for push run RUN_ID to finish; return (green, explanation).
-
-    Green only when that run is a push of SHA with TESTED_TREE, is not this run,
-    and concluded with a successful "CI verdict" job. A failure, cancellation,
-    the deadline, or AWAIT_API_ERRORS_TOLERATED API errors in a row answer
-    not green.
-    """
+    """Wait for RUN_ID and return (green, why): green only for a push of SHA's TESTED_TREE whose CI verdict passed."""
     if str(run_id) == str(own_run_id):
         return False, f"run {run_id} is this run; a run cannot follow itself"
     started = time.monotonic()

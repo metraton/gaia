@@ -47,9 +47,7 @@ jobs:
       - uses: actions/checkout@v7
 
       # Exit 1 (nothing reusable) and 2 (lookup failed) both leave
-      # reusable=false and no run to follow; only a crash of the helper itself
-      # fails this job. The checkout is the tree every job here tests: the
-      # merge for a pull request, which is why its tree is passed.
+      # reusable=false; only a crash of the helper itself fails this job.
       - name: Look up a reusable CI verdict
         id: lookup
         env:
@@ -61,11 +59,8 @@ jobs:
           python3 .github/scripts/ci_verdict.py "$HEAD_SHA" --tested-tree "$tree" --github-output "$GITHUB_OUTPUT" || status=$?
           test "$status" -le 2
 
-  # A pull_request run whose push run tests the same tree runs none of the
-  # heavy jobs; this job waits for that push run and succeeds only on its green
-  # "CI verdict", so a red, cancelled, timed-out or unreadable push run leaves
-  # this run red. Re-run all jobs then, not only the failed one: decide must
-  # look again to run the suite here.
+  # Green only on the followed push run's green verdict. After a red one, re-run
+  # all jobs, not only this one: decide must look again to run the suite here.
   follow-push:
     name: Await the push run of this tree
     needs: decide
@@ -808,7 +803,7 @@ jobs:
         if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: exit 1
 
-      # Skipped only while following, so any other skip means the probes never ran.
+      # A skip outside following means the probes never ran.
       - name: Fail unless the Windows security probes passed
         if: ${{ needs.windows-security.result != 'success' && needs.decide.outputs.follow_run == '' }}
         run: exit 1
