@@ -142,12 +142,12 @@ def _request_set(env, commands=(FIRST_COMMAND, SECOND_COMMAND), session_id=SESSI
         "--verification", "git -C . log --oneline -1",
         "--rollback", "revert the published revision",
         "--shared-state", "Sí: publica en el remoto compartido.",
-        "--agent-id", AGENT_ID,
-        "--session-id", session_id,
         "--caller", session_id,
         "--json",
     ]
-    result = subprocess.run(argv, cwd=env["WORKSPACE"], env=env, capture_output=True, text=True, timeout=180)
+    child_shell = {"GAIA_HOST_SESSION_ID": session_id, "GAIA_DISPATCH_AGENT": AGENT_ID, "GAIA_DISPATCH_TURN": session_id}
+    result = subprocess.run(argv, cwd=env["WORKSPACE"], env={**env, **child_shell},
+                            capture_output=True, text=True, timeout=180)
     assert result.returncode == 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     return json.loads(result.stdout.strip().splitlines()[-1])["approval_id"]
 

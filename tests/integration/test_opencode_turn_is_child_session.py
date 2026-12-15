@@ -128,8 +128,9 @@ def test_the_primary_session_exports_no_turn_and_names_main(db_env):
         {"kind": "before", "label": "root-read", "sessionID": ROOT_SESSION_ID, "callID": "call-t7-root",
          "tool": "bash", "command": "gaia approvals list"},
         _shell_env("root-env", ROOT_SESSION_ID, "call-t7-root"),
-    ])
+    ], auto_safe_idle=False)
     assert "agentID" not in _sent(driven, "call-t7-root")
+    assert _step(driven, "root-read")["allowed"], _step(driven, "root-read")
     root_env = _step(driven, "root-env")
     assert root_env["allowed"], root_env
     assert "GAIA_DISPATCH_TURN" not in root_env["env"] and "GAIA_DISPATCH_AGENT" not in root_env["env"]
