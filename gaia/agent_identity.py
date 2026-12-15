@@ -146,6 +146,46 @@ def bound_caller() -> str:
     return _bound_caller
 
 
+def caller_agent(turn: str) -> str:
+    """The agent the hook-born contract row of *turn* names, read from its live link; "" when none does."""
+    from gaia.store.writer import BIRTH_AGENT_NAME_KEY, find_dispatch_row_by_harness_agent_id
+
+    row = find_dispatch_row_by_harness_agent_id(turn) or {}
+    try:
+        envelope = json.loads(row.get("raw_handoff_json") or "{}")
+    except (TypeError, ValueError):
+        return ""
+    return canonical_agent_name(envelope.get(BIRTH_AGENT_NAME_KEY)) if isinstance(envelope, dict) else ""
+
+
+def bind_caller_agent(caller: str) -> str | None:
+    """Judge this process and its children as the agent verified turn *caller* was born as; say why it cannot run, or None.
+
+    The main-session value is no turn and keeps the role an unset agent name
+    has. An exported agent name stands, but must agree with the row's. Under a
+    host session, whose hook verified the caller, a turn whose rows name no
+    agent is refused, never judged as a human; a terminal outside one stays a
+    human, as it is when it names no caller.
+    """
+    if caller == MAIN_SESSION_CALLER:
+        return None
+    recorded, exported = caller_agent(caller), dispatch_agent_from_env()
+    if exported:
+        if recorded and recorded != exported:
+            return (f"{CALLER_FLAG} {caller} was dispatched as {recorded}, but this shell "
+                    f"exports {DISPATCH_AGENT_ENV}={exported}")
+        return None
+    if not recorded and not host_session_from_env():
+        return None
+    if not recorded:
+        return (f"{CALLER_FLAG} {caller} names a dispatched turn, but no contract row the hook "
+                f"wrote for it records its agent, so it cannot be judged as that agent and did "
+                f"not run. A turn whose contract closed before Gaia kept its agent's name "
+                f"cannot write again: it needs a fresh dispatch.")
+    os.environ[DISPATCH_AGENT_ENV] = recorded
+    return None
+
+
 def _frontmatter_name(agent_file: Path) -> str | None:
     """Return the ``name`` an agent file declares in its frontmatter, or None."""
     try:

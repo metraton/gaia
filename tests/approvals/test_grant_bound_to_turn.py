@@ -162,7 +162,7 @@ def test_a_turn_literally_named_main_is_not_the_main_session(repo):
 def _request_set(repo: str, *caller: str, **identity: str) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if k not in _IDENTITY_VARS}
     env.update(CLAUDE_CODE_SESSION_ID=SESSION, **identity)
-    agent = [] if "GAIA_DISPATCH_AGENT" in identity else ["--agent-id", AGENT_TYPE]
+    agent = [] if "GAIA_DISPATCH_AGENT" in identity or caller else ["--agent-id", AGENT_TYPE]
     return subprocess.run(
         [sys.executable, str(_REPO_ROOT / "bin" / "gaia"), "approvals", "request-set", *caller,
          "--command", PUSH, "--cwd", repo, "--what", "Push main", "--question", "Push main?",
@@ -177,6 +177,11 @@ def _request_set(repo: str, *caller: str, **identity: str) -> subprocess.Complet
     {"GAIA_DISPATCH_AGENT": AGENT_TYPE, "GAIA_DISPATCH_TURN": TURN_A},
 ], ids=["no-injected-identity", "injected-identity"])
 def test_request_set_seals_the_turn_its_caller_argument_names(repo, identity):
+    from gaia.store import writer
+
+    writer.insert_dispatched_handoff(f"{TURN_A}.born0000", TURN_A, "turnws", agent_name=AGENT_TYPE,
+                                     session_id=SESSION)
+    writer.stamp_harness_agent_id(f"{TURN_A}.born0000", TURN_A)
     done = _request_set(repo, "--caller", TURN_A, **identity)
 
     assert done.returncode == 0, done.stderr

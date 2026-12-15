@@ -10146,6 +10146,13 @@ def finalize_agent_contract_handoff(
                 # so this stays correct if the terminal set ever grows.
                 from gaia.state import TERMINAL_PLAN_STATUSES
                 _terminal_placeholders = ", ".join("?" for _ in TERMINAL_PLAN_STATUSES)
+                stored = con.execute(
+                    "SELECT raw_handoff_json FROM agent_contract_handoffs WHERE contract_id = ?",
+                    (contract_id,),
+                ).fetchone()
+                envelope_raw = merge_birth_markers(
+                    stored["raw_handoff_json"] if stored else None, raw_handoff_json,
+                )
                 cur = con.execute(
                     f"""
                     -- v37: the persisted column is `agent_state` (renamed from
@@ -10236,7 +10243,7 @@ def finalize_agent_contract_handoff(
                         plan_task_id,
                         agent_state,
                         cut_reason,
-                        raw_handoff_json,
+                        envelope_raw,
                         _now_iso(),
                         *TERMINAL_PLAN_STATUSES,
                     ),
@@ -10253,7 +10260,7 @@ def finalize_agent_contract_handoff(
                     handoff_id = returned["id"]
                     from gaia.store.proposals import record_close
 
-                    record_close(con, handoff_id, raw_handoff_json)
+                    record_close(con, handoff_id, envelope_raw)
                     con.commit()
                     # Automatic retention (mirrors episodes): occasionally prune
                     # handoffs older than the 90-day window. Runs on its own
@@ -11386,50 +11393,48 @@ def is_born_at_dispatch_row(
 #     `set`/`add`/`fill` calls leaves a row that BOTH carries its partial
 #     evidence AND still reads as a cut. Only finalize earns the clean state.
 #
-# Birth markers survive the mirror. The birth envelope carries the dispatched
-# agent's NAME (BIRTH_AGENT_NAME_KEY) and the born_at_dispatch flag, and the
-# closure's last-resort lane (find_dispatched_row_by_agent_name) matches on that
-# name INSIDE a still-DISPATCHED row. Overwriting the envelope wholesale while
-# the row stays DISPATCHED would erase the only coordinate that lane has, so the
-# marker keys are carried forward onto the mirrored envelope. finalize still
-# replaces the envelope wholesale -- by then the row has left 'DISPATCHED' and
-# the name lane only looks at rows still in that state.
+# Birth markers survive every envelope rewrite. The birth envelope carries the
+# dispatched agent's NAME (BIRTH_AGENT_NAME_KEY) and the born_at_dispatch flag.
+# The closure's last-resort lane (find_dispatched_row_by_agent_name) matches on
+# that name inside a still-DISPATCHED row, and the CLI judges a caller turn as
+# the agent it names (gaia.agent_identity.caller_agent), a resumed turn
+# included, whose continuation row inherits the marks from its parent. So the
+# mirror, finalize and the cut reconcile all carry the stored marks forward.
 # ---------------------------------------------------------------------------
 
-# Top-level keys of the birth envelope that a mirror carries forward (see the
+# Top-level keys of the birth envelope every rewrite carries forward (see the
 # module comment above). They are dispatch metadata, not contract fields, so a
 # partial envelope never produces them on its own.
 _BIRTH_MARKER_KEYS = ("born_at_dispatch", BIRTH_AGENT_NAME_KEY)
 
 
 def merge_birth_markers(existing_raw: "str | None", envelope_raw: str) -> str:
-    """Carry the birth-marker keys from ``existing_raw`` into ``envelope_raw``.
+    """Return ``envelope_raw`` carrying the birth marks the stored ``existing_raw`` holds.
 
-    Returns ``envelope_raw`` unchanged when either side is not a JSON object or
-    the existing row carries no marker -- the mirror must degrade to "write the
-    partial envelope as-is", never to a failed write.
+    A stored mark wins over the envelope's own, and an agent name the stored
+    row does not hold is dropped: the CLI judges a caller turn as the agent its
+    row names, so that name is the hook's, written at birth, never a turn's.
+    An envelope that is not a JSON object is returned unchanged -- every writer
+    degrades to "write the envelope as-is", never to a failed write.
 
-    Public because the mirror is not the only writer that replaces a born
-    row's envelope: the SubagentStop capture converges that same row when the
-    turn never finalized, and it must preserve the dispatch's own marks for the
-    same reason. One definition of "which keys are birth marks", used by both.
+    Public because every writer that replaces a born row's envelope -- the
+    mirror, finalize, the SubagentStop capture, the cut reconcile -- must keep
+    the same marks. One definition of "which keys are birth marks", used by all.
     """
     try:
-        existing = json.loads(existing_raw) if existing_raw else None
         envelope = json.loads(envelope_raw)
     except (TypeError, ValueError):
         return envelope_raw
-    if not isinstance(existing, dict) or not isinstance(envelope, dict):
+    if not isinstance(envelope, dict):
         return envelope_raw
-    carried = {
-        key: existing[key]
-        for key in _BIRTH_MARKER_KEYS
-        if key in existing and key not in envelope
-    }
-    if not carried:
-        return envelope_raw
-    envelope.update(carried)
-    return json.dumps(envelope)
+    try:
+        stored = json.loads(existing_raw) if existing_raw else {}
+    except (TypeError, ValueError):
+        stored = {}
+    stored = stored if isinstance(stored, dict) else {}
+    merged = {key: value for key, value in envelope.items() if key != BIRTH_AGENT_NAME_KEY}
+    merged.update({key: stored[key] for key in _BIRTH_MARKER_KEYS if key in stored})
+    return envelope_raw if merged == envelope else json.dumps(merged)
 
 
 def mirror_partial_contract_handoff(
@@ -12874,12 +12879,17 @@ def reconcile_cut_row(
                         (contract_id,),
                     )
                 else:
+                    stored = con.execute(
+                        "SELECT raw_handoff_json FROM agent_contract_handoffs WHERE contract_id = ?",
+                        (contract_id,),
+                    ).fetchone()
                     cur = con.execute(
                         "UPDATE agent_contract_handoffs "
                         "   SET cut_reason = NULL, raw_handoff_json = ? "
                         " WHERE contract_id = ? AND cut_reason IS NOT NULL "
                         "RETURNING id",
-                        (raw_handoff_json, contract_id),
+                        (merge_birth_markers(stored["raw_handoff_json"] if stored else None,
+                                             raw_handoff_json), contract_id),
                     )
                 returned = cur.fetchone()
                 con.commit()
