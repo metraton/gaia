@@ -68,10 +68,9 @@ Four mechanics decide whether the sweep is complete:
   vantage.** Every `gaia_system` row is pinned to the sentinel workspace by
   the writer (`gaia/store/writer.py::apply_host_scope`,
   `HOST_SCOPED_INITIATIVES`), and the sweep reads it by key like any project.
-  A `gaia memory search` is another matter: it reads the caller's workspace
-  and the user's rows only (`gaia/store/writer.py::_search_memory_curated`),
-  so a Gaia defect is found by the sweep or by `search --workspace
-  _gaia_host`, never by a search from a project workspace.
+  A `gaia memory search` from any workspace also returns Gaia's own lessons
+  and defects, marked `from _gaia_host`, but only those its words match; the
+  sweep is what returns the whole `gaia_system` worklist.
 
 Ask of each returned row: did this session close it, advance it, invalidate it,
 or leave it untouched? Only the last verdict produces no row in the reflection.
@@ -127,15 +126,19 @@ session id is the `session=` line of `## Environment`.
 | Memory rows this session wrote | `gaia session snapshot --session-id <id> --list written` | yes |
 | Worktrees its agents opened | `gaia session snapshot --session-id <id> --list branches` | yes |
 | Memory other sessions changed | `gaia signals` | from this session's last `~ ... changed:` line |
-| Specialist proposals | `gaia contract proposals list --contract-id <contract>`, once per contract of the session | no: per contract only |
-| Briefs, plans, tasks | `gaia brief list`, `gaia plan list`, `gaia task list <brief>` | no |
+| Pending specialist proposals | `gaia session snapshot --session-id <id> --json`, its `proposals` list | yes: pending proposals of this session's turns |
+| Tasks a turn ran | the same `--json`, its `plan_tasks` list (brief, plan, task and their status) | yes: tasks bound to this session's turns |
+| Briefs and plans the orchestrator edited | `gaia brief list`, `gaia plan list`, `gaia task list <brief>` | no |
 
-No list of briefs, plans or tasks knows which session touched them, and the
-Resume point carries none of them, so the ones this session worked are
-recovered from the conversation and its contracts and then opened one by one.
-A proposal is settled with `gaia contract proposals accept` or `dismiss
---reason`; one left pending is still pending for every later session, and
-they accumulate unseen because no birth block counts them.
+The ledger (`gaia/session_ledger.py::_plan_tasks`,
+`gaia/session_ledger.py::_proposals`) sees a task only through a turn bound to
+it and a proposal only through the turn that made it; the Resume point shows
+three of each, and `snapshot --list` does not take either list, so the close
+reads them whole from `--json`. A brief or plan the orchestrator itself edited
+leaves no trace there, so it is recovered from the conversation and opened one
+by one. Each proposal is settled with `gaia contract proposals accept <id>` or
+`dismiss <id> --reason`, or a contract's at once with `--contract-id`; one left
+pending is still pending for every later session.
 
 ## Gaia improvement shape
 
