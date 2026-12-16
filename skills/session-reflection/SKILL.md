@@ -1,15 +1,15 @@
 ---
 name: session-reflection
-description: Use when the user asks to close a session, to reflect on it, or to compact it -- "cerremos la sesión", "reflexionemos sobre la sesión", "cerremos esto", "guardemos lo que aprendimos", "compactemos", "compacta", "let's close this session", "let's reflect on this session", "wrap up this session", "compact the session" -- or when substantial work ends and what it left open needs a home. Closing and compacting are two acts, and asked only to compact, only the "Compacting" section applies.
+description: Use when the user asks to close a session, to reflect on it, or to compact it -- "cerremos la sesión", "cierra la sesión", "reflexionemos", "reflexionemos sobre la sesión", "cerremos esto", "guardemos lo que aprendimos", "compactemos", "compacta", "close the session", "let's close this session", "let's reflect on this session", "wrap up this session", "compact the session" -- or when substantial work ends and what it left open needs a home. Closing and compacting are two acts, and asked only to compact, only the "Compacting" section applies.
 ---
 
 # Session Reflection
 
 Session reflection is the session close: the moment the user says the session
-is over and everything it left unconcluded gets resolved. It stores what now
-has a fact behind it, hands him the short list of what still needs him,
-reconciles the briefs, plans, tasks and specialist proposals the session
-touched, and ends in a reflection that fits one screen.
+is over and everything it left unconcluded gets resolved. It reclassifies what
+now has a fact behind it without asking, hands him the short list of what
+still needs him, reconciles this session's briefs, plans, tasks and pending
+specialist proposals, and ends in a reflection that fits one screen.
 
 It is the second of the two moments `memory` names ("Curating: one rule, two
 moments"). The first is compaction, which only carries: its summary lists the
@@ -34,17 +34,19 @@ what holds now, and the user, who reads the reflection once.
    `cross_layer_impacts` and `failure_report` count even where the user never
    reacted (`reference.md`, "Recovery pass").
 2. **Resolve each item by `memory`'s hierarchy.** An item that now has a
-   fact, code, an artifact or a conclusion behind it is stored as what it
-   concluded: a new row that supersedes what it changes and names its backing,
-   with no question. An item with no backing is not stored as a decision; it
-   goes on the list the user gets. Two backed readings that cannot both hold,
-   where the wrong pick would cost him, are the one thing he is asked, and
-   this is the only moment it is asked.
-3. **Reconcile the work objects the session touched.** Briefs, plans, tasks,
-   approvals and specialist proposals are read from the store, never from the
-   conversation, which cannot close an object the store still shows open.
-   Accept or dismiss each pending proposal of this session's contracts, close
-   a brief that verifies, and leave a task's promotion to `gaia-verifier`.
+   fact, code, an artifact or a conclusion behind it is reclassified without
+   asking: it stops being unconcluded and is stored as what it concluded, a
+   new row that supersedes what it changes and names its backing, or the
+   closure of the thread it settles. An item with no backing is not stored as
+   a decision; it goes on the short list the user gets. Two backed readings
+   that cannot both hold, where the wrong pick would cost him, are the one
+   thing he is asked, and this is the only moment it is asked.
+3. **Reconcile this session's work objects.** Briefs, plans, tasks,
+   approvals and the pending proposals of this session's specialists are read
+   from the store, never from the conversation, which cannot close an object
+   the store still shows open. Accept or dismiss each pending proposal of this
+   session's contracts, close a brief that verifies, and leave a task's
+   promotion to `gaia-verifier`.
    `reference.md` ("Reconcile inventory") gives the read for each object and
    says which reads filter by session.
 4. **Sweep each initiative the session touched, in reverse.**
@@ -85,11 +87,13 @@ in `reference.md` ("Gaia improvement shape") and is a `SAVE` under
 The reflection is what the user reads, once, to know the session is closed. It
 fits one screen and has four parts in this order, each left out when empty:
 
-1. **Saved.** One line per durable effect in plain names: a decision stored, a
-   thread closed, a brief closed. His own rows come first.
-2. **Still open, and yours.** The items with no backing, one line each: what
-   is undecided, and what he would have to decide. A conflict is put as its
-   two options.
+1. **Saved.** One line: what was stored, closed and filed, in plain names, his
+   own rows first. When the names would not fit the line, they are counted and
+   only the ones he would act on or veto are named; the rest stays one
+   question away.
+2. **Still open, and yours.** The unconcluded items with no backing, one short
+   line each: what is undecided, and what he would have to decide. A conflict
+   is put as its two options.
 3. **Orchestration.** At most two sentences on how the orchestrator could have
    run this session better.
 4. **For you.** At most two sentences on what he could do differently.
@@ -98,17 +102,17 @@ Each sentence of parts 3 and 4 names one real moment of this session and one
 action for next time. That is an after-action review joined to feedforward: it
 says what happened and what to do when it comes up again, and it never grades
 the session or the person. The moments are drawn from signals the transcript
-holds: a correction he had to make, something he had to say twice, work that
-was redone. No signal means no sentence, and a sentence that could close any
-session is cut. What any user would want is not advice for him: it is a Gaia
-defect, filed under `gaia_system` and named in part 1.
+holds: a correction he had to make, something he repeated, work that was
+redone, a question he should not have been asked, a command he refused. No
+signal means no sentence, and a sentence that could close any session is cut.
+What any user would want is not advice for him and is never left as a
+sentence: it is a Gaia defect, filed under `gaia_system` and named in part 1.
 
 The form follows `human-register`. The point opens the text: the session is
 closed, and whether anything needs him. Things go by their plain names, and
 an id appears only where he needs it to open or veto a row. No working table,
-no CLI verb, no recap of what he just read. When part 1 would not fit the
-screen it is counted, and only the lines he would act on are named; the rest
-stays one question away. `examples.md` shows a whole one.
+no CLI verb, no recap of what he just read. `examples.md` shows a whole one at
+that length.
 
 ## Compacting
 

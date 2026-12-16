@@ -73,6 +73,7 @@ The working table (internal, never shown):
 | Migrate the remaining surfaces | task 42, opened and still pending | plan 7, task 42 | SKIP |
 | Artifact above command when both match | none | the user | LIST |
 | The seeder accepts a keywords block and drops it with no warning | three surface_routing rows seeded without the key | feedback_seed_surface_routing_silent_keywords | SAVE under gaia_system |
+| A force push was proposed on a branch another writer shares | the user refused the command; nothing in the dispatch said the branch was shared | feedback_dispatch_omits_shared_branch | SAVE under gaia_system |
 ```
 
 Four things carry the shape:
@@ -88,15 +89,18 @@ Four things carry the shape:
   the same item would have been a `TRANSITION`.
 
 Nothing here is a conflict between two backed readings, so the user is asked
-nothing. What he reads is the reflection, whole:
+nothing. The transcript holds three signals: the matcher's tests ran in a
+second turn that re-read what the first had read; the user named the three
+agent files twice; and he refused a `git push --force` the orchestrator
+proposed on the shared branch. The first is the orchestrator's, the second
+his. The third would happen to any user, because nothing told the
+orchestrator the branch was shared, so it is the last row of the table, a
+Gaia defect, and never a sentence. What he reads is the reflection, whole:
 
 ```text
 The session is closed. One thing is still yours to decide.
 
-Saved
-- Stored the decision that routing has one source of truth, the agent frontmatter.
-- Closed the old question of whether keywords stay a routing signal: the matcher change answered it.
-- Filed a Gaia defect: the seeder drops a keywords block without warning.
+Saved: routing now has one source of truth, the old keywords question is closed, and two Gaia defects are filed (the seeder drops keywords silently; a force push was proposed on a shared branch).
 
 Still open, and yours
 - Whether an artifact should score above a command when both match. Nothing was stored; it needs your call before the next routing change.
@@ -105,10 +109,10 @@ Orchestration
 - I sent the matcher change and its tests as two turns, and the second redid the first one's reading; next time one turn carries both.
 
 For you
-- You said twice which three agent files you meant; naming them in the first message saves that round.
+- You named the three agent files twice; putting them in your first message saves that round.
 ```
 
-The first "Saved" line is the row written in silence after the compaction:
-the close is where it is reported. Each of the last two sentences names a
-moment of this session and an action for next time. A sentence such as
-"communication could be clearer" names neither and is cut.
+"Saved" is one line. Its first name is the row written in silence after the
+compaction: the close is where it is reported. Each sentence under the last
+two headings names a moment of this session and an action for next time; a
+sentence such as "communication could be clearer" names neither and is cut.

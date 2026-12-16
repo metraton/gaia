@@ -23,6 +23,12 @@ no fact, code, artifact or conclusion that settles it -- remains unconcluded,
 and it reaches the user as a list item, never the store as a decision. A
 specialist finding can become a Gaia improvement without being a decision.
 
+The same walk collects the reflection's signals, each with the turn it
+happened in: a correction the user made, something he repeated, work that was
+redone, a question he was asked that a fact or a row already answered, a
+command he refused. A signal that would recur for any user is a Gaia defect
+(below), not a sentence of the reflection.
+
 The transcript is only half the input. It shows what the session produced; it
 cannot show what the session silently resolved, because a pending opened three
 sessions ago is not mentioned by the turn that finally makes it moot. That half
@@ -141,8 +147,8 @@ A persistable improvement has four recoverable fields:
 - Reproduction: exact repeatable route, or `unknown`.
 
 All four go whole into the row's body, which is what a later session reads
-instead of reopening this one. The reflection names the defect in one plain
-line of its first part; the evidence stays one question away.
+instead of reopening this one. The reflection names the defect, in plain
+words, in the one line of its first part; the evidence stays one question away.
 
 It is materialized as a `feedback` live thread with `initiative=gaia_system`
 and carry-forward lifecycle — `add` on a `feedback` row is autonomous under
