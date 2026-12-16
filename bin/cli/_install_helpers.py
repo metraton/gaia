@@ -184,6 +184,31 @@ def configure_opencode_plugin(
     if not isinstance(policy, dict):
         return _result("error", config_path, f"OpenCode agent policy is invalid: {policy_path}")
 
+    existing = _read_json(config_path) if config_path.exists() else {}
+    if not isinstance(existing, dict):
+        return _result("error", config_path, "opencode.json is not valid JSON")
+    plugins = existing.get("plugin", [])
+    if not isinstance(plugins, list) or not all(isinstance(item, str) for item in plugins):
+        return _result("error", config_path, "opencode.json plugin must be an array of paths")
+
+    v2 = plugin_path.parent / "v2"
+
+    def managed(item: str) -> bool:
+        normalized = item.replace("\\", "/")
+        return normalized.endswith(("/opencode/plugin.ts", "/opencode/v2")) and (
+            item in (str(plugin_path), str(v2))
+            or normalized.endswith(("/@jaguilar87/gaia/opencode/plugin.ts", "/@jaguilar87/gaia/opencode/v2"))
+            or cache_entry(normalized) is not None
+        )
+
+    # Keep the selected host across upgrades, even without the original environment.
+    previous_v2 = any(managed(item) and item.endswith("v2") for item in plugins)
+    major = os.environ.get("GAIA_OPENCODE_MAJOR", "2" if previous_v2 else "1")
+    if major not in ("1", "2"):
+        return _result("error", config_path, "GAIA_OPENCODE_MAJOR must be 1 or 2")
+    if major == "2" and not (v2 / "index.ts").is_file():
+        return _result("error", config_path, f"OpenCode 2 plugin not found: {v2}")
+
     try:
         skill_links = _link_opencode_skills(
             workspace, config_root, dry_run=dry_run
@@ -194,23 +219,9 @@ def configure_opencode_plugin(
         return _result("error", config_path, "OpenCode skill path conflicts with a user-managed file")
     linked_skills, skills_changed = skill_links
 
-    existing = _read_json(config_path) if config_path.exists() else {}
-    if existing is None:
-        return _result("error", config_path, "opencode.json is not valid JSON")
-    plugins = existing.get("plugin", [])
-    if not isinstance(plugins, list) or not all(isinstance(item, str) for item in plugins):
-        return _result("error", config_path, "opencode.json plugin must be an array of paths")
-
-    entry = str(plugin_path)
+    entry = str(v2 if major == "2" else plugin_path)
     desired = dict(existing)
-    def _is_gaia_opencode_plugin(item: str) -> bool:
-        normalized = item.replace("\\", "/")
-        if not normalized.endswith("/opencode/plugin.ts"):
-            return False
-        return (item == entry or normalized.endswith("/@jaguilar87/gaia/opencode/plugin.ts")
-                or cache_entry(normalized) is not None)
-
-    foreign_plugins = [item for item in plugins if not _is_gaia_opencode_plugin(item)]
+    foreign_plugins = [item for item in plugins if not managed(item)]
     desired["plugin"] = [*foreign_plugins, entry]
     try:
         desired["agent"] = _opencode_agents(config_root, policy, existing.get("agent"))

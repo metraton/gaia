@@ -523,17 +523,19 @@ let python: string[] | undefined
 
 /**
  * The first working Python 3 among python3, python and `py -3`, probed once.
- * Same order and probe as hooks/launch.sh: the python.org Windows installer
- * ships no python3, and Windows' App Execution Alias answers to it anyway.
+ * A launcher that changes the parent PID breaks the per-host attestation ledger.
+ * Check the actual interpreter process before caching a command.
  */
 function pythonCommand(): string[] {
   if (python) return python
   for (const candidate of [["python3"], ["python"], ["py", "-3"]]) {
     if (!Bun.which(candidate[0])) continue
-    const probe = Bun.spawnSync([...candidate, "-c", "import sys; sys.exit(sys.version_info[0] != 3)"])
+    const probe = Bun.spawnSync([...candidate, "-c",
+      "import os, sys; sys.exit(sys.version_info[0] != 3 or os.getppid() != int(sys.argv[1]))",
+      String(process.pid)])
     if (probe.exitCode === 0) return (python = candidate)
   }
-  throw new Error("Gaia needs Python 3 on PATH (tried python3, python, py -3)")
+  throw new Error("Gaia needs a direct Python 3 interpreter on PATH (tried python3, python, py -3)")
 }
 
 /**

@@ -1,0 +1,7 @@
+{
+  "name": "gaia-opencode-v2",
+  "private": true,
+  "type": "module",
+  "main": "./index.ts",
+  "exports": "./index.ts"
+}
