@@ -408,11 +408,11 @@ def _gaia_opencode_root(item: object) -> str | None:
     if not isinstance(item, str):
         return None
     path = Path(item.replace("\\", "/"))
-    if path.parts[-2:] != ("opencode", "plugin.ts"):
+    if path.parts[-2:] not in (("opencode", "plugin.ts"), ("opencode", "v2")):
         return None
     package = _json_or_none(_read_bytes(path.parents[1] / "package.json"))
     named = isinstance(package, dict) and package.get("name") == "@jaguilar87/gaia"
-    return str(path.parents[1]) if named or path.as_posix().endswith("/@jaguilar87/gaia/opencode/plugin.ts") else None
+    return str(path.parents[1]) if named or path.parent.parent.as_posix().endswith("/@jaguilar87/gaia") else None
 
 
 def _as_path(text: str) -> PurePath:

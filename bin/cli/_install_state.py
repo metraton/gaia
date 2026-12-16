@@ -19,7 +19,7 @@ SCOPES = ("local", "project", "user")
 _VERSION_REF = re.compile(r"v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)")
 _CACHE_ENTRY = re.compile(r"/plugins/cache/([^/]+)/gaia/([^/]+)(?:/|$)", re.IGNORECASE)
 _PLAIN_ARG = re.compile(r"[\w@%+=:,./#~-]+")
-_OPENCODE_SUFFIX = "/opencode/plugin.ts"
+_OPENCODE_SUFFIXES = ("/opencode/plugin.ts", "/opencode/v2")
 
 
 def claude_plugins_dir(default: "Path | None" = None) -> Path:
@@ -477,9 +477,10 @@ def _opencode_entry(m: Machine, item: str, config: Path, plugins: list) -> "dict
         return {"entry": item, "config": str(config), "kind": "package", "version": pinned.group(1), "root": None,
                 "exists": None, "orphaned": False, "recorded": None,
                 "origin": "npm package name: OpenCode installs it into its own cache"}
-    if not _slashes(item).endswith(_OPENCODE_SUFFIX):
+    suffix = next((s for s in _OPENCODE_SUFFIXES if _slashes(item).endswith(s)), None)
+    if suffix is None:
         return None
-    root = Path(item[: -len(_OPENCODE_SUFFIX)])
+    root = Path(item[: -len(suffix)])
     if not root.is_absolute() and not re.match(r"[A-Za-z]:[\\/]", item):
         root = config.parent / root
     cache = cache_entry(root, m.plugins_dir)
@@ -488,8 +489,10 @@ def _opencode_entry(m: Machine, item: str, config: Path, plugins: list) -> "dict
         return None
     kind = _origin_kind(m, root)
     recorded = any(same_path(i["path"], root, windows=m.windows) for i in _recorded_installs(plugins)) if cache else None
+    entrypoint = "v2/index.ts" if suffix.endswith("v2") else "plugin.ts"
     return {"entry": item, "config": str(config), "kind": kind, "version": version, "root": str(root),
-            "exists": (root / "opencode" / "plugin.ts").is_file(), "orphaned": bool(cache) and (root / ".orphaned_at").exists(),
+            "exists": (root / "opencode" / entrypoint).is_file(),
+            "orphaned": bool(cache) and (root / ".orphaned_at").exists(),
             "recorded": recorded, "origin": {"plugin-cache": f"Claude Code plugin cache {cache and cache[0]}",
                                              "npm-local": "the workspace's npm copy",
                                              "npm-global": "the npm global copy"}.get(kind, "a path")}
