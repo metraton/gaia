@@ -235,7 +235,18 @@ it hides a pending (`TODO`, `pendiente`, `next step`, `- [ ]`) while
 `pendientes` is empty, it emits a non-blocking **warning** (exit 0). This
 is the mechanism `session-reflection` uses when a closing arc passes the
 milestone test -- one command instead of an `add` per row plus a `link` per
-thread. An ordinary session close does not require a checkpoint.
+thread.
+
+What it writes sits outside the kind-and-owner model. Its rows are inserted
+with no `kind` and no owner (`gaia/store/writer.py::_insert_checkpoint_row`
+writes neither column), so no reader that decides by kind sees them as a
+fact, a decision or a pending, and its `supersedes` edge is written without
+the owner, kind and loop refusals `add --supersedes` applies
+(`gaia/store/writer.py::_insert_checkpoint_link`). So it is for a milestone
+only. The two moments of curation never use it: the backed changes a
+compaction carries are stored after it with `add`, one row each, and a session
+close reclassifies its unconcluded items with `add`, `append` and
+`reclassify`, never with a checkpoint.
 
 **Accepting a proposal.** `gaia contract proposals accept <id>`, or
 `--contract-id <contract>` for every pending one of a contract, writes a
