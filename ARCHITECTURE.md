@@ -67,10 +67,12 @@ Entry point for all Bash and Task/Agent tool validation. With `Bash(*)` in the s
 
 ```
 0. gaia_cli_only_guard     --> the orchestrator's closed Gaia CLI lane, on the raw string
-1. Guards                  --> host consent verbs, then AI-attribution footer strip
-   |                           (transparent updatedInput), publish attribution, comment-push
+1. Guards                  --> host consent verbs, then a correctable form (AI-attribution
+   |                           footers, nohup, trailing &) denied naming the command to run,
+   |                           never rewritten; publish attribution, comment-push
    |                           limit, gaia.db writes, subagent memory writes, memory skill
-   |                           loaded, subagent resume point, contract ownership, protected
+   |                           loaded, subagent resume point, contract ownership, gaia CLI
+   |                           caller (cli_caller_guard.py), protected
    |                           paths, shell writes into a git tree, secret reads; a shell write under
    |                           /etc, /usr or /boot asks (sign.system-path)
 2. Unwrap + decompose      --> wrapper-shell depth, indirect execution, operator-linked stages
@@ -208,21 +210,25 @@ T3 approval lifecycle, the same on Claude Code and OpenCode:
    the user nothing.
 3. The orchestrator runs `gaia approvals question <approval_id> ...` and opens
    its output unchanged: AskUserQuestion on Claude Code, `question` on
-   OpenCode. On Claude Code each signature is one question listing its
-   commands one per line and what the set does; on OpenCode each command is
-   one one-line question opened by [ GAIA-SECURITY ]. A signature holds at
-   most four commands (gaia/approvals/surface.py); `--details` re-asks with
-   what each does, impact, verification and rollback.
+   OpenCode. On Claude Code each signature is one question whose first
+   screen Gaia computes: who asks and the short id, the requester's title
+   labelled as theirs, each step's sealed verdict and the step (summarised
+   when long), with the exact bytes in the Approve preview; a signature holds
+   at most ten commands there (gaia/approvals/surface.py::command_cap).
+   `--details` re-asks with each full command and the requester's phrases.
+   OpenCode's question is being rebuilt under brief gaia-on-opencode-2.
 4. Gaia checks the call before it opens -- the PreToolUse hook on Claude Code,
    the plugin on OpenCode, where only the orchestrator may open it -- and ties
    each answer to its signature. Approve on every question of a signature
    approves it; Reject on any one rejects the whole signature.
 5. The orchestrator resumes the same specialist, which retries the
-   byte-identical command; the grant is single-use and consumed at match, and
-   a sealed file that changed asks for a new signature.
+   byte-identical command; the grant is single-use, spent only by the turn
+   that requested it and consumed at match, and a sealed file that changed
+   asks for a new signature. A call Claude Code's auto mode refuses
+   (PermissionDenied) never ran, and releases its reservation at once.
 ```
 
-The orchestrator's own T3 takes the same route with no specialist in it. No T3 falls to the host's permission prompt (`hooks/modules/tools/bash_validator.py::decide_t3_outcome`): the command is denied with an `approval_id`, and the denial carries the `gaia approvals request-set` line with `--agent-id`, because the main session's shell has no dispatch identity to seal the request under. The orchestrator runs that line with its phrases, which its Bash lane admits, then steps 3 to 5 above, retrying the command itself. A host event that names no requester is denied with no `approval_id` (`floor.no-requester`), and a chain of several T3 commands is denied whole, to be requested plan-first as one set.
+The orchestrator's own T3 takes the same route with no specialist in it. No T3 falls to the host's permission prompt (`hooks/modules/tools/bash_validator.py::decide_t3_outcome`): the command is denied with an `approval_id`, and the denial carries the `gaia approvals request-set` line with `--agent-id` and `--caller main`, because the main session's shell has no dispatch identity to seal the request under. The orchestrator runs that line with its phrases, which its Bash lane admits, then steps 3 to 5 above, retrying the command itself. A host event that names no requester is denied with no `approval_id` (`floor.no-requester`), and a chain of several T3 commands is denied whole, to be requested plan-first as one set.
 
 Pending approvals and grants are rows in `~/.gaia/gaia.db` (`gaia/approvals/store.py`), read with `gaia approvals pending|show`.
 
@@ -312,8 +318,8 @@ The adapter layer connects Claude Code's hook protocol to Gaia business logic th
 | Attribute | Value |
 |-----------|-------|
 | **File** | `hooks/post_tool_use.py` |
-| **Hook event** | PostToolUse |
-| **What it does** | Records execution audit logs, detects critical events (git commits, pushes, file modifications), updates active session context. Reads pre-hook state for timing and tier classification. |
+| **Hook event** | PostToolUse, PostToolUseFailure, PermissionDenied |
+| **What it does** | Records execution audit logs, detects critical events (git commits, pushes, file modifications), updates active session context. Reads pre-hook state for timing and tier classification. Closes a signed call on its terminal event; on PermissionDenied, a call auto mode refused before it ran, it releases the call's set item or single grant at once and records the host's reason on the approval. |
 | **Adapter methods called** | `ClaudeCodeAdapter.parse_event()`, `ClaudeCodeAdapter.parse_post_tool_use()` |
 | **Business logic modules** | `audit/logger.py` (`log_execution`), `audit/event_detector.py` (`detect_critical_event`), `core/state.py` (`get_hook_state`, `clear_hook_state`) |
 
@@ -351,7 +357,7 @@ Besides the `hooks` event table, `hooks/hooks.json` carries a top-level `modules
 | **Session ledger** | `gaia/session_ledger.py`, built from the database for one session id: `projects` (the projects whose card its orchestrator opened, from the `project.card_opened` events `hooks/modules/events/capability_usage.py` records, then the ones it only dispatched to), `in_flight` (its open contract chains, `session_snapshot._open_contracts`: a link stays open only while it runs or waits, and a task-bound one only while its task is pending and it is the task's latest row; an unbound NEEDS_VERIFICATION and a cut or dead turn are closed here and left to `gaia contract list`), `pending` (its approvals `pending`, or `approved` with outcome `unused`), `written` (live memory rows whose `origin_session_id` is the session, or that a `signals` row this session wrote names, whatever their age), `branches` (worktrees under each declared workspace's `.project-worktrees` whose `gaia-worktree.json` sidecar names one of its contracts; gaia.db records no worktree), `changed` (memory rows other sessions changed since this one was born, `gaia.signals.changed_since_birth`) and `compactions`. `hooks/pre_compact.py`, and OpenCode's `adapt_pre_compact` for the main session, write it to `<data_dir>/session_ledger/<session_id>.json` with the count raised by one; any failure is logged and never blocks the compaction. Each list is capped by `LIST_CAPS` (projects 5, in_flight 8, pending 6, written 5, changed 6, branches 5) with a `(+N)` remainder, which for `projects` and `written` is a `(+N) listed by` line naming `gaia session snapshot --session-id <id> --list <list>`. `gaia session snapshot --session-id <id> [--json]` prints the ledger as it stands now under `## Session ledger`, and `--list <list>` prints one of its lists whole. |
 | **Dead-turn reaper** | Every SessionStart runs `session_lifecycle._reap_dead_turns`, which closes `DISPATCHED` contract rows that have shown no sign of life for `STALE_TURN_SECONDS` (two hours) through `dispatch_lifecycle.reap_stale_turn`. A row is spared when its harness agent made a tool call in that window, when an attestation ledger modified in it names the row's session, when its session is one the approvals registry holds live (`gaia.approvals.reading.live_sessions`), or, on a `compact` or `resume` start, when it belongs to the starting session. An unreadable registry reaps nothing. |
 | **Schema direction** | `session_manifest.build_schema_direction_block` compares `gaia.db`'s schema with the one this code expects, reading the database without creating it. Behind, it names `gaia migrate plan` and `gaia migrate apply`; ahead, `install_behind_line` says whether this install still writes and gives its own channel's update command (`install_update_command`: `claude plugin update gaia@gaia-marketplace`, `npm install` into the workspace or global prefix, or `gaia dev` from a checkout), which the orchestrator hands to the user. SessionStart writes nothing to a newer database. |
-| **Events configured** | PreToolUse (Task, Agent, SendMessage, AskUserQuestion, the file and web tools, and a catch-all negative-lookahead matcher that reaches every other tool -- Bash, PowerShell, Monitor, MCP tools -- except a named list of built-ins that carry no command), PostToolUse (`Bash\|PowerShell\|Monitor`, Task, AskUserQuestion, Skill), PostToolUseFailure (`Bash\|PowerShell\|Monitor`), SubagentStop, SubagentStart, SessionStart (`startup\|resume\|clear\|compact\|fork`), SessionEnd, PreCompact, PostCompact, Stop, TaskCompleted, UserPromptSubmit (sparse notices) |
+| **Events configured** | PreToolUse (Task, Agent, SendMessage, AskUserQuestion, the file and web tools, and a catch-all negative-lookahead matcher that reaches every other tool -- Bash, PowerShell, Monitor, MCP tools -- except a named list of built-ins that carry no command), PostToolUse (`Bash\|PowerShell\|Monitor`, Task, AskUserQuestion, Skill), PostToolUseFailure (`Bash\|PowerShell\|Monitor`), PermissionDenied (`Bash\|PowerShell\|Monitor`), SubagentStop, SubagentStart, SessionStart (`startup\|resume\|clear\|compact\|fork`), SessionEnd, PreCompact, PostCompact, Stop, TaskCompleted, UserPromptSubmit (sparse notices) |
 
 ### HookAdapter ABC Contract
 

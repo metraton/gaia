@@ -1584,21 +1584,11 @@ def _birth_agent_name(row: dict) -> "str | None":
     ``insert_dispatched_handoff``. This reads exactly that and nothing else --
     no inference from ``agent_id``, ``kind`` or the session.
 
-    Deliberately, honestly empty for three populations, because for them the
-    fact is NOT recorded anywhere the row can reach:
-
-    * legacy rows born before the minted-identity change, whose ``agent_id``
-      column happens to carry an agent name. Reading a name back out of that
-      column would mean deciding by SHAPE which handles are names -- a guess,
-      not a projection;
-    * rows finalized cleanly, since ``finalize_agent_contract_handoff`` replaces
-      ``raw_handoff_json`` wholesale with the contract envelope, which carries no
-      agent name (only ``mirror_partial_contract_handoff`` preserves the marker,
-      via ``_merge_birth_markers``);
-    * rows written by a non-dispatch writer (the hook backstop's own row).
-
-    That leaves it populated exactly where the recovery question is asked: rows
-    still born-and-open (DISPATCHED) and rows carrying mirrored partial evidence.
+    Every rewrite of a born row keeps the name (``writer.merge_birth_markers``,
+    finalize included), so it is empty only where it was never recorded: rows
+    born before the minted-identity change, whose ``agent_id`` column may hold
+    a name no shape test can tell from a handle; rows finalized before the name
+    was carried forward; and rows a non-dispatch writer wrote (the backstop's).
     """
     raw = row.get("raw_handoff_json")
     if not raw:

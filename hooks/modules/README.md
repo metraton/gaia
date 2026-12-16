@@ -146,7 +146,7 @@ four binding coordinates (`plan_task_id`, `plan_id`, `parent_handoff_id`,
   coordinate does not resolve; the dispatch is never blocked.
 - `birth_degraded_row(...)` — **birth is total.** Every `DispatchBindingError`
   degrades instead of dropping the row: the caller
-  (`hooks/adapters/claude_code.py::_maybe_birth_dispatched_row`) births the row
+  (`hooks/adapters/tool_policy.py::_maybe_birth_dispatched_row`) births the row
   anyway with the unresolvable coordinate NULL and the rejection reason plus the
   failed token recorded inside the birth envelope, and the
   `dispatch.binding_rejected` anomaly event still fires. An unborn row is not a
@@ -158,7 +158,7 @@ four binding coordinates (`plan_task_id`, `plan_id`, `parent_handoff_id`,
   Idempotent: a re-dispatch of the same `contract_id` never births a second row.
 
 The finalize gate keys on this binding's `plan_task_id`
-(`hooks/adapters/claude_code.py::_blind_verification_required`), not on the
+(`hooks/adapters/subagent_stop_core.py::_blind_verification_required`), not on the
 emitting agent's role.
 
 ## Key Features

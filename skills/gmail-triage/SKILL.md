@@ -121,7 +121,7 @@ The process that runs when the user gives a general review trigger — "chequea 
 Triage is a conversation, so a routine does not run it: a routine is a recurring notification that brings the user back to it. Nothing executes on its own; the routine comes due the next time Gaia is used after its time. One command creates it, pointing at this skill:
 
 ```
-gaia notifications add --kind routine --every 1d --headline 'Triage mail' --skill gmail-triage
+gaia notifications add --kind routine --every 1d --headline 'Triage mail' --skill gmail-triage --caller main
 ```
 
 Use `--cron '<five fields>'` (local time) instead of `--every` for a fixed clock time, and `--workspace` to scope it to one workspace; without it the routine is global.

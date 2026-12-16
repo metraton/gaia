@@ -93,9 +93,9 @@ instruction to use one and record the refusal, as rule 6 below does for writes.
    task-derived name: that is the identifier Gaia's own retention rule reads
    back to attribute the entry to its turn and reclaim it once the contract
    closes. Every session start reclaims it on its own once the session that
-   owned it has ended and it has been quiet 24 hours; a tmp folder goes once
-   its turn closed `COMPLETE` and nothing inside it changed for 24 hours, even
-   while the session runs (`gaia/retention/session_sweep.py`); an entry no turn owns is only listed
+   owned it has ended and it has been quiet 24 hours, and a session's tmp
+   folder the same way once its session left the registry
+   (`gaia/retention/session_sweep.py`); an entry no turn owns is only listed
    there, and `gaia cleanup --prune` reclaims it after 7 untouched days
    (`GAIA_FS_RETENTION_STALE_DAYS`). `gaia cleanup --sweep --dry-run` shows what
    the next sweep would take. A scratch database `<contract_id>.db` keeps its
@@ -103,9 +103,13 @@ instruction to use one and record the refusal, as rule 6 below does for writes.
    worth keeping as proof of what was done is deposited as evidence through
    the contract's evidence clause (`agent-contract-handoff`), not left sitting
    in scratch or committed as a side effect. Temporaries a tool creates on its
-   own (pytest's `tmp_path`, build caches, sockets) are neither: a dispatched
-   agent's shell already carries `TMPDIR` under `~/.gaia/tmp`, so leave it in
-   place instead of pointing a tool at `/tmp`.
+   own (pytest's `tmp_path`, build caches, sockets) are neither: every shell
+   of a host session already carries one `TMPDIR` for that session, a
+   `tmp/s-<hash>` folder under the Gaia data dir, so leave it in place instead
+   of pointing a tool at `/tmp`. On Claude Code SessionStart writes it into the
+   session's `CLAUDE_ENV_FILE`
+   (`hooks/modules/session/session_tmpdir.py::export_session_tmpdir`); on
+   OpenCode the plugin sets the root session's folder in `shell.env`.
 8. A command whose output grows with what it walks -- a recursive listing, a
    search over a root, a checksum of every file, a remote enumeration -- sends
    its detail to a file in your scratch entry and prints only a count or a
@@ -125,11 +129,10 @@ instruction to use one and record the refusal, as rule 6 below does for writes.
    admits and the route the background guard's denial names; read the file
    with `Read`. The redirect is part of what a signature covers: a T3 command
    run this way is requested with it, byte for byte, and a signature for the
-   bare command does not run it. A script run is the exception that survives
-   the redirect: once signed, its grant binds the code, so the same script
-   runs free again with or without `&> <scratch file>` and with other
-   arguments (`gaia/approvals/script_grant.py::_without_scratch_redirect`).
-   A CI wait is either that,
+   bare command does not run it. A script run is no exception: its signature
+   runs that exact command once, for the turn that requested it, so a rerun
+   with or without the redirect, or with other arguments, asks again
+   (`security-tiers`). A CI wait is either that,
    `ghx -C <repo> run watch <run-id> --exit-status --compact --interval 30 &> ~/.gaia/scratch/<contract_id>.ci.log`
    with `run_in_background`, or a foreground
    `ghx -C <repo> run view <run-id> --json status,conclusion` repeated; a
