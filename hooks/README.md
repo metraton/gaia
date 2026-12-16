@@ -2,9 +2,9 @@
 
 Hooks are the event-driven spine of Gaia. Every significant moment in a Claude Code session — a prompt arriving, a tool being called, an agent completing — has a corresponding hook file in this directory. The hooks are not optional middleware; they are the security gate, the context injector, the audit system, and the memory writer. Remove them, and Gaia becomes a collection of agent definitions with no enforcement.
 
-Each hook is a Python script that reads a JSON event from stdin, processes it, and writes a JSON response to stdout. Claude Code calls these scripts synchronously before or after each tool execution, which means the hook can allow, modify, or block the operation. The hook cannot do complex async work — it runs inline, in the critical path, so every module it calls must complete quickly.
+Each hook is a Python script that reads a JSON event from stdin, processes it, and writes a JSON response to stdout. Claude Code calls these scripts synchronously before or after each tool execution, which means the hook can allow, deny or abstain on the operation; it never changes the command it judges, nor anything the user signs, and a command it could correct is denied naming the command to run instead (`modules/tools/bash_validator.py::_correctable_form_denial`). The hook cannot do complex async work — it runs inline, in the critical path, so every module it calls must complete quickly.
 
-The hooks form a pipeline. A session opens at `session_start.py`, which hands the event to the host-agnostic `modules/session/session_lifecycle.py::start_session`; that core emits a one-shot `additionalContext` birth block for the orchestrator, the same one for every source, compaction included (see "The birth block and the kernel" below). Each prompt then enters at `user_prompt_submit.py`, gets routed to an agent, triggers `pre_tool_use.py` before each tool call, generates audit records in `post_tool_use.py`, and closes out in `subagent_stop.py` when the agent finishes. The session closes at `session_end_hook.py`. The remaining event handlers (`stop_hook.py`, `subagent_start.py`, `task_completed.py`, `pre_compact.py`, `post_compact.py`) fire at lifecycle transitions and carry lighter responsibilities. Approval-grant activation is not among them: it rides the `AskUserQuestion` matcher on PostToolUse, in `adapters/claude_code.py::_handle_ask_user_question_result`, and an Approve that activates no grant comes back to the orchestrator in that response's `additionalContext`, naming the approval, the reason and how to sign again. The question itself is Gaia's: the orchestrator opens exactly what `gaia approvals question <approval_id>` printed -- one question per signature, its commands numbered one per line, at most four signatures per call (`gaia/approvals/surface.py::render_signatures`) -- and the PreToolUse `AskUserQuestion` matcher refuses any other question that reads as a signature (`surface.reads_as_request`). No T3 falls to the host's own permission prompt, for a subagent or for the main session (`modules/tools/bash_validator.py::decide_t3_outcome`): the command is denied with an `approval_id`, the denial carries the `gaia approvals request-set` line that phrases the request (with `--agent-id` for the main session, whose shell has no dispatch identity), and the orchestrator opens the result with `gaia approvals question`. A host event that names no requester is denied with no `approval_id` (`floor.no-requester`).
+The hooks form a pipeline. A session opens at `session_start.py`, which hands the event to the host-agnostic `modules/session/session_lifecycle.py::start_session`; that core emits a one-shot `additionalContext` birth block for the orchestrator, the same one for every source, compaction included (see "The birth block and the kernel" below). Each prompt then enters at `user_prompt_submit.py`, gets routed to an agent, triggers `pre_tool_use.py` before each tool call, generates audit records in `post_tool_use.py`, and closes out in `subagent_stop.py` when the agent finishes. The session closes at `session_end_hook.py`. The remaining event handlers (`stop_hook.py`, `subagent_start.py`, `task_completed.py`, `pre_compact.py`, `post_compact.py`) fire at lifecycle transitions and carry lighter responsibilities. Approval-grant activation is not among them: it rides the `AskUserQuestion` matcher on PostToolUse, in `adapters/claude_code.py::_handle_ask_user_question_result`, and an Approve that activates no grant comes back to the orchestrator in that response's `additionalContext`, naming the approval, the reason and how to sign again. The question itself is Gaia's: the orchestrator opens exactly what `gaia approvals question <approval_id>` printed -- one question per signature whose first screen Gaia computes from each step's sealed verdict, the requester's words labelled as theirs and the exact bytes in the Approve option's preview and in Details, at most four signatures per call (`gaia/approvals/surface.py::render_signatures`) -- and the PreToolUse `AskUserQuestion` matcher refuses any other question that reads as a signature (`surface.reads_as_request`). No T3 falls to the host's own permission prompt, for a subagent or for the main session (`modules/tools/bash_validator.py::decide_t3_outcome`): the command is denied with an `approval_id`, the denial carries the `gaia approvals request-set` line that phrases the request, ending with `--caller` and the turn it was sealed under (with `--agent-id` and `--caller main` for the main session, whose shell has no dispatch identity), and the orchestrator opens the result with `gaia approvals question`. A host event that names no requester is denied with no `approval_id` (`floor.no-requester`).
 
 Every registered command runs through `hooks/launch.sh`, which picks the first of `python3`, `python` or `py -3` that is Python 3 and exports `GAIA_STORE_ENTRY_POINT` first, so a hook is a store entry point even from a copied `.claude/hooks` whose real path sits beside no package root (`gaia/store/writer.py::_runs_as_entry_point`). OpenCode loads none of these entry points: `opencode/plugin.ts` forwards the host's events to `opencode/bridge.py`, and `adapters/opencode.py` maps them onto the same host-neutral cores (session lifecycle, tool policy, the SubagentStop close). There the plugin, not a hook, checks the `question` call, and only the orchestrator may open a signature question.
 
@@ -23,7 +23,9 @@ Session opens
         |  worktrees of ended owners), warns when temp space is low;
         |  reaps dead DISPATCHED turns of sessions the registry no longer
         |  holds live (session_lifecycle._reap_dead_turns);
-        |  on the plugin channel, migrates a database that is behind
+        |  on the plugin channel, which runs no gaia install, migrates a database
+        |  that is behind by a structure-only chain and names the consent command
+        |  for one that reaches rows (modules/session/plugin_upgrade.py::reconcile)
         |  Emits one-shot hookSpecificOutput.additionalContext birth block
         |  (## User memory + ## Due + ## Resume point + ## Environment + ## Workspaces I manage,
         |   and ## Database schema when the database and the code disagree)
@@ -48,7 +50,10 @@ Orchestrator dispatches agent (Task/Agent tool call)
         |        phase 0 gaia_cli_only_guard for the orchestrator's Gaia coordination console;
         |        then the guards host_consent_verb, publish_attribution,
         |        gaia_db_write, subagent_memory_write, memory_skill, subagent_resume_point,
-        |        contract_ownership, protected_path, shell_write (system paths sign), sensitive_read;
+        |        contract_ownership, cli_caller (a gaia write names its --caller, the payload's
+        |        turn or main), protected_path, shell_write (system paths sign), sensitive_read;
+        |        a correctable form (attribution footers, nohup, trailing &) is denied naming
+        |        the command to run; no lane rewrites a call;
         |        then the signing lanes (signing_guards.py; a push over the comment limit signs);
         |        a signed script runs only as its set item: once, for the requesting turn;
         |        then unwrap -> decompose -> classify (blocked_commands, cloud_pipe_validator,
@@ -99,8 +104,9 @@ Tool executes
         v
 [subagent_start.py] <- fires on SubagentStart for all agents, a resumption included
         |  Injects the kernel; on a resumption whose contract closed, opens the
-        |  continuation it writes (modules/agents/dispatch_lifecycle.py::open_resumed_turn),
-        |  unless the SendMessage hook already did; Claude Code shows a resumed run none of it
+        |  continuation it writes (modules/agents/dispatch_lifecycle.py::open_resumed_turn);
+        |  Claude Code shows a resumed run none of it, so there the resumed agent's first
+        |  tool call carries the block (see SendMessage above)
 ```
 
 ## The birth block and the kernel

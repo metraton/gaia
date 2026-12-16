@@ -10,8 +10,8 @@ Package: `@jaguilar87/gaia` | Node >=18 | Python >=3.12
 
 | File | Event | Matchers |
 |------|-------|----------|
-| `hooks/pre_tool_use.py` | PreToolUse | `Bash`, `Task`, `Agent`, `SendMessage`, `AskUserQuestion`, `Read\|Edit\|Write\|Glob\|Grep\|WebSearch\|WebFetch\|NotebookEdit` |
-| `hooks/post_tool_use.py` | PostToolUse, PostToolUseFailure | PostToolUse: `Bash`, `Task`, `AskUserQuestion`; PostToolUseFailure: `Bash` |
+| `hooks/pre_tool_use.py` | PreToolUse | `Task`, `Agent`, `SendMessage`, `AskUserQuestion`, `Read\|Edit\|Write\|Glob\|Grep\|WebSearch\|WebFetch\|NotebookEdit`, and a catch-all for every other tool (`Bash`, `PowerShell`, `Monitor`, MCP tools) except a named list of command-free built-ins |
+| `hooks/post_tool_use.py` | PostToolUse, PostToolUseFailure, PermissionDenied | PostToolUse: `Bash\|PowerShell\|Monitor`, `Task`, `AskUserQuestion`, `Skill`; PostToolUseFailure and PermissionDenied: `Bash\|PowerShell\|Monitor` (PermissionDenied releases a signed call auto mode refused) |
 | `hooks/stop_hook.py` | Stop | (all) |
 | `hooks/user_prompt_submit.py` | UserPromptSubmit | (all) |
 | `hooks/subagent_start.py` | SubagentStart | `*` |

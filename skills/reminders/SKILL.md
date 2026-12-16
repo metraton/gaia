@@ -31,14 +31,16 @@ One sentence becomes exactly one `gaia notifications add`. The orchestrator runs
 "In half an hour", when `gaia now` printed `now: Thu 2026-10-01 11:20 -03:00 (America/Santiago)`:
 
 ```
-gaia notifications add --kind reminder --at 2026-10-01T11:50 --headline 'Call back the vendor'
+gaia notifications add --kind reminder --at 2026-10-01T11:50 --headline 'Call back the vendor' --caller main
 ```
 
 ```
-gaia notifications add --kind reminder --at 2026-10-01T16:00 --headline 'Review the release notes'
-gaia notifications add --kind routine --cron '0 17 * * 5' --headline 'Load the timesheet' --memory aaxis:project_aaxis_timesheet
-gaia notifications add --kind routine --every 1d --headline 'Triage mail' --skill gmail-triage
+gaia notifications add --kind reminder --at 2026-10-01T16:00 --headline 'Review the release notes' --caller main
+gaia notifications add --kind routine --cron '0 17 * * 5' --headline 'Load the timesheet' --memory aaxis:project_aaxis_timesheet --caller main
+gaia notifications add --kind routine --every 1d --headline 'Triage mail' --skill gmail-triage --caller main
 ```
+
+Every write names its caller; from the main session it is `--caller main`.
 
 A reminder or routine is global, seen from every workspace, unless `--workspace` names one.
 

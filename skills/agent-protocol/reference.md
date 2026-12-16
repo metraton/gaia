@@ -49,12 +49,14 @@ contract you last wrote is still open, it names that one: read it back
 last write left it. When it closed -- an `APPROVAL_REQUEST` the user has since
 signed, a `NEEDS_INPUT` answered -- a new contract that continues it is already
 open, and the block names both. Where the block sits depends on the host: Claude
-Code delivers no start context to a run resumed with `SendMessage`, so Gaia opens
-the continuation when the orchestrator's message passes its hook and appends the
-block to that message (`hooks/adapters/claude_code.py::ClaudeCodeAdapter._adapt_send_message`);
-a host that does deliver start context gets it at the start
-(`hooks/modules/agents/dispatch_lifecycle.py::open_resumed_turn`). Either way it
-is in your context before your first step. The resumption is a new turn: the
+Code delivers no start context to a run resumed with `SendMessage`, and Gaia
+leaves the orchestrator's message as written, so the hook marks the resume
+pending and the block arrives as context on your first tool call, which opens
+the continuation when the contract closed
+(`hooks/adapters/claude_code.py::ClaudeCodeAdapter._with_late_claim`); a host
+that does deliver start context gets it at the start
+(`hooks/modules/agents/dispatch_lifecycle.py::open_resumed_turn`). On Claude
+Code, then, make your first call a read and adopt the contract it names. The resumption is a new turn: the
 signed command, its checks and its close go on the new contract, and the closed
 one keeps what it recorded, the approval it requested included. A write or
 `finalize` addressed to the closed id still lands on the live one, and the CLI

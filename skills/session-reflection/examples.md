@@ -82,7 +82,7 @@ only the next action. The orchestrator calls `mcp__gaia__compact_when_idle`,
 which answers with session `3f9c...`, then writes:
 
 ```text
-gaia session resume-point set --session-id 3f9c... --text "Next: fix the three agent files thread_routing_keywords_cleanup names, then re-run tests/routing. Plan 7 task 42 stays open; no approvals in flight."
+gaia session resume-point set --session-id 3f9c... --text "Next: fix the three agent files thread_routing_keywords_cleanup names, then re-run tests/routing. Plan 7 task 42 stays open; no approvals in flight." --caller main
 ```
 
 It ends the turn with the report and "I requested the compaction; it runs

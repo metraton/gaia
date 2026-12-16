@@ -6,9 +6,9 @@ description: Use when the specialist that requested a T3 operation or COMMAND_SE
 # Approved Execution
 
 The approved work runs in the specialist that requested it, resumed by the
-orchestrator; the signature is bound to that agent's name and the host
-session, so any agent of that name in the session can consume it, and the one
-that requested it is the one that runs it. Approval does not turn the
+orchestrator; the signature is bound to the turn that requested it (the
+`--caller` its request named), so only that turn, resumed, can spend it, and
+each signed command runs once (`gaia/store/writer.py::_sealed_item_binds`). Approval does not turn the
 orchestrator into an executor and does not broaden scope.
 
 ## Source boundary
@@ -40,8 +40,8 @@ source changes. The same prohibition applies to fixtures and bulk operations.
    OpenCode, and nothing is asked in your session.
 3. After every result, checkpoint the exact command, index and exit status
    on the contract `# Your Contract (resumed)` names, and close that one. In
-   Claude Code that block ends the orchestrator's resume message, not a start
-   block. The contract that requested the approval is closed and keeps it; a
+   Claude Code that block arrives as context on your first tool call
+   (`agent-protocol`, principle 2). The contract that requested the approval is closed and keeps it; a
    write addressed to it lands on the live one and the CLI names that one.
 4. A command that exits with a code its request declared with `--expect-exit`
    has succeeded for the set: continue with the next index. Only a declaration
@@ -53,7 +53,8 @@ source changes. The same prohibition applies to fixtures and bulk operations.
    it holds no index, so it neither spends nor advances the signature.
 5. A call the host refused before running it (Claude Code's
    `Permission to use Bash ... has been denied`) spends nothing: the item
-   keeps its index. Retry the same sealed bytes once, as a new call; if the
+   keeps its index, and Claude Code's `PermissionDenied` event releases its
+   reservation at once and records the host's reason on the approval. Retry the same sealed bytes once, as a new call; if the
    host refuses again, stop and report the refusal with the approval id
    instead of requesting anew. A call that never reports back is recorded as
    no result, not as a failure, and does not advance the set. Its item stays

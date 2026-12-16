@@ -6,18 +6,28 @@ description: Use when presenting a returned APPROVAL_REQUEST for informed user c
 # Present Approval — Orchestrator Branch
 
 Gaia builds every signature. In Claude Code a signature is one English
-question whose first line is its title, `Signature N/M:` (the desktop app does
-not show the header), then who asks and how many commands (and the
-folder, when every command is `git -C` of the same one), each command
-numbered on its own line, and a closing `What it does:` / `What they do:` line
-with what the set does. In OpenCode each command is its own one-line question, marked
-`[ GAIA-SECURITY ]`. Details adds what each command does, its impact, the
-verification and the rollback. The specialist's phrases -- what each command
-does, its impact, the verification, the rollback -- are sealed with the
-command when it requests (`subagent-request-approval`); the frame around them
-(`Signature N/M:`, who asks and how many commands, `What it does:`) is
-composed by `gaia/approvals/surface.py` when the question is shown. Neither
-part is yours to write or change.
+question whose first screen Gaia computes (`gaia/approvals/surface.py::_request_text`):
+
+```
+Signature N/M · P-xxxxxxxx: <agent> requests k commands
+Requester says: <the requester's title>
+
+1. <verb>: <effect in words> · undoable: yes|no · target: <target>
+   <the step whole, or past 100 characters its operand count, folder, first and last operand>
+
+Exact bytes: the Approve preview, and Details.
+```
+
+The first line carries the title and the short id `gaia approvals show`
+prints, since the desktop app does not show the header; each step's verdict
+line is what the classifier sealed when the step was requested. The exact
+bytes are the Approve option's preview, fenced, and Details repeats each full
+command with the requester's phrases, every one labelled as the requester's
+(`Requester says it does:`, `Requester's undo:`). The specialist's phrases are
+sealed with the command when it requests (`subagent-request-approval`); the
+frame and the verdict lines are computed when the question is shown. Neither
+part is yours to write or change. OpenCode's question is being rebuilt for
+OpenCode 2 (brief `gaia-on-opencode-2`); this skill describes Claude Code's.
 You never print, copy, summarise or translate any part of it; you
 only run `gaia approvals question` and open what it gives you, unchanged. You
 can run it again at any time for the approvals still pending -- for example
@@ -45,7 +55,7 @@ approval id in its contract. You decide when to ask.
 
 A T3 command you run yourself is denied the same way, never sent to the
 host's permission prompt. Run the request line its denial prints, which
-carries `--agent-id` so the request is yours, then present the
+carries `--agent-id` and `--caller main` so the request is yours, then present the
 `approval_id` it prints like any other. A protected write you attempt is
 refused outright: dispatch a specialist for it.
 
@@ -96,9 +106,8 @@ no grant is named in Claude Code by the hook's message, with its reason: tell
 the user, then present it again or let the user run
 `gaia approvals approve <approval_id>`. Approved:
 resume the specialist that requested it -- the same agent, not a new one --
-with `execution`; the signature is bound to that agent's name and this
-session, not to the one running agent, so a second agent of the same name
-could spend it. An id a specialist's newer request replaced reads `replaced`
+with `execution`; the signature is bound to the turn that requested it, so
+only that turn, resumed with `SendMessage`, can spend it, once. An id a specialist's newer request replaced reads `replaced`
 or shows a revoked grant: present the newer id instead. When a
 grant's TTL is running out mid-verification, re-mint it: verification after
 the mutation is narration, and "execute now, nothing before" costs more than a
