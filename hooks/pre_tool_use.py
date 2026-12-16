@@ -286,9 +286,10 @@ if __name__ == "__main__":
                 print(json.dumps(response.output))
                 sys.exit(response.exit_code)
             elif isinstance(response.output, str) and response.output:
-                summary = response.output.split('\n')[0]
+                # Whole, not a summary: on exit 2 the host shows the agent stderr
+                # alone, and a refusal's later lines carry the command to run instead.
                 label = "HOOK ERROR" if response.exit_code == 1 else "BLOCKED"
-                print(f"{label}: {summary}", file=sys.stderr)
+                print(f"{label}: {response.output.rstrip()}", file=sys.stderr)
                 print(response.output)
                 sys.exit(response.exit_code)
             else:
