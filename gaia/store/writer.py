@@ -2625,6 +2625,7 @@ def upsert_memory(
     surface: str | None = None,
     supersedes: str | None = None,
     supersedes_workspace: str | None = None,
+    backing: str | None = None,
     db_path: Path | None = None,
     workspace_path: Path | None = None,
 ) -> dict:
@@ -2689,7 +2690,8 @@ def upsert_memory(
 
     ``measured_at`` / ``method`` -- when and how the row's fact was measured.
     Coalesce-or-omit like ``audience``: ``None`` never clears a stamp already
-    stored.
+    stored. ``backing`` -- what concluded a decision (a commit, an artifact, a
+    fact row, a conclusion) -- follows the same rule.
     """
     _assert_dispatch_can_write_memory()
 
@@ -2771,8 +2773,8 @@ def upsert_memory(
                                     project_ref, initiative, origin_session_id,
                                     updated_at, audience, created_at, class, status,
                                     measured_at, method, kind, owner_level, until,
-                                    binary, replaces, surface)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 'any'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                    binary, replaces, surface, backing)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 'any'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(workspace, name) DO UPDATE SET
                     type              = excluded.type,
                     description       = excluded.description,
@@ -2784,6 +2786,7 @@ def upsert_memory(
                     audience          = COALESCE(?, audience),
                     measured_at       = COALESCE(excluded.measured_at, measured_at),
                     method            = COALESCE(excluded.method, method),
+                    backing           = COALESCE(excluded.backing, backing),
                     kind              = excluded.kind,
                     owner_level       = excluded.owner_level,
                     until             = excluded.until,
@@ -2807,7 +2810,7 @@ def upsert_memory(
                 (workspace, name, type, description, body,
                  project_ref, initiative, origin_session_id, now, audience,
                  now, born_class, born_status, measured_at, method, kind, owner_level, until,
-                 binary, replaces, surface, audience),
+                 binary, replaces, surface, backing, audience),
             )
             if retires:
                 con.execute(
@@ -4213,7 +4216,7 @@ def get_memory(
             "       initiative, origin_session_id, updated_at, deleted_at, "
             "       audience, injection_count, deliberate_count, "
             "       last_injected_at, last_deliberate_at, measured_at, method, "
-            "       kind, owner_level, until "
+            "       kind, owner_level, until, backing, created_at "
             "FROM memory WHERE workspace = ? AND name = ?"
         )
         if not include_deleted:
@@ -4336,7 +4339,7 @@ def list_memory(
             "SELECT name, type, kind, description, updated_at, audience, class, "
             "       status, injection_count, deliberate_count, "
             "       last_injected_at, last_deliberate_at, "
-            "       workspace, initiative, project_ref, owner_level, "
+            "       workspace, initiative, project_ref, owner_level, backing, "
             f"      {superseded_by()} AS superseded_by "
             "FROM memory WHERE " + " AND ".join(where) +
             " ORDER BY " + order_clause

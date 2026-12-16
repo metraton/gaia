@@ -199,9 +199,9 @@ OPTIONS = {
     'map': '--help -h',
     'memory': '--help --json -h',
     'memory add': (
-        '--binary --body --body-file --class --description --help --initiative --json --kind '
-        '--measured-at --method --name --project --project-ref --replace --replaces --status '
-        '--supersedes --surface --type --until --workspace -h'
+        '--backing --binary --body --body-file --class --description --help --initiative '
+        '--json --kind --measured-at --method --name --project --project-ref --replace '
+        '--replaces --status --supersedes --surface --type --until --workspace -h'
     ),
     'memory append': '--body --body-file --description --help --json --workspace -h',
     'memory checkpoint': '--file --help --initiative --json --project --project-ref --workspace -h',
@@ -471,9 +471,9 @@ VALUE_OPTIONS = {
     'map': "",
     'memory': "",
     'memory add': (
-        '--binary --body --body-file --class --description --initiative --kind --measured-at '
-        '--method --name --project --project-ref --replaces --status --supersedes --surface '
-        '--type --until --workspace'
+        '--backing --binary --body --body-file --class --description --initiative --kind '
+        '--measured-at --method --name --project --project-ref --replaces --status '
+        '--supersedes --surface --type --until --workspace'
     ),
     'memory append': '--body --body-file --description --workspace',
     'memory checkpoint': '--file --initiative --project --project-ref --workspace',

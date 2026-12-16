@@ -1033,6 +1033,7 @@ CREATE TABLE IF NOT EXISTS memory (
     replaces           TEXT,  -- v72: the CLI the hooks judge a tool as (hooks/modules/security/cli_aliases.py); only a CLI the classifier models.
     effect             TEXT,  -- v74: read | local | runs-project-code, kind=tool only; written only by the signed `gaia memory declare` (gaia/store/declarations.py).
     surface            TEXT,  -- v75: conversation | sent | document, kind=preference only: the human-register surface the preference sets the form of. NULL = none named.
+    backing            TEXT,  -- v79: what concluded a decision -- a commit, an artifact, a fact row, a contract conclusion. NULL = none named, or written before v79; never backfilled.
     PRIMARY KEY (workspace, name),
     FOREIGN KEY (workspace) REFERENCES workspaces(name) ON DELETE CASCADE
 );

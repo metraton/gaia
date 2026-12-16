@@ -715,6 +715,7 @@ def _add_warnings(
     *, mem_type: str, description: str | None, body: str, owned: bool,
     previous_body: str | None, measured_at: str | None = None,
     method: str | None = None, kind: str | None = None, authored: tuple = (),
+    backing: str | None = None,
 ) -> list[dict]:
     """What a ``memory add`` call should hear about the row it is writing.
 
@@ -747,6 +748,13 @@ def _add_warnings(
                 (("--measured-at", measured_at), ("--method", method))
                 if not given
             ) + "; a measured fact says when and how it was measured.",
+        ))
+    if kind == "decision" and not (backing or "").strip():
+        warnings.append(_warning(
+            "decision_unbacked",
+            "the decision names no --backing; a decision says what concluded it "
+            "(a commit, an artifact, a fact row, a contract conclusion), and one "
+            "still being worked on is not a decision yet.",
         ))
     if description and len(description) > _DESCRIPTION_WARN_CHARS:
         warnings.append(_warning(
@@ -804,6 +812,7 @@ def _cmd_add(args) -> int:
     project_ref_flag = getattr(args, "project_ref", None)
     measured_at = getattr(args, "measured_at", None)
     method = getattr(args, "method", None)
+    backing = getattr(args, "backing", None)
     kind_flag = getattr(args, "kind", None)
     until_flag = getattr(args, "until", None)
     binary_flag = getattr(args, "binary", None)
@@ -973,7 +982,7 @@ def _cmd_add(args) -> int:
         owned=project_ref is not None or initiative is not None,
         previous_body=stored["body"] if stored else None,
         measured_at=measured_at, method=method, kind=kind_flag,
-        authored=_authored_executables(),
+        authored=_authored_executables(), backing=backing,
     )
 
     _, status_for_writer = _normalize_status_flag(status_flag)
@@ -998,6 +1007,7 @@ def _cmd_add(args) -> int:
             surface=surface_flag,
             supersedes=supersedes_flag,
             supersedes_workspace=supersedes_workspace,
+            backing=backing,
         )
     except (MemoryHostScopeError, MemoryUserScopeError, MemoryNameExistsError) as exc:
         return _err_structured(str(exc), as_json, code=exc.code)
@@ -2670,6 +2680,8 @@ def _cmd_curated_show(args) -> int:
     if row.get("measured_at") or row.get("method"):
         print(f"# measured_at: {row.get('measured_at') or '(unknown)'}  "
               f"method: {row.get('method') or '(unknown)'}")
+    if row.get("backing"):
+        print(f"# backing: {row['backing']}")
     print(f"# injection_count: {row.get('injection_count', 0)}  "
           f"last_injected_at: {row.get('last_injected_at') or '(never)'}")
     print(f"# deliberate_count: {row.get('deliberate_count', 0)}  "
@@ -4403,6 +4415,15 @@ def _add_parser(actions):
     add_p.add_argument(
         "--method", default=None,
         help="How the fact was measured: the command, query or sample.",
+    )
+    add_p.add_argument(
+        "--backing", default=None, metavar="WHAT",
+        help=(
+            "What concluded a decision: a commit, an artifact, a fact row "
+            "(memory:<ws>/<slug>) or a contract conclusion (contract:<id>). "
+            "A --kind=decision row without it is written with a warning. "
+            "show, list --json and story print it."
+        ),
     )
     add_p.add_argument("--workspace", default=None, metavar="W",
                        help="Workspace identity.")
