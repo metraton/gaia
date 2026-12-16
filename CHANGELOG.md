@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.9.0] - 2026-12-16
+
 ### Added
 
 - **`gaia brief retire <name> --descope-open --reason <why>` retires an overtaken brief in one command.** In the same transaction it resumes a paused plan, skips every open task and descopes every open AC that does not compute done once those skips count, records each as a brief decision carrying the reason, then retires. Still curator-only and still needs `--reason`; the orchestrator's lane admits the flag.
