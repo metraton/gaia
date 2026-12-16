@@ -101,9 +101,11 @@ def _elided(where: str, limit: int = WHERE_MAX) -> str:
         return where
     parts = where.split("/")
     if len(parts) > 4:
-        shortened = "/".join([*parts[:3], "…", parts[-1]])
-        if len(shortened) <= limit:
-            return shortened
+        head = "/".join([*parts[:3], "…", ""])
+        if len(head) + len(parts[-1]) <= limit:
+            return head + parts[-1]
+        if limit - len(head) > 10:
+            return head + parts[-1][:limit - len(head) - 1] + "…"
     half = (limit - 1) // 2
     return f"{where[:half]}…{where[-half:]}"
 

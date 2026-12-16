@@ -308,7 +308,7 @@ def test_a_package_or_gaia_write_names_what_it_installs_or_rewrites(item, line):
 
 PROBE = "/srv/scratch/ui-probe2"
 LONG = f"{PROBE}/setC-very-long-directory-name-to-exercise-the-wrapping-of-paths-in-the-signature-question-preview"
-LONG_SHOWN = "/srv/scratch/ui-probe2/…nature-question-preview"
+LONG_SHOWN = "/srv/scratch/…/setC-very-long-directory-name-to…"
 REPO = f"{PROBE}/setB-repo"
 
 
