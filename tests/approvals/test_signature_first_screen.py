@@ -85,9 +85,22 @@ def test_the_exact_bytes_are_the_approve_preview_and_details_holds_them(db):
 
     for asked in (surface.questions[0], surface.details_questions[0]):
         approve, reject, details = asked["options"]
-        assert approve["preview"] == f"```\n{command}\n```"
+        assert approve["preview"] == f"`{command}`"
         assert "preview" not in reject and "preview" not in details
     assert f"\n1. {command}\n" in surface.details_questions[0]["question"]
+
+
+@pytest.mark.parametrize("commands, preview", [
+    (["rm -r /a/*_b_*"], "`rm -r /a/*_b_*`"),
+    (["echo `id` x"], "``echo `id` x``"),
+    (["`id`", " a "], "1. `` `id` ``\n2. `  a  `"),
+    (["mkdir /p", "cat <<'E'\nx\nE", "rm -r /p"],
+     "1. `mkdir /p`\n2.\n```\ncat <<'E'\nx\nE\n```\n3. `rm -r /p`"),
+])
+def test_the_preview_puts_each_step_on_its_own_wrapping_line_with_its_bytes_literal(commands, preview):
+    from gaia.approvals import surface
+
+    assert surface.exact_preview([{"command": command} for command in commands]) == preview
 
 
 def test_a_row_sealed_before_verdicts_says_its_verdict_is_not_sealed():

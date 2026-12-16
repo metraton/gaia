@@ -532,12 +532,31 @@ def _fenced(text: str) -> str:
     return f"{fence}\n{text}\n{fence}"
 
 
+def _code_span(text: str) -> str:
+    """``text`` as a markdown code span: literal like a fence, but wrapped where a fence scrolls."""
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    ticks = "`" * (longest + 1)
+    stripped_edge = text[0] == "`" or text[-1] == "`" or (text[0] == " " and text[-1] == " ")
+    pad = " " if stripped_edge else ""
+    return f"{ticks}{pad}{text}{pad}{ticks}"
+
+
+def _fits_a_span(text: str) -> bool:
+    """Whether a code span shows ``text`` exactly: markdown turns a span's line break into a space."""
+    return bool(text.strip()) and "\n" not in text and "\r" not in text
+
+
 def exact_preview(items: Sequence[Mapping[str, Any]]) -> str:
-    """The Approve option's preview: every step's exact bytes, fenced, numbered when the set has more than one."""
-    blocks = [_fenced(str(item.get("command") or item.get("path") or "")) for item in items]
-    if len(blocks) == 1:
-        return blocks[0]
-    return "\n".join(f"{position}.\n{block}" for position, block in enumerate(blocks, start=1))
+    """The Approve option's preview: every step's exact bytes one per line as a code span, numbered when the set has more than one; a multi-line step keeps a fence."""
+    commands = [str(item.get("command") or item.get("path") or "") for item in items]
+    if len(commands) == 1:
+        [command] = commands
+        return _code_span(command) if _fits_a_span(command) else _fenced(command)
+    return "\n".join(
+        f"{position}. {_code_span(command)}" if _fits_a_span(command)
+        else f"{position}.\n{_fenced(command)}"
+        for position, command in enumerate(commands, start=1)
+    )
 
 
 def _question(

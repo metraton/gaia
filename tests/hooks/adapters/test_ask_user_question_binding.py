@@ -208,9 +208,9 @@ def test_pre_accepts_exactly_the_rendered_preview_and_denies_any_other(db):
     _, asked = _question_cli(first)
     exact = asked["questions"][0]
     approve, *others = exact["options"]
-    assert approve["preview"] == "```\ngit push origin feat/binding-1\n```"
+    assert approve["preview"] == "`git push origin feat/binding-1`"
 
-    other_preview = {**exact, "options": [{**approve, "preview": "```\ngit push origin main\n```"}, *others]}
+    other_preview = {**exact, "options": [{**approve, "preview": "`git push origin main`"}, *others]}
     no_preview = {**exact, "options": [{"label": "Approve", "description": approve["description"]}, *others]}
     preview_on_reject = {**exact, "options": [approve, {**others[0], "preview": approve["preview"]}, others[1]]}
     foreign = {"question": "¿Sigo con el plan?", "header": "Pregunta", "options": _ORDINARY_OPTIONS}
@@ -249,7 +249,7 @@ def test_two_command_signature_is_one_numbered_question_bound_byte_for_byte(db):
         "header": "Signature 1/1",
         "options": [
             {"label": "Approve", "description": "Authorizes exactly these 2 commands",
-             "preview": "1.\n```\ngit push origin feat/layout\n```\n2.\n```\ngit push origin v9.9.9\n```"},
+             "preview": "1. `git push origin feat/layout`\n2. `git push origin v9.9.9`"},
             {"label": "Reject", "description": "Rejects the signature; nothing runs"},
             {"label": "Details", "description": "What it does, impact, verification and how to undo it"},
         ],
