@@ -1,95 +1,114 @@
 # Session Reflection — Examples
 
-## A reflection that closes as much as it opens
+One session, in order: a compaction that carries, then the close that
+resolves.
 
-User: `reflexionemos y guardemos`.
+## Compacting, in Claude Code
 
-The session changed the surface-routing matcher and, along the way, made a
-pending from two sessions ago moot. Step 3 sweeps the two initiatives the
-session touched:
+The session changed the surface-routing matcher. The user says "compactemos".
+Compacting needs no reflection, and none has run: two matters are still open.
+The orchestrator calls `mcp__gaia__compact_when_idle`, which answers with
+session `3f9c...`, then writes the optional hand note:
+
+```text
+gaia session resume-point set --session-id 3f9c... --text "Next: re-run tests/routing after the matcher change. Plan 7 task 42 stays open; no approvals in flight." --caller main
+```
+
+It ends the turn with "I requested the compaction; it runs once this turn
+ends." It asks nothing about the two open matters: the summary carries them.
+When the compaction runs, the summary ends with:
+
+```text
+## Backed changes not yet stored
+- Routing has one source of truth, the agent frontmatter the seeder reads. Backing: commit 4c1e9a2, tools/scan/seed_surface_routing.py.
+
+## Unconcluded
+- Whether the three agent files keep their keywords block until the next release or lose it now.
+- Whether routing should score an artifact above a command when both match.
+```
+
+The birth that follows shows the hand note as `note:` under "Resume point",
+and then one line:
+
+```text
+After this compaction: store in silence each line under your summary's "Backed changes not yet stored", and leave its "Unconcluded" section as it is.
+```
+
+The orchestrator loads `memory`, writes the one backed line as
+`decision_routing_frontmatter_is_source` with the commit and the file in its
+body, and answers what the user asks next. It does not announce the row and
+does not raise the two unconcluded matters. A second compaction later copies
+that `## Unconcluded` section whole and lists `none` above it.
+
+If the host refuses the compaction, the user sees a notice and the next turn
+carries "[gaia] The compaction you requested did not start: ..."; the
+orchestrator then says it did not happen and asks the user to type /compact.
+With mods disabled, no tool is listed: the turn ends with "Type /compact to
+compact the session; I cannot start it here."
+
+## The close that resolves what the compactions carried
+
+User: `cerremos la sesión`.
+
+Since the last summary the first unconcluded matter concluded: the user said
+"take them out now" and commit 9d02f1c removed the blocks. The second never
+did. Step 4 sweeps the two initiatives the session touched:
 
 ```bash
 gaia memory get-relevant --initiative=gaia --json
 gaia memory get-relevant --initiative=gaia_system --json
 ```
 
-The `gaia` corpus returns `thread_routing_keywords_decision` (`carry_forward`),
-opened before the matcher stopped scoring keywords. No turn in this session
-mentions it — the sweep is what finds it, and the code is what settles it.
+The `gaia` corpus returns `thread_routing_keywords_decision`, opened before the
+matcher stopped scoring keywords. No turn of this session mentions it; the
+sweep finds it, and the code settles it.
 
-The working tables (internal — not what the user sees):
+The working table (internal, never shown):
 
 ```text
-What we settled
-| Item | Home | Operation |
-| Keywords are no longer a routing signal; commands and artifacts score alone | commit 4c1e9a2 | SKIP |
-| Routing has one source of truth: the agent frontmatter the seeder reads | decision_routing_frontmatter_is_source | SAVE (anchor) |
-
-Open work
-| Item | Home | Operation |
-| Retire the keywords block still present in three agent files | thread_routing_keywords_cleanup | SAVE (thread, carry_forward) |
-| "Decide whether keywords stay a routing signal" — answered by the matcher change | thread_routing_keywords_decision | TRANSITION → status=closed |
-| Migrate the remaining surfaces | plan 7, task 42 (verified still open) | SKIP |
-
-What Gaia should improve
-  Symptom      seed_surface_routing accepts a keywords block and seeds the
-               surface without it, emitting no warning
-  Component    tools/scan/seed_surface_routing.py
-  Evidence     three agents still carry a keywords: block; the surface_routing
-               rows for all three seeded with that key absent from signals
-  Reproduction gaia install, then read surface_routing for one of the three
-  → feedback_seed_surface_routing_silent_keywords · SAVE
-
-Resume point
-Task 42 verification.
+| Item | Backing, or none | Home | Operation |
+| Routing has one source of truth: the agent frontmatter | commit 4c1e9a2 | decision_routing_frontmatter_is_source, written after the compaction | SKIP |
+| The keywords blocks leave the three agent files now | "take them out now", commit 9d02f1c | the commit | SKIP |
+| "Decide whether keywords stay a routing signal" | the matcher change, commit 4c1e9a2 | thread_routing_keywords_decision | TRANSITION -> closed |
+| Migrate the remaining surfaces | task 42, opened and still pending | plan 7, task 42 | SKIP |
+| Artifact above command when both match | none | the user | LIST |
+| The seeder accepts a keywords block and drops it with no warning | three surface_routing rows seeded without the key | feedback_seed_surface_routing_silent_keywords | SAVE under gaia_system |
 ```
 
 Four things carry the shape:
 
-- The `TRANSITION` exists only because of the sweep. Nothing in the transcript
-  named that pending; the corpus did, and closing it is the row that keeps the
-  worklist from accumulating.
-- The `SKIP` on task 42 was verified by opening the task, not by remembering it.
-  Had it shown `done`, the same item would have been a `TRANSITION` instead.
-- The two settled rows had to answer the same question the open ones did. The
-  decision that will constrain future work takes a home as an anchor; the one
-  the commit already records takes `SKIP` naming that commit. Neither could be
-  stated without choosing.
-- The defect is worked through with its evidence and reproduction, not reduced
-  to its slug — a defect whose evidence was never displayed was consented to
-  as a slug, and that durable body is what a future session reads instead of
-  reopening this one.
+- The first unconcluded matter left the list because a fact concluded it, and
+  it needed no row: the commit already holds it, so it is a `SKIP` naming the
+  commit.
+- The second has no backing, so nothing is stored. It is not a decision, and
+  writing it as one would bind later work to a choice nobody made.
+- The `TRANSITION` exists only because of the sweep, and closing that thread
+  is what keeps the worklist from accumulating.
+- The `SKIP` on task 42 was verified by opening the task. Had it shown `done`,
+  the same item would have been a `TRANSITION`.
 
-All four operations above fall inside the autonomous side of the exception
-boundary in `memory/SKILL.md` — a `TRANSITION` on threads, a `SAVE` on an
-anchor and a thread, no `type=user` row and no contradicted `decision_*` —
-so the orchestrator adjudicates and executes them directly. What the user
-actually sees is the report:
+Nothing here is a conflict between two backed readings, so the user is asked
+nothing. What he reads is the reflection, whole:
 
 ```text
-- Closed thread_routing_keywords_decision: superseded by the matcher change (commit 4c1e9a2)
-- Saved decision_routing_frontmatter_is_source as an anchor
-- Opened thread_routing_keywords_cleanup: three agent files still carry the block
-- Verified plan 7 / task 42 still open — no change
-- Saved feedback_seed_surface_routing_silent_keywords under gaia_system
+The session is closed. One thing is still yours to decide.
+
+Saved
+- Stored the decision that routing has one source of truth, the agent frontmatter.
+- Closed the old question of whether keywords stay a routing signal: the matcher change answered it.
+- Filed a Gaia defect: the seeder drops a keywords block without warning.
+
+Still open, and yours
+- Whether an artifact should score above a command when both match. Nothing was stored; it needs your call before the next routing change.
+
+Orchestration
+- I sent the matcher change and its tests as two turns, and the second redid the first one's reading; next time one turn carries both.
+
+For you
+- You said twice which three agent files you meant; naming them in the first message saves that round.
 ```
 
-## Compacting, in Claude Code
-
-The user says "compactemos". Compacting needs no reflection; here the one
-above already ran, so every item has a home and the optional hand note carries
-only the next action. The orchestrator calls `mcp__gaia__compact_when_idle`,
-which answers with session `3f9c...`, then writes:
-
-```text
-gaia session resume-point set --session-id 3f9c... --text "Next: fix the three agent files thread_routing_keywords_cleanup names, then re-run tests/routing. Plan 7 task 42 stays open; no approvals in flight." --caller main
-```
-
-It ends the turn with the report and "I requested the compaction; it runs
-once this turn ends." When it runs, the birth that follows shows that text
-as `note:` under "Resume point", beside the ledger. If the host refuses, the user sees a notice and the next
-turn carries "[gaia] The compaction you requested did not start: ..."; the
-orchestrator then says it did not happen and asks the user to type /compact.
-
-With mods disabled, no tool is listed: the same report ends with the resume
-point and "Type /compact to compact the session; I cannot start it here."
+The first "Saved" line is the row written in silence after the compaction:
+the close is where it is reported. Each of the last two sentences names a
+moment of this session and an action for next time. A sentence such as
+"communication could be clearer" names neither and is cut.

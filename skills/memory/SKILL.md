@@ -1,6 +1,6 @@
 ---
 name: memory
-description: Use before the first memory verb — read or write — whenever the orchestrator is about to touch memory as this turn's subject, or the user voices a doubt, an idea or a pending, in passing or on purpose, or asks to save, remember or hand something on, or a `~ user memory changed:` or `~ project memory changed:` block arrives beside a prompt: deciding what persists and where it goes, searching, curating, or triaging what a session injected at start.
+description: Use before the first memory verb — read or write — whenever the orchestrator is about to touch memory as this turn's subject, or the user voices a doubt, an idea or a pending, in passing or on purpose, or asks to save, remember or hand something on, or a `~ user memory changed:` or `~ project memory changed:` block arrives beside a prompt, or the birth after a compaction says to store the backed changes its summary lists: deciding what persists and where it goes, searching, curating, or triaging what a session injected at start.
 ---
 
 # Memory
@@ -238,10 +238,10 @@ model. The decision that led to building it stays a decision, linked
 reaches Environment and the hooks never learn what it wraps.
 
 Split a mixed item: the decision goes to its anchor, the work to its brief. Ask
-only when two live projects could own it, when a new brief or issue would be
-created, or when it contradicts a user decision row; never ask which table. Tell
-the user one line: "Saved as <kind> for <owner>, because <who will read it
-there>."
+only when two live projects could own it or when a new brief or issue would be
+created; never ask which table, and never whether a change with backing may
+replace what is stored (*Curating*, below). Tell the user one line: "Saved as
+<kind> for <owner>, because <who will read it there>."
 
 ## When to save
 
@@ -262,6 +262,54 @@ then are the parts lost. These earn a curated row:
 - **A Gaia defect:** a concrete symptom, component, evidence and reproduction
   deserves visible follow-up, as a `defect` thread under `gaia_system`, carried
   forward until closed or graduated.
+
+## Curating: one rule, two moments
+
+Curating is making the store say what holds now: a new row where something
+changed, a link from it to the row it replaces, an exit for a thread that
+ended, and nothing where nothing concluded. An ordinary turn, a compaction and
+a session close all curate by one hierarchy, which decides without asking:
+
+1. **A change with backing replaces what is stored, with no question.** Backing
+   is what settles it: a fact observed, code, a finished artifact, a conclusion
+   the conversation reached. The wall was red and is now painted blue, so the
+   row says blue; nobody is asked whether it may.
+2. **Every change is a new row.** Red, then blue, then red again is three rows,
+   each superseding the one before. Going back to an old value never revives
+   its row: the reverse link is refused as a loop
+   (`gaia/store/writer.py::_supersedes_refusal`), and a superseded row stays
+   hidden while any supersedes link points at it, even after the row that
+   replaced it is closed or deleted (`gaia/store/reader.py::not_superseded`).
+3. **Each decision row names its backing** in its body -- the commit, the file,
+   the contract, the words that closed it -- so a later reader can tell a
+   settled choice from an opinion.
+4. **What is still being worked on is not a decision and is not stored as
+   one.** It is an unconcluded item, and it stays in the conversation until a
+   fact concludes it. Work someone owes is another thing: that is a `pending`.
+5. **Only a genuine and important conflict reaches the user, and only at
+   session close:** two backed readings that cannot both hold, where the wrong
+   pick would cost him. Everything above is decided, written and reported.
+
+The two moments differ only in what they do with an unconcluded item:
+
+| Moment | A change with backing | An unconcluded item | Asks the user |
+|---|---|---|---|
+| Any turn | written when it appears (*When to save*) | stays in the conversation | only the first three cases below |
+| Compaction | the summary lists it under `## Backed changes not yet stored`, and the birth that follows says to store each line in silence | copied whole into the summary's `## Unconcluded` section, from one compaction to the next, only extended or struck | nothing |
+| Session close (`session-reflection`) | stored | one that now has a fact is stored as what it concluded; the rest reach him as a short list | a conflict of rule 5, and nothing else |
+
+The user is asked about memory in four cases, and a compaction is never one of
+them: two live projects could own the item; a new brief or issue would be
+created; a preference would bend a harness default, which is his to agree to;
+and, at session close, a conflict of rule 5. Retiring a brief and the signed
+verbs of step 5 are his too, as a call and a signature.
+
+Both summary sections are asked for by
+`hooks/modules/context/compact_context_builder.py::build_summary_instructions`,
+and the line after a compaction is
+`hooks/modules/session/session_manifest.py::build_after_compaction_line`.
+A session that ends with no close loses its unconcluded list, because the
+summary is the only place it lives; that loss is accepted.
 
 ## Process
 
@@ -295,9 +343,12 @@ then are the parts lost. These earn a curated row:
    (`bin/cli/memory.py::_workspace_holding`, refusing with `ambiguous_slug`
    when two other workspaces hold it); a named `--workspace` is never swapped
    for another, and `delete` never makes that jump -- it refuses with
-   `workspace_not_named` and names the `--workspace` to sign. A search stays
-   scoped to the caller's workspace plus `_gaia_host` and `_gaia_user`
-   (`bin/cli/memory.py::_reader_workspaces`), so an empty search or a missing
+   `workspace_not_named` and names the `--workspace` to sign. A search reads
+   the caller's workspace plus the user's rows in `_gaia_user`, and nothing
+   else (`gaia/store/writer.py::_search_memory_curated`): owner-gaia lessons
+   and defects live in `_gaia_host` and no search from a project workspace
+   returns them, so they are searched with `--workspace _gaia_host` or swept
+   with `get-relevant --initiative=gaia_system`. An empty search or a missing
    row without a project is a scoping hypothesis — confirm with the right
    `--workspace` before trusting it. Before writing a user preference, search
    across owners -- his rows and the scope's decisions -- and link a match
@@ -320,7 +371,15 @@ then are the parts lost. These earn a curated row:
    `derived_from`. Rewriting the old row in place erases the change itself, so
    memory is append-only: there is no `edit`, an `add` over an existing name is
    refused, and `add --replace` (signed) is only for correcting an error. Only
-   a log or a live thread grows by `append`. The CLI refuses a kind its owner
+   a log or a live thread grows by `append`; that is this skill's rule, not
+   the CLI's, which appends to an anchor with no warning
+   (`bin/cli/memory.py::_cmd_append`). A chain of changes reads whole only as
+   `gaia memory story <slug> --json`, whose `final_states` carry each row's
+   title (`bin/cli/memory_story.py::_cmd_story`): `show` names a successor
+   only with `--links`, `show --history` holds nothing for a chain because a
+   new row leaves no history, `search` leaves superseded rows out and returns
+   them unmarked under `--include-superseded`, and `list --include-superseded`
+   names each row's successor. The CLI refuses a kind its owner
    cannot hold, `--until` on anything but a preference, a tool whose binary is
    not on PATH, and a supersedes across owners or kinds; it cannot judge
    whether the row deserved to exist.
@@ -334,10 +393,11 @@ then are the parts lost. These earn a curated row:
    | `add`/`append`/`reclassify`/`move`/`link` (creating an edge) on rows not owned by the user and not a user decision | autonomous, brief report |
    | a user preference that bends a harness default | ask first: the bend is his to agree to |
    | other user rows (facts, preferences, tools) | autonomous, flagged above the report for veto (convention — no mechanical backstop). They have no workspace: `add` from any workspace writes to the user, and a name already there is reported, never overwritten — a changed preference is a new row that supersedes it, which a link reaches from any workspace |
-   | contradicting or superseding a user `decision_*` row | ask first |
+   | a change with backing that contradicts or supersedes a stored decision, one the user stated included | autonomous: a new row of the same owner and kind that supersedes it and names its backing (*Curating*, rules 1 to 3); reported, never asked |
+   | a genuine and important conflict between two backed readings | the one question memory puts to the user, held for session close (*Curating*, rule 5); a compaction never asks it |
    | `add --replace`/`delete`/`link --delete` | Outside the orchestrator's lane (`hooks/modules/security/gaia_cli_only_guard.py::ALLOWED_WRITE_PHRASES` admits no `memory delete`, and `add --replace` is denied by name): dispatched to a specialist, who requests the signature. The lane, not the tier, is why; `memory_links` keeps no history, so removing an edge is as unrecoverable as a delete |
-   | `checkpoint` | autonomous after the milestone test; it is one atomic operation and remains all-or-nothing |
-   | closing an objectively verifiable brief/plan | autonomous, report; prefer `gaia brief close`, which verifies before closing and syncs the stored AC status (`bin/cli/brief.py::_cmd_close`); both `close` and `set-status` are on the orchestrator's `gaia` CLI lane (`hooks/modules/security/gaia_cli_only_guard.py::ALLOWED_WRITE_PHRASES`) |
+   | `checkpoint` | autonomous after the milestone test; it is one atomic operation and remains all-or-nothing. Its rows are born with no kind and no owner, and its supersedes edge skips the owner, kind and loop refusals (`gaia/store/writer.py::_insert_checkpoint_row`, `gaia/store/writer.py::_insert_checkpoint_link`), so it is for a milestone only: the backed changes of a compaction or a close are written with `add`, one row each |
+   | closing an objectively verifiable brief/plan | autonomous, report, with `gaia brief close`: it closes the plan and the brief only when verify passes for the closed state, and syncs the ACs that compute done (`gaia/briefs/store.py::close_brief_verified`). On the orchestrator's lane `set-status <name> closed` is refused for a brief and for a plan as a close without verify (`hooks/modules/security/gaia_cli_only_guard.py::_validate_orchestrator_write`) |
    | retiring a brief whose work was overtaken or abandoned | the user's call, then `gaia brief retire <name> --reason <why>`: it archives the brief and closes its plan, if it has one, with no completion handoff, records the reason as a brief decision, and refuses while a task is not done or skipped or an AC not done or descoped (`gaia/briefs/store.py::retire_brief`) |
    | promoting a TASK | never direct — dispatch `gaia-verifier` |
    | approvals | read/report only |
@@ -366,36 +426,16 @@ These verbs are non-mutative, so cost is never the reason a row stays live.
 Whoever observes the resolution owns the exit: a session that resolves a thread
 and does not close it has moved that thread's cost onto every session after it.
 
-## Curating in bulk
+## Curating in bulk, and a row under the wrong owner
 
 Closing, graduating and linking many rows is one call per verb, not one per
-row. `gaia memory reclassify --from-file PATH` takes one
-`slug<TAB>class=<c>[,status=<s>][<TAB>note]` per line; the note is appended to
-the row's body in the same transaction, so a closed row says why it closed --
-the commit, or the row that replaced it -- instead of being deleted.
-`gaia memory link --from-file PATH` takes one `from<TAB>to<TAB>kind` per line,
-under the single form's rules: `supersedes` only within one owner and kind,
-cross-workspace edges as usual. Both read `-` as stdin, apply each line in its
-own transaction, report every line, and exit 1 when any line was refused; a
-refused line never stops the rest. Removing an edge stays one signed
-`link --delete` at a time.
-
-## A row under the wrong owner
-
-A row whose claim is right but whose owner is wrong -- stored under a container
-workspace, a group that should be a project, a workspace that should be gaia --
-is moved, never copied: `gaia memory move <slug> --to <owner spec>` keeps one
-row, its slug, body, links and history, and `memory_history` records where it
-came from (`show --history` prints it). The target is placed exactly as `add`
-places a write, and the move refuses what `add` would: a kind the target owner
-cannot hold (naming its home; `--kind` changes it when the claim fits another
-kind there), a slug the target already holds, and a kind change with no owner
-change, which stays a new row linked `graduated_to` or `derived_from`. A batch
-is `--from-file` with one `slug<TAB>owner-spec[<TAB>kind]` per line; every line
-is reported and a refused one does not stop the rest. Curation reads rows to
-place them, not to use them: `gaia memory list --json` carries each row's
-workspace, initiative, project and owner, and `gaia memory show --no-count`
-opens a body without counting the read.
+row: `reclassify --from-file` and `link --from-file`, each line reported and a
+refused one never stopping the rest. A row whose claim is right and whose
+owner is wrong is moved, never copied: `gaia memory move <slug> --to <owner
+spec>` keeps one row with its slug, body, links and history. The line formats
+and what each form refuses are in `reference.md` ("Batch reclassify and link",
+"Moving a row to its owner"). Curation reads rows to place them, not to use
+them: `gaia memory show --no-count` opens a body without counting the read.
 
 ## A signal mid-session
 
@@ -432,7 +472,10 @@ Curation looks for two kinds of inconsistency, and the CLI resolves neither.
 
 - The **user** governs durable knowledge and every "ask first"/"veto" exception.
 - The **orchestrator** reads deliberately, resolves kind and owner, adjudicates,
-  curates within the exception boundary, and reports.
+  curates within the exception boundary, and reports. Nobody else curates:
+  memory and project context are both written on its decision, and a
+  specialist's correction to project context is a proposal it accepts with
+  `gaia context accept`.
 - `gaia-operator` materializes already-adjudicated instructions exactly.
 - Other specialists only propose, in their contract's `memory_delta`;
   they never write curated memory directly. They can read `gaia memory add
@@ -449,11 +492,13 @@ Curation looks for two kinds of inconsistency, and the CLI resolves neither.
 
 ## Handoffs
 
-- `session-reflection` recovers decisions, live work, lessons, Gaia defects
-  and closures, then hands off the curation this skill governs.
-- A compaction, the last step of `session-reflection`, runs after durable
-  persistence and carries only transient continuity plus references to what
-  was saved.
+- `session-reflection` is the session close, the second moment of *Curating*:
+  it resolves the unconcluded list, reconciles briefs, plans, tasks and
+  specialist proposals, and writes the one-screen reflection, with the
+  curation this skill governs.
+- A compaction needs no reflection and waits for no curation: it is safe at
+  any moment, and what it carries is the first moment of *Curating*.
+  `session-reflection` ("Compacting") holds how one is requested.
 - The CLI is the other teaching surface: `gaia map memory` is the tour of the
   model -- kinds, owners, precedence, delivery, supersession, `until` -- and
   `gaia memory add --help` carries the kind list and the owner matrix for one
@@ -481,6 +526,13 @@ Curation looks for two kinds of inconsistency, and the CLI resolves neither.
   new row leaves every injection and the stale one stays, or the link is
   refused; a broader owner is overridden by reading, not by superseding.
 - **A resolved thread nobody closes:** it taxes every later session.
+- **An unconcluded matter stored as a decision:** every later reader obeys a
+  choice nobody made, and the row that finally settles it has to supersede a
+  fiction.
+- **A question where the backing already answered:** asking whether blue may
+  replace red after the wall was painted hands the user work the fact already
+  did, and at a compaction it takes over a conversation that was about
+  something else.
 - **Stale update metadata:** `append` changes only the body, while repeating
   `add` without `--description` clears that description; verify both.
 - **Curating against an old snapshot:** re-read affected rows before closure;
