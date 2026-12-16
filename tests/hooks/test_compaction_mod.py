@@ -152,6 +152,33 @@ class TestOneSummarizerTextOnBothHosts:
             assert coordinate in text, coordinate
         assert "Do not restate" in text and "resume point" in text
 
+    def test_the_resume_point_claim_names_a_plan_or_task_only_when_the_ledger_holds_one(self):
+        from gaia.session_ledger import _SOURCES
+        from modules.context.compact_context_builder import build_summary_instructions
+
+        claim = next(line for line in build_summary_instructions().splitlines() if line.startswith("- Do not restate"))
+        for word in ("plan", "task"):
+            assert (word in claim) == any(word in key for key, _ in _SOURCES), word
+
+    def test_the_backed_section_asks_for_each_unstored_change_with_its_backing(self):
+        from modules.context.compact_context_builder import BACKED_SECTION, UNCONCLUDED_SECTION, build_summary_instructions
+
+        text = build_summary_instructions()
+        section = text.split(f"## {BACKED_SECTION}\n")[1].split(f"## {UNCONCLUDED_SECTION}\n")[0]
+
+        assert "no memory row" in section and "its backing" in section
+        assert "A line with no backing does not belong here" in section
+        assert "not durable" not in text
+
+    def test_the_unconcluded_section_is_copied_whole_and_only_extended_or_struck(self):
+        from modules.context.compact_context_builder import UNCONCLUDED_SECTION, build_summary_instructions
+
+        section = build_summary_instructions().split(f"## {UNCONCLUDED_SECTION}\n")[1].split("\n- ")[0]
+
+        for rule in ("copy that section whole", "add a line", "extend a line", "strike a line", "Never reword a line or drop one"):
+            assert rule in section, rule
+        assert "neither section as a question for the user" in section
+
 
 class TestTheRefreshDeliversTheLedgerOnce:
     """The SessionStart(compact) refresh carries exactly one Resume point; register.test.ts pins that the mod adds none."""
