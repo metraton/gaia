@@ -13,6 +13,7 @@ import os
 import shutil
 import site
 import subprocess
+import sys
 import tempfile
 from collections.abc import MutableMapping
 import pytest
@@ -36,6 +37,13 @@ class IsolatedRuntimeEnv(MutableMapping):
             "WORKSPACE": str(root),
             "PYTHONDONTWRITEBYTECODE": "1",
         }
+        if os.name == "nt":
+            # A venv launcher becomes a different parent for each bridge call.
+            # Invoke Python directly so Bun remains the attesting parent.
+            self._values["GAIA_TEST_PYTHON"] = sys._base_executable
+            self._values["USERPROFILE"] = str(root / "home")
+            self._values["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+            self._values["PYTHONUTF8"] = "1"
 
     def __getitem__(self, key):
         return self._values[key]

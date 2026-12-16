@@ -122,11 +122,19 @@ def _save_registry(data: dict) -> None:
         ) from exc
 
     # Per-call tmp suffix so concurrent writers don't stomp on each other's
-    # tmp file before rename. os.rename is atomic on POSIX.
+    # tmp file before replacement. Windows rename cannot replace a file.
     tmp_path = path.with_suffix(f".tmp.{os.getpid()}.{os.urandom(4).hex()}")
     try:
         tmp_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.rename(str(tmp_path), str(path))
+        # On Windows an open reader can temporarily prevent replacement.
+        for attempt in range(6):
+            try:
+                os.replace(str(tmp_path), str(path))
+                break
+            except PermissionError:
+                if os.name != "nt" or attempt == 5:
+                    raise
+                time.sleep(0.01 * (2**attempt))
     except OSError as exc:
         try:
             if tmp_path.exists():

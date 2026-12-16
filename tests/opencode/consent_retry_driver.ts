@@ -24,10 +24,11 @@
 
 import { Database } from "bun:sqlite"
 import { isAbsolute } from "node:path"
-import { pathToFileURL } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 
-const bridgePath = new URL("./isolated_bridge.py", import.meta.url).pathname
-const gaiaPath = new URL("../../bin/gaia", import.meta.url).pathname
+const python = process.platform === "win32" ? (process.env.GAIA_TEST_PYTHON ?? "python") : "python3"
+const bridgePath = fileURLToPath(new URL("./isolated_bridge.py", import.meta.url))
+const gaiaPath = fileURLToPath(new URL("../../bin/gaia", import.meta.url))
 
 /** Bridge events that carry an audit record, never a policy verdict. */
 const AUDIT_TRACE_EVENTS = new Set([
@@ -160,7 +161,7 @@ async function policyBridge(event: Record<string, unknown>) {
   if (scenario.injectCarrierClaim) {
     event = { ...event, shell_env_transport: true, _dispatch_identity_in_env: true }
   }
-  const child = Bun.spawn(["python3", "-B", bridgePath, ...(scenario.legacyBridge ? [] : ["--shell-env-v1"])], {
+  const child = Bun.spawn([python, "-B", bridgePath, ...(scenario.legacyBridge ? [] : ["--shell-env-v1"])], {
     cwd: process.env.WORKSPACE,
     env: { ...process.env, GAIA_HOST: "opencode" },
     stdin: "pipe",
@@ -271,7 +272,7 @@ async function askAsOrchestrator(step: any, record: Record<string, unknown>, arg
   if (Array.isArray(step.gaiaBeforeReply)) {
     // A Gaia CLI call made while the user reads the question, as another
     // session would make it.
-    const child = Bun.spawn(["python3", "-B", gaiaPath, ...step.gaiaBeforeReply], {
+    const child = Bun.spawn([python, "-B", gaiaPath, ...step.gaiaBeforeReply], {
       cwd: directory, env: { ...process.env, GAIA_HOST: "opencode" }, stdout: "pipe", stderr: "pipe",
     })
     record.gaiaBeforeReplyExitCode = await child.exited
@@ -334,7 +335,7 @@ async function runStep(step: any): Promise<void> {
       // child environment -- the identity it carries, which `gaia` it resolves,
       // and where its temporary files go.
       const child = Bun.spawn([
-        "python3", "-B", "-c",
+        python, "-B", "-c",
         "import os, shutil, tempfile; print(os.environ.get('GAIA_DISPATCH_AGENT', '<unset>')); "
           + "print(shutil.which('gaia') or '<none>'); print(os.environ.get('TMPDIR', '<unset>')); "
           + "print(tempfile.gettempdir())",
@@ -365,7 +366,7 @@ async function runStep(step: any): Promise<void> {
     } else if (step.kind === "gaia") {
       // A Gaia CLI call made between host events, as the user or another
       // session would make it; never a command from the set under test.
-      const child = Bun.spawn(["python3", "-B", gaiaPath, ...step.args], {
+      const child = Bun.spawn([python, "-B", gaiaPath, ...step.args], {
         cwd: directory, env: { ...process.env, GAIA_HOST: "opencode" }, stdout: "pipe", stderr: "pipe",
       })
       record.stdout = (await new Response(child.stdout).text()).trim()

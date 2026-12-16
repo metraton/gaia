@@ -53,6 +53,9 @@ def find_claude_dir() -> Path:
     Note:
         Result is cached for performance. Clear with find_claude_dir.cache_clear()
     """
+    # Project hosts can keep legacy hook scratch files outside the Claude tree.
+    if os.environ.get("GAIA_HOST") == "codex" and (directory := os.environ.get("GAIA_HOOK_STATE_DIR")):
+        return Path(directory)
     current = Path.cwd()
 
     if current.name == ".claude":
