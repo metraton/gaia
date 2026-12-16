@@ -188,13 +188,25 @@ def test_a_line_on_the_folder_of_the_line_above_says_there():
     ]
 
 
+def _lands(command, verb, rule="sign.lands", target="none", cwd="/srv"):
+    return _step(command, rule=rule, verb=verb, target=target, cwd=cwd)
+
+
 @pytest.mark.parametrize("item, line", [
     (_step("gh pr comment 7 --body x", rule="sign.speaks", verb="comment"),
-     "↑ Sends with gh  (Gaia cannot undo it)"),
+     "↑ Comments on pull request #7  (Gaia cannot undo it)"),
+    (_step("gh pr merge 41 --squash", rule="sign.lands", verb="merge"), "↑ Merges pull request #41  (Gaia cannot undo it)"),
+    (_step("gh pr close 44 --repo o/r", rule="sign.lands", verb="close"),
+     "⚠ Closes pull request #44 in o/r  (Gaia cannot undo it)"),
+    (_step("gh release create v1.4.0 --generate-notes", rule="sign.lands", verb="create"),
+     "↑ Publishes release v1.4.0  (Gaia cannot undo it)"),
+    (_step("gh workflow run deploy.yml", rule="sign.lands", verb="run"), "⚠ Runs workflow deploy.yml  (Gaia cannot undo it)"),
     (_step("python3 deploy.py", rule="sign.foreign-code", verb="script-file"),
-     "⚠ Runs code with python3  (Gaia cannot undo it)"),
+     "⚠ Runs code with python3 (deploy.py)  (Gaia cannot undo it)"),
     (_step("kubectl apply -f x.yaml", rule="sign.lands", verb="apply", target="prod (context)"),
-     "↑ Publishes on prod (context)  (Gaia cannot undo it)"),
+     "↑ Publishes on prod (context) with kubectl (apply)  (Gaia cannot undo it)"),
+    (_step("kubectl delete pod web-1", rule="sign.destroys", verb="delete", target="could not be determined"),
+     "✖ Deletes with kubectl (delete pod web-1)  (target unknown, cannot be undone)"),
     (_step("mv /srv/a.txt /srv/b.txt", rule="sign.lands", verb="move"),
      "⚠ Moves 1 path to /srv/b.txt  (Gaia cannot undo it)"),
     ({"command": "rm -r /srv/x", "cwd": "/srv"}, "⚠ Runs an unjudged step with rm  (verdict not sealed)"),
@@ -203,6 +215,186 @@ def test_each_effect_is_named_in_words(item, line):
     from gaia.approvals.effects import effect_line
 
     assert effect_line(item) == line
+
+
+@pytest.mark.parametrize("item, line", [
+    (_lands("git -C /srv/repo tag -d probe-tag", "tag"), "✖ Deletes tag probe-tag in /srv/repo  (cannot be undone)"),
+    (_lands("git -C /srv/repo tag -f v1", "tag"), "⚠ Repoints tag v1 in /srv/repo  (Gaia cannot undo it)"),
+    (_lands("git -C /srv/repo branch -D probe-branch", "branch"),
+     "✖ Deletes branch probe-branch in /srv/repo  (cannot be undone)"),
+    (_lands("git -C /srv/repo branch -M old new", "branch"),
+     "⚠ Renames branch old to new in /srv/repo  (overwrites an existing branch, Gaia cannot undo it)"),
+    (_lands("git -C /srv/repo push origin --delete feat", "push"),
+     "✖ Deletes remote branch origin/feat  (cannot be undone)"),
+    (_lands("git -C /srv/repo push origin :feat", "push"), "✖ Deletes remote branch origin/feat  (cannot be undone)"),
+    (_lands("git -C /srv/repo push --force origin feat", "push", rule="sign.destroys"),
+     "✖ Overwrites remote branch origin/feat  (force push, cannot be undone)"),
+    (_lands("git -C /srv/repo push origin HEAD:release", "push"),
+     "↑ Publishes to origin/release  (Gaia cannot undo it)"),
+    (_lands("git -C /srv/repo push --tags origin", "push"), "↑ Publishes every tag to origin  (Gaia cannot undo it)"),
+    (_lands("git -C /srv/repo reset --hard HEAD~2", "reset", rule="sign.destroys"),
+     "✖ Discards uncommitted changes in /srv/repo and moves the branch to HEAD~2  (cannot be undone)"),
+    (_lands("git -C /srv/repo checkout -B main origin/main", "checkout"),
+     "⚠ Resets branch main to origin/main in /srv/repo  (commits only it held are left behind, Gaia cannot undo it)"),
+    (_lands("git -C /srv/repo checkout -f main", "checkout"),
+     "✖ Discards uncommitted changes in /srv/repo and checks out main  (cannot be undone)"),
+    (_lands("git -C /srv/repo clean -fdx", "clean", rule="sign.destroys"),
+     "✖ Deletes untracked and ignored files and folders in /srv/repo  (count unknown, cannot be undone)"),
+    (_lands("git -C /srv/repo stash drop", "drop"), "✖ Deletes stash stash@{0} in /srv/repo  (cannot be undone)"),
+    (_lands("git -C /srv/repo stash clear", "clear"),
+     "✖ Deletes every stash in /srv/repo  (count unknown, cannot be undone)"),
+    (_lands("git -C /srv/repo worktree remove --force /srv/wt", "remove"),
+     "✖ Deletes worktree /srv/wt  (its uncommitted work is lost, cannot be undone)"),
+    (_lands("git -C /srv/repo remote set-url origin git@host:o/r.git", "set-url"),
+     "⚠ Points remote origin at git@host:o/r.git in /srv/repo  (Gaia cannot undo it)"),
+    (_lands("git -C /srv/repo rebase main", "rebase"),
+     "⚠ Rewrites the history of the checked-out branch onto main in /srv/repo  (Gaia cannot undo it)"),
+    (_lands("git -C /srv/repo merge -s ours feat", "merge"),
+     "⚠ Merges feat into the checked-out branch in /srv/repo  (Gaia cannot undo it)"),
+    (_lands("git -C /srv/repo gc --prune=now", "prune", rule="sign.destroys"),
+     "✖ Deletes with git (gc) in /srv/repo  (cannot be undone)"),
+])
+def test_a_git_step_names_its_verb_on_its_ref(item, line):
+    from gaia.approvals.effects import effect_line
+
+    assert effect_line(item) == line
+
+
+@pytest.mark.parametrize("item, line", [
+    (_step("rm -r /srv/p/setA-*"), "✖ Deletes everything matching setA-* in /srv/p  (cannot be undone)"),
+    (_step("rm /srv/logs/*.log"), "✖ Deletes files matching *.log in /srv/logs  (cannot be undone)"),
+    (_step("rmdir /srv/p/a /srv/p/b", verb="rmdir"), "✖ Deletes 2 folders in /srv/p  (cannot be undone)"),
+    (_step("find /srv/p/setA-3 -delete", verb="find"), "✖ Deletes 1 folder in /srv/p  (cannot be undone)"),
+    (_step("find /srv/app -name '*.pyc' -delete", verb="find"),
+     "✖ Deletes everything matching -name '*.pyc' under /srv/app  (count unknown, cannot be undone)"),
+    (_step("find /srv/tmp -type f -mtime +7 -exec rm {} +", verb="find"),
+     "✖ Deletes files matching -mtime +7 under /srv/tmp  (count unknown, cannot be undone)"),
+    (_lands("cp -r /srv/a /srv/b", "cp"), "⚠ Copies 1 path to /srv/b  (Gaia cannot undo it)"),
+    (_lands("mv /srv/in/*.csv /srv/done", "mv"), "⚠ Moves everything matching *.csv to /srv/done  (Gaia cannot undo it)"),
+])
+def test_a_file_step_says_what_it_removes_where_and_how_many_or_which_pattern(item, line):
+    from gaia.approvals.effects import effect_line
+
+    assert effect_line(item) == line
+
+
+@pytest.mark.parametrize("item, line", [
+    (_lands("npm install left-pad lodash", "install", cwd="/srv/app"),
+     "+ Installs packages left-pad, lodash in /srv/app with npm  (Gaia cannot undo it)"),
+    (_lands("npm install -g typescript", "install", cwd="/srv/app"),
+     "+ Installs package typescript globally with npm  (Gaia cannot undo it)"),
+    (_lands("npm ci", "install", cwd="/srv/app"), "+ Installs the dependencies of /srv/app with npm  (Gaia cannot undo it)"),
+    (_lands("pnpm remove zod", "remove", cwd="/srv/app"),
+     "✖ Uninstalls package zod in /srv/app with pnpm  (reinstall to undo)"),
+    (_lands("npm publish", "publish", cwd="/srv/app"),
+     "↑ Publishes the package in /srv/app to the npm registry  (Gaia cannot undo it)"),
+    (_lands("pip install requests", "install"), "+ Installs package requests with pip  (Gaia cannot undo it)"),
+    (_lands("uv add httpx", "add", cwd="/srv/app"), "+ Installs package httpx in /srv/app with uv  (Gaia cannot undo it)"),
+    (_lands("/srv/wt/bin/gaia dev --channel plugin --workspace /srv/ws --caller t1", "dev", cwd="/srv/ws"),
+     "⚠ Installs Gaia from /srv/wt into /srv/ws  (plugin channel, Gaia cannot undo it)"),
+    (_lands("gaia memory add --replace --name atom_x --type atom --kind fact --body y", "add"),
+     "⚠ Rewrites memory row atom_x in place  (Gaia cannot undo it)"),
+    (_lands("gaia approvals approve P-0123456789abcdef0123456789abcdef", "approve"),
+     "⚠ Grants approval P-01234567  (Gaia cannot undo it)"),
+    (_lands("gaia worktree prune-branches --repo /srv/repo", "prune-branches"),
+     "✖ Deletes every local branch already merged in /srv/repo  (count unknown, cannot be undone)"),
+    (_lands("gaia migrate restore", "migrate"), "⚠ Restores the Gaia database from a backup  (Gaia cannot undo it)"),
+])
+def test_a_package_or_gaia_write_names_what_it_installs_or_rewrites(item, line):
+    from gaia.approvals.effects import effect_line
+
+    assert effect_line(item) == line
+
+
+PROBE = "/srv/scratch/ui-probe2"
+LONG = f"{PROBE}/setC-very-long-directory-name-to-exercise-the-wrapping-of-paths-in-the-signature-question-preview"
+LONG_SHOWN = "/srv/scratch/ui-probe2/…nature-question-preview"
+REPO = f"{PROBE}/setB-repo"
+
+
+@pytest.mark.parametrize("steps, lines", [
+    ([_step(f"mkdir {PROBE}/setA-1 {PROBE}/setA-2 {PROBE}/setA-3", signed=False),
+      _step(f"mkdir {PROBE}/setA-4 {PROBE}/setA-5", signed=False),
+      _step(f"rmdir {PROBE}/setA-1 {PROBE}/setA-2", signed=False),
+      _step(f"find {PROBE}/setA-3 -delete", verb="find"),
+      _step(f"rm -r {PROBE}/setA-*")],
+     [f"✖ Deletes 1 folder in {PROBE}  (cannot be undone)",
+      "✖ Deletes everything matching setA-* there  (cannot be undone)",
+      "✖ Deletes 2 folders there  (no signature needed)",
+      "+ Creates 5 folders there  (no risk)"]),
+    ([_step(f"mkdir {PROBE}/setB-work", signed=False),
+      _step(f"git init {REPO}", signed=False),
+      _step(f"git -C {REPO} commit --allow-empty -m probe", signed=False),
+      _step(f"git -C {REPO} tag probe-tag", signed=False),
+      _step(f"git -C {REPO} branch probe-branch", signed=False),
+      _lands(f"git -C {REPO} tag -d probe-tag", "tag"),
+      _lands(f"git -C {REPO} branch -D probe-branch", "branch"),
+      _step(f"rm -r {PROBE}/setB-*")],
+     [f"✖ Deletes tag probe-tag in {REPO}  (cannot be undone)",
+      f"✖ Deletes branch probe-branch in {REPO}  (cannot be undone)",
+      f"✖ Deletes everything matching setB-* in {PROBE}  (cannot be undone)",
+      "+ Creates 1 folder there  (no risk)",
+      "· Runs 4 local steps  (no risk)"]),
+    ([_step(f"mkdir {LONG}", signed=False),
+      _step(f"mkdir {LONG}/folder-one {LONG}/folder-two", signed=False),
+      _step(f"mkdir {LONG}/folder-three", signed=False),
+      _step(f"mkdir -p {LONG}/nested-a/nested-b/nested-c", signed=False),
+      _step(f"mkdir {LONG}/folder-four", signed=False),
+      _step(f"rmdir {LONG}/folder-one", signed=False),
+      _step(f"rmdir {LONG}/folder-two", signed=False),
+      _step(f"find {LONG}/nested-a -delete", verb="find"),
+      _step(f"rm -r {LONG}/folder-thre*"),
+      _step(f"find {LONG} -delete", verb="find")],
+     [f"✖ Deletes 2 folders in {PROBE}  (cannot be undone)",
+      f"✖ Deletes everything matching folder-thre* in {LONG_SHOWN}  (cannot be undone)",
+      "✖ Deletes 2 folders there  (no signature needed)",
+      f"+ Creates 6 folders in {PROBE}  (no risk)"]),
+])
+def test_the_three_live_probe_sets_name_each_deletion_with_its_object(steps, lines):
+    from gaia.approvals.effects import effect_lines
+
+    assert effect_lines(steps) == lines
+
+
+def test_more_effects_than_the_screen_holds_fold_the_least_severe_into_one_line():
+    from gaia.approvals import surface
+
+    steps = [
+        _step("rm -r /srv/a"),
+        _lands("git -C /srv/repo tag -d t", "tag"),
+        _lands("git -C /srv/repo branch -D b", "branch"),
+        _lands("git push origin main", "push", target="main (branch)"),
+        _lands("gh pr merge 41", "merge"),
+        _lands("gaia migrate apply --consent-chain v1..v2", "migrate"),
+        _lands("gh workflow run x.yml", "run"),
+        _lands("npm install lodash", "install"),
+        _step("git -C /srv status", signed=False),
+    ]
+    payload = {"what": "Release", "requested_by": {"agent_id": "developer"}, "items": steps}
+    lines = surface.render_signature(payload, "P-" + "f" * 32, 1, 1).questions[0]["question"].split("\n")
+
+    assert len(lines) == 12
+    assert lines[5] == "✖ Deletes 1 folder in /srv  (cannot be undone)"
+    assert lines[-1] == "⚠ 3 more effects, each above its step in the Approve preview"
+
+
+def test_the_lines_come_from_the_verdict_the_classifier_seals_today():
+    from gaia.approvals.command_set import validate_request_set
+    from gaia.approvals.effects import effect_lines
+
+    items = validate_request_set([
+        "git -C /srv/repo tag -d probe-tag",
+        "git -C /srv/repo branch -D probe-branch",
+        "find /srv/p/x -delete",
+        "rm -r /srv/p/setA-*",
+    ], cwd="/srv", scratch_owner="")
+
+    assert effect_lines(items) == [
+        "✖ Deletes tag probe-tag in /srv/repo  (cannot be undone)",
+        "✖ Deletes branch probe-branch in /srv/repo  (cannot be undone)",
+        "✖ Deletes 1 folder in /srv/p  (cannot be undone)",
+        "✖ Deletes everything matching setA-* there  (cannot be undone)",
+    ]
 
 
 @pytest.mark.parametrize("commands, preview", [
