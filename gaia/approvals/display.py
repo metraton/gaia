@@ -33,8 +33,8 @@ def format_age(seconds: float) -> str:
     return f"{int(seconds / 86400)}d"
 
 
-def _short_id(approval_id: str) -> str:
-    """Return the P- prefix and the first 8 chars after it, for compact display."""
+def short_id(approval_id: str) -> str:
+    """Return the P- prefix and the first 8 chars after it, the id every listing and the signature question show."""
     if approval_id.startswith("P-"):
         tail = approval_id[2:]
         return f"P-{tail[:8]}"
@@ -85,7 +85,7 @@ def print_approvals_table(rows: List[Dict[str, Any]]) -> None:
     print(header)
     print("-" * 94)
     for row in rows:
-        short = _short_id(row.get("id", ""))
+        short = short_id(row.get("id", ""))
         state = _state_cell(row)
         age = format_age(row.get("age_seconds", 0.0))
         stale = "yes" if row.get("stale") else "no"
@@ -234,7 +234,7 @@ def print_approval_detail(
             for i, cmd in enumerate(commands):
                 lines.append(f"      [{i}] {mask_clear_secrets(cmd)}")
             lines.append("")
-            lines.append(f"  Classifier verdict ({_short_id(approval_id)}):")
+            lines.append(f"  Classifier verdict ({short_id(approval_id)}):")
             items = payload.get("items") or [{"command": cmd} for cmd in commands]
             lines.extend(f"    [{i}] {_verdict_cell(item)}" for i, item in enumerate(items))
 
@@ -327,7 +327,7 @@ def print_history_table(rows: List[Dict[str, Any]]) -> None:
     print(header)
     print("-" * 94)
     for row in rows:
-        short = _short_id(row.get("id", ""))
+        short = short_id(row.get("id", ""))
         state = _state_cell(row)
         age = format_age(row.get("age_seconds", 0.0))
         session = (row.get("session_id") or "-")[:20]

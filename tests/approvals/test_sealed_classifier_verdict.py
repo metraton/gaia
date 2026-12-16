@@ -195,7 +195,7 @@ def test_approvals_show_prints_each_verdict_beside_the_short_id(host, capsys):
     display.print_approval_detail(store.get_by_id(approval_id), [])
 
     out = capsys.readouterr().out
-    assert f"Classifier verdict ({display._short_id(approval_id)}):" in out
+    assert f"Classifier verdict ({display.short_id(approval_id)}):" in out
     assert "[0] verb=push  effect=sign.lands  target=main (branch)  undoable=no" in out
     assert "[1] verb=delete  effect=sign.destroys  target=gke_acme_prod (flag)  undoable=no" in out
     assert "[2] unsigned step" in out

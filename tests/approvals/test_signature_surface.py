@@ -189,51 +189,32 @@ def _signature_text(items, what):
     return surface.render_signature(payload, APPROVAL_ID, 1, 2).questions[0]
 
 
-def test_signature_surface_lifts_a_shared_git_folder_and_the_lines_rebuild_each_sealed_command():
-    """Naming the folder once loses nothing: each numbered line plus the opening's folder is the sealed command."""
-    from pathlib import Path
-
-    folder = str(Path.home() / ".gaia" / "scratch" / "t3-demo")
-    sealed = [f"git -C {folder} tag demo-tag", f"git -C {folder} branch -f demo-branch"]
-
-    question = _signature_text([{"command": command} for command in sealed], "Etiqueta y mueve la rama.")
-
-    assert question["header"] == "Signature 1/2"
-    assert question["question"] == (
-        "Signature 1/2: gaia-system requests 2 commands in ~/.gaia/scratch/t3-demo\n\n"
-        "1. git tag demo-tag\n"
-        "2. git branch -f demo-branch\n\n"
-        "What they do: Etiqueta y mueve la rama."
-    )
-    opening, _, *steps, _, _ = question["question"].split("\n")
-    shown = opening.removeprefix("Signature 1/2: gaia-system requests 2 commands in ")
-    rebuilt_folder = str(Path.home()) + shown[1:] if shown.startswith("~/") else shown
-    rebuilt = [
-        "git -C " + rebuilt_folder + " " + step.split(". ", 1)[1].removeprefix("git ")
-        for step in steps
-    ]
-    assert rebuilt == sealed
-
-
 @pytest.mark.parametrize(
     "commands",
     [
         ["git -C /srv/a tag demo-tag", "git -C /srv/b tag demo-tag"],
         ["git -C /srv/a tag demo-tag", "rm -rf /srv/a/build"],
-        ["git -C /srv/a tag demo-tag", "/usr/bin/git -C /srv/a push origin demo-tag"],
         ["terraform -chdir=/srv/a apply", "terraform -chdir=/srv/a output"],
-        ["git -C srv/a tag demo-tag", "git -C srv/a push origin demo-tag"],
     ],
 )
-def test_signature_surface_any_other_block_shows_every_command_verbatim(commands):
+def test_signature_surface_claude_code_shows_each_short_step_whole_under_its_verdict(commands):
     question = _signature_text([{"command": command} for command in commands], "Publica.")
 
-    assert question["question"] == (
-        f"Signature 1/2: gaia-system requests 2 commands\n\n1. {commands[0]}\n2. {commands[1]}\n\nWhat they do: Publica."
-    )
+    assert question["header"] == "Signature 1/2"
+    assert question["question"].split("\n") == [
+        "Signature 1/2 · P-aaaaaaaa: gaia-system requests 2 commands",
+        "Requester says: Publica.",
+        "",
+        "1. verdict not sealed: verb, effect, target and undo unknown",
+        f"   {commands[0]}",
+        "2. verdict not sealed: verb, effect, target and undo unknown",
+        f"   {commands[1]}",
+        "",
+        "Exact bytes: the Approve preview, and Details.",
+    ]
 
 
-def test_signature_surface_details_names_each_full_command_even_when_the_question_lifts_the_folder():
+def test_signature_surface_details_names_each_full_command():
     from gaia.approvals import surface
 
     sealed = ["git -C /srv/a tag demo-tag", "git -C /srv/a push origin demo-tag"]
@@ -243,7 +224,8 @@ def test_signature_surface_details_names_each_full_command_even_when_the_questio
 
     assert details["header"] == "Details 1/1"
     assert details["question"].startswith(
-        "Details 1/1: gaia-system requests 2 commands\n\n1. git -C /srv/a tag demo-tag\n"
+        "Details 1/1 · P-aaaaaaaa: gaia-system requests 2 commands\nRequester says: Publica.\n\n"
+        "1. git -C /srv/a tag demo-tag\n"
     )
     assert "\n2. git -C /srv/a push origin demo-tag\n" in details["question"]
 

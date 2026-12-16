@@ -176,8 +176,11 @@ def test_pre_one_signature_asks_the_short_question_shows_its_block_and_records_s
     first = _request(1)
     _, asked = _question_cli(first)
     assert asked["questions"][0]["question"] == (
-        f"Signature 1/1: {REQUESTER} requests 1 command\n\n1. git push origin feat/binding-1\n\n"
-        "What it does: Publicar la rama 1 en el remoto."
+        f"Signature 1/1 · {first[:10]}: {REQUESTER} requests 1 command\n"
+        "Requester says: Publicar la rama 1 en el remoto.\n\n"
+        "1. push: changes shared or protected state · undoable: no · target: feat/binding-1 (branch)\n"
+        "   git push origin feat/binding-1\n\n"
+        "Exact bytes: the Approve preview, and Details."
     )
 
     output = _pre(asked["questions"], "toolu_one")
@@ -200,6 +203,25 @@ def test_pre_accepts_only_the_printed_object_byte_for_byte(db):
     assert _shown(db, first) == []
 
 
+def test_pre_accepts_exactly_the_rendered_preview_and_denies_any_other(db):
+    first = _request(1)
+    _, asked = _question_cli(first)
+    exact = asked["questions"][0]
+    approve, *others = exact["options"]
+    assert approve["preview"] == "```\ngit push origin feat/binding-1\n```"
+
+    other_preview = {**exact, "options": [{**approve, "preview": "```\ngit push origin main\n```"}, *others]}
+    no_preview = {**exact, "options": [{"label": "Approve", "description": approve["description"]}, *others]}
+    preview_on_reject = {**exact, "options": [approve, {**others[0], "preview": approve["preview"]}, others[1]]}
+    foreign = {"question": "¿Sigo con el plan?", "header": "Pregunta", "options": _ORDINARY_OPTIONS}
+
+    for call in ([other_preview], [no_preview], [preview_on_reject], [exact, foreign]):
+        assert "question" in _deny_reason(_pre(call, "toolu_preview"))
+    assert _shown(db, first) == []
+    assert _opens_unchanged(_pre([exact], "toolu_preview_exact"))
+    assert _shown(db, first) == [{"native_ref": "toolu_preview_exact", "position": 0}]
+
+
 def test_two_command_signature_is_one_numbered_question_bound_byte_for_byte(db):
     from gaia.approvals import core
 
@@ -216,14 +238,18 @@ def test_two_command_signature_is_one_numbered_question_bound_byte_for_byte(db):
     [exact] = asked["questions"]
     assert exact == {
         "question": (
-            f"Signature 1/1: {REQUESTER} requests 2 commands\n\n"
-            "1. git push origin feat/layout\n"
-            "2. git push origin v9.9.9\n\n"
-            "What they do: Publicar la rama y su etiqueta."
+            f"Signature 1/1 · {approval_id[:10]}: {REQUESTER} requests 2 commands\n"
+            "Requester says: Publicar la rama y su etiqueta.\n\n"
+            "1. push: changes shared or protected state · undoable: no · target: feat/layout (branch)\n"
+            "   git push origin feat/layout\n"
+            "2. push: changes shared or protected state · undoable: no · target: v9.9.9 (branch)\n"
+            "   git push origin v9.9.9\n\n"
+            "Exact bytes: the Approve preview, and Details."
         ),
         "header": "Signature 1/1",
         "options": [
-            {"label": "Approve", "description": "Authorizes exactly these 2 commands"},
+            {"label": "Approve", "description": "Authorizes exactly these 2 commands",
+             "preview": "1.\n```\ngit push origin feat/layout\n```\n2.\n```\ngit push origin v9.9.9\n```"},
             {"label": "Reject", "description": "Rejects the signature; nothing runs"},
             {"label": "Details", "description": "What it does, impact, verification and how to undo it"},
         ],
@@ -494,7 +520,9 @@ def test_post_details_asks_that_signature_again_and_pre_shows_its_details_block(
     rendered = _surfaces(second)[0]
     assert again == rendered.details_questions[0]
     assert again["question"].startswith(
-        f"Details 1/1: {REQUESTER} requests 1 command\n\n1. git push origin feat/binding-2\n   Does: "
+        f"Details 1/1 · {second[:10]}: {REQUESTER} requests 1 command\n"
+        "Requester says: Publicar la rama 2 en el remoto.\n\n"
+        "1. git push origin feat/binding-2\n   Requester says it does: "
     )
     assert _opens_unchanged(_pre([again], "toolu_details_again"))
     assert _shown(db, second)[-1] == {"native_ref": "toolu_details_again", "position": 0}
