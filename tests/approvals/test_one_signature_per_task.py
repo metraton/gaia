@@ -102,12 +102,11 @@ def test_a_task_of_eight_signed_commands_is_one_question_showing_every_command(h
     assert asked.returncode == 0, asked.stdout + asked.stderr
     [question] = json.loads(asked.stdout)["questions"]
     lines = question["question"].splitlines()
-    assert lines[0] == f"Signature 1/1: {AGENT_TYPE} requests 8 commands"
-    assert lines[2:2 + len(TASK)] == [
-        f"{position}. {command}" + (" (unsigned step)" if command == COMMIT else "")
-        for position, command in enumerate(TASK, start=1)
-    ]
-    assert question["options"][0] == {"label": "Approve", "description": "Authorizes exactly these 8 commands"}
+    assert lines[0] == f"Signature 1/1 · {approval_id[:10]}: {AGENT_TYPE} requests 8 commands"
+    assert lines[4:4 + 2 * len(TASK):2] == [f"   {command}" for command in TASK]
+    unsigned = TASK.index(COMMIT)
+    assert lines[3 + 2 * unsigned].startswith(f"{unsigned + 1}. unsigned step")
+    assert question["options"][0]["description"] == "Authorizes exactly these 8 commands"
     assert _rows(host["db"], "SELECT id FROM approvals WHERE status = 'pending'") == [(approval_id,)]
 
 
@@ -170,7 +169,8 @@ def test_question_with_no_ids_asks_every_pending_signature_of_this_session(host)
     questions = json.loads(asked.stdout)["questions"]
     assert [q["header"] for q in questions] == ["Signature 1/2", "Signature 2/2"]
     assert [q["question"].splitlines()[0] for q in questions] == [
-        "Signature 1/2: developer requests 2 commands", "Signature 2/2: gitops-operator requests 2 commands",
+        f"Signature 1/2 · {first[:10]}: developer requests 2 commands",
+        f"Signature 2/2 · {second[:10]}: gitops-operator requests 2 commands",
     ]
     assert core.match_question_batch(questions)[0].approval_id == first
     assert core.match_question_batch(questions)[1].approval_id == second
