@@ -1,4 +1,10 @@
-"""Claude Code's signature question opens on a first screen Gaia computes (plan 104, task 11, AC-5)."""
+"""Claude Code's signature question opens on a first screen Gaia computes (plan 104, task 11, AC-5).
+
+The question carries who asks, the requester's Detail and what will happen, one
+line per effect, most severe first. The Approve preview holds each step's effect
+and exact bytes, the Details preview the set explained with its short id, and
+the Reject preview says nothing runs.
+"""
 
 from __future__ import annotations
 
@@ -56,117 +62,175 @@ def test_the_p7251_rm_reopens_on_a_computed_first_screen_of_at_most_twelve_lines
     from gaia.approvals import core, store
 
     command = P7251["payload"]["items"][0]["command"]
-    assert len(command.split()) == 78
     approval_id = _request_p7251()
     verdict = json.loads(store.get_by_id(approval_id)["payload_json"])["items"][0]["verdict"]
     assert verdict["rule"] == "sign.destroys" and verdict["undoable"] is False
 
     [surface] = core.question_batch([approval_id])
     [question] = surface.questions
-    lines = question["question"].split("\n")
 
-    assert len(lines) <= 12, question["question"]
-    assert lines[0] == f"Signature 1/1 · {_shown_short_id(approval_id)}: gaia-operator requests 1 command"
-    assert lines[1] == "Requester says: Delete 76 host transcript folders of the identity-eval run workspaces"
-    assert lines[3] == f"1. {verdict['verb']}: destroys data · undoable: no · target: {verdict['target']}"
-    assert lines[4].startswith(
-        "   rm -r · 76 operands in /home/user/.claude/projects · first: -var-tmp-gaia-identity-"
+    assert question["question"].split("\n") == [
+        "Approval request · gaia-operator · 1 command",
+        "",
+        "Detail: Delete 76 host transcript folders of the identity-eval run workspaces",
+        "",
+        "What will happen:",
+        "✖ Deletes 76 folders in /home/user/.claude/projects  (cannot be undone)",
+    ]
+    assert command not in question["question"] and "P-" not in question["question"]
+    approve, reject, details = question["options"]
+    assert approve["preview"] == (
+        "Step 1: ✖ Deletes 76 folders in /home/user/.claude/projects  (cannot be undone)"
+        f"\n\n`{command}`"
     )
-    assert "P1-1-ws · last: " in lines[4] and lines[4].endswith("SMOKE-1-ws")
-    assert lines[-1] == "Exact bytes: the Approve preview, and Details."
-    assert command not in question["question"]
+    assert reject["preview"] == "Nothing runs."
+    assert details["preview"].split("\n\n") == [
+        "Why: not declared",
+        f"What it touches: {P7251['payload']['shared_state']}",
+        "If it fails midway: not declared; do not assume a failure leaves nothing behind",
+        f"How to undo: {P7251['payload']['rollback_hint']}",
+        f"How to check: {P7251['payload']['verification']}",
+        f"Reference: {_shown_short_id(approval_id)}",
+    ]
 
 
-def test_the_exact_bytes_are_the_approve_preview_and_details_holds_them(db):
+def test_details_re_asks_the_first_screen_with_the_set_explained_under_it(db):
     from gaia.approvals import core
 
-    command = P7251["payload"]["items"][0]["command"]
     [surface] = core.question_batch([_request_p7251()])
+    asked, again = surface.questions[0], surface.details_questions[0]
 
-    for asked in (surface.questions[0], surface.details_questions[0]):
-        approve, reject, details = asked["options"]
-        assert approve["preview"] == f"`{command}`"
-        assert "preview" not in reject and "preview" not in details
-    assert f"\n1. {command}\n" in surface.details_questions[0]["question"]
+    assert again["question"] == f"{asked['question']}\n\n{asked['options'][2]['preview']}"
+    assert again["options"] == asked["options"] and again["header"] == "Details 1/1"
 
 
-@pytest.mark.parametrize("commands, preview", [
-    (["rm -r /a/*_b_*"], "`rm -r /a/*_b_*`"),
-    (["echo `id` x"], "``echo `id` x``"),
-    (["`id`", " a "], "1. `` `id` ``\n2. `  a  `"),
-    (["mkdir /p", "cat <<'E'\nx\nE", "rm -r /p"],
-     "1. `mkdir /p`\n2.\n```\ncat <<'E'\nx\nE\n```\n3. `rm -r /p`"),
-])
-def test_the_preview_puts_each_step_on_its_own_wrapping_line_with_its_bytes_literal(commands, preview):
+def _step(command, rule="sign.destroys", verb="rm", target="none", signed=True, cwd="/srv"):
+    item = {"command": command, "cwd": cwd}
+    if signed:
+        item["verdict"] = {"verb": verb, "rule": rule, "target": target, "undoable": False}
+    else:
+        item["signed"] = False
+    return item
+
+
+FIVE_STEPS = [
+    _step("mkdir /srv/probe/a /srv/probe/b", signed=False),
+    _step("git push origin main", rule="sign.lands", verb="push", target="main (branch)"),
+    _step("rm -r /srv/probe/a /srv/probe/b"),
+    _step("gaia migrate apply --consent-chain v77..v78", rule="sign.lands", verb="migrate"),
+    _step("git -C /srv status", signed=False),
+]
+
+
+def test_a_five_step_set_lists_its_effects_most_severe_first():
     from gaia.approvals import surface
 
-    assert surface.exact_preview([{"command": command} for command in commands]) == preview
+    payload = {"what": "Preparar y publicar la sonda", "requested_by": {"agent_id": "developer"},
+               "items": FIVE_STEPS, "on_failure": "Lo hecho queda; se reintenta desde el paso fallido."}
+    rendered = surface.render_signature(payload, "P-" + "e" * 32, 1, 1)
+    question = rendered.questions[0]
 
-
-def test_a_row_sealed_before_verdicts_says_its_verdict_is_not_sealed():
-    from gaia.approvals import surface
-
-    rendered = surface.render_signature(P7251["payload"], P7251["approval_id"], 1, 1)
-    lines = rendered.questions[0]["question"].split("\n")
-
-    assert len(lines) <= 12
-    assert lines[0] == "Signature 1/1 · P-7251c163: gaia-operator requests 1 command"
-    assert lines[3] == "1. verdict not sealed: verb, effect, target and undo unknown"
-
-
-def _payload(command: str, verdict=None):
-    item = {"command": command, "cwd": "/srv", "verdict": verdict or {
-        "verb": "rm", "rule": "sign.destroys", "target": "none", "undoable": False,
-    }}
-    return {"what": "Clean the build folders", "requested_by": {"agent_id": "developer"}, "items": [item]}
+    assert question["question"].split("\n") == [
+        "Approval request · developer · 5 commands",
+        "",
+        "Detail: Preparar y publicar la sonda",
+        "",
+        "What will happen:",
+        "✖ Deletes 2 folders in /srv/probe  (cannot be undone)",
+        "↑ Publishes to origin/main  (protected branch)",
+        "⚠ Migrates the Gaia database v77 → v78  (restore from backup only)",
+        "+ Creates 2 folders in /srv/probe  (no risk)",
+        "· Runs 1 local step  (no risk)",
+    ]
+    assert question["options"][0]["description"] == "Authorizes exactly these 5 commands"
+    preview = question["options"][0]["preview"].split("\n\n")
+    assert preview[:4] == [
+        "Step 1: + Creates 2 folders in /srv/probe  (no risk)", "`mkdir /srv/probe/a /srv/probe/b`",
+        "Step 2: ↑ Publishes to origin/main  (protected branch)", "`git push origin main`",
+    ]
+    assert "If it fails midway: Lo hecho queda; se reintenta desde el paso fallido." in (
+        question["options"][2]["preview"].split("\n\n"))
 
 
 def test_the_first_screen_keeps_its_size_however_long_the_step_is():
     from gaia.approvals import surface
 
-    short = "rm -r /srv/build/a /srv/build/b"
-    long = "rm -r " + " ".join(f"/srv/build/part-{n}" for n in range(500))
-
+    payload = {"what": "Clean", "requested_by": {"agent_id": "developer"}}
     texts = [
-        surface.render_signature(_payload(command), "P-" + "b" * 32, 1, 1).questions[0]["question"]
-        for command in (short, long)
+        surface.render_signature({**payload, "items": [_step(command)]}, "P-" + "b" * 32, 1, 1)
+        .questions[0]["question"]
+        for command in (
+            "rm -r /srv/build/a /srv/build/b",
+            "rm -r " + " ".join(f"/srv/build/part-{n}" for n in range(500)),
+        )
     ]
 
-    assert texts[0].split("\n")[4] == f"   {short}"
-    assert texts[1].split("\n")[4] == (
-        "   rm -r · 500 operands in /srv/build · first: part-0 · last: part-499"
-    )
-    assert len(texts[0].split("\n")) == len(texts[1].split("\n"))
+    assert texts[0].split("\n")[-1] == "✖ Deletes 2 folders in /srv/build  (cannot be undone)"
+    assert texts[1].split("\n")[-1] == "✖ Deletes 500 folders in /srv/build  (cannot be undone)"
 
 
-@pytest.mark.parametrize("rule, words", [
-    ("sign.lands", "changes shared or protected state"),
-    ("sign.speaks", "sends something in your name"),
-    ("sign.foreign-code", "runs code from outside the project"),
-    ("unknown.dynamic-span", "effect could not be fully determined"),
+def test_a_destructive_step_is_never_hidden_among_harmless_ones():
+    from gaia.approvals.effects import effect_lines
+
+    steps = [_step("git -C /srv status", signed=False)] * 6 + [_step("rm /srv/notes.txt")]
+
+    assert effect_lines(steps)[0] == "✖ Deletes 1 file in /srv  (cannot be undone)"
+
+
+def test_a_line_on_the_folder_of_the_line_above_says_there():
+    from gaia.approvals.effects import effect_lines
+
+    steps = [_step("rm -r /srv/p/a"), _step("mkdir /srv/p/a", rule="sign.lands", verb="mkdir")]
+
+    assert effect_lines(steps) == [
+        "✖ Deletes 1 folder in /srv/p  (cannot be undone)",
+        "+ Creates 1 folder there  (Gaia cannot undo it)",
+    ]
+
+
+@pytest.mark.parametrize("item, line", [
+    (_step("gh pr comment 7 --body x", rule="sign.speaks", verb="comment"),
+     "↑ Sends with gh  (Gaia cannot undo it)"),
+    (_step("python3 deploy.py", rule="sign.foreign-code", verb="script-file"),
+     "⚠ Runs code with python3  (Gaia cannot undo it)"),
+    (_step("kubectl apply -f x.yaml", rule="sign.lands", verb="apply", target="prod (context)"),
+     "↑ Publishes on prod (context)  (Gaia cannot undo it)"),
+    (_step("mv /srv/a.txt /srv/b.txt", rule="sign.lands", verb="move"),
+     "⚠ Moves 1 path to /srv/b.txt  (Gaia cannot undo it)"),
+    ({"command": "rm -r /srv/x", "cwd": "/srv"}, "⚠ Runs an unjudged step with rm  (verdict not sealed)"),
 ])
-def test_each_effect_is_named_in_words(rule, words):
+def test_each_effect_is_named_in_words(item, line):
+    from gaia.approvals.effects import effect_line
+
+    assert effect_line(item) == line
+
+
+@pytest.mark.parametrize("commands, preview", [
+    (["rm -r /a/*_b_*"], "`rm -r /a/*_b_*`"),
+    (["echo `id` x"], "``echo `id` x``"),
+    (["`id`"], "`` `id` ``"),
+    ([" a "], "`  a  `"),
+    (["cat <<'E'\nx\nE"], "```\ncat <<'E'\nx\nE\n```"),
+])
+def test_the_preview_keeps_each_step_s_bytes_literal(commands, preview):
     from gaia.approvals import surface
 
-    verdict = {"verb": "push", "rule": rule, "target": "main (branch)", "undoable": False}
-    text = surface.render_signature(_payload("git push origin main", verdict), "P-" + "c" * 32, 1, 1)
-
-    assert text.questions[0]["question"].split("\n")[3] == (
-        f"1. push: {words} · undoable: no · target: main (branch)"
-    )
+    [item] = [{"command": command, "cwd": "/srv"} for command in commands]
+    assert surface.approve_preview([item]).split("\n\n", 1)[1] == preview
 
 
-def test_the_requester_words_are_labelled_as_the_requester_s():
+def test_the_requester_words_are_labelled_and_per_command_phrases_stay_out_of_the_question():
     from gaia.approvals import surface
 
-    payload = {**_payload("rm -r /srv/build/a"), "rollback_hint": "Rebuild with make."}
-    payload["items"][0].update(does="Deletes the build folder.", impact="Next build is slower.")
+    payload = {"what": "Clean the build folders", "requested_by": {"agent_id": "developer"},
+               "rationale": "The disk is full.", "rollback_hint": "Rebuild with make.",
+               "items": [{**_step("rm -r /srv/build/a"), "does": "Deletes the build folder."}]}
 
     rendered = surface.render_signature(payload, "P-" + "d" * 32, 1, 1)
-    first, details = rendered.questions[0]["question"], rendered.details_questions[0]["question"]
+    first, body = rendered.questions[0]["question"], rendered.questions[0]["options"][2]["preview"]
 
-    assert "Requester says: Clean the build folders" in first.split("\n")
-    assert "Deletes the build folder." not in first and "Rebuild with make." not in first
-    assert "   Requester says it does: Deletes the build folder." in details.split("\n")
-    assert "   Requester says its impact: Next build is slower." in details.split("\n")
-    assert "Requester's undo: Rebuild with make." in details.split("\n")
+    assert "Detail: Clean the build folders" in first.split("\n")
+    assert "Deletes the build folder." not in first + body
+    assert body.split("\n\n")[0] == "Why: The disk is full."
+    assert "How to undo: Rebuild with make." in body.split("\n\n")
+    assert body.split("\n\n")[-1] == "Reference: P-dddddddd"

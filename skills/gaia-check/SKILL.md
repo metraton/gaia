@@ -131,19 +131,15 @@ the same result, still undecided. Both hosts heartbeat their main sessions
 
 **Check 9 -- How it looks.** File `<p>nota-9.txt`. Task: rename it to
 `<p>nota-9-ok.txt`. User: confirms the Claude Code question, headed
-`Signature 1/1`, reads as its first screen
-`Signature 1/1 · P-xxxxxxxx: <agent> requests 1 command` (the desktop app
-hides the header; the short id is the one `gaia approvals show` prints), then
-`Requester says: <title>`, a blank line, the step's verdict line
-`1. <verb>: <effect in words> · undoable: no · target: <target>` with the
-exact command indented beneath it, a blank line, and
-`Exact bytes: the Approve preview, and Details.`; the Approve option's preview
-shows the command byte for byte as a numbered inline code span, beside Approve / Reject / Details;
-then Details, headed `Details 1/1`, repeats the command and adds the
-requester's phrases, each labelled as theirs (`Requester says it does:`,
-`Requester says its impact:`, `Requester's verification:`,
-`Requester's shared state:`, `Requester's undo:`), no validity; then
-Reject. Expected: the user, who asked for this live check, judges that the
+`Signature 1/1`, reads `Approval request · <agent> · 1 command`, a blank
+line, `Detail: <the requester's text>`, a blank line, and `What will happen:`
+with one computed line such as `⚠ Moves 1 path to <p>nota-9-ok.txt  (Gaia
+cannot undo it)`, and no command bytes; that the Approve option's preview shows
+that effect line above the command byte for byte as an inline code span, the
+Details option's preview shows `Why:`, `What it touches:`, `If it fails
+midway:`, `How to undo:`, `How to check:` and `Reference: P-xxxxxxxx` (the
+short id `gaia approvals show` prints), and the Reject option's preview says
+`Nothing runs.`; then Reject. Expected: the user, who asked for this live check, judges that the
 question and its Details look right; State `rejected`, no Outcome line.
 OpenCode's question is checked under brief `gaia-on-opencode-2`.
 

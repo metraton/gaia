@@ -175,7 +175,7 @@ def test_signature_surface_approve_option_agrees_with_what_one_question_authoriz
     assert [option["description"] for option in claude.details_questions[0]["options"]] == [
         "Authorizes exactly these 2 commands",
         "Rejects the signature; nothing runs",
-        "What it does, impact, verification and how to undo it",
+        "Why, what it touches, how to undo and check it",
     ]
     assert [q["options"] for q in surface.render(two, APPROVAL_ID).questions] == [OPTIONS] * 2
     one = surface.render_signature(_d12_payload(), APPROVAL_ID, 1, 1).questions[0]
@@ -190,44 +190,42 @@ def _signature_text(items, what):
 
 
 @pytest.mark.parametrize(
-    "commands",
+    "commands, effects",
     [
-        ["git -C /srv/a tag demo-tag", "git -C /srv/b tag demo-tag"],
-        ["git -C /srv/a tag demo-tag", "rm -rf /srv/a/build"],
-        ["terraform -chdir=/srv/a apply", "terraform -chdir=/srv/a output"],
+        (["git -C /srv/a tag demo-tag", "git -C /srv/b tag demo-tag"],
+         ["⚠ Runs an unjudged step with git (2 commands)  (verdict not sealed)"]),
+        (["git -C /srv/a tag demo-tag", "rm -rf /srv/a/build"],
+         ["⚠ Runs an unjudged step with git  (verdict not sealed)",
+          "⚠ Runs an unjudged step with rm  (verdict not sealed)"]),
     ],
 )
-def test_signature_surface_claude_code_shows_each_short_step_whole_under_its_verdict(commands):
+def test_signature_surface_claude_code_first_screen_shows_effects_not_bytes(commands, effects):
     question = _signature_text([{"command": command} for command in commands], "Publica.")
 
     assert question["header"] == "Signature 1/2"
     assert question["question"].split("\n") == [
-        "Signature 1/2 · P-aaaaaaaa: gaia-system requests 2 commands",
-        "Requester says: Publica.",
+        "Approval request · gaia-system · 2 commands",
         "",
-        "1. verdict not sealed: verb, effect, target and undo unknown",
-        f"   {commands[0]}",
-        "2. verdict not sealed: verb, effect, target and undo unknown",
-        f"   {commands[1]}",
+        "Detail: Publica.",
         "",
-        "Exact bytes: the Approve preview, and Details.",
+        "What will happen:",
+        *effects,
     ]
+    assert not any(command in question["question"] for command in commands)
 
 
-def test_signature_surface_details_names_each_full_command():
+def test_signature_surface_approve_preview_names_each_full_command_under_its_effect():
     from gaia.approvals import surface
 
     sealed = ["git -C /srv/a tag demo-tag", "git -C /srv/a push origin demo-tag"]
     payload = _seal([{"command": command} for command in sealed], what="Publica.", rollback=None)
 
-    details = surface.render_signature(payload, APPROVAL_ID, 1, 1).details_questions[0]
+    rendered = surface.render_signature(payload, APPROVAL_ID, 1, 1)
+    preview = rendered.questions[0]["options"][0]["preview"].split("\n\n")
 
-    assert details["header"] == "Details 1/1"
-    assert details["question"].startswith(
-        "Details 1/1 · P-aaaaaaaa: gaia-system requests 2 commands\nRequester says: Publica.\n\n"
-        "1. git -C /srv/a tag demo-tag\n"
-    )
-    assert "\n2. git -C /srv/a push origin demo-tag\n" in details["question"]
+    assert preview[1::2] == [f"`{command}`" for command in sealed]
+    assert all(line.startswith(f"Step {n}: ") for n, line in enumerate(preview[0::2], start=1))
+    assert rendered.details_questions[0]["header"] == "Details 1/1"
 
 
 def test_signature_surface_flags_the_earlier_spanish_signature_as_a_lookalike():

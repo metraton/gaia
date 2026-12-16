@@ -19,7 +19,7 @@ paths/                 data-root paths, directory layout and database backups
 store/                 the SQLite store: schema.sql, reader and writer (and its real-store write wall), memory placement,
                        project context, workspace retire and curation, and the declaration channel (declarations.py,
                        written by `gaia memory declare`, recorded but not read by the validator)
-approvals/             signature requests, grants and their rendering for each host (surface.py)
+approvals/             signature requests, grants and their rendering for each host (surface.py; the computed effect lines, effects.py)
 contract/              agent contract drafts, validation, cross-checks and the harness record
 state/                 the state machines for tasks, gates and permissions
 briefs/                brief and plan storage

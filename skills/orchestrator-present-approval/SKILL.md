@@ -5,28 +5,30 @@ description: Use when presenting a returned APPROVAL_REQUEST for informed user c
 
 # Present Approval — Orchestrator Branch
 
-Gaia builds every signature. In Claude Code a signature is one English
-question whose first screen Gaia computes (`gaia/approvals/surface.py::_request_text`):
+Gaia builds every signature. In Claude Code a signature is one question whose
+text Gaia computes (`gaia/approvals/surface.py::_request_text`):
 
 ```
-Signature N/M · P-xxxxxxxx: <agent> requests k commands
-Requester says: <the requester's title>
+Approval request · <agent> · <N> commands
 
-1. <verb>: <effect in words> · undoable: yes|no · target: <target>
-   <the step whole, or past 100 characters its operand count, folder, first and last operand>
+Detail: <the requester's text>
 
-Exact bytes: the Approve preview, and Details.
+What will happen:
+✖ Deletes 76 folders in ~/.claude/projects  (cannot be undone)
+· Runs 1 local step  (no risk)
 ```
 
-The first line carries the title and the short id `gaia approvals show`
-prints, since the desktop app does not show the header; each step's verdict
-line is what the classifier sealed when the step was requested. The exact
-bytes are the Approve option's preview, one numbered line per command as an
-inline code span (a multi-line command keeps a fenced block), and Details repeats each full
-command with the requester's phrases, every one labelled as the requester's
-(`Requester says it does:`, `Requester's undo:`). The specialist's phrases are
-sealed with the command when it requests (`subagent-request-approval`); the
-frame and the verdict lines are computed when the question is shown. Neither
+`N` counts every command of the set. Each `What will happen` line is computed
+from the verdicts sealed when the steps were requested
+(`gaia/approvals/effects.py::effect_lines`): symbol, verb, count, where and an
+undo note, most severe first. The Approve option's preview lists each
+command's effect line above its exact bytes, as an inline code span (a
+multi-line command keeps a fenced block); the Details option's preview explains
+the set -- Why, What it touches, If it fails midway, How to undo, How to check
+-- and ends with `Reference:` and the short id `gaia approvals show` prints;
+the Reject option's preview says `Nothing runs.` Template words are English;
+the Detail and the Details text are the specialist's, sealed when it requested
+(`subagent-request-approval`) and written in the user's language. Neither
 part is yours to write or change. OpenCode's question is being rebuilt for
 OpenCode 2 (brief `gaia-on-opencode-2`); this skill describes Claude Code's.
 You never print, copy, summarise or translate any part of it; you
@@ -43,8 +45,8 @@ requested.
 
 In Claude Code, any question you type that reads as a signature -- a
 `Signature N/M`, `Firma N/M` or `Aprobación` header, Approve / Reject / Details
-options, a `[ GAIA-SECURITY ]` or `Signature N/M:` opening, a `<agent> requests <k> commands`
-opening (or the earlier `<agent> pide <k> comandos`) -- is refused unless it
+options, a `[ GAIA-SECURITY ]`, `Approval request ·` or `Signature N/M:` opening, a
+`<agent> requests <k> commands` opening (or the earlier `<agent> pide <k> comandos`) -- is refused unless it
 is exactly what `gaia approvals question` printed.
 
 ## Presenting

@@ -1094,7 +1094,7 @@ _FLAG_GRAMMAR: Dict[Tuple[str, ...], _FlagGrammar] = {
     ("approvals", "reject"): _flags("--reason", "--json"),
     ("approvals", "request-set"): _flags(
         "--command --what --question --does --impact --cwd --expect-exit --rationale "
-        "--verification --shared-state --rollback --agent-id", "--json"),
+        "--verification --shared-state --if-fails --rollback --agent-id", "--json"),
     ("approvals", "revoke"): _flags("--reason", "--yes"),
     ("approvals", "show"): _flags("", "--json --consent-surface"),
     ("approvals", "stats"): _flags("", "--json"),

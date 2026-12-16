@@ -27,11 +27,11 @@ T3 = "gaia brief set-project demo --force --caller main"
 PHRASES = {
     "--what": "Rebind the demo brief",
     "--question": "Rebind it now?",
-    "--does": "Moves the demo brief to the current project.",
-    "--impact": "Changes which project owns the brief.",
+    "--rationale": "The demo brief belongs to the current project.",
     "--rollback": "Run set-project again with the old project.",
     "--verification": "gaia brief show demo",
     "--shared-state": "Yes: the brief row.",
+    "--if-fails": "The brief stays where it was.",
 }
 
 

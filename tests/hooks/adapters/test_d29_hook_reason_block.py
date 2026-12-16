@@ -89,8 +89,8 @@ def test_d29_hook_reason_block_one_signature_allows_with_its_block(db):
     output = _pre(questions, "toolu_d29_one")
 
     assert questions[0]["question"].startswith(
-        f"Signature 1/1 · {approval_id[:10]}: developer requests 1 command\n"
-        "Requester says: Publicar la rama 1 en el remoto.\n"
+        "Approval request · developer · 1 command\n\n"
+        "Detail: Publicar la rama 1 en el remoto.\n\nWhat will happen:\n"
     )
     assert output == {}
     assert _presented("toolu_d29_one") == [(0, approval_id)]
@@ -111,11 +111,9 @@ def test_d29_hook_reason_block_details_re_ask_brings_the_details_block(db):
 
     output = _pre(questions, "toolu_d29_det")
 
-    assert questions[0]["question"].startswith(
-        f"Details 1/1 · {approval_id[:10]}: developer requests 1 command\n"
-        "Requester says: Publicar la rama 1 en el remoto.\n\n"
-        "1. git push origin feat/d29-1\n   Requester says it does: "
-    )
+    assert questions[0]["header"] == "Details 1/1"
+    assert questions[0]["question"].startswith("Approval request · developer · 1 command\n\n")
+    assert questions[0]["question"].endswith(f"\n\nReference: {approval_id[:10]}")
     assert output == {}
     assert _presented("toolu_d29_det") == [(0, approval_id)]
 

@@ -176,11 +176,10 @@ def test_pre_one_signature_asks_the_short_question_shows_its_block_and_records_s
     first = _request(1)
     _, asked = _question_cli(first)
     assert asked["questions"][0]["question"] == (
-        f"Signature 1/1 · {first[:10]}: {REQUESTER} requests 1 command\n"
-        "Requester says: Publicar la rama 1 en el remoto.\n\n"
-        "1. push: changes shared or protected state · undoable: no · target: feat/binding-1 (branch)\n"
-        "   git push origin feat/binding-1\n\n"
-        "Exact bytes: the Approve preview, and Details."
+        f"Approval request · {REQUESTER} · 1 command\n\n"
+        "Detail: Publicar la rama 1 en el remoto.\n\n"
+        "What will happen:\n"
+        "↑ Publishes to origin/feat/binding-1  (Gaia cannot undo it)"
     )
 
     output = _pre(asked["questions"], "toolu_one")
@@ -208,14 +207,21 @@ def test_pre_accepts_exactly_the_rendered_preview_and_denies_any_other(db):
     _, asked = _question_cli(first)
     exact = asked["questions"][0]
     approve, *others = exact["options"]
-    assert approve["preview"] == "`git push origin feat/binding-1`"
+    assert approve["preview"] == (
+        "Step 1: ↑ Publishes to origin/feat/binding-1  (Gaia cannot undo it)\n\n"
+        "`git push origin feat/binding-1`"
+    )
+    assert others[0]["preview"] == "Nothing runs."
+    assert others[1]["preview"].endswith(f"Reference: {first[:10]}")
 
-    other_preview = {**exact, "options": [{**approve, "preview": "`git push origin main`"}, *others]}
+    other_preview = {**exact, "options": [
+        {**approve, "preview": approve["preview"].replace("feat/binding-1`", "main`")}, *others]}
     no_preview = {**exact, "options": [{"label": "Approve", "description": approve["description"]}, *others]}
     preview_on_reject = {**exact, "options": [approve, {**others[0], "preview": approve["preview"]}, others[1]]}
+    other_details = {**exact, "options": [approve, others[0], {**others[1], "preview": "Why: trust me"}]}
     foreign = {"question": "¿Sigo con el plan?", "header": "Pregunta", "options": _ORDINARY_OPTIONS}
 
-    for call in ([other_preview], [no_preview], [preview_on_reject], [exact, foreign]):
+    for call in ([other_preview], [no_preview], [preview_on_reject], [other_details], [exact, foreign]):
         assert "question" in _deny_reason(_pre(call, "toolu_preview"))
     assert _shown(db, first) == []
     assert _opens_unchanged(_pre([exact], "toolu_preview_exact"))
@@ -236,22 +242,31 @@ def test_two_command_signature_is_one_numbered_question_bound_byte_for_byte(db):
     )
     _, asked = _question_cli(approval_id)
     [exact] = asked["questions"]
+    layout = "↑ Publishes to origin/feat/layout  (Gaia cannot undo it)"
+    tag = "↑ Publishes to origin/v9.9.9  (Gaia cannot undo it)"
     assert exact == {
         "question": (
-            f"Signature 1/1 · {approval_id[:10]}: {REQUESTER} requests 2 commands\n"
-            "Requester says: Publicar la rama y su etiqueta.\n\n"
-            "1. push: changes shared or protected state · undoable: no · target: feat/layout (branch)\n"
-            "   git push origin feat/layout\n"
-            "2. push: changes shared or protected state · undoable: no · target: v9.9.9 (branch)\n"
-            "   git push origin v9.9.9\n\n"
-            "Exact bytes: the Approve preview, and Details."
+            f"Approval request · {REQUESTER} · 2 commands\n\n"
+            "Detail: Publicar la rama y su etiqueta.\n\n"
+            f"What will happen:\n{layout}\n{tag}"
         ),
         "header": "Signature 1/1",
         "options": [
             {"label": "Approve", "description": "Authorizes exactly these 2 commands",
-             "preview": "1. `git push origin feat/layout`\n2. `git push origin v9.9.9`"},
-            {"label": "Reject", "description": "Rejects the signature; nothing runs"},
-            {"label": "Details", "description": "What it does, impact, verification and how to undo it"},
+             "preview": (
+                 f"Step 1: {layout}\n\n`git push origin feat/layout`\n\n"
+                 f"Step 2: {tag}\n\n`git push origin v9.9.9`"
+             )},
+            {"label": "Reject", "description": "Rejects the signature; nothing runs",
+             "preview": "Nothing runs."},
+            {"label": "Details", "description": "Why, what it touches, how to undo and check it",
+             "preview": (
+                 "Why: not declared\n\nWhat it touches: Sí: el remoto.\n\n"
+                 "If it fails midway: not declared. Gaia stops the set at the failed command: "
+                 "the ones before it stay done, the ones after it do not run\n\n"
+                 "How to undo: Borrar la rama remota.\n\nHow to check: git ls-remote\n\n"
+                 f"Reference: {approval_id[:10]}"
+             )},
         ],
         "multiSelect": False,
     }
@@ -365,7 +380,7 @@ def test_pre_signature_without_phrases_is_not_shown_and_is_denied(db):
 
     reason = _deny_reason(_pre([forged], "toolu_bare"))
 
-    assert "--question" in reason and "--does for item 1" in reason
+    assert "--question" in reason and "--does" not in reason
     assert _shown(db, bare) == []
 
 
@@ -519,11 +534,10 @@ def test_post_details_asks_that_signature_again_and_pre_shows_its_details_block(
     [again] = json.loads(out.getvalue())["questions"]
     rendered = _surfaces(second)[0]
     assert again == rendered.details_questions[0]
-    assert again["question"].startswith(
-        f"Details 1/1 · {second[:10]}: {REQUESTER} requests 1 command\n"
-        "Requester says: Publicar la rama 2 en el remoto.\n\n"
-        "1. git push origin feat/binding-2\n   Requester says it does: "
+    assert again["question"] == (
+        f"{rendered.questions[0]['question']}\n\n{rendered.questions[0]['options'][2]['preview']}"
     )
+    assert again["question"].endswith(f"Reference: {second[:10]}")
     assert _opens_unchanged(_pre([again], "toolu_details_again"))
     assert _shown(db, second)[-1] == {"native_ref": "toolu_details_again", "position": 0}
 

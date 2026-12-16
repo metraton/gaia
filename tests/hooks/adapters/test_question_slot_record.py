@@ -86,9 +86,9 @@ def test_question_slot_record_two_pending_with_the_same_command_ask_apart_by_sho
     asked_first = _question_cli(first)
     shown_first = _pre(asked_first, "toolu_d31_first")
 
-    opening = [asked[0]["question"].split("\n")[0] for asked in (asked_first, asked_second)]
-    assert opening == [f"Signature 1/1 · {first[:10]}: developer requests 1 command",
-                       f"Signature 1/1 · {second[:10]}: developer requests 1 command"]
+    assert asked_first[0]["question"] == asked_second[0]["question"]
+    references = [asked[0]["options"][2]["preview"].split("\n\n")[-1] for asked in (asked_first, asked_second)]
+    assert references == [f"Reference: {first[:10]}", f"Reference: {second[:10]}"]
     assert shown_second == {} and shown_first == {}
     assert core.presented("toolu_d31_second") == [(0, second)]
     assert core.presented("toolu_d31_first") == [(0, first)]

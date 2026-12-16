@@ -167,10 +167,12 @@ def test_the_questions_the_user_answers_show_every_unsigned_step_in_order(host):
 
     [claude_code] = json.loads(asked.stdout)["questions"]
     lines = claude_code["question"].splitlines()
-    assert lines[0].endswith(" requests 2 commands"), "only the signed steps are counted"
-    assert lines[4:4 + 2 * len(steps):2] == [f"   {command}" for command in steps]
-    assert [lines[3 + 2 * position].endswith("unsigned step: runs inside the set, asks no signature")
-            for position in range(len(steps))] == [command in (COMMIT, log, status) for command in steps]
+    assert lines[0].endswith(f" · {len(steps)} commands"), "every step of the set is counted"
+    assert lines[-1] == "· Runs 3 local steps  (no risk)"
+    preview = claude_code["options"][0]["preview"].split("\n\n")
+    assert preview[1::2] == [f"`{command}`" for command in steps]
+    assert [line.endswith("(no risk)") for line in preview[0::2]] == [
+        command in (COMMIT, log, status) for command in steps]
 
     questions = opencode["signature"]["questions"]
     assert len(questions) == 2, "only the signed steps are asked"
@@ -190,10 +192,10 @@ def test_signed_set_request_shows_unsigned_steps_in_position_without_reserving_t
     from gaia.approvals import core
 
     [shown] = core.question_batch([approval_id])
-    lines = shown.text.splitlines()
-    assert lines[0].endswith(" requests 2 commands"), "only the signed steps are counted"
-    assert lines[4:10:2] == [f"   {PUSH}", f"   {COMMIT}", f"   {MERGE_ONE}"]
-    assert lines[5] == "2. unsigned step: runs inside the set, asks no signature"
+    assert shown.text.splitlines()[0].endswith(" · 3 commands"), "every step of the set is counted"
+    preview = shown.questions[0]["options"][0]["preview"].split("\n\n")
+    assert preview[1::2] == [f"`{PUSH}`", f"`{COMMIT}`", f"`{MERGE_ONE}`"]
+    assert preview[2] == "Step 2: · Runs 1 local step  (no risk)"
 
     _approve(approval_id)
     adapter = _adapter()

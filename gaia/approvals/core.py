@@ -10,7 +10,7 @@ consent cycle through this module, so the invariants below have one owner:
   exits, position and fingerprint;
 * one key per request (``request_key``) and one per item (:func:`command_key`);
 * nothing is shown without its requester's phrases: a title, a question, and
-  per item what it does and its impact (:func:`check_presentable`, which every
+  for a file write what it does and its impact (:func:`check_presentable`, which every
   host runs before showing). The requesting verbs demand them; a reactive block
   seals without them and points its requester to :func:`request_line`, and the
   phrased request that follows replaces it (withdrawn as ``reemplazada``), as
@@ -215,6 +215,7 @@ def seal_request(
     impact: Optional[str] = None,
     rationale: Optional[str] = None,
     shared_state: Optional[str] = None,
+    on_failure: Optional[str] = None,
     operation: Optional[str] = None,
     risk_level: str = "medium",
     requested_from: Optional[str] = None,
@@ -224,7 +225,8 @@ def seal_request(
     """Build the sealed payload for any request kind: ``command``, ``command_set`` or ``file_write``.
 
     ``what`` is the signature's title and ``question`` its question; each item
-    may carry ``does`` and ``impact``. They and ``command_cap`` are checked against the
+    may carry ``does`` and ``impact``; ``on_failure`` says what a failure midway
+    leaves behind. They and ``command_cap`` are checked against the
     signature surface limits here, when the request is made
     (``surface.SurfaceLimitError``). ``requested_from`` is the requester's shell
     folder: the surface names an item's folder only when it differs. ``turn``
@@ -266,6 +268,8 @@ def seal_request(
         "rationale": _optional_text(rationale) or what_text,
         "risk_level": risk_level,
     }
+    if _optional_text(on_failure):
+        payload["on_failure"] = on_failure.strip()
     if requested_from is not None:
         if not os.path.isabs(requested_from):
             raise SealError("requested_from must be an absolute directory")
@@ -325,12 +329,14 @@ def _targets(payload: Mapping[str, Any]) -> list[str]:
     return [item.get("command") or item.get("path") for item in _payload_items(payload)]
 
 
-def _missing(what: object, question: object, items: Iterable[Mapping[str, Any]]) -> list[str]:
+def _missing(
+    what: object, question: object, items: Iterable[Mapping[str, Any]], *, item_phrases: bool,
+) -> list[str]:
     missing = [
         flag for flag, value in (("--what (title)", what), ("--question", question))
         if _optional_text(value) is None
     ]
-    for position, item in enumerate(items, start=1):
+    for position, item in enumerate(items if item_phrases else (), start=1):
         missing.extend(
             f"--{phrase} for item {position}"
             for phrase in ("does", "impact")
@@ -341,7 +347,10 @@ def _missing(what: object, question: object, items: Iterable[Mapping[str, Any]])
 
 def missing_phrases(payload: Mapping[str, Any]) -> list[str]:
     """Name, by the flag that supplies it, each phrase ``payload`` lacks; empty when presentable."""
-    return _missing(payload.get("what"), payload.get("question"), _payload_items(payload))
+    return _missing(
+        payload.get("what"), payload.get("question"), _payload_items(payload),
+        item_phrases=payload.get("operation") == _FILE_OPERATION,
+    )
 
 
 def check_presentable(payload: Mapping[str, Any]) -> None:
@@ -373,19 +382,22 @@ def request_line(payload: Mapping[str, Any], agent_id: str = "") -> str:
             for cwd in cwds[:1] if len(set(cwds)) == 1 else cwds:
                 words += ["--cwd", shlex.quote(cwd)]
     words += [
-        "--what", shlex.quote("<title, in the user's language, 120 max>"),
+        "--what", shlex.quote("<what the set does, in the user's language, 120 max>"),
         "--question", shlex.quote("<short question, 60 max>"),
     ]
-    for position in range(1, len(items) + 1):
+    if payload.get("operation") == _FILE_OPERATION:
         words += [
-            "--does", shlex.quote(f"<what item {position} does, 100 max>"),
-            "--impact", shlex.quote(f"<impact of item {position}, 100 max>"),
+            "--does", shlex.quote("<what the edit does, 100 max>"),
+            "--impact", shlex.quote("<its impact, 100 max>"),
         ]
+    else:
+        words += ["--rationale", shlex.quote("<why the set is needed>")]
     words += [ROLLBACK_FLAG, shlex.quote("<how to undo it, or that it cannot be undone>")]
     if payload.get("operation") != _FILE_OPERATION:
         words += [
             "--verification", shlex.quote("<how the result will be checked>"),
-            "--shared-state", shlex.quote("<whether it rewrites shared state, and which>"),
+            "--shared-state", shlex.quote("<what it touches that others rely on, or that it touches nothing shared>"),
+            "--if-fails", shlex.quote("<what a failure midway leaves behind>"),
         ]
     if agent_id:
         words += ["--agent-id", shlex.quote(agent_id)]
@@ -395,7 +407,7 @@ def request_line(payload: Mapping[str, Any], agent_id: str = "") -> str:
 
 def _require_phrases(
     what: object, question: object, items: list[Mapping[str, Any]], rollback: object,
-    owed: Optional[Mapping[str, object]] = None,
+    owed: Optional[Mapping[str, object]] = None, *, item_phrases: bool = False,
 ) -> None:
     """Refuse a new request lacking a phrase, its rollback sentence included.
 
@@ -403,7 +415,7 @@ def _require_phrases(
     rollback and these are owed only when a request is made, not when one is
     shown, so a signature sealed before they were owed stays presentable.
     """
-    missing = _missing(what, question, items)
+    missing = _missing(what, question, items, item_phrases=item_phrases)
     if _optional_text(rollback) is None:
         missing.append(ROLLBACK_FLAG)
     missing.extend(flag for flag, value in (owed or {}).items() if _optional_text(value) is None)
@@ -552,6 +564,7 @@ def request_command_set(
     verification: Optional[str] = None,
     shared_state: Optional[str] = None,
     rationale: Optional[str] = None,
+    on_failure: Optional[str] = None,
     requested_from: Optional[str] = None,
     turn: Optional[str] = None,
     command_cap: Optional[int] = None,
@@ -559,9 +572,10 @@ def request_command_set(
     """Validate a plan-first set, seal it and persist the pending request; return its approval_id.
 
     A step that does not classify T3 is sealed as an unsigned step: shown in
-    its position, never asked, never reserved. Every phrase is required
-    (:class:`NotPresentableError` names each one missing), ``verification``
-    and ``shared_state`` included. The requester's phraseless reactive
+    its position, never asked, never reserved. The title, question, rollback,
+    ``verification`` and ``shared_state`` are required
+    (:class:`NotPresentableError` names each one missing); ``rationale``,
+    ``on_failure`` and each item's does and impact are optional. The requester's phraseless reactive
     requests the set covers are replaced, and so is any older request or live
     grant of its own still holding a command the set signs, unconsumed, in the
     same directory. Each signed step is sealed with the classifier verdict and
@@ -587,7 +601,7 @@ def request_command_set(
     payload = seal_request(
         "command_set", sealed_items, what=what, session_id=session_id, agent_id=agent_id,
         question=question, rollback=rollback, verification=verification, rationale=rationale,
-        shared_state=shared_state, requested_from=requested_from, turn=turn,
+        shared_state=shared_state, on_failure=on_failure, requested_from=requested_from, turn=turn,
         command_cap=command_cap,
     )
     return _persist_replacing(payload)
@@ -635,7 +649,7 @@ def request_file_write(
     path is reused; a phraseless reactive one is replaced.
     """
     item = {"path": path, "does": does, "impact": impact}
-    _require_phrases(what, question, [item], rollback)
+    _require_phrases(what, question, [item], rollback, item_phrases=True)
     payload = seal_request(
         _FILE_KIND, [item], what=what, session_id=session_id, agent_id=agent_id,
         question=question, rollback=rollback, verification=verification, impact=impact, turn=turn,

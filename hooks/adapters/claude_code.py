@@ -937,8 +937,9 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         choice. ``core.signature_decision`` folds them into one decision. A
         label is never searched for an approval id. An Approve that activates
         nothing is recorded (``decision_audit``) and named to the model with its
-        reason. Details asks the model to present that signature again with
-        ``--details``, whose questions carry each command's Details text.
+        reason. The Details option's preview already explains the set; a user
+        who still picks it is asked again with ``--details``, whose question
+        carries that explanation in its text.
         """
         from gaia.approvals import core, surface
         from gaia.approvals.decision_audit import (

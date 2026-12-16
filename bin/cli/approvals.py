@@ -1776,8 +1776,8 @@ def cmd_request_set(args) -> int:
     """Validate and persist a plan-first COMMAND_SET approval request.
 
     Sealed by gaia.approvals.core.request_command_set, which refuses the
-    request when a phrase is missing and names it: ``--what`` (the title),
-    ``--question``, and one ``--does`` and ``--impact`` per command. Each
+    request when a phrase is missing and names it: ``--what`` (the Detail)
+    and ``--question``; ``--does`` and ``--impact`` per command are optional. Each
     command carries its ``--cwd`` and ``--expect-exit`` declarations, and the
     requester is the explicit ``--session-id``/``--agent-id`` or the dispatch
     environment. ``steps`` in the output lists every step in order, an
@@ -1806,6 +1806,7 @@ def cmd_request_set(args) -> int:
             verification=getattr(args, "verification", None),
             shared_state=getattr(args, "shared_state", None),
             rationale=args.rationale,
+            on_failure=getattr(args, "on_failure", None),
             requested_from=os.getcwd(),
             turn=_requesting_turn(),
             command_cap=command_cap(_in_opencode()),
@@ -2576,7 +2577,8 @@ def register(subparsers) -> None:
         help=(
             "Create a governed plan-first COMMAND_SET request: the commands of one "
             "purpose; unrelated commands go in separate requests. Every phrase is "
-            "written in English and shown to the user verbatim"
+            "written in the language the user writes in, explains the set as a whole, "
+            "and is shown to the user verbatim; Gaia computes each command's effect"
         ),
     )
     p_request_set.add_argument(
@@ -2599,18 +2601,24 @@ def register(subparsers) -> None:
     )
     p_request_set.add_argument(
         "--what",
-        help="Required title: what the set does, in one human sentence (120 characters at most)",
+        help=(
+            "Required: what the set does, in one human sentence (120 characters at most); "
+            "the question shows it as Detail"
+        ),
     )
     p_request_set.add_argument(
         "--question", help="Required: the short question the user answers (60 characters at most)"
     )
     p_request_set.add_argument(
         "--does", action="append",
-        help="Required: what each command does, once per --command (100 characters at most)",
+        help=(
+            "Optional: what each command does, once per --command (100 characters at most); "
+            "the question shows Gaia's computed effect instead"
+        ),
     )
     p_request_set.add_argument(
         "--impact", action="append",
-        help="Required: the impact of each command, once per --command (100 characters at most)",
+        help="Optional: the impact of each command, once per --command (100 characters at most)",
     )
     p_request_set.add_argument(
         "--cwd", action="append",
@@ -2621,24 +2629,32 @@ def register(subparsers) -> None:
         help="Non-zero exits a command may end with and still advance the set, e.g. 2=1",
     )
     p_request_set.add_argument(
-        "--rationale", help="Why the set is needed, in English; kept with the signature for review",
+        "--rationale", help="Why the set is needed; shown in Details as Why",
     )
     p_request_set.add_argument(
         "--verification",
-        help="Required: how the resulting state will be confirmed; sealed and shown in Details",
+        help="Required: how the resulting state will be confirmed; shown in Details as How to check",
     )
     p_request_set.add_argument(
         "--shared-state", dest="shared_state",
         help=(
-            "Required: whether the set rewrites state others rely on (a shared branch, "
-            "a cluster, a registry) and which, as a human sentence; shown in Details"
+            "Required: what the set touches that others rely on (a shared branch, "
+            "a cluster, a registry), or that it touches nothing shared, as a human "
+            "sentence; shown in Details as What it touches"
+        ),
+    )
+    p_request_set.add_argument(
+        "--if-fails", dest="on_failure",
+        help=(
+            "What a failure midway leaves behind and how to recover; shown in Details "
+            "as If it fails midway"
         ),
     )
     p_request_set.add_argument(
         "--rollback",
         help=(
             "Required: how the set is undone, or that it cannot be undone, as a human "
-            "sentence in English, not a command; shown verbatim in Details"
+            "sentence, not a command; shown in Details as How to undo"
         ),
     )
     p_request_set.add_argument("--agent-id")

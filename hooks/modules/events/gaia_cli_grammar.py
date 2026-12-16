@@ -86,8 +86,9 @@ OPTIONS = {
         '--session-id --verification --what -h'
     ),
     'approvals request-set': (
-        '--agent-id --command --cwd --does --expect-exit --help --impact --json --question '
-        '--rationale --rollback --session-id --shared-state --verification --what -h'
+        '--agent-id --command --cwd --does --expect-exit --help --if-fails --impact --json '
+        '--question --rationale --rollback --session-id --shared-state --verification --what '
+        '-h'
     ),
     'approvals revoke': '--help --reason --yes -h',
     'approvals show': '--consent-surface --help --json -h',
@@ -374,8 +375,8 @@ VALUE_OPTIONS = {
         '--verification --what'
     ),
     'approvals request-set': (
-        '--agent-id --command --cwd --does --expect-exit --impact --question --rationale '
-        '--rollback --session-id --shared-state --verification --what'
+        '--agent-id --command --cwd --does --expect-exit --if-fails --impact --question '
+        '--rationale --rollback --session-id --shared-state --verification --what'
     ),
     'approvals revoke': '--reason',
     'approvals show': "",
