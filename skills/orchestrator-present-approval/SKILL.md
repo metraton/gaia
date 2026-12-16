@@ -21,7 +21,8 @@ Exact bytes: the Approve preview, and Details.
 The first line carries the title and the short id `gaia approvals show`
 prints, since the desktop app does not show the header; each step's verdict
 line is what the classifier sealed when the step was requested. The exact
-bytes are the Approve option's preview, fenced, and Details repeats each full
+bytes are the Approve option's preview, one numbered line per command as an
+inline code span (a multi-line command keeps a fenced block), and Details repeats each full
 command with the requester's phrases, every one labelled as the requester's
 (`Requester says it does:`, `Requester's undo:`). The specialist's phrases are
 sealed with the command when it requests (`subagent-request-approval`); the

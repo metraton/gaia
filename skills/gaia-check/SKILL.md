@@ -138,7 +138,7 @@ hides the header; the short id is the one `gaia approvals show` prints), then
 `1. <verb>: <effect in words> · undoable: no · target: <target>` with the
 exact command indented beneath it, a blank line, and
 `Exact bytes: the Approve preview, and Details.`; the Approve option's preview
-shows the command fenced, byte for byte, beside Approve / Reject / Details;
+shows the command byte for byte as a numbered inline code span, beside Approve / Reject / Details;
 then Details, headed `Details 1/1`, repeats the command and adds the
 requester's phrases, each labelled as theirs (`Requester says it does:`,
 `Requester says its impact:`, `Requester's verification:`,

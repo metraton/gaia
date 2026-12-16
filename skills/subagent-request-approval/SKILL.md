@@ -145,8 +145,10 @@ Requester says: Reinstall Gaia in your workspace and upgrade its database.
 Exact bytes: the Approve preview, and Details.
 ```
 
-with Approve ("Authorizes exactly this command", its preview the command
-fenced byte for byte) / Reject / Details. Details asks again:
+with Approve ("Authorizes exactly this command", its preview the command byte
+for byte: one numbered line per command as an inline code span, a multi-line
+command in a fenced block; `gaia/approvals/surface.py::exact_preview`) /
+Reject / Details. Details asks again:
 
 ```
 Details 1/1 · P-3f9c2a1b: gaia-system requests 1 command
