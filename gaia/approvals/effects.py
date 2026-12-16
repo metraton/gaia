@@ -45,7 +45,7 @@ _PACKAGE_VALUE_OPTIONS = frozenset({
 _GIT_VALUE_OPTIONS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"})
 _FIND_ACTIONS = frozenset({"-delete", "-print", "-print0", "-depth", "-prune", "-quit", "-ls"})
 _FIND_EXEC = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
-_FORGE_PROGRAMS = frozenset({"gh", "ghx", "glab", "tea"})
+_FORGE_PROGRAMS = frozenset({"gh", "glab", "tea"})
 _FORGE_REQUEST_VERBS = {
     "merge": (PUBLISH, "Merges"), "close": (CHANGE, "Closes"), "reopen": (CHANGE, "Reopens"),
     "comment": (PUBLISH, "Comments on"), "review": (PUBLISH, "Reviews"), "ready": (CHANGE, "Marks ready"),
