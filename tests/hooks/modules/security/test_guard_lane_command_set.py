@@ -43,11 +43,11 @@ LANES = {
 PHRASES = {
     "--what": "Run the guarded command.",
     "--question": "Run it?",
-    "--does": "Runs the guarded command.",
-    "--impact": "The command's effect lands.",
+    "--rationale": "The task needs the guarded command.",
     "--rollback": "Undo it by hand.",
     "--verification": "Read the target back.",
     "--shared-state": "No shared state.",
+    "--if-fails": "Nothing else ran.",
 }
 
 
