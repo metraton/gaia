@@ -222,8 +222,8 @@ link is written in the same transaction. Payload shape:
 
 ```json
 {
-  "resumen":   {"name", "type", "description", "body", "supersedes"?},
-  "pendientes": [{"name", "description", "body", "supersedes"?}, ...]
+  "resumen":   {"name", "type", "description", "body", "kind"?, "supersedes"?},
+  "pendientes": [{"name", "description", "body", "kind"?, "supersedes"?}, ...]
 }
 ```
 
@@ -237,16 +237,20 @@ is the mechanism `session-reflection` uses when a closing arc passes the
 milestone test -- one command instead of an `add` per row plus a `link` per
 thread.
 
-What it writes sits outside the kind-and-owner model. Its rows are inserted
-with no `kind` and no owner (`gaia/store/writer.py::_insert_checkpoint_row`
-writes neither column), so no reader that decides by kind sees them as a
-fact, a decision or a pending, and its `supersedes` edge is written without
-the owner, kind and loop refusals `add --supersedes` applies
-(`gaia/store/writer.py::_insert_checkpoint_link`). So it is for a milestone
-only. The two moments of curation never use it: the backed changes a
-compaction carries are stored after it with `add`, one row each, and a session
-close reclassifies its unconcluded items with `add`, `append` and
-`reclassify`, never with a checkpoint.
+Every row it writes gets a kind and an owner, as an `add` does
+(`gaia/store/writer.py::_insert_checkpoint_row`): a row's own `kind` wins,
+else its description's claim word, else its type's default, and a pending
+thread of type `project` is a `pending`. The owner comes from the scope flags,
+and a kind that owner cannot hold refuses the whole checkpoint, so its
+pendings need `--project` or `--initiative`: placed on a workspace alone, a
+`pending` is refused by the placement matrix. A row's `supersedes` meets the
+same owner, kind and loop refusals as `add --supersedes`
+(`gaia/store/writer.py::_supersedes_target_refusal`). Even so it is for a
+milestone only, since one command writes many rows under one shared type and
+scope: the backed changes a compaction carries are stored after it with `add`,
+one row each, and a session close reclassifies its unconcluded items with
+`add`, `append` and `reclassify`; a close that does pass the milestone test
+runs it with the project's `--project` or the group's `--initiative`.
 
 **Accepting a proposal.** `gaia contract proposals accept <id>`, or
 `--contract-id <contract>` for every pending one of a contract, writes a
@@ -254,12 +258,20 @@ create, applies an append, reclassify or link to the row it names, and opens a
 recurring gap as a pending thread of its project; `dismiss` drops it with a
 reason (`bin/cli/contract_proposals.py::_accept_one`).
 
-**Reading a chain of changes.** A chain reads whole only as `gaia memory
-story <slug> --json`, whose `final_states` carry each row's title
-(`bin/cli/memory_story.py::_cmd_story`). The other reads each show a part:
-`show` names a successor only with `--links`; `show --history` holds nothing
-for a chain, because a new row leaves no history; `search` leaves superseded
-rows out and returns them unmarked under `--include-superseded`; and `list
+**Reading a chain of changes.** What is current and how it got there is
+`gaia memory story <slug>`, from any row of the chain
+(`bin/cli/memory_story.py::add_story_subparser`). It opens with `Current:
+<head>`, the row nothing supersedes, with its description and backing, then
+`Chain (N row(s), oldest first)`, each row with its date and description and
+the head marked `<- head`; the lineage timeline follows. `--json` adds
+`chain` (`head`, `current`, `newest_live`, `items`). A retired head -- deleted,
+or archived as class `log` -- revives nothing it superseded: `Current: none`
+says so and names the row a restoring `gaia memory add --supersedes=<head>`
+would replace. The other reads each show a part: `show` on a superseded row
+prints `# superseded by: <successor>`, with the retired marker and the story
+pointer, and a decision's `# backing:`; `show --history` holds nothing for a
+chain, because a new row leaves no history; `search --include-superseded`
+marks each superseded hit `[superseded by <successor>]`; and `list
 --include-superseded` names each row's successor.
 
 **Ordinary updates are audited.** Any UPDATE to `name`, `body`, `description`,

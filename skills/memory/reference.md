@@ -173,6 +173,7 @@ renders the kind list and the owner matrix from
 | `tool_without_kind` | a `type=user` row of another kind whose description names an executable the user authored | a program built for him is `--kind=tool --binary=<name>` |
 | `measurement_unstamped` | a description whose first word is `Measured` (or `Medido`; `gaia/store/memory_claims.py::claims_measurement`) written without both `--measured-at` and `--method` | a measured fact says when and how it was measured; the two columns are shown by `show` and `get-relevant --initiative` |
 | `supersedes_reversed` | `link --kind=supersedes` whose dst was born after its src | the arrow goes from the new row to the old |
+| `decision_unbacked` | a `--kind=decision` row written without `--backing` | a decision says what concluded it; one still being worked on is not a decision yet. `show`, `list --json` and `story` print the backing |
 
 Every text-mode write (`add`, `append`, `reclassify`, `link`) closes
 with `bin/cli/memory.py::_WRITE_POINTER`, the write-side twin of the read
@@ -196,10 +197,15 @@ the row without the one it replaces (the "Supersedes" bullet above).
 - **`get-relevant --initiative=<key>`** reads every workspace by the canonical
   project key (`gaia/store/reader.py::pending_threads_by_project`), so an
   empty answer is complete for that project.
-- **`search`** reads the caller's workspace plus the user's rows in
-  `_gaia_user`, and nothing else (`gaia/store/writer.py::_search_memory_curated`).
-  Owner-gaia lessons and defects live in `_gaia_host`, and no search from a
-  project workspace returns them.
+- **`search`** reads one workspace (`--workspace`, else the one holding the
+  current folder) plus the user's rows in `_gaia_user` and Gaia's own lessons
+  and defects in `_gaia_host`, each of the last marked `[from _gaia_host]`
+  (`gaia/store/writer.py::_search_memory_curated`,
+  `bin/cli/memory.py::_hit_marks`). A row of another workspace is not in it.
+  Superseded rows stay out; under `--include-superseded` each is marked
+  `[superseded by <successor>]`, with `, deleted: nothing it superseded is
+  revived` when that successor is retired, and each `--json` hit carries
+  `workspace` and `superseded_by`.
 - **A slug verb** (`show`, `append`, `reclassify`, `link` and the rest) without
   `--workspace` also reaches a project's row stored under another workspace
   (`bin/cli/memory.py::_workspace_holding`), refusing with `ambiguous_slug`

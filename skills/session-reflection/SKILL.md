@@ -36,7 +36,7 @@ what holds now, and the user, who reads the reflection once.
 2. **Resolve each item by `memory`'s hierarchy.** An item that now has a
    fact, code, an artifact or a conclusion behind it is reclassified without
    asking: it stops being unconcluded and is stored as what it concluded, a
-   new row that supersedes what it changes and names its backing, or the
+   new row written with `--backing` that supersedes what it changes, or the
    closure of the thread it settles. An item with no backing is not stored as
    a decision; it goes on the short list the user gets. Two backed readings
    that cannot both hold, where the wrong pick would cost him, are the one
@@ -61,8 +61,9 @@ what holds now, and the user, who reads the reflection once.
    change is one `add`, with `--supersedes` when it replaces a row; a closure
    is a `reclassify`, which is non-mutative, so nothing but omission keeps a
    resolved thread open. `checkpoint` is only for an arc that passes the
-   milestone test in `reference.md`: its rows are born with no kind and no
-   owner, so it never carries the ordinary rows of a close.
+   milestone test in `reference.md`, and it never carries the ordinary rows of
+   a close. When it runs, it names the arc's owner with `--project <name>` or
+   `--initiative <key>`, since a workspace alone cannot hold a `pending`.
 6. **Write the reflection** ("Output"), then read back the rows it names.
 
 ### Working table

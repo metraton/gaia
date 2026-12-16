@@ -264,9 +264,10 @@ a session close all curate by one hierarchy, which decides without asking:
    (`gaia/store/writer.py::_supersedes_refusal`), and a superseded row stays
    hidden while any supersedes link points at it, even after the row that
    replaced it is closed or deleted (`gaia/store/reader.py::not_superseded`).
-3. **Each decision row names its backing** in its body -- the commit, the file,
-   the contract, the words that closed it -- so a later reader can tell a
-   settled choice from an opinion.
+3. **Each decision row names its backing** with `add --backing` -- a commit,
+   an artifact, `memory:<ws>/<slug>`, `contract:<id>` -- so a reader tells a
+   settled choice from an opinion; `show` and `story` print it, and without it
+   the write warns `decision_unbacked`.
 4. **What is still being worked on is not a decision and is not stored as
    one.** It is an unconcluded item, and it stays in the conversation until a
    fact concludes it. Work someone owes is another thing: that is a `pending`.
@@ -315,11 +316,11 @@ sections and the line after a compaction come from is `session-reflection`
    this phrasing", never "this initiative owes nothing": a pending is worded as
    the problem looked when it opened, not as what just resolved it, so step 1's
    sweep is what finds it; an empty sweep is complete from any workspace. A
-   search reads only the caller's workspace and the user's rows, so owner-gaia
-   rows are searched with `--workspace _gaia_host` or swept with
-   `get-relevant --initiative=gaia_system`, and an empty search or a missing
-   row is a scoping hypothesis to confirm with the right `--workspace` (`reference.md`, "Where a
-   read reaches"). Before writing a user preference, search across owners --
+   search reads one workspace plus the user's rows and Gaia's own lessons and
+   defects (marked `from _gaia_host`), so a row of another project's
+   workspace is not in it, and an empty search or a missing row is a scoping
+   hypothesis to confirm with the right `--workspace` (`reference.md`, "Where
+   a read reaches"). Before writing a user preference, search across owners --
    his rows and the scope's decisions -- and link a match with `relates_to`
    instead of copying it. A preference he restates is a delivery failure
    first: read the existing row's kind, owner, class and `last_injected_at`,
@@ -341,8 +342,9 @@ sections and the line after a compaction come from is `session-reflection`
    `edit`, an `add` over an existing name is refused, and `add --replace`
    (signed) only corrects an error. Only a log or a live thread grows by
    `append`, this skill's rule and not the CLI's, which appends to an anchor
-   with no warning (`bin/cli/memory.py::_cmd_append`). A chain of changes
-   reads whole only as `gaia memory story <slug> --json`
+   with no warning (`bin/cli/memory.py::_cmd_append`). What is current and
+   how it got there is `gaia memory story <slug>` from any row of the chain,
+   and `show` on a superseded row names its successor
    (`reference-curation.md`, "Reading a chain of changes"). The CLI refuses a
    kind its owner cannot hold, `--until` on anything but a preference, a tool
    whose binary is not on PATH, and a supersedes across owners or kinds; it
@@ -357,10 +359,10 @@ sections and the line after a compaction come from is `session-reflection`
    | `add`/`append`/`reclassify`/`move`/`link` (creating an edge) on rows not owned by the user and not a user decision | autonomous, brief report |
    | a user preference that bends a harness default | ask first: the bend is his to agree to |
    | other user rows (facts, preferences, tools) | autonomous, flagged above the report for veto (convention — no mechanical backstop). They have no workspace: `add` from any workspace writes to the user, and a name already there is reported, never overwritten — a changed preference is a new row that supersedes it, which a link reaches from any workspace |
-   | a change with backing that contradicts or supersedes a stored decision, one the user stated included | autonomous: a new row of the same owner and kind that supersedes it and names its backing (*Curating*, rules 1 to 3); reported, never asked |
+   | a change with backing that contradicts or supersedes a stored decision, one the user stated included | autonomous: `add --supersedes=<old> --backing=<what concluded it>`, a new row of the same owner and kind (*Curating*, rules 1 to 3); reported, never asked |
    | a genuine and important conflict between two backed readings | the one question memory puts to the user, held for session close (*Curating*, rule 5); a compaction never asks it |
    | `add --replace`/`delete`/`link --delete` | Outside the orchestrator's lane (`hooks/modules/security/gaia_cli_only_guard.py::ALLOWED_WRITE_PHRASES` admits no `memory delete`, and `add --replace` is denied by name): dispatched to a specialist, who requests the signature. The lane, not the tier, is why; `memory_links` keeps no history, so removing an edge is as unrecoverable as a delete |
-   | `checkpoint` | autonomous after the milestone test; it is one atomic operation and remains all-or-nothing. Its rows are born with no kind and no owner, and its supersedes edge skips the owner, kind and loop refusals (`gaia/store/writer.py::_insert_checkpoint_row`, `gaia/store/writer.py::_insert_checkpoint_link`), so it is for a milestone only: the backed changes of a compaction or a close are written with `add`, one row each |
+   | `checkpoint` | autonomous after the milestone test, with `--project` or `--initiative`: it is one atomic, all-or-nothing operation whose rows get a kind and an owner as `add` gives them, so a pending placed on a workspace alone refuses the whole set (`gaia/store/writer.py::_insert_checkpoint_row`). It is for a milestone only: the backed changes of a compaction or a close are written with `add`, one row each |
    | closing an objectively verifiable brief/plan | autonomous, report, with `gaia brief close`: it closes the plan and the brief only when verify passes for the closed state, and syncs the ACs that compute done (`gaia/briefs/store.py::close_brief_verified`). On the orchestrator's lane `set-status <name> closed` is refused for a brief and for a plan as a close without verify (`hooks/modules/security/gaia_cli_only_guard.py::_validate_orchestrator_write`) |
    | retiring a brief whose work was overtaken or abandoned | the user's call, then `gaia brief retire <name> --reason <why>`: it archives the brief and closes its plan, if it has one, with no completion handoff, records the reason as a brief decision, and refuses while a task is not done or skipped or an AC not done or descoped (`gaia/briefs/store.py::retire_brief`) |
    | promoting a TASK | never direct — dispatch `gaia-verifier` |

@@ -34,9 +34,17 @@ and then one line:
 After this compaction: store in silence each line under your summary's "Backed changes not yet stored", and leave its "Unconcluded" section as it is.
 ```
 
-The orchestrator loads `memory`, writes the one backed line as
-`decision_routing_frontmatter_is_source` with the commit and the file in its
-body, and answers what the user asks next. It does not announce the row and
+The orchestrator loads `memory` and writes the one backed line as its row,
+with the backing the summary named:
+
+```bash
+gaia memory add --name=decision_routing_frontmatter_is_source --type=decision \
+  --kind=decision --project=gaia --workspace=me \
+  --description="Routing: the agent frontmatter the seeder reads is its one source of truth." \
+  --body="..." --backing="commit 4c1e9a2, tools/scan/seed_surface_routing.py" --caller main
+```
+
+Then it answers what the user asks next. It does not announce the row and
 does not raise the two unconcluded matters. A second compaction later copies
 that `## Unconcluded` section whole and lists `none` above it.
 
