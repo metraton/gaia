@@ -123,6 +123,12 @@ if [[ "${TARGET}" != "sandbox" && "${TARGET}" != "local" ]]; then
   exit 2
 fi
 
+# The sandbox has its own HOME and database, so it is no turn of the caller's host session:
+# an inherited session id makes bin/gaia refuse `gaia install` and doctor compare the parent's build.
+if [[ "${TARGET}" == "sandbox" ]]; then
+  unset GAIA_HOST_SESSION_ID CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID
+fi
+
 # Default to @rc when no install source given.
 if [[ -z "${TARBALL_PATH}" && -z "${VERSION_SPEC}" ]]; then
   VERSION_SPEC="@rc"
@@ -582,12 +588,6 @@ if [[ "${TARGET}" == "sandbox" ]]; then
 fi
 
 wire_workspace
-
-# Without a live session in the sandbox, `gaia doctor` should return INFO for
-# "Hooks active & fresh"; a parent session's id inherited from the caller would
-# make it compare the parent's pinned build with this one (doctor.py
-# _SESSION_ID_ENV_VARS) and exit 1.
-unset CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID
 
 echo
 echo "=== Running checks ==="
