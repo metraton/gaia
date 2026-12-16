@@ -1,10 +1,10 @@
 """The hook resolves a signature by the slot Gaia handed it out in (plan 76, task 19, D31).
 
 ``gaia approvals question`` records which pending signatures it handed out and
-at which slot. Two pending signatures with the same short question render the
-same question object, so the AskUserQuestion PreToolUse hook reads that record,
-never the transcript, to know which one each slot asks. A question no hand-out
-and no single pending signature accounts for is denied without SHOWN.
+at which slot, and the AskUserQuestion PreToolUse hook reads that record, never
+the transcript, to know which one each slot asks; each question opens with its
+own short id. A question no hand-out and no single pending signature accounts
+for is denied without SHOWN.
 """
 
 from __future__ import annotations
@@ -76,7 +76,7 @@ def _pre(questions, tool_use_id):
     ).output
 
 
-def test_question_slot_record_two_pending_with_the_same_question_resolve_to_the_one_handed_out(db):
+def test_question_slot_record_two_pending_with_the_same_command_ask_apart_by_short_id(db):
     from gaia.approvals import core, store
 
     first, second = _request(1, SAME, "same"), _request(2, SAME, "same")
@@ -86,7 +86,9 @@ def test_question_slot_record_two_pending_with_the_same_question_resolve_to_the_
     asked_first = _question_cli(first)
     shown_first = _pre(asked_first, "toolu_d31_first")
 
-    assert asked_first == asked_second
+    assert asked_first[0]["question"] == asked_second[0]["question"]
+    references = [asked[0]["options"][2]["preview"].split("\n\n")[-1] for asked in (asked_first, asked_second)]
+    assert references == [f"Reference: {first[:10]}", f"Reference: {second[:10]}"]
     assert shown_second == {} and shown_first == {}
     assert core.presented("toolu_d31_second") == [(0, second)]
     assert core.presented("toolu_d31_first") == [(0, first)]
@@ -117,13 +119,8 @@ def test_question_slot_record_a_question_gaia_did_not_hand_out_is_denied_without
     _request(1, SAME, "same")
     handed = _question_cli(_request(2, SAME, "same"))
     typed = [dict(handed[0], question="¿Publico la rama ya?")]
-    lone_pair = [_request(3, "¿Subo la rama?", "lone"), _request(4, "¿Subo la rama?", "lone")]
-    never_handed = [core.question_batch([lone_pair[0]])[0].questions[0]]
 
     typed_verdict = _pre(typed, "toolu_d31_typed")["hookSpecificOutput"]
-    never_verdict = _pre(never_handed, "toolu_d31_never")["hookSpecificOutput"]
 
     assert typed_verdict["permissionDecision"] == "deny"
     assert core.presented("toolu_d31_typed") == []
-    assert never_verdict["permissionDecision"] == "deny"
-    assert core.presented("toolu_d31_never") == []

@@ -335,7 +335,8 @@ def test_evidence_binds_to_a_gate_of_the_same_brief_only(db):
                           gate_id=gate_id, polarity="negative", db_path=db)
     assert row["gate_id"] == gate_id and row["polarity"] == "negative"
 
-    upsert_brief(_WS, "other-brief", {"status": "open", "title": "o"}, db_path=db)
+    upsert_brief(_WS, "other-brief", {"status": "open", "title": "o",
+                                      "acceptance_criteria": [{"ac_id": "AC-1"}]}, db_path=db)
     con = sqlite3.connect(str(db))
     other_id = con.execute("SELECT id FROM briefs WHERE name='other-brief'").fetchone()[0]
     con.close()

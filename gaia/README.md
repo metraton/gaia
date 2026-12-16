@@ -18,8 +18,8 @@ What breaks if you get it wrong here: a module that imports from `hooks/` or a t
 paths/                 data-root paths, directory layout and database backups
 store/                 the SQLite store: schema.sql, reader and writer (and its real-store write wall), memory placement,
                        project context, workspace retire and curation, and the declaration channel (declarations.py,
-                       written by `gaia memory declare`, recorded but not read by the validator yet)
-approvals/             signature requests, grants and their rendering for each host (surface.py)
+                       written by `gaia memory declare`, recorded but not read by the validator)
+approvals/             signature requests, grants and their rendering for each host (surface.py; the computed effect lines, effects.py)
 contract/              agent contract drafts, validation, cross-checks and the harness record
 state/                 the state machines for tasks, gates and permissions
 briefs/                brief and plan storage
@@ -33,7 +33,7 @@ signals.py             what other sessions changed in curated memory, read once 
 session_ledger.py      the ledger PreCompact writes and SessionStart renders as the resume point
 session_snapshot.py    the orchestrator's hand note and the session's open contracts
 conclusions.py         each closed specialist's conclusion delivered to its session once
-context_drift.py       guarded auto-apply of project-context corrections a turn proposes
+context_drift.py       the finalize duties for stale context and for memory rows a turn's open gaps name, and guarded auto-apply of its context corrections
 context_keys.py        per context section, the keys that name what a request is about
 dispatch.py            host-independent execution of writing dispatches
 secret_reads.py        reads whose output can carry secrets, run with that output redacted
@@ -46,7 +46,7 @@ source_parity.py       whether the installed package still matches the source tr
 hooks_build.py         content identity of a wired or running hooks tree
 dev_builds.py          per-machine count of local dev builds over a base version
 hook_shell.py          whether the host can run the PreToolUse gate so a failure blocks
-agent_identity.py      the one normalization of an agent name from outside Gaia
+agent_identity.py      the one normalization of an agent name from outside Gaia, and the CLI's --caller and the agent its contract row names
 identity_shape.py      classifier for a project_identity payload
 notifications_time.py  when a reminder or routine is due, in local wall-clock time
 cli_parsing.py         argument-parsing policy shared by the CLI entry points

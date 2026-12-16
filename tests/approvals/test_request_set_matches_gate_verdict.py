@@ -58,7 +58,7 @@ def _approve(commands, cwd):
     approval_id = core.request_command_set(
         _items(commands, cwd),
         what="Merge the PR.", question="Merge it?", session_id=SESSION, agent_id=AGENT_TYPE,
-        rollback="Revert the merge.", verification="gh pr view 41", shared_state="Yes: main.",
+        rollback="Revert the merge.", verification="gh pr view 41", shared_state="Yes: main.", turn=AGENT_ID,
     )
     core.record_presentation(approval_id, native_ref="toolu_q", session_id=SESSION, agent_id="gaia-orchestrator")
     assert core.decide(native_ref="toolu_q", option_key="approve", session_id=SESSION).status == "activated"
@@ -137,7 +137,7 @@ def test_a_redirect_the_gate_refuses_is_refused_at_request_naming_the_floor(host
 def test_a_step_the_host_runs_undecorated_is_refused_naming_the_form_it_runs(host, decorated):
     log = f"{host['tmp']}/merge.log"
 
-    with pytest.raises(CommandSetValidationError, match=f"runs as '{MERGE} > {log}'"):
+    with pytest.raises(CommandSetValidationError, match=f"must be requested as '{MERGE} > {log}'"):
         validate_request_set([decorated.format(merge=MERGE, log=log)], cwd=host["repo"])
 
 

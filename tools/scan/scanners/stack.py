@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from tools.scan.scanners.base import BaseScanner, ScanResult
+from tools.scan.walk import project_files
 
 logger = logging.getLogger(__name__)
 
@@ -99,9 +100,9 @@ SKIP_DIRS = frozenset({
 class StackScanner(BaseScanner):
     """Detects project stack: languages, frameworks, build tools, and identity.
 
-    Scans the project root and subdirectories (for monorepo support) to
-    detect languages from manifest files, frameworks from dependency
-    declarations, and build tools from lock files.
+    Detects languages from manifest files, frameworks from dependency
+    declarations, and build tools from lock files, reading
+    :func:`tools.scan.walk.project_files` down to MONOREPO_SCAN_DEPTH folders.
 
     Owned sections: project_identity, stack
     """
@@ -131,6 +132,9 @@ class StackScanner(BaseScanner):
         warnings: List[str] = []
 
         try:
+            self._files = [
+                f for f in project_files(root) if len(f.parts) - 1 <= MONOREPO_SCAN_DEPTH
+            ]
             languages = self._detect_languages(root, warnings)
             frameworks = self._detect_frameworks(root, languages, warnings)
             build_tools = self._detect_build_tools(root, warnings)
@@ -223,44 +227,12 @@ class StackScanner(BaseScanner):
         return list(seen_languages.values())
 
     def _has_typescript_indicators(self, root: Path) -> bool:
-        """Check for TypeScript indicators: tsconfig files or .ts/.tsx extensions.
-
-        Searches root and subdirectories (for monorepo support).
-        """
-        for f in root.iterdir() if root.is_dir() else []:
-            if f.is_file() and f.name.startswith("tsconfig") and f.name.endswith(".json"):
-                return True
-
-        for path in self._find_files(root, "tsconfig.json"):
-            return True
-
-        try:
-            for entry in self._iter_subdirs(root, depth=0):
-                for f in entry.iterdir():
-                    if f.is_file() and f.name.startswith("tsconfig") and f.name.endswith(".json"):
-                        return True
-        except (PermissionError, OSError):
-            pass
-
-        for ext in (".ts", ".tsx"):
-            if self._find_files_by_extension(root, ext):
-                return True
-
-        return False
-
-    def _iter_subdirs(self, root: Path, depth: int) -> List[Path]:
-        """Iterate subdirectories respecting MONOREPO_SCAN_DEPTH and SKIP_DIRS."""
-        if depth >= MONOREPO_SCAN_DEPTH:
-            return []
-        results: List[Path] = []
-        try:
-            for entry in sorted(root.iterdir()):
-                if entry.is_dir() and entry.name not in SKIP_DIRS and not entry.name.startswith("."):
-                    results.append(entry)
-                    results.extend(self._iter_subdirs(entry, depth + 1))
-        except PermissionError:
-            pass
-        return results
+        """Check for TypeScript indicators: tsconfig files or .ts/.tsx extensions."""
+        return any(
+            (f.name.startswith("tsconfig") and f.name.endswith(".json"))
+            or f.name.endswith((".ts", ".tsx"))
+            for f in self._files
+        )
 
     def _detect_frameworks(
         self,
@@ -843,82 +815,12 @@ class StackScanner(BaseScanner):
         return "application"
 
     def _find_files(self, root: Path, filename: str) -> List[Path]:
-        """Find files matching filename in root and subdirectories.
-
-        Respects MONOREPO_SCAN_DEPTH and SKIP_DIRS. Returns root-level
-        matches first, then subdirectory matches.
-        """
-        results: List[Path] = []
-
-        root_file = root / filename
-        if root_file.is_file():
-            results.append(root_file)
-
-        self._find_files_recursive(root, filename, results, 0)
-
-        return results
-
-    def _find_files_recursive(
-        self, directory: Path, filename: str, results: List[Path], depth: int
-    ) -> None:
-        """Recursively search for files, respecting depth and skip dirs."""
-        if depth >= MONOREPO_SCAN_DEPTH:
-            return
-
-        try:
-            for entry in sorted(directory.iterdir()):
-                if not entry.is_dir():
-                    continue
-                if entry.name in SKIP_DIRS or entry.name.startswith("."):
-                    continue
-
-                target = entry / filename
-                if target.is_file():
-                    results.append(target)
-
-                self._find_files_recursive(entry, filename, results, depth + 1)
-        except PermissionError:
-            pass
+        """Return the project files named ``filename``, root-level matches first."""
+        return [root / f for f in self._files if f.name == filename]
 
     def _find_files_by_extension(self, root: Path, ext: str) -> List[Path]:
-        """Return a one-item list with the first file ending in ``ext``.
-
-        The root is searched first, then subdirectories down to
-        MONOREPO_SCAN_DEPTH; the list is empty when none matches.
-        """
-        results: List[Path] = []
-
-        try:
-            for entry in root.iterdir():
-                if entry.is_file() and entry.name.endswith(ext):
-                    results.append(entry)
-                    return results
-        except PermissionError:
-            pass
-
-        self._find_ext_recursive(root, ext, results, 0)
-        return results
-
-    def _find_ext_recursive(
-        self, directory: Path, ext: str, results: List[Path], depth: int
-    ) -> None:
-        """Recursively search for files by extension."""
-        if depth >= MONOREPO_SCAN_DEPTH or results:
-            return
-
-        try:
-            for entry in sorted(directory.iterdir()):
-                if entry.is_dir() and entry.name not in SKIP_DIRS and not entry.name.startswith("."):
-                    try:
-                        for child in entry.iterdir():
-                            if child.is_file() and child.name.endswith(ext):
-                                results.append(child)
-                                return
-                    except PermissionError:
-                        pass
-                    self._find_ext_recursive(entry, ext, results, depth + 1)
-        except PermissionError:
-            pass
+        """Return a one-item list with the first project file ending in ``ext``, or an empty one."""
+        return [root / f for f in self._files if f.name.endswith(ext)][:1]
 
     def _extract_toml_value(self, content: str, key: str) -> Optional[str]:
         """Extract a simple string value from TOML content.

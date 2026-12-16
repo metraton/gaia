@@ -27,7 +27,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Mapping, Optional
 
-from gaia.approvals.core import REPLACED_REASON, WINDOW_MINUTES, _ensure_hooks_importable
+from gaia.approvals.core import REPLACED_REASON, WINDOW_MINUTES, ensure_hooks_importable
 
 PENDING = "pending"
 ORPHANED = "orphaned"
@@ -67,7 +67,7 @@ def _json(value: object) -> dict:
 
 def pending_ttl() -> timedelta:
     """How long an unanswered request stays pending before it is expired."""
-    _ensure_hooks_importable()
+    ensure_hooks_importable()
     from modules.security.approval_grants import DEFAULT_PENDING_TTL_MINUTES
 
     return timedelta(minutes=DEFAULT_PENDING_TTL_MINUTES)
@@ -75,7 +75,7 @@ def pending_ttl() -> timedelta:
 
 def sign_of_life() -> timedelta:
     """How recent a request's own activity must be to count its requester as alive."""
-    _ensure_hooks_importable()
+    ensure_hooks_importable()
     from modules.session.session_registry import HEARTBEAT_TTL_SECONDS
 
     return timedelta(seconds=HEARTBEAT_TTL_SECONDS)
@@ -84,7 +84,7 @@ def sign_of_life() -> timedelta:
 def live_sessions() -> Optional[set]:
     """The sessions the registry holds as live, or ``None`` when it cannot be read."""
     try:
-        _ensure_hooks_importable()
+        ensure_hooks_importable()
         from modules.session.session_registry import get_live_sessions
 
         return set(get_live_sessions(include_headless=True))

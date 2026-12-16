@@ -64,6 +64,14 @@ CREATE TABLE IF NOT EXISTS briefs (
     FOREIGN KEY (workspace) REFERENCES workspaces(name) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS acceptance_criteria (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    brief_id INTEGER NOT NULL,
+    ac_id    TEXT NOT NULL
+);
+INSERT INTO acceptance_criteria (brief_id, ac_id)
+VALUES (1, 'AC-1'), (1, 'AC-2'), (1, 'AC-3'), (1, 'AC-M3');
+
 CREATE TABLE IF NOT EXISTS evidence (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     brief_id       INTEGER NOT NULL,

@@ -64,7 +64,7 @@ def _main_session(command):
 
 @pytest.mark.parametrize("command", DESTRUCTIVE_PROSE)
 def test_memory_write_quoting_a_destructive_command_is_not_t3(command):
-    result = _main_session(command)
+    result = _main_session(command + " --caller main")
     assert result.allowed, result.reason
     assert result.tier != SecurityTier.T3_BLOCKED
 
@@ -72,7 +72,7 @@ def test_memory_write_quoting_a_destructive_command_is_not_t3(command):
 @pytest.mark.parametrize("command", SECRET_PROSE)
 def test_memory_write_naming_a_secret_path_is_not_refused(command):
     assert sensitive_read_guard.check(command) == (True, None)
-    assert _main_session(command).allowed
+    assert _main_session(command + " --caller main").allowed
 
 
 @pytest.mark.parametrize("command", [

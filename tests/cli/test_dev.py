@@ -1103,11 +1103,11 @@ class TestRecordDevBuild(unittest.TestCase):
 
     def test_records_the_real_source_hooks_digest(self):
         from gaia.dev_builds import read_record
-        from gaia.hooks_build import hooks_content_hash
+        from gaia.hooks_build import build_content_hash
 
         label = dev_mod.record_dev_build("9.9.9")
 
-        expected = hooks_content_hash(_REPO_ROOT / "hooks")
+        expected = build_content_hash(_REPO_ROOT)
         self.assertTrue(expected)
         self.assertEqual(read_record("9.9.9")["hooks_hash"], expected)
         self.assertEqual(label, f"9.9.9 (dev.1, build {expected})")
@@ -1123,13 +1123,13 @@ class TestRecordDevBuild(unittest.TestCase):
 
     def test_a_hooks_change_advances_by_one(self):
         digests = iter(["aaaaaaaa", "bbbbbbbb"])
-        with patch("gaia.hooks_build.hooks_content_hash", lambda _d: next(digests)):
+        with patch("gaia.hooks_build.build_content_hash", lambda _d: next(digests)):
             self.assertEqual(dev_mod.record_dev_build("9.9.9"), "9.9.9 (dev.1, build aaaaaaaa)")
             self.assertEqual(dev_mod.record_dev_build("9.9.9"), "9.9.9 (dev.2, build bbbbbbbb)")
 
     def test_a_new_base_version_starts_its_own_count(self):
         digests = iter(["aaaaaaaa", "bbbbbbbb", "cccccccc"])
-        with patch("gaia.hooks_build.hooks_content_hash", lambda _d: next(digests)):
+        with patch("gaia.hooks_build.build_content_hash", lambda _d: next(digests)):
             dev_mod.record_dev_build("9.9.9")
             dev_mod.record_dev_build("9.9.9")
             self.assertEqual(dev_mod.record_dev_build("9.9.10"), "9.9.10 (dev.1, build cccccccc)")
@@ -1192,14 +1192,14 @@ class TestPackModeReportsTheDevIteration(unittest.TestCase):
 
     def test_closing_line_carries_the_iteration_and_build(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with patch("gaia.hooks_build.hooks_content_hash", lambda _d: "aaaaaaaa"):
+            with patch("gaia.hooks_build.build_content_hash", lambda _d: "aaaaaaaa"):
                 rc, out = self._run(Path(tmp))
         self.assertEqual(rc, 0)
         self.assertIn("packed @jaguilar87/gaia@9.9.9 (dev.1, build aaaaaaaa)", out)
 
     def test_second_identical_run_reports_the_same_iteration(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with patch("gaia.hooks_build.hooks_content_hash", lambda _d: "aaaaaaaa"):
+            with patch("gaia.hooks_build.build_content_hash", lambda _d: "aaaaaaaa"):
                 self._run(Path(tmp))
                 rc, out = self._run(Path(tmp))
         self.assertEqual(rc, 0)
@@ -1261,16 +1261,21 @@ state_path.write_text(json.dumps(state))
 """
 
 
+def _fake_claude_in(directory: Path) -> tuple[Path, Path]:
+    directory.mkdir()
+    script = directory / "claude"
+    script.write_text(_FAKE_CLAUDE.format(python=sys.executable))
+    script.chmod(0o755)
+    state = directory / "state.json"
+    state.write_text(json.dumps({"marketplaces": [], "plugins": [], "calls": []}))
+    return script, state
+
+
 @pytest.fixture
 def fake_claude(tmp_path, monkeypatch):
     """A `claude` on PATH that records its calls and keeps its registry in a file, never in HOME."""
     bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    script = bin_dir / "claude"
-    script.write_text(_FAKE_CLAUDE.format(python=sys.executable))
-    script.chmod(0o755)
-    state = bin_dir / "state.json"
-    state.write_text(json.dumps({"marketplaces": [], "plugins": [], "calls": []}))
+    _, state = _fake_claude_in(bin_dir)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     return {"state": state}
 
@@ -1349,6 +1354,25 @@ def test_channel_plugin_registration_is_skipped_when_already_local(tmp_path, fak
     assert result["action"] == "noop"
     calls = json.loads(fake_claude["state"].read_text())["calls"]
     assert [c[:3] for c in calls] == [["plugin", "marketplace", "list"], ["plugin", "list", "--json"]]
+
+
+@pytest.mark.parametrize("host_executable", [True, False])
+def test_channel_plugin_registers_through_the_running_host_cli_before_the_one_on_path(
+        tmp_path, monkeypatch, fake_claude, host_executable):
+    host, host_state = _fake_claude_in(tmp_path / "host")
+    if not host_executable:
+        host.chmod(0o644)
+    monkeypatch.setenv("CLAUDE_CODE_CHILD_SESSION", "1")
+    monkeypatch.setenv("CLAUDE_CODE_EXECPATH", str(host))
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+
+    result = dev_mod._dev_plugin.register_plugin(workspace, tmp_path / "plugin")
+
+    assert result["action"] == "updated", result
+    used, unused = (host_state, fake_claude["state"]) if host_executable else (fake_claude["state"], host_state)
+    assert ["plugin", "install", "gaia@gaia-dev", "--scope", "local"] in json.loads(used.read_text())["calls"]
+    assert json.loads(unused.read_text())["calls"] == []
 
 
 def test_channel_plugin_refuses_a_gaia_dev_marketplace_elsewhere(tmp_path, fake_claude):

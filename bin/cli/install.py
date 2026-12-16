@@ -1191,7 +1191,7 @@ def _report_step(*, name: str, result: dict, quiet: bool, verbose: bool) -> None
         return
     action = result.get("action", "unknown")
     details = result.get("details", "")
-    if action == "noop" and not verbose:
+    if action == "noop" and not verbose and not result.get("unmanaged"):
         return
     icon = {
         "created": "+",

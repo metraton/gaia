@@ -52,6 +52,7 @@ def _request(command: str, repo: str) -> str:
     return core.request_command_set(
         items, what="Merge the PR", question="Merge the PR?", session_id=SESSION, agent_id=AGENT_TYPE,
         rollback="Revert the merge commit.", verification="gh pr view 41", shared_state="Yes: main.",
+        turn=AGENT_ID,
     )
 
 
@@ -91,6 +92,35 @@ def test_steered_request_grant_matches_the_identical_command_at_execution(host):
 
     assert _pre(STEERED.replace("41", "42"), "tu-other", host) is None
     assert _pre(STEERED, "tu-1", host) == STEERED
+
+
+GCLOUD_TOKEN = "$(gcloud auth print-access-token)"
+
+
+@pytest.mark.parametrize("command", [
+    f"GOOGLE_OAUTH_ACCESS_TOKEN={GCLOUD_TOKEN} terragrunt apply",
+    f'GOOGLE_OAUTH_ACCESS_TOKEN="{GCLOUD_TOKEN}" terragrunt apply',
+    f'env GOOGLE_OAUTH_ACCESS_TOKEN="{GCLOUD_TOKEN}" terragrunt apply',
+    f'env TG_NON_INTERACTIVE=true GOOGLE_OAUTH_ACCESS_TOKEN="{GCLOUD_TOKEN}" terragrunt apply',
+], ids=["bare", "bare-quoted", "env-quoted", "env-two-assignments"])
+def test_a_read_only_token_assignment_is_sealed_and_runs_whatever_its_spelling(host, command):
+    approval_id = _request(command, host)
+    core.record_presentation(approval_id, native_ref="toolu_tg", session_id=SESSION, agent_id="gaia-orchestrator")
+    assert core.decide(native_ref="toolu_tg", option_key="approve", session_id=SESSION).status == "activated"
+
+    assert _pre(command, "tu-tg", host) == command
+
+
+@pytest.mark.parametrize("command", [
+    f"env GOOGLE_OAUTH_ACCESS_TOKEN={GCLOUD_TOKEN} terragrunt apply",
+    'env GOOGLE_OAUTH_ACCESS_TOKEN="$(rm -rf /tmp/x)" terragrunt apply',
+    f'env -i GOOGLE_OAUTH_ACCESS_TOKEN="{GCLOUD_TOKEN}" terragrunt apply',
+    f'env GOOGLE_OAUTH_ACCESS_TOKEN="{GCLOUD_TOKEN}" && terragrunt apply',
+    'GOOGLE_OAUTH_ACCESS_TOKEN="$(gcloud auth print-access-token) x" terragrunt apply',
+], ids=["env-unquoted-splits-into-words", "env-mutating-body", "env-option", "env-chain", "quoted-extra-text"])
+def test_an_env_spelling_the_bare_form_would_refuse_stays_refused(host, command):
+    with pytest.raises(core.SealError):
+        _request(command, host)
 
 
 @pytest.mark.parametrize("command", [

@@ -172,7 +172,7 @@ def _dispatch_result_line() -> str:
 
 def _notice_contract_id(line: str | None = None) -> str:
     line = line or _dispatch_result_line()
-    match = re.search(r"gaia context accept ([^\s`]+)", line)
+    match = re.search(r"gaia contract proposals accept --contract-id ([^\s`]+)", line)
     assert match, f"the dispatch result must name the contract to apply: {line!r}"
     return match.group(1)
 
@@ -196,11 +196,12 @@ def test_a_specialist_close_writes_nothing_and_the_dispatch_result_announces_the
         f"a {state} close only proposes; the project's entry must be untouched"
     )
     assert re.search(
-        r"1 project-context update proposed( for \S+)? — contract \S+; apply with `gaia context accept \S+`",
+        r"1 proposal of contract \S+( for \S+)? wait.*\n  #\d+ context section project_identity — "
+        r"`gaia contract proposals accept \d+`",
         _dispatch_result_line(),
     )
     emitted = json.dumps(response.output)
-    assert "project-context update" not in emitted and "gaia context accept" not in emitted, (
+    assert "proposal of contract" not in emitted and "gaia contract proposals" not in emitted, (
         "SubagentStop's systemMessage reaches the user, not the orchestrator; it carries no proposal notice"
     )
 
@@ -232,7 +233,7 @@ def test_any_specialist_may_propose_a_section_without_write_permission(db_path, 
 
     assert not response.output.get("update_contracts_refused"), response.output
     line = _dispatch_result_line()
-    assert "1 project-context update proposed" in line
+    assert "1 proposal of contract" in line
     applied = _apply(_notice_contract_id(line))
     assert applied.returncode == 0, applied.stderr
     assert WORKFLOW in json.dumps(_project_view(db_path))

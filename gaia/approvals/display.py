@@ -33,8 +33,8 @@ def format_age(seconds: float) -> str:
     return f"{int(seconds / 86400)}d"
 
 
-def _short_id(approval_id: str) -> str:
-    """Return the P- prefix and the first 8 chars after it, for compact display."""
+def short_id(approval_id: str) -> str:
+    """Return the P- prefix and the first 8 chars after it, the id every listing and the signature question show."""
     if approval_id.startswith("P-"):
         tail = approval_id[2:]
         return f"P-{tail[:8]}"
@@ -85,7 +85,7 @@ def print_approvals_table(rows: List[Dict[str, Any]]) -> None:
     print(header)
     print("-" * 94)
     for row in rows:
-        short = _short_id(row.get("id", ""))
+        short = short_id(row.get("id", ""))
         state = _state_cell(row)
         age = format_age(row.get("age_seconds", 0.0))
         stale = "yes" if row.get("stale") else "no"
@@ -93,6 +93,18 @@ def print_approvals_table(rows: List[Dict[str, Any]]) -> None:
         print(f"{short:<14}  {state:<24}  {age:<6}  {stale:<5}  {summary}")
 
     print(f"\n{len(rows)} approval(s).")
+
+
+def _verdict_cell(item: Dict[str, Any]) -> str:
+    """The sealed classifier verdict of one item; each field reads ``not sealed`` on a row sealed before verdicts were."""
+    if item.get("signed") is False:
+        return "unsigned step"
+    verdict = item.get("verdict")
+    if not verdict:
+        return "  ".join(f"{name}=not sealed" for name in ("verb", "effect", "target", "undoable"))
+    undoable = "yes" if verdict.get("undoable") else "no"
+    return (f"verb={verdict.get('verb') or '-'}  effect={verdict.get('rule') or '-'}  "
+            f"target={verdict.get('target') or '-'}  undoable={undoable}")
 
 
 def _window_note(expires_at: str) -> str:
@@ -221,6 +233,10 @@ def print_approval_detail(
             lines.append(f"    commands ({len(commands)}):")
             for i, cmd in enumerate(commands):
                 lines.append(f"      [{i}] {mask_clear_secrets(cmd)}")
+            lines.append("")
+            lines.append(f"  Classifier verdict ({short_id(approval_id)}):")
+            items = payload.get("items") or [{"command": cmd} for cmd in commands]
+            lines.extend(f"    [{i}] {_verdict_cell(item)}" for i, item in enumerate(items))
 
     if events:
         lines.append("")
@@ -234,6 +250,7 @@ def print_approval_detail(
             this_hash = ev.get("this_hash") or "-"
             hash_preview = this_hash[:12] if len(this_hash) >= 12 else this_hash
             lines.append(f"  {str(idx):<4}  {etype:<12}  {ev_created:<22}  {hash_preview}")
+            lines.extend(_refused_call_lines(ev))
     else:
         lines.append("")
         lines.append("  No events in chain.")
@@ -241,6 +258,31 @@ def print_approval_detail(
     lines.append("")
     lines.append(f"  Full id     : {approval_id}")
     print("\n".join(lines))
+
+
+def _refused_call_lines(event: Dict[str, Any]) -> List[str]:
+    """The refused call an execution-denial event records: its call and item, the check that refused it, the host's reason."""
+    from gaia.approvals.store import EXECUTION_DENIAL_KIND
+
+    try:
+        metadata = json.loads(event.get("metadata_json") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if not isinstance(metadata, dict) or metadata.get("kind") != EXECUTION_DENIAL_KIND:
+        return []
+    item = "" if metadata.get("index") is None else f", item [{metadata['index']}]"
+    lines = [f"        {metadata.get('reason_code') or '-'}: call {metadata.get('call_id') or '-'}{item}"]
+    refusal = metadata.get("refusal")
+    if isinstance(refusal, dict):
+        operands = ", ".join(
+            f"{key}={json.dumps(value, sort_keys=True) if isinstance(value, dict) else value}"
+            for key, value in refusal.items() if key != "check"
+        )
+        lines.append(f"        refused by {refusal.get('check')}" + (f": {operands}" if operands else ""))
+    if metadata.get("detail"):
+        reason = mask_clear_secrets(str(metadata["detail"])).replace("\n", " ")
+        lines.append(f"        host reason: {reason}")
+    return lines
 
 
 def print_events_table(events: List[Dict[str, Any]]) -> None:
@@ -285,7 +327,7 @@ def print_history_table(rows: List[Dict[str, Any]]) -> None:
     print(header)
     print("-" * 94)
     for row in rows:
-        short = _short_id(row.get("id", ""))
+        short = short_id(row.get("id", ""))
         state = _state_cell(row)
         age = format_age(row.get("age_seconds", 0.0))
         session = (row.get("session_id") or "-")[:20]

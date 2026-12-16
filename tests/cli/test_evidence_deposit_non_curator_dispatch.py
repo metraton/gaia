@@ -46,7 +46,10 @@ def _seed_brief(workspace: str = "me", name: str = "brief-evidence-deposit-test"
     permitted -- it is not part of what this test exercises.
     """
     from gaia.briefs.store import upsert_brief
-    upsert_brief(workspace, name, {"title": "seed", "objective": "seed"})
+    upsert_brief(workspace, name, {
+        "title": "seed", "objective": "seed",
+        "acceptance_criteria": [{"ac_id": "AC-1", "description": "seed"}],
+    })
 
 
 def test_evidence_deposit_by_non_curator_specialist_should_succeed(

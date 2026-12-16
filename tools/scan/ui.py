@@ -618,7 +618,6 @@ def _capitalize(s: str) -> str:
         "darwin": "macOS",
         "win32": "Windows",
         "terraform_provider": "Terraform",
-        "cli_config": "CLI",
     }
     return name_map.get(s, s.capitalize() if s else s)
 

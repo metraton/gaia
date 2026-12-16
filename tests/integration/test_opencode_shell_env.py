@@ -10,7 +10,7 @@ import pytest
 
 from tests.integration.test_opencode_consent_retry_e2e import (
     db_env, _request_set, _approve_set, _drive, _before, _grant,
-    SESSION_ID, CALL_ID, DRIVER, DISPATCH_STEPS,
+    SESSION_ID, ROOT_SESSION_ID, CALL_ID, DRIVER, DISPATCH_STEPS,
 )
 
 #: A T3 publication: a request-set signs only T3 commands, and `gh pr create` runs free.
@@ -73,20 +73,25 @@ def test_exact_command_env_child_and_single_settlement(db_env):
     assert grant["reservation_tool_use_id"] is None
 
 
-def test_dispatch_tmpdir_opencode_shell_env_uses_gaia_tmp(db_env):
+def test_session_tmpdir_opencode_shell_env_uses_the_root_session_folder(db_env):
     env, _db = db_env
-    driven = _drive(env, [_before("read", "git status"), _step("shell-env", "identity")])
+    driven = _drive(env, [
+        _before("read", "git status"),
+        _step("shell-env", "child"),
+        {**_step("shell-env", "orchestrator"), "sessionID": ROOT_SESSION_ID, "callID": ""},
+    ])
     assert _result(driven, "read")["allowed"], driven
-    observed = _result(driven, "identity")
-    assert Path(observed.get("childTmpdir", "")).parent == Path(env["GAIA_DATA_DIR"]).resolve() / "tmp", observed
     # The plugin derives the path in TypeScript; the Python resolver owns the
     # rule, and db_env gives both the same GAIA_DATA_DIR, so they must agree.
-    from gaia.paths import dispatch_tmp_dir
-    expected = str(dispatch_tmp_dir(SESSION_ID))
-    assert observed["childTmpdir"] == expected, observed
-    # tempfile falls back to /tmp when TMPDIR does not exist; equality proves
-    # the plugin created it before the shell ran.
-    assert observed["childTempdir"] == expected, observed
+    from gaia.paths import session_tmp_dir
+    expected = str(session_tmp_dir(ROOT_SESSION_ID))
+    assert Path(expected).parent == Path(env["GAIA_DATA_DIR"]).resolve() / "tmp"
+    for label in ("child", "orchestrator"):
+        observed = _result(driven, label)
+        assert observed["childTmpdir"] == expected, observed
+        # tempfile falls back to /tmp when TMPDIR does not exist; equality
+        # proves the plugin created it before the shell ran.
+        assert observed["childTempdir"] == expected, observed
 
 
 @pytest.mark.parametrize("other_call", [CALL_ID, "different-call"])
@@ -113,7 +118,10 @@ def test_invalid_grant_cannot_acquire_env_delivery(db_env, status):
     # db_env verifies both Gaia path routing and PRAGMA database_list against this test's database.
     with sqlite3.connect(db) as con:
         if status == "deadline":
-            con.execute("UPDATE approval_grants SET expires_at='2000-01-01T00:00:00Z' WHERE approval_id=?", (approval,))
+            con.execute(
+                "UPDATE approval_grants SET expires_at='2000-01-01T00:00:00Z', created_at='2000-01-01T00:00:00Z' "
+                "WHERE approval_id=?", (approval,),
+            )
         else:
             con.execute("UPDATE approval_grants SET status=? WHERE approval_id=?", (status, approval))
     driven = _drive(env, [_before("denied", COMMAND), _step("shell-env", "no-env")])
@@ -184,7 +192,7 @@ def test_session_failure_removes_pending_env_identity(db_env):
     assert not _result(driven, "late-env")["allowed"]
 
 
-def test_legacy_bridge_keeps_prefix_despite_raw_env_claims(db_env):
+def test_legacy_bridge_changes_no_input_despite_raw_env_claims(db_env):
     env, _db = db_env
     command = "git status"
     scenario = {"legacyBridge": True, "injectCarrierClaim": True,
@@ -196,9 +204,7 @@ def test_legacy_bridge_keeps_prefix_despite_raw_env_claims(db_env):
     exchange = next(item for item in driven["exchanges"]
                     if item["sent"].get("event") == "tool.execute.before" and item["sent"].get("tool") == "bash")
     assert exchange["received"]["action"] == "allow"
-    prefixed = exchange["received"]["updated_input"]["command"]
-    assert prefixed.startswith("export GAIA_DISPATCH_AGENT=gaia-system TMPDIR=")
-    assert prefixed.endswith("; " + command)
+    assert "updated_input" not in exchange["received"]
     assert "shell_env" not in exchange["received"]
     # The new plugin refuses a mismatched legacy backend instead of silently losing identity.
     assert not _result(driven, "legacy")["allowed"]

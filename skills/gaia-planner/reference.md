@@ -108,7 +108,8 @@ Derived, never set (`gaia/briefs/store.py::derive_brief_state`, exposed by
   proves nothing until a verifier records a new one.
 - **task done** -- every gate passes and none is stale (or an audited override).
 - **task blocked** -- waiting on a dependency that is neither done nor skipped.
-- **AC done** -- not descoped, every covering task done, and at least one
+- **AC done** -- not descoped, covered by a task that is not skipped (a skipped
+  task gives up its coverage), every such task done, and at least one
   positive evidence row.
 - **ready to close** -- every AC done or descoped.
 

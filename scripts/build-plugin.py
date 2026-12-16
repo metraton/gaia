@@ -213,6 +213,7 @@ def generate_hooks_json(manifest: dict) -> dict:
             # SessionStart a blocking failure would trap the session.
             if event_name == "PreToolUse":
                 handler["onFailure"] = "block"
+                handler["timeout"] = 60
             entry["hooks"] = [handler]
             entries.append(entry)
 
@@ -234,6 +235,7 @@ def _get_entry_point(event_name: str, entries: list[str]) -> str:
         "PreToolUse": "hooks/pre_tool_use.py",
         "PostToolUse": "hooks/post_tool_use.py",
         "PostToolUseFailure": "hooks/post_tool_use.py",
+        "PermissionDenied": "hooks/post_tool_use.py",
         "Stop": "hooks/stop_hook.py",
         "UserPromptSubmit": "hooks/user_prompt_submit.py",
         "SubagentStart": "hooks/subagent_start.py",

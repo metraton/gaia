@@ -24,7 +24,7 @@ UNREADABLE = "??"
 UNSET = "\x00"
 DECLARATION_SECTION = "targets"
 
-# Only a program no classifier table names (mutative_verbs._is_unmodelled_cli) is read with the generic row.
+# Only a program no classifier table names (mutative_verbs.is_unmodelled_cli) is read with the generic row.
 _GENERIC_TARGET_FLAGS = frozenset({
     "--context", "--kube-context", "--cluster", "--project", "--account", "--profile",
     "--workspace", "--stack", "--env", "--environment", "--subscription",
@@ -199,19 +199,19 @@ def _flag_values(args: Sequence[str], flags: frozenset) -> List[str]:
 
 
 def _target_flags(program: str) -> frozenset:
-    from .mutative_verbs import _is_unmodelled_cli
+    from .mutative_verbs import is_unmodelled_cli
 
     if program in _PROGRAM_TARGET_FLAGS:
         return _PROGRAM_TARGET_FLAGS[program]
-    return _GENERIC_TARGET_FLAGS if _is_unmodelled_cli(program) else frozenset()
+    return _GENERIC_TARGET_FLAGS if is_unmodelled_cli(program) else frozenset()
 
 
 def _naming_variables(program: str) -> frozenset:
-    from .mutative_verbs import _is_unmodelled_cli
+    from .mutative_verbs import is_unmodelled_cli
 
     if program in _PROGRAM_NAMING_VARIABLES:
         return _PROGRAM_NAMING_VARIABLES[program]
-    return _NAMING_VARIABLES if program not in _PROGRAM_TARGET_FLAGS and _is_unmodelled_cli(program) else frozenset()
+    return _NAMING_VARIABLES if program not in _PROGRAM_TARGET_FLAGS and is_unmodelled_cli(program) else frozenset()
 
 
 def _literal(value: str) -> str:
@@ -1003,8 +1003,23 @@ def grant_target(command: str, *, cwd: Optional[str] = None) -> str:
     return f"{UNREADABLE}:{hashlib.sha256(inputs.encode('utf-8')).hexdigest()}"
 
 
+def resolved_target(command: str, *, cwd: Optional[str] = None) -> str:
+    """Where *command* lands, as a signed item seals it: each target as ``<name> (<kind>)``, or ``none``."""
+    try:
+        split = _split(command)
+        words = split[1] if split else []
+        branch = _pushed_branch(words, cwd)[0] if words and command_name(words[0]) == "git" else None
+        if branch is not None:
+            return f"{branch or 'could not be determined'} (branch)"
+        targets = command_targets(command, cwd=cwd)
+    except Exception:
+        return "could not be determined"
+    spelled = {UNDETERMINED: "could not be determined", UNREADABLE: "unreadable", UNSET: "not set"}
+    return ", ".join(f"{spelled.get(t.name, t.name)} ({t.kind})" for t in targets) or "none"
+
+
 def _pushed_branch(words: Sequence[str], cwd: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
-    """The branch a ``git push`` names and the repository ``-C``/``--git-dir``/``--work-tree`` make it act on."""
+    """The branch a ``git push`` names ("" when none, None when no push) and the repository ``-C``/``--git-dir``/``--work-tree`` make it act on."""
     repo, tree, args, index = cwd, None, list(words[1:]), 0
     while index < len(args) and args[index].startswith("-"):
         name, equals, value = args[index].partition("=")
@@ -1023,7 +1038,7 @@ def _pushed_branch(words: Sequence[str], cwd: Optional[str]) -> Tuple[Optional[s
     if index >= len(args) or args[index] != "push":
         return None, None
     operands = [w for w in args[index + 1:] if not w.startswith("-")]
-    branch = _branch_name(operands[-1]) if len(operands) == 2 else None
+    branch = _branch_name(operands[-1]) if len(operands) == 2 else ""
     return branch, tree or repo
 
 

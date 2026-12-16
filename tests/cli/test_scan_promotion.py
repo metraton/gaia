@@ -573,6 +573,43 @@ def test_rescan_reclaims_a_project_entry_parked_under_the_workspace_key(tmp_db):
     )
 
 
+def test_a_text_key_beside_project_entries_leaves_a_rescan_byte_identical(tmp_db):
+    from tools.scan.promote import promote_workspace
+    from gaia.store.project_context import write_section
+    from gaia.store.writer import _connect
+    ws = "noted"
+    workspace_row = {"elsewhere": {"workflow": "pull request into main"}}
+    _write_contract(tmp_db, ws, workspace_row)
+    _seed_project(tmp_db, ws, "gaia", path="/abs/gaia", identity="/abs/gaia/.git")
+    _seed_project(tmp_db, ws, "other", path="/abs/other", identity="/abs/other/.git")
+    con = _connect(tmp_db)
+    write_section(con, "/abs/gaia/.git", "project_identity", json.dumps({
+        "drift_note": "the workflow line naming release/5.7.2 is stale",
+        "gaia": {"name": "gaia", "local_path": "/abs/gaia"},
+    }), "2020-01-01T00:00:00Z", None, None)
+    con.commit()
+    con.close()
+
+    def raw_rows():
+        con = _connect(tmp_db)
+        try:
+            return [tuple(row) for row in con.execute(
+                "SELECT 'workspace', payload FROM project_context_contracts WHERE workspace = ? "
+                "UNION ALL SELECT project_identity, payload FROM project_context ORDER BY 1", (ws,),
+            )]
+        finally:
+            con.close()
+
+    promote_workspace(ws, db_path=tmp_db, apply=True)
+    first = raw_rows()
+    promote_workspace(ws, db_path=tmp_db, apply=True)
+
+    assert raw_rows() == first
+    held, projects = _stores(tmp_db, ws)
+    assert held == workspace_row, "the project's note stays in the project's row"
+    assert projects["/abs/gaia/.git"]["drift_note"].endswith("is stale")
+
+
 def test_scanner_shape_single_project_not_flat_refreshed(tmp_db):
     """A scanner (workspace_repos) shape must never go through _merge_flat,
     which would inject top-level scan-owned keys and corrupt it. It is

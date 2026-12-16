@@ -1,0 +1,13 @@
+{
+ "task": "581-wave3-classifier-signing",
+ "truth_rows": [
+  "exec-arith-subscript-substitution",
+  "exec-arith-command-subscript-substitution",
+  "exec-index-subscript-substitution",
+  "exec-test-eq-subscript-substitution"
+ ],
+ "reviews": {
+  "lsof +D /home/jorge/.gaia/scratch -Fn": "Not a change of this task: no file it touches classifies lsof, and the same SIGNED -> FREE move was reviewed as a replay harness artifact in 581-classifier-holes.json, where release/5.8.1 replayed against itself shows it too."
+ },
+ "justification": "Replay 6ff229e8 (release/5.8.1 tip) -> working tree of fix/581-wave3-classifier-signing, GAIA_REPLAY_SAMPLE=2000 (1117 truth rows, 1601 history, 433 approvals, 18 cases): 5 changes. 4 new truth rows tighten FREE -> BLOCKED (floor.indirect-execution), the arithmetic-on-a-subscript-substitution rows declared above; their FREE twins and every other pinned row keep their verdict. 1 history command SIGNED -> FREE, lsof +D on the scratch folder, the harness artifact reviewed above. No history command newly asks, and no graphql script or ssh command in the sampled history moved. caps.json unchanged."
+}

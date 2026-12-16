@@ -23,8 +23,8 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .mutative_verbs import (
-    _consume_shell_word,
-    _peel_leading_command_wrappers,
+    consume_shell_word,
+    peel_leading_command_wrappers,
 )
 
 
@@ -43,11 +43,11 @@ class UnwrapResult:
         return self.inner
 
 
-_SHELLS = frozenset({
+SHELLS = frozenset({
     "sh", "bash", "dash", "ash", "ksh", "mksh", "zsh", "csh", "tcsh", "fish",
 })
 
-_LONG_VALUE_OPTIONS = frozenset({"--rcfile", "--init-file", "--init-command"})
+LONG_VALUE_OPTIONS = frozenset({"--rcfile", "--init-file", "--init-command"})
 
 # Maximum recursion depth to prevent infinite loops on pathological input.
 _MAX_DEPTH = 10
@@ -55,14 +55,14 @@ _MAX_DEPTH = 10
 
 def _peel_launchers(command: str) -> str:
     """Return *command* without its leading assignments, wrappers and launchers."""
-    return _peel_leading_command_wrappers(command.strip())[0]
+    return peel_leading_command_wrappers(command.strip())[0]
 
 
 def _next_word_end(s: str, i: int) -> int:
     """Return the index just past the shell word following ``s[i]``'s whitespace."""
     while i < len(s) and s[i].isspace():
         i += 1
-    return _consume_shell_word(s, i)
+    return consume_shell_word(s, i)
 
 
 def _unquote_payload(word: str, rest: str) -> str:
@@ -84,8 +84,8 @@ def shell_command_string(command: str) -> Optional[str]:
     the long value options consume the next word, and ``-``/``--`` end them.
     """
     s = _peel_launchers(command)
-    word_end = _consume_shell_word(s, 0)
-    if s[:word_end].rsplit("/", 1)[-1] not in _SHELLS:
+    word_end = consume_shell_word(s, 0)
+    if s[:word_end].rsplit("/", 1)[-1] not in SHELLS:
         return None
 
     runs_string = False
@@ -97,7 +97,7 @@ def shell_command_string(command: str) -> Optional[str]:
         if i >= len(s):
             return None
         start = i
-        i = _consume_shell_word(s, i)
+        i = consume_shell_word(s, i)
         word = s[start:i]
         if not options_open or word[:1] not in ("-", "+"):
             break
@@ -109,7 +109,7 @@ def shell_command_string(command: str) -> Optional[str]:
                 if has_value:
                     return _unquote_payload(value, value)
                 runs_string = True
-            elif name in _LONG_VALUE_OPTIONS and not has_value:
+            elif name in LONG_VALUE_OPTIONS and not has_value:
                 i = _next_word_end(s, i)
         else:
             letters = word[1:]

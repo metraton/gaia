@@ -17,6 +17,8 @@ Subcommands:
                                           pending AC that computes done, runs
                                           verify_brief, and closes only when it finds
                                           no inconsistencies (exit 2 otherwise)
+    gaia brief retire <name> --reason=... Archive an overtaken brief, closing its plan
+                  [--descope-open]        (first skip open tasks, descope open ACs)
     gaia brief set-status <name> <status> Validated state-machine transition
     gaia brief set-project <name> <project> Tag a brief so it moves with its project
                                           (DB-only)
@@ -234,7 +236,10 @@ def _cmd_new(args) -> int:
         # Strip None values so DEFAULTs in upsert_brief / NULL columns stay clean.
         fields = {k: v for k, v in fields.items() if v is not None}
 
-        res = upsert_brief(workspace, name, fields)
+        try:
+            res = upsert_brief(workspace, name, fields)
+        except PermissionError as exc:
+            return _err(f"forbidden: {exc}", as_json=as_json)
         brief = get_brief(workspace, name)
 
         if as_json:
@@ -268,7 +273,10 @@ def _cmd_new(args) -> int:
 
     if project_identity:
         parsed["project"] = project_identity
-    res = upsert_brief(workspace, name, parsed)
+    try:
+        res = upsert_brief(workspace, name, parsed)
+    except PermissionError as exc:
+        return _err(f"forbidden: {exc}", as_json=as_json)
     print(f"Created brief '{name}' (id={res['brief_id']}, "
           f"acs={res['acs']}, milestones={res['milestones']})")
     return 0
@@ -596,11 +604,51 @@ def _cmd_close(args) -> int:
     for ac_id in result["synced"]:
         print(f"Synced AC '{ac_id}' to done (computed from its tasks and evidence)")
     if result["closed"]:
-        print(f"Closed brief '{name}' and its plan")
+        plan_note = " and its plan" if result["plan_old_status"] else "; no plan to close"
+        print(f"Closed brief '{name}'{plan_note}")
         return 0
     for issue in result["inconsistencies"]:
         print(f"[{issue['kind']}] {issue['detail']}", file=sys.stderr)
     print(f"Brief '{name}' not closed: resolve the inconsistencies above", file=sys.stderr)
+    return 2
+
+
+def _cmd_retire(args) -> int:
+    from gaia.briefs.store import retire_brief
+    from gaia.state.permissions import StateTransitionForbidden
+    workspace = _resolve_workspace(getattr(args, "workspace", None))
+    name = args.name
+    as_json = getattr(args, "json", False)
+    try:
+        result = retire_brief(workspace, name, args.reason,
+                              descope_open=getattr(args, "descope_open", False))
+    except (ValueError, StateTransitionForbidden) as exc:
+        return _err(str(exc), as_json=as_json)
+    if as_json:
+        print(json.dumps({"brief": name, "workspace": workspace, **result}, indent=2))
+        return 0 if result["retired"] else 2
+    if result["resumed_plan_pause"] is not None:
+        print(f"Resumed the plan (was paused: {result['resumed_plan_pause']})")
+    if result["skipped_tasks"]:
+        print("Skipped tasks " + ", ".join(f"T{o}" for o in result["skipped_tasks"]))
+    if result["descoped_acs"]:
+        print("Descoped ACs " + ", ".join(result["descoped_acs"]))
+    for ac_id in result["synced"]:
+        print(f"Synced AC '{ac_id}' to done (computed from its tasks and evidence)")
+    if result["retired"]:
+        plan = result["plan_old_status"]
+        if plan is None:
+            plan_note = ", no plan to close"
+        elif plan != "closed":
+            plan_note = f", plan {plan} -> closed"
+        else:
+            plan_note = ""
+        print(f"Retired brief '{name}': {result['old_status']} -> archived{plan_note}; "
+              f"reason recorded as decision D{result['decision_id']}")
+        return 0
+    for blocker in result["blockers"]:
+        print(f"[retire_blocked] {blocker}", file=sys.stderr)
+    print(f"Brief '{name}' not retired: settle what blocks it above", file=sys.stderr)
     return 2
 
 
@@ -657,7 +705,7 @@ def _cmd_delete(args) -> int:
     The row in ``briefs`` is removed and FK CASCADE wipes acceptance_criteria,
     milestones, brief_dependencies, plans, plan_tasks, and the FTS5 mirror.
     The data is unrecoverable from the DB after commit. To retire a brief
-    without purging it, use ``gaia brief set-status <name> archived``.
+    without purging it, use ``gaia brief retire <name> --reason <why>``.
     """
     from gaia.briefs import get_brief, delete_brief
     workspace = _resolve_workspace(getattr(args, "workspace", None))
@@ -878,7 +926,9 @@ def register(subparsers) -> None:
             "the closed state, and close the brief and its active plan only if "
             "it finds no inconsistencies (exit 2 otherwise, nothing closed). "
             "Curator only. A flagged AC is settled by its owning agent: done "
-            "on positive evidence, or descoped."
+            "on positive evidence, or descoped. A brief whose work was "
+            "overtaken or abandoned is not closed but retired: 'gaia brief "
+            "retire <name> --reason <why>'."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="Examples:\n  gaia brief close <name>\n  gaia brief close my-feature --workspace=me\n",
@@ -886,6 +936,42 @@ def register(subparsers) -> None:
     close_p.add_argument("name", help="Brief slug.")
     close_p.add_argument("--workspace", default=None,
                          help="Workspace identity.")
+
+    retire_p = actions.add_parser(
+        "retire",
+        help="Archive a brief whose work was overtaken or abandoned, with a reason",
+        description=(
+            "Archive a draft, open or in-progress brief whose work will not be "
+            "finished -- overtaken by other work or abandoned -- and close its "
+            "plan. It needs no completion handoff, because nothing was "
+            "completed: the reason is recorded as a brief decision instead. A "
+            "pending AC that computes done is synced to done; it refuses (exit "
+            "2, nothing written) while a task is not done or skipped, another AC "
+            "is not done or descoped, or the plan is paused, and names each "
+            "blocker. With --descope-open those are settled in the same "
+            "transaction instead: a paused plan is resumed, every open task "
+            "skipped and every open AC that does not compute done descoped, "
+            "each recorded as a brief decision with the reason. Curator only. "
+            "A finished brief is closed with 'gaia brief close', which verifies."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            "  gaia brief retire my-feature --reason 'superseded by the app team's suite'\n"
+            "  gaia brief retire my-feature --descope-open --reason 'overtaken by 5.8.0'\n"
+            "  gaia brief retire my-feature --reason 'dropped by the user' --workspace=me --json\n"
+        ),
+    )
+    retire_p.add_argument("name", help="Brief slug.")
+    retire_p.add_argument("--reason", required=True,
+                          help="Why the work is not finished; stored as a brief decision.")
+    retire_p.add_argument("--descope-open", dest="descope_open", action="store_true",
+                          default=False,
+                          help="Skip the open tasks, descope the open ACs and resume a "
+                               "paused plan before retiring, each recorded with the reason.")
+    retire_p.add_argument("--workspace", default=None, help="Workspace identity.")
+    retire_p.add_argument("--json", action="store_true", default=False,
+                          help="Emit JSON. bool.")
 
     # -- set-project --------------------------------------------------------
     setproject_p = actions.add_parser(
@@ -1402,6 +1488,7 @@ def cmd_brief(args) -> int:
         "show": _cmd_show,
         "list": _cmd_list,
         "close": _cmd_close,
+        "retire": _cmd_retire,
         "set-status": _cmd_set_status,
         "set-project": _cmd_set_project,
         "deps": _cmd_deps,
@@ -1424,7 +1511,7 @@ def cmd_brief(args) -> int:
 
     print(
         "Usage: gaia brief "
-        "<new|edit|show|list|close|set-status|set-project|deps|search|delete|verify|"
+        "<new|edit|show|list|close|retire|set-status|set-project|deps|search|delete|verify|"
         "milestone|decision|ac>",
         file=sys.stderr,
     )

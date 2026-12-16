@@ -67,6 +67,7 @@ logger = logging.getLogger(__name__)
 
 KERNEL_HEADING = "# Your Contract"
 UNRESOLVED_HEADING = "# Your Contract (unresolved)"
+RESUMED_HEADING = "# Your Contract (resumed)"
 CLI_HEADING = "# Your CLI"
 PREFERENCES_HEADING = "# Scope preferences"
 MEMORY_HEADING = "# Scope memory"
@@ -117,8 +118,11 @@ _CLI_CONTRACT_LINES = (
     "  gaia contract fill --draft-id {draft} --json '<object>'   # deep-merge; writes a list only while it is empty",
     "  gaia contract fill --draft-id {draft} --json-file -   # the same, the object read from a quoted heredoc",
     "  gaia contract finalize --draft-id {draft}   # last, once agent_status.agent_state holds the closing state",
-    "  gaia --help                      # everything else",
 )
+_CLI_CALLER_LINE = (
+    "  gaia <verb> ... --caller {caller}   # every other gaia write names you; one naming no caller is refused"
+)
+_CLI_HELP_LINE = "  gaia --help                      # everything else"
 
 
 def _workspace_flag(workspace: Optional[str]) -> str:
@@ -382,6 +386,30 @@ def build_unresolved_contract_block(agent_name: str, candidates: list) -> str:
     return "\n".join(lines)
 
 
+def build_resumed_contract_block(live: Mapping[str, Any], continued: Optional[Mapping[str, Any]]) -> str:
+    """The block a resumed turn starts with: the live contract it writes, and the closed one it continues, if any."""
+    contract_id = live.get("contract_id")
+    lines = [
+        RESUMED_HEADING,
+        "",
+        f"contract_id: {contract_id}",
+        f"agent_id:    {live.get('agent_id')}",
+    ]
+    if continued is not None:
+        lines.append(
+            f"continues:   {continued.get('contract_id')} "
+            f"(closed {continued.get('agent_state')}, never modified)"
+        )
+    lines.extend([
+        "",
+        f"This resumption writes to {contract_id} and closes it with "
+        f"`gaia contract finalize --draft-id {contract_id}` in the state it ends in. "
+        "What an earlier contract recorded, an approval it requested included, stays on it; "
+        "a write addressed to it lands here and says so.",
+    ])
+    return "\n".join(lines)
+
+
 def _frontmatter(path: Path) -> dict:
     """The Markdown file's frontmatter mapping, or {} when the file or its parse is missing."""
     if not path.is_file():
@@ -450,15 +478,18 @@ def build_skills_block(
 
 def build_cli_block(
     agent_name: str = "", *, agents_dir: "Path | None" = None,
-    workspace: str = "", contract_id: str = "", contract_only: bool = False,
+    workspace: str = "", contract_id: str = "", contract_only: bool = False, caller: str = "",
 ) -> str:
     """Render ``# Your CLI``: the base lines plus any per-role extras.
 
-    A known ``workspace`` adds the workspace-scoped ``get-contract`` line, and a
+    A known ``workspace`` adds the workspace-scoped ``get-contract`` line, a
     known ``contract_id`` is written into every ``gaia contract`` line in place
-    of ``<contract_id>``.
+    of ``<contract_id>``, and a known ``caller`` adds the ``--caller`` line.
     """
     contract = [line.format(draft=contract_id or "<contract_id>") for line in _CLI_CONTRACT_LINES]
+    if caller:
+        contract.append(_CLI_CALLER_LINE.format(caller=caller))
+    contract.append(_CLI_HELP_LINE)
     if contract_only:
         return "\n".join([CLI_HEADING, "", *contract])
     lines = [CLI_HEADING, "", _CLI_CONTEXT_LINE]
@@ -708,6 +739,16 @@ def build_project_context_block(workspace: str, project: str, sections: list, *,
     return "\n".join(head + lines)
 
 
+def build_no_project_block(workspace: str) -> str:
+    """Render ``# Project context`` for a dispatch born with no project: one line saying so and naming the read that locates a project."""
+    scope = f" and the scope is workspace {workspace} alone" if workspace else ""
+    return "\n".join([
+        PROJECT_CONTEXT_HEADING, "",
+        f"none: this dispatch names no project, so no project context is preloaded{scope} — "
+        "`gaia context project <name>` prints a project's workspace and its context",
+    ])
+
+
 KERNEL_TOOL_LINES = 5
 
 
@@ -744,6 +785,7 @@ def build_kernel_context(
     agents_dir: "Path | None" = None,
     db_path=None,
     with_skills: bool = False,
+    caller: str = "",
 ) -> Optional[str]:
     """The kernel payload, shrunk toward ``KERNEL_BUDGET`` in a fixed order (project context, skills, CLI index, preferences) and opened by a line saying so when still over; None without a contract block."""
     kernel = build_dispatch_kernel(row, db_path=db_path, agent_name=agent_name)
@@ -754,7 +796,9 @@ def build_kernel_context(
     scope = _read_scope_memory(row, db_path=db_path)
     memory = scope.render()
     environment = build_environment_block(db_path=db_path)
-    cli = build_cli_block(agent_name, agents_dir=agents_dir, workspace=workspace, contract_id=contract_id)
+    cli = build_cli_block(
+        agent_name, agents_dir=agents_dir, workspace=workspace, contract_id=contract_id, caller=caller,
+    )
     skills = build_skills_block(agent_name, agents_dir=agents_dir) if with_skills else ""
     project, sections = _readable_project_sections(row, db_path=db_path)
 
@@ -763,18 +807,21 @@ def build_kernel_context(
 
     if room() < 0 and skills:
         skills = build_skills_block(agent_name, agents_dir=agents_dir, names_only=True)
-    context = build_project_context_block(
-        project.get("workspace", ""), project.get("identity", ""), sections, max_chars=room(),
-    ) or build_group_context_block(
-        str(row.get("dispatch_project") or ""), _readable_group_sections(row, db_path=db_path),
-        max_chars=room(),
-    )
+    if not row.get("dispatch_project"):
+        context = build_no_project_block(workspace)
+    else:
+        context = build_project_context_block(
+            project.get("workspace", ""), project.get("identity", ""), sections, max_chars=room(),
+        ) or build_group_context_block(
+            str(row.get("dispatch_project") or ""), _readable_group_sections(row, db_path=db_path),
+            max_chars=room(),
+        )
 
     def size() -> int:
         return len(_joined(kernel, memory, context, environment, cli, skills))
 
     if size() > KERNEL_BUDGET:
-        cli = build_cli_block(contract_id=contract_id, contract_only=True)
+        cli = build_cli_block(contract_id=contract_id, contract_only=True, caller=caller)
     keep = len(scope.preferences)
     while size() > KERNEL_BUDGET and keep:
         keep -= 1

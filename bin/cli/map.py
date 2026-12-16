@@ -124,7 +124,8 @@ def _proposal_lines() -> list[tuple[str, str]]:
     if not rows:
         return []
     return [(f"{len(rows)} proposal(s) waiting on your decision: {_ids(rows, 'id', '#')}",
-             "gaia contract proposals list ; gaia contract proposals accept|dismiss <id>")]
+             "gaia contract proposals list ; gaia contract proposals accept|dismiss "
+             "<id> or --contract-id <contract>")]
 
 
 def _dispatched_lines(session_id: str, caller_agent: str) -> list[tuple[str, str]]:

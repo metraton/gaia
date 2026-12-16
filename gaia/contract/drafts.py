@@ -9,7 +9,7 @@ Harness-agnostic by construction:
     The CLI mints its OWN contract id. NOTHING in this module reads
     ``CLAUDE_SESSION_ID`` or any other Claude-Code-specific environment
     variable, and it imports nothing under ``hooks/``. Its gaia imports are
-    ``gaia.paths``, ``gaia.atomic_replace`` and ``gaia.state``. The mapping
+    ``gaia.paths``, ``gaia.atomic_replace``, ``gaia.state`` and (lazily) ``gaia.store.writer``. The mapping
     "harness session -> contract id" is NOT this module's concern.
 
 Contract id (draft id) minting -- ``mint_draft_id(agent_id)``:
@@ -477,6 +477,23 @@ def initial_envelope(agent_id: str) -> dict:
         "memory_delta": None,
         "conclusion": None,
     }
+
+
+def continuation_seed(agent_id: str, parent_contract_id: str, parent_raw_handoff_json: object) -> dict:
+    """A continuation link's first envelope: blank evidence, its parent, and the birth markers the SubagentStop name lane reads."""
+    from gaia.store.writer import BIRTH_AGENT_NAME_KEY
+
+    envelope = initial_envelope(agent_id)
+    envelope["continues_contract_id"] = parent_contract_id
+    try:
+        parent_envelope = json.loads(parent_raw_handoff_json or "null")
+    except (TypeError, ValueError):
+        return envelope
+    if isinstance(parent_envelope, dict):
+        for key in ("born_at_dispatch", BIRTH_AGENT_NAME_KEY):
+            if key in parent_envelope:
+                envelope[key] = parent_envelope[key]
+    return envelope
 
 
 def draft_path(draft_id: str) -> Path:

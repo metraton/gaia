@@ -7,7 +7,9 @@ is sealed unsigned (`gaia/approvals/command_set.py::validate_request_set`). It
 refuses, naming the cause: a missing or over-long phrase, a command that is
 shell composition, a protected path, a permanently blocked operation, or a set
 with no T3 step. The limits are the renderer's (`gaia/approvals/surface.py`:
-`TITLE_MAX`, `QUESTION_MAX`, `LINE_MAX`, and `BATCH_MAX` counting signed steps).
+`TITLE_MAX`, `QUESTION_MAX`, `LINE_MAX`, and `command_cap` counting signed
+steps: `SIGNATURE_COMMANDS_MAX` in Claude Code, `BATCH_MAX` in an OpenCode
+shell, the one whose environment carries `GAIA_HOST_SESSION_ID`).
 
 With `--json` it prints `status`, the canonical `approval_id`, `command_set`
 (the signed commands with their fingerprints, the only ones the grant reserves)

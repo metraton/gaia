@@ -1016,3 +1016,100 @@ class TestIntegration:
         report = json.loads(result.stdout)
         assert report["dry_run"] is True
         assert report["project_root"] == str(project.resolve())
+
+
+class TestAnAppliedProposalLeavesThePendingList:
+    AGENT = "a" + "2" * 16
+    GAIA = "github.com/org/gaia"
+    DISPATCH_PROJECT = "gaia (/repos/gaia)"
+
+    @pytest.fixture()
+    def store(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("GAIA_DATA_DIR", str(tmp_path / "data"))
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        for key in ("GAIA_DB", "GAIA_DISPATCH_AGENT", "GAIA_WORKSPACE", "GAIA_SESSION_ID"):
+            monkeypatch.delenv(key, raising=False)
+        monkeypatch.syspath_prepend(str(_BIN_DIR.parent / "hooks"))
+        from gaia.store.writer import _connect
+
+        con = _connect()
+        try:
+            con.execute("INSERT OR IGNORE INTO workspaces (name, identity) VALUES ('me', 'me')")
+            for name, identity in (("gaia", self.GAIA), ("balance", "github.com/org/balance")):
+                con.execute(
+                    "INSERT INTO projects (workspace, name, path, project_identity) "
+                    "VALUES ('me', ?, ?, ?)", (name, f"/repos/{name}", identity))
+            con.commit()
+        finally:
+            con.close()
+
+    def _propose(self, token: str, entries: list) -> str:
+        from gaia.store.writer import finalize_agent_contract_handoff, insert_dispatched_handoff
+
+        contract_id = f"{self.AGENT}.{token}"
+        envelope = {
+            "agent_status": {"agent_state": "COMPLETE", "agent_id": self.AGENT,
+                             "pending_steps": [], "next_action": "done"},
+            "update_contracts": entries,
+        }
+        insert_dispatched_handoff(contract_id, self.AGENT, "me",
+                                  dispatch_project=self.DISPATCH_PROJECT)
+        finalize_agent_contract_handoff(
+            contract_id=contract_id, agent_id=self.AGENT, workspace="me",
+            agent_state="COMPLETE", raw_handoff_json=json.dumps(envelope))
+        return contract_id
+
+    def _statuses(self) -> dict:
+        from gaia.store.proposals import list_proposals
+
+        return {(p["contract_id"].rpartition(".")[2], p["payload"].get("project", "gaia")): p["status"]
+                for p in list_proposals(status=None)}
+
+    def _reconcile(self, capsys, *flags) -> list:
+        from cli.contract import register
+
+        parser = argparse.ArgumentParser()
+        register(parser.add_subparsers(dest="subcommand"))
+        args = parser.parse_args(["contract", "proposals", "reconcile", *flags])
+        capsys.readouterr()
+        assert args.func(args) == 0
+        return [line for line in capsys.readouterr().out.splitlines() if " #" in line]
+
+    def test_context_accept_closes_what_it_wrote_and_leaves_what_it_refused(self, store):
+        from cli.context import _cmd_accept
+
+        contract_id = self._propose("00000000000a", [
+            {"contract": "stack", "payload": {"languages": ["go"]}},
+            {"contract": "stack", "project": "nowhere", "payload": {"languages": ["rust"]}},
+        ])
+        accept = dict(contract_id=contract_id, workspace="me", json=False)
+
+        assert _cmd_accept(_MockArgs(dry_run=True, **accept)) == 1
+        assert self._statuses() == {
+            ("00000000000a", "gaia"): "pending", ("00000000000a", "nowhere"): "pending"}
+
+        assert _cmd_accept(_MockArgs(dry_run=False, **accept)) == 1
+        assert self._statuses() == {
+            ("00000000000a", "gaia"): "accepted", ("00000000000a", "nowhere"): "pending"}
+
+    def test_reconcile_names_what_its_contract_already_wrote_and_closes_it_only_on_apply(
+            self, store, capsys):
+        from modules.context.context_writer import apply_proposal
+
+        entries = [{"contract": "stack", "payload": {"languages": ["go"]}},
+                   {"contract": "stack", "project": "balance", "payload": {"languages": ["rust"]}}]
+        written = self._propose("00000000000b", entries)
+        self._propose("00000000000c", [{"contract": "stack", "payload": {"languages": ["zig"]}}])
+        apply_proposal(entries[:1], "me", project=self.DISPATCH_PROJECT, proposed_by=written)
+        pending = {("00000000000b", "gaia"): "pending", ("00000000000b", "balance"): "pending",
+                   ("00000000000c", "gaia"): "pending"}
+
+        named = self._reconcile(capsys)
+
+        assert len(named) == 1 and named[0].startswith("would close #")
+        assert written in named[0] and self.GAIA in named[0]
+        assert self._statuses() == pending
+
+        assert len(self._reconcile(capsys, "--apply")) == 1
+        assert self._statuses() == {**pending, ("00000000000b", "gaia"): "accepted"}
+        assert self._reconcile(capsys, "--apply") == []

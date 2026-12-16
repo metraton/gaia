@@ -354,6 +354,33 @@ def resolve_project_by_name(
     return wanted
 
 
+def dispatch_project_names(workspace: str, db_path: Optional[Path] = None) -> List[str]:
+    """Names a ``project=<name>`` token can carry, ``workspace``'s first; raises ``sqlite3.Error`` unread."""
+    from gaia.store.project_context import workspace_sections
+
+    con = _db_connect(db_path)
+    try:
+        rows = con.execute(
+            "SELECT workspace, name, group_name FROM projects "
+            "WHERE status = 'active' ORDER BY name"
+        ).fetchall()
+        identity = workspace_sections(con, workspace).get("project_identity", {}).get("payload")
+    finally:
+        con.close()
+    own: List[str] = []
+    others: List[str] = []
+    for row in rows:
+        (own if row["workspace"] == workspace else others).extend(
+            name for name in (row["name"], row["group_name"]) if name
+        )
+    entries = [
+        str(entry["name"])
+        for entry in (identity.values() if isinstance(identity, dict) else ())
+        if isinstance(entry, dict) and entry.get("name")
+    ]
+    return list(dict.fromkeys(own + entries + others))
+
+
 def _names_group(workspace: str, name: str, db_path: Optional[Path] = None) -> bool:
     """Whether ``name`` is a project group, which a dispatch keeps whole rather than one member's entry."""
     from gaia.store.project_context import resolve_group

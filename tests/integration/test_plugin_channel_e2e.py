@@ -315,7 +315,7 @@ class TestPluginAgentDispatchCarriesNoPreloadedContext:
             "Agent",
             {
                 "subagent_type": "cloud-troubleshooter",
-                "prompt": "Check pod health in namespace test",
+                "prompt": "project=none Check pod health in namespace test",
             },
             session_id=session_marker,
         ))
@@ -403,7 +403,7 @@ class TestPluginStateWrittenAfterHook:
             "Agent",
             {
                 "subagent_type": "cloud-troubleshooter",
-                "prompt": "Check pods",
+                "prompt": "project=none Check pods",
             },
         ))
         assert result is None, f"Expected Agent dispatch to be allowed, got: {result}"

@@ -619,9 +619,9 @@ _PREAMBLE_RE = re.compile(
 
 def _strip_preamble(command: str) -> str:
     """Drop what runs before the command proper: env exports and assignments,
-    a ``timeout`` wrapper, a leading ``cd``. The dispatch hook prepends
+    a ``timeout`` wrapper, a leading ``cd``. Until 5.8.1 the dispatch hook prepended
     ``export GAIA_DISPATCH_AGENT=...;`` to every subagent command, so without
-    this every such command shares one label and one type."""
+    this every such recorded command shares one label and one type."""
     cmd = command.strip()
     while True:
         m = _PREAMBLE_RE.match(cmd)

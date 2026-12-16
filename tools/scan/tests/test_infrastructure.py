@@ -6,11 +6,9 @@ CI/CD platform detection, and empty project behavior.
 """
 
 import json
-import os
 import textwrap
 from pathlib import Path
-from typing import Any, Dict, List
-from unittest.mock import patch
+from typing import Any, List
 
 import pytest
 
@@ -83,18 +81,6 @@ class TestCloudProviderDetection:
         infra = result.sections["infrastructure"]
         provider_names = [p["name"] for p in infra["cloud_providers"]]
         assert "gcp" in provider_names
-        assert "aws" in provider_names
-
-    def test_detect_aws_from_env_var(
-        self, scanner: InfrastructureScanner, tmp_path: Path
-    ) -> None:
-        # Need something to trigger a non-empty section (env var alone + empty project)
-        # Create a Dockerfile so the section is produced
-        (tmp_path / "Dockerfile").write_text("FROM alpine\n")
-        with patch.dict(os.environ, {"AWS_DEFAULT_REGION": "us-east-1"}):
-            result = scanner.scan(tmp_path)
-        infra = result.sections["infrastructure"]
-        provider_names = [p["name"] for p in infra["cloud_providers"]]
         assert "aws" in provider_names
 
     def test_gcp_detected_by_terraform_provider(
@@ -313,42 +299,13 @@ class TestCICDDetection:
 
 
 class TestEmptyProject:
-    """Test that empty projects return empty infrastructure section.
-
-    Must mock both env vars AND CLI config file existence to prevent
-    detection from the host system leaking into the test.
-    """
-
-    def _clean_env(self) -> Dict[str, str]:
-        """Return env dict without cloud-related vars."""
-        return {
-            k: v for k, v in os.environ.items()
-            if not k.startswith((
-                "AWS_", "GOOGLE_", "GCLOUD_", "GCP_", "CLOUDSDK_", "AZURE_", "ARM_",
-            ))
-        }
+    """Test that empty projects return empty infrastructure section."""
 
     def test_empty_project_returns_empty_sections(
         self, scanner: InfrastructureScanner, empty_project: Path
     ) -> None:
-        with patch.dict(os.environ, self._clean_env(), clear=True):
-            with patch(
-                "tools.scan.scanners.infrastructure.Path.home",
-                return_value=empty_project / "_fake_home",
-            ):
-                result = scanner.scan(empty_project)
+        result = scanner.scan(empty_project)
         assert result.sections == {}
-
-    def test_empty_project_no_source_tag(
-        self, scanner: InfrastructureScanner, empty_project: Path
-    ) -> None:
-        with patch.dict(os.environ, self._clean_env(), clear=True):
-            with patch(
-                "tools.scan.scanners.infrastructure.Path.home",
-                return_value=empty_project / "_fake_home",
-            ):
-                result = scanner.scan(empty_project)
-        assert "infrastructure" not in result.sections
 
 
 # ---------------------------------------------------------------------------

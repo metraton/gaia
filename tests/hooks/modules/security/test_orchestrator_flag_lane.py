@@ -46,6 +46,7 @@ BASELINES = {
     ("brief", "edit"): "brief edit demo --headless --field=title --content=X",
     ("context", "accept"): "context accept c1",
     ("brief", "close"): "brief close demo",
+    ("brief", "retire"): "brief retire demo --reason=r",
     ("brief", "set-status"): "brief set-status demo open",
     ("brief", "set-project"): "brief set-project demo proj",
     ("brief", "ac", "add"): "brief ac add demo --id=AC-1",
@@ -57,6 +58,7 @@ BASELINES = {
     ("plan", "resume"): "plan resume demo",
     ("plan", "change", "request"): "plan change request demo --reason=r",
     ("plan", "change", "approve"): "plan change approve demo 1",
+    ("plan", "change", "withdraw"): "plan change withdraw demo 1 --reason=r",
     ("task", "gate", "reverify"): "task gate reverify demo 1 2 --reason=r",
     ("task", "set-status"): "task set-status demo 1 done",
     ("session", "resume-point", "set"): "session resume-point set --session-id=s --text=t",
@@ -272,6 +274,23 @@ def test_flags_the_orchestrator_uses_today_still_pass(run_guard, argline) -> Non
 ])
 def test_the_kind_model_writes_and_reads_pass_the_lane(run_guard, argline) -> None:
     assert run_guard(argline) == (True, None)
+
+
+@pytest.mark.parametrize("argline, admitted", [
+    ("brief retire demo --reason 'overtaken by the app suite' --workspace me", True),
+    ("brief retire demo --reason=r --json", True),
+    ("brief retire demo", False),
+    ("brief retire demo --reason=", False),
+    ("plan set-status demo closed", False),
+    ("brief set-status demo closed", False),
+])
+def test_the_orchestrator_retires_with_a_reason_and_never_closes_without_verify(
+    run_guard, argline, admitted
+) -> None:
+    allowed, reason = run_guard(argline)
+    assert allowed is admitted, reason
+    if "set-status" in argline:
+        assert "gaia brief retire demo --reason" in reason
 
 
 @pytest.mark.parametrize("argline, admitted", [

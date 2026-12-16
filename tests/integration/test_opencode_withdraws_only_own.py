@@ -26,7 +26,7 @@ PUSH_ELSEWHERE = "helm upgrade app ./chart --kube-context prod"
 def _dispatch(call_id, child):
     return [
         {"kind": "before", "label": f"dispatch-{child}", "sessionID": ROOT, "callID": call_id,
-         "tool": "task", "args": {"subagent_type": AGENT}},
+         "tool": "task", "args": {"subagent_type": AGENT, "prompt": "project=none"}},
         {"kind": "task-part", "label": f"bound-{child}", "sessionID": ROOT, "callID": call_id,
          "childSessionID": child},
     ]
@@ -84,7 +84,7 @@ def held(db_env):
         _shell_env("env-a", CHILD_A, "call-a-read"),
         _bash("read-root", ROOT, "call-root-read", "gaia approvals list"),
         _shell_env("env-root", ROOT, "call-root-read"),
-        _bash("forge-turn", CHILD_A, "call-a-forge", f"GAIA_DISPATCH_TURN={DISPATCH_B} gaia approvals reject-all"),
+        _bash("forge-turn", CHILD_A, "call-a-forge", f"GAIA_DISPATCH_TURN={CHILD_B} gaia approvals reject-all"),
     ])
     for label in ("read-a", "env-a", "read-root", "env-root"):
         assert _step(driven, label)["allowed"], _step(driven, label)
@@ -101,9 +101,9 @@ def test_shell_env_exports_the_turn_the_bridge_sealed_into_the_childs_request(he
     delivery = _received(driven, "call-a-read")["shell_env"]
     exported = _step(driven, "env-a")
     assert exported["allowed"], exported
-    assert _sealed_turn(db, ids["a"]) == DISPATCH_A
-    assert delivery["turn"] == DISPATCH_A
-    assert exported["env"]["GAIA_DISPATCH_TURN"] == DISPATCH_A
+    assert _sealed_turn(db, ids["a"]) == CHILD_A
+    assert delivery["turn"] == CHILD_A
+    assert exported["env"]["GAIA_DISPATCH_TURN"] == CHILD_A
     assert exported["env"]["GAIA_DISPATCH_AGENT"] == AGENT
 
 
@@ -132,10 +132,25 @@ def test_a_turn_assignment_in_the_command_is_refused_by_the_dispatch_identity_fl
     assert _approval_status(db, ids["b"]) == "pending"
 
 
+def test_the_primary_session_exports_no_turn_and_seals_main(held):
+    env, db, driven, _ids = held
+    sent = next(item["sent"] for item in driven["exchanges"] if item["sent"].get("callID") == "call-root-read")
+    root_env = _step(driven, "env-root")["env"]
+    assert "agentID" not in sent
+    assert "GAIA_DISPATCH_TURN" not in root_env and "GAIA_DISPATCH_AGENT" not in root_env
+    done = _gaia(env, root_env, "request-set", "--command", PUSH_ELSEWHERE, "--does", "Actualiza la app.",
+                 "--impact", "Cambia producción.", "--what", "Actualizar la app.", "--question", "¿Actualizo la app?",
+                 "--rationale", "Upgrade the app", "--verification", "helm status app",
+                 "--rollback", "helm rollback app", "--shared-state", "Sí: el cluster compartido.",
+                 "--agent-id", "gaia-orchestrator", "--session-id", ROOT, "--caller", "main", "--json")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _sealed_turn(db, json.loads(done.stdout.strip().splitlines()[-1])["approval_id"]) == "main"
+
+
 def test_the_orchestrator_session_still_withdraws_all(held):
     env, db, driven, ids = held
     root_env = _step(driven, "env-root")
     assert root_env["allowed"], root_env
-    done = _gaia(env, root_env["env"], "reject-all")
+    done = _gaia(env, root_env["env"], "reject-all", "--caller", "main")
     assert done.returncode == 0, done.stdout + done.stderr
     assert {_approval_status(db, value) for value in ids.values()} == {"rejected"}, (root_env["env"], done.stdout)

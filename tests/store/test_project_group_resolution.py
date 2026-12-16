@@ -79,6 +79,21 @@ def test_slug_resolves_the_project_that_holds_it_in_either_spelling(db):
         con.close()
 
 
+def test_a_text_valued_key_of_an_identity_row_is_not_a_project_slug(db):
+    con = _con(db)
+    try:
+        con.execute(
+            "INSERT INTO project_context (project_identity, contract_name, payload, updated_at) "
+            "VALUES (?, 'project_identity', ?, '2026-10-04T00:00:00Z')",
+            ("github.com/acme/loner", json.dumps({"workflow_note": "integrates through one PR"})),
+        )
+        assert resolve_project(con, "workflow_note", WS) is None
+        assert resolve_project(con, "workflow-note", WS) is None
+        assert resolve_project(con, "loner", WS)["identity"] == "github.com/acme/loner"
+    finally:
+        con.close()
+
+
 def test_group_name_resolves_to_members_and_never_to_one_member(db):
     con = _con(db)
     try:

@@ -76,7 +76,7 @@ def _approved_set(db_path, *, expect_exit=None):
 
     approval_id = core.request_command_set(
         _set_items(expect_exit), what="Publish the branch and open the PR",
-        question=QUESTION, session_id=SESSION, agent_id=AGENT, rollback=ROLLBACK, **OWED,
+        question=QUESTION, session_id=SESSION, agent_id=AGENT, rollback=ROLLBACK, turn="main", **OWED,
     )
     core.record_presentation(approval_id, native_ref="toolu_present", session_id="ses-orch", agent_id="orchestrator")
     result = core.decide(native_ref="toolu_present", option_key="approve", session_id="ses-orch")
@@ -254,8 +254,8 @@ def test_approval_core_contract_command_matches_only_in_its_sealed_directory(db)
     from gaia.approvals import core
 
     approval_id = _approved_set(db)
-    assert core.match_command(COMMANDS[0], cwd="/elsewhere", session_id=SESSION, agent_id=AGENT, tool_use_id="t1") is None
-    assert core.match_command(COMMANDS[0], cwd=REPO, session_id=SESSION, agent_id=AGENT, tool_use_id="t2") == {
+    assert core.match_command(COMMANDS[0], cwd="/elsewhere", session_id=SESSION, agent_id=AGENT, turn="", tool_use_id="t1") is None
+    assert core.match_command(COMMANDS[0], cwd=REPO, session_id=SESSION, agent_id=AGENT, turn="", tool_use_id="t2") == {
         "approval_id": approval_id, "index": 0, "command": COMMANDS[0],
     }
 
@@ -264,18 +264,18 @@ def test_approval_core_contract_byte_exact_in_order_without_skips(db):
     from gaia.approvals import core
 
     _approved_set(db)
-    assert core.match_command(COMMANDS[1], cwd=REPO, session_id=SESSION, agent_id=AGENT, tool_use_id="t1") is None
-    assert core.match_command(COMMANDS[0] + " ", cwd=REPO, session_id=SESSION, agent_id=AGENT, tool_use_id="t2") is None
-    assert core.match_command(COMMANDS[0], cwd=REPO, session_id=SESSION, agent_id=AGENT, tool_use_id="t3")["index"] == 0
+    assert core.match_command(COMMANDS[1], cwd=REPO, session_id=SESSION, agent_id=AGENT, turn="", tool_use_id="t1") is None
+    assert core.match_command(COMMANDS[0] + " ", cwd=REPO, session_id=SESSION, agent_id=AGENT, turn="", tool_use_id="t2") is None
+    assert core.match_command(COMMANDS[0], cwd=REPO, session_id=SESSION, agent_id=AGENT, turn="", tool_use_id="t3")["index"] == 0
 
 
 def test_approval_core_contract_consumption_bound_to_requesting_session_and_agent(db):
     from gaia.approvals import core
 
     _approved_set(db)
-    assert core.match_command(COMMANDS[0], cwd=REPO, session_id=SESSION, agent_id="developer", tool_use_id="t1") is None
-    assert core.match_command(COMMANDS[0], cwd=REPO, session_id="ses-other", agent_id=AGENT, tool_use_id="t2") is None
-    assert core.match_command(COMMANDS[0], cwd=REPO, session_id=SESSION, agent_id=AGENT, tool_use_id="t3") is not None
+    assert core.match_command(COMMANDS[0], cwd=REPO, session_id=SESSION, agent_id="developer", turn="", tool_use_id="t1") is None
+    assert core.match_command(COMMANDS[0], cwd=REPO, session_id="ses-other", agent_id=AGENT, turn="", tool_use_id="t2") is None
+    assert core.match_command(COMMANDS[0], cwd=REPO, session_id=SESSION, agent_id=AGENT, turn="", tool_use_id="t3") is not None
 
 
 def test_approval_core_contract_an_executed_item_never_runs_again(db):
@@ -283,25 +283,25 @@ def test_approval_core_contract_an_executed_item_never_runs_again(db):
     from gaia.approvals import core
 
     approval_id = _approved_set(db)
-    assert core.match_command(COMMANDS[0], cwd=REPO, session_id=SESSION, agent_id=AGENT, tool_use_id="t1")["index"] == 0
+    assert core.match_command(COMMANDS[0], cwd=REPO, session_id=SESSION, agent_id=AGENT, turn="", tool_use_id="t1")["index"] == 0
     assert core.close_command(approval_id, session_id=SESSION, tool_use_id="t1", exit_code=0) == "executed"
 
-    assert core.match_command(COMMANDS[0], cwd=REPO, session_id=SESSION, agent_id=AGENT, tool_use_id="t2") is None
-    assert core.match_command(COMMANDS[1], cwd=REPO, session_id=SESSION, agent_id=AGENT, tool_use_id="t3")["index"] == 1
+    assert core.match_command(COMMANDS[0], cwd=REPO, session_id=SESSION, agent_id=AGENT, turn="", tool_use_id="t2") is None
+    assert core.match_command(COMMANDS[1], cwd=REPO, session_id=SESSION, agent_id=AGENT, turn="", tool_use_id="t3")["index"] == 1
     assert core.close_command(approval_id, session_id=SESSION, tool_use_id="t3", exit_code=0) == "executed"
-    assert core.match_command(COMMANDS[1], cwd=REPO, session_id=SESSION, agent_id=AGENT, tool_use_id="t4") is None
+    assert core.match_command(COMMANDS[1], cwd=REPO, session_id=SESSION, agent_id=AGENT, turn="", tool_use_id="t4") is None
 
 
 def test_approval_core_contract_declared_nonzero_exit_advances_the_set(db):
     from gaia.approvals import core
 
     approval_id = _approved_set(db, expect_exit={0: [1]})
-    assert core.match_command(COMMANDS[0], cwd=REPO, session_id=SESSION, agent_id=AGENT, tool_use_id="t1")
+    assert core.match_command(COMMANDS[0], cwd=REPO, session_id=SESSION, agent_id=AGENT, turn="", tool_use_id="t1")
     assert core.close_command(approval_id, session_id=SESSION, tool_use_id="t1", exit_code=1) == "executed"
     grant = _row(db, "SELECT status, next_index FROM approval_grants WHERE approval_id=?", approval_id)
     assert (grant["status"], grant["next_index"]) == ("PENDING", 1)
 
-    assert core.match_command(COMMANDS[1], cwd=REPO, session_id=SESSION, agent_id=AGENT, tool_use_id="t2")
+    assert core.match_command(COMMANDS[1], cwd=REPO, session_id=SESSION, agent_id=AGENT, turn="", tool_use_id="t2")
     assert core.close_command(approval_id, session_id=SESSION, tool_use_id="t2", exit_code=1) == "failed"
     grant = _row(db, "SELECT status, failed_index FROM approval_grants WHERE approval_id=?", approval_id)
     assert (grant["status"], grant["failed_index"]) == ("FAILED", 1)
@@ -385,7 +385,7 @@ def test_approval_core_contract_request_set_under_opencode_seals_the_exported_se
         [sys.executable, str(e2e.GAIA_CLI), "approvals", "request-set", "--command", COMMANDS[0],
          "--cwd", env["WORKSPACE"], "--what", "Publish the branch", "--question", QUESTION,
          "--does", DOES, "--impact", IMPACT, "--rollback", ROLLBACK, "--verification", OWED["verification"],
-         "--shared-state", OWED["shared_state"], "--json"],
+         "--shared-state", OWED["shared_state"], "--caller", exported["GAIA_DISPATCH_TURN"], "--json"],
         cwd=env["WORKSPACE"], env=shell, capture_output=True, text=True, timeout=180,
     )
     assert result.returncode == 0, result.stdout + result.stderr
@@ -414,12 +414,12 @@ def test_approval_core_contract_orchestrator_reject_all_flag_is_denied_like_reje
     assert guard.check(f"{gaia} approvals revoke P-{'a' * 32}", {}) == (True, None)
 
 
-def _approve_reactive(session_id, agent_id, *, native_ref):
+def _approve_reactive(session_id, agent_id, *, native_ref, turn="a1b2c3"):
     from gaia.approvals import core, store
     from modules.tools.bash_validator import _build_sealed_payload
 
     payload = _build_sealed_payload(
-        COMMANDS[0], "push", "MUTATIVE", agent_type=agent_id, cwd=REPO, session_id=session_id,
+        COMMANDS[0], "push", "MUTATIVE", agent_type=agent_id, cwd=REPO, session_id=session_id, turn=turn,
     )
     approval_id = store.insert_requested(payload, agent_id=agent_id, session_id=session_id)
     core.record_presentation(approval_id, native_ref=native_ref, session_id="ses-orch", agent_id="orchestrator")
@@ -517,7 +517,7 @@ def test_approval_core_contract_blocked_command_is_not_named_under_a_foreign_pen
     )
     own_set = core.request_command_set(
         _set_items(), what="Publish the branch and open the PR", question=QUESTION,
-        session_id=SESSION, agent_id="developer", rollback=ROLLBACK, **OWED,
+        session_id=SESSION, agent_id="developer", rollback=ROLLBACK, turn="a1b2c3", **OWED,
     )
     assert _blocked_approval_id(SESSION, AGENT) not in {foreign_set, own_set}
     assert _blocked_approval_id(SESSION, "developer") == own_set
@@ -549,7 +549,7 @@ def test_approval_core_contract_primary_session_binds_to_the_adapter_primary_ide
     primary = seen[-1]
     assert primary and primary != "unattributed"
 
-    approval_id = _approve_reactive(SESSION, primary, native_ref="toolu_primary")
+    approval_id = _approve_reactive(SESSION, primary, native_ref="toolu_primary", turn="")
     assert _payload(db, approval_id)["requested_by"] == {"session_id": SESSION, "agent_id": primary}
     retry = adapter._adapt_bash("Bash", {"command": COMMANDS[0]}, hook_data={**primary_event, "tool_use_id": "toolu_main2"})
     assert retry.exit_code == 0

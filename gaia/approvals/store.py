@@ -555,9 +555,10 @@ def record_execution_denial(
     command_fingerprint: Optional[str] = None,
     agent_id: Optional[str] = None,
     detail: Optional[str] = None,
+    refusal: Optional[dict] = None,
     db_path: Optional[Path] = None,
 ) -> None:
-    """Append one refused execution to an approval's chain, changing no state.
+    """Append one refused execution to an approval's chain, changing no state; ``refusal`` is the check that refused it with its operands.
 
     The event type is NOOP because the user's consent still stands: FAILED marks
     an execution that ran and failed, and settle_plan_command(success=False)
@@ -585,6 +586,8 @@ def record_execution_denial(
         }
         if detail:
             metadata["detail"] = detail
+        if refusal:
+            metadata["refusal"] = refusal
         con = _open_db(db_path)
         try:
             if _execution_denial_recorded(con, approval_id, call_id or ""):
@@ -627,7 +630,7 @@ def get_pending(
             cur = _con.execute(
                 "SELECT id, agent_id, session_id, status, fingerprint, "
                 "payload_json, created_at, decided_at "
-                "FROM approvals WHERE status = 'pending' ORDER BY created_at ASC"
+                "FROM approvals WHERE status = 'pending' ORDER BY created_at ASC, rowid ASC"
             )
         else:
             cur = _con.execute(
@@ -635,7 +638,7 @@ def get_pending(
                 "payload_json, created_at, decided_at "
                 "FROM approvals "
                 "WHERE status = 'pending' AND session_id = ? "
-                "ORDER BY created_at ASC",
+                "ORDER BY created_at ASC, rowid ASC",
                 (session_id,),
             )
         rows = cur.fetchall()
@@ -903,7 +906,6 @@ def activate_approval_atomically(
     """Atomically turn one supported sealed approval into executable authority."""
     from gaia.approvals.chain import ChainTamperError, verify_fingerprint
     from gaia.approvals.command_set import command_fingerprint
-    from gaia.approvals.script_grant import record_signed_scripts
     from gaia.store import writer
 
     if not isinstance(approval_id, str) or re.fullmatch(
@@ -1208,10 +1210,6 @@ def activate_approval_atomically(
                 binding=binding,
                 con=connection,
             )
-            record_signed_scripts(
-                approval_id, normalized_set, agent_id=effective_agent,
-                session_id=stored_session or approver_session, con=connection,
-            )
             return finish(
                 ApprovalActivationResult(
                     True,
@@ -1268,10 +1266,6 @@ def activate_approval_atomically(
                 ttl_minutes=writer.APPROVAL_WINDOW_MINUTES if ttl_minutes is None else ttl_minutes,
                 con=connection,
             )
-            record_signed_scripts(
-                approval_id, [{"command": command, "cwd": sealed_cwd}], agent_id=effective_agent,
-                session_id=stored_session or approver_session, con=connection,
-            )
         if grant_result.get("status") != "applied":
             raise ValueError(grant_result.get("reason", "Grant creation failed"))
         return finish(
@@ -1285,7 +1279,12 @@ def activate_approval_atomically(
         )
     except Exception as exc:
         rollback()
-        return ApprovalActivationResult(False, ActivationStatus.ERROR, str(exc))
+        from gaia.paths import db_path
+
+        gap = writer.schema_behind_message(db_path()) if isinstance(exc, sqlite3.OperationalError) else None
+        reason = (f"{gap} The grant cannot be stored in it, so that migration runs from a terminal "
+                  f"outside the agent session." if gap else str(exc))
+        return ApprovalActivationResult(False, ActivationStatus.ERROR, reason)
     finally:
         if owned:
             connection.close()

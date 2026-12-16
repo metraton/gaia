@@ -265,12 +265,13 @@ def test_new_package_version_reseeds_without_registering_hooks(tmp_path):
         con.execute("DELETE FROM surface_routing")
     plugin_data = tmp_path / "plugin-data"
     plugin_data.mkdir()
-    (plugin_data / "seeded-version").write_text("0.0.1")
+    package_version = json.loads((_REPO / "package.json").read_text())["version"]
+    (plugin_data / "seeded-version").write_text(f"{package_version}+00000000")
 
     _run_plugin_hook(HOOK_PATH, _REPO, db, plugin_data, tmp_path)
 
-    package_version = json.loads((_REPO / "package.json").read_text())["version"]
-    assert (plugin_data / "seeded-version").read_text().strip() == package_version
+    from gaia.hooks_build import build_content_hash
+    assert (plugin_data / "seeded-version").read_text().strip() == f"{package_version}+{build_content_hash(_REPO)}"
     with sqlite3.connect(db) as con:
         assert con.execute("SELECT COUNT(*) FROM agent_contract_permissions").fetchone()[0] > 0
         assert con.execute("SELECT COUNT(*) FROM surface_routing").fetchone()[0] > 0

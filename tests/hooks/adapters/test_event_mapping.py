@@ -53,6 +53,7 @@ class TestHookEventTypeEnum:
         "SESSION_END": "SessionEnd",
         "INSTRUCTIONS_LOADED": "InstructionsLoaded",
         "POST_TOOL_USE_FAILURE": "PostToolUseFailure",
+        "PERMISSION_DENIED": "PermissionDenied",
         # P4
         "NOTIFICATION": "Notification",
         # P5 - Additional events
@@ -63,7 +64,7 @@ class TestHookEventTypeEnum:
     }
 
     def test_enum_has_all_expected_members(self):
-        """All 20 expected event types exist in the enum."""
+        """All 21 expected event types exist in the enum."""
         for attr_name, event_value in self.EXPECTED_EVENTS.items():
             assert hasattr(HookEventType, attr_name), (
                 f"HookEventType missing member: {attr_name}"
@@ -74,10 +75,10 @@ class TestHookEventTypeEnum:
             )
 
     def test_enum_count(self):
-        """Enum has exactly 20 members."""
+        """Enum has exactly 21 members."""
         member_count = len(HookEventType)
-        assert member_count == 20, (
-            f"Expected 20 HookEventType members, got {member_count}. "
+        assert member_count == 21, (
+            f"Expected 21 HookEventType members, got {member_count}. "
             f"Members: {[e.name for e in HookEventType]}"
         )
 

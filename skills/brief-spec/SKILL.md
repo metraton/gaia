@@ -113,8 +113,9 @@ que capturar.
 | Patch one field | `gaia brief edit <name> --headless --field=<objective\|context\|approach\|out_of_scope\|description\|title\|surface_type> --content="..."` |
 | Edit an AC in place | `gaia brief ac edit <name> --id=AC-1 --description="..."` |
 | Change status | `gaia brief set-status <name> <status>` (`draft -> {open, closed, archived}` -- the last two are the shortcut for a brief small enough to skip planning -- then `open -> in-progress -> closed -> {archived, open}`; `archived` is terminal; illegal transitions are refused) |
+| Retire overtaken work | `gaia brief retire <name> --reason "..."` (draft, open or in-progress -> archived; it closes its plan, if it has one; the reason stored as a brief decision; no completion handoff needed, and refused while a task is not done or skipped or an AC not done or descoped -- `gaia ac set-status <name> AC-n descoped --reason "..."` records each descope's why; `--descope-open` does it in the same command: resumes a paused plan, skips every open task and descopes every open AC that does not compute done, each recorded with the reason) |
 | Read | `gaia brief list`, `gaia brief show <name> [--json]`, `gaia brief search <query>`, `gaia brief decision list <name>` |
-| Delete | dispatch gaia-operator for `gaia brief delete <name> --yes` (cascades to ACs, plan, tasks; no undo) -- prefer `archived` |
+| Delete | dispatch gaia-operator for `gaia brief delete <name> --yes` (cascades to ACs, plan, tasks; no undo) -- prefer archiving it (`gaia brief retire`, or `set-status archived` once closed) |
 
 The interactive `gaia brief edit <name>` opens `$EDITOR` and needs a human at a
 terminal; dispatch only the headless form. Editing an AC's description marks
@@ -164,6 +165,8 @@ back to the planner, who edits the draft directly.
 justification (`gaia plan change request <slug> --reason="..."`); the planner
 proposes which tasks the change touches and why; review the proposal
 (`gaia plan change list <slug>`) and approve it (`gaia plan change approve`),
+or withdraw a change that will not be applied (`gaia plan change withdraw <slug>
+<id> --reason="..."`, kept as withdrawn with its reason, freeing the plan),
 taking it to the user first when it changes *what* is delivered. Verified tasks
 the change does not touch stay as they are, and a task already in flight
 receives the change at its next dispatch (`dispatch` principle 8). To stop

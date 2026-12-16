@@ -1,0 +1,7 @@
+{
+ "task": "block-b",
+ "truth_rows": [],
+ "tightened_rules": {},
+ "reviews": {},
+ "justification": "Block B replay guard (gate 2365, change #230): the bash validator at a9bb28ab (the block A commit task 14 installed) against the release/5.8.1 tip that closes block B, which carries tasks 9 (signed scripts run once, script grants revoked by store v78), 10 (a host refusal releases the grant), 11 (the signature question computed from effect lines), 13 (docs) and 15 (live check), plus the fixes 841c5561 (correctable-form stderr), 38c35602 (Approve preview) and b8b8d9b7 (release docs caller). None of them changes a verdict on its own: the validator changes record the refusal of a signed item and drop the standing script-grant allow, which no unsigned replay unit reaches. No truth row, tightened rule or loosened verdict is declared."
+}

@@ -2,9 +2,9 @@
 
 Hooks are the event-driven spine of Gaia. Every significant moment in a Claude Code session — a prompt arriving, a tool being called, an agent completing — has a corresponding hook file in this directory. The hooks are not optional middleware; they are the security gate, the context injector, the audit system, and the memory writer. Remove them, and Gaia becomes a collection of agent definitions with no enforcement.
 
-Each hook is a Python script that reads a JSON event from stdin, processes it, and writes a JSON response to stdout. Claude Code calls these scripts synchronously before or after each tool execution, which means the hook can allow, modify, or block the operation. The hook cannot do complex async work — it runs inline, in the critical path, so every module it calls must complete quickly.
+Each hook is a Python script that reads a JSON event from stdin, processes it, and writes a JSON response to stdout. Claude Code calls these scripts synchronously before or after each tool execution, which means the hook can allow, deny or abstain on the operation; it never changes the command it judges, nor anything the user signs, and a command it could correct is denied naming the command to run instead (`modules/tools/bash_validator.py::_correctable_form_denial`). The hook cannot do complex async work — it runs inline, in the critical path, so every module it calls must complete quickly.
 
-The hooks form a pipeline. A session opens at `session_start.py`, which hands the event to the host-agnostic `modules/session/session_lifecycle.py::start_session`; that core emits a one-shot `additionalContext` birth block for the orchestrator, the same one for every source, compaction included (see "The birth block and the kernel" below). Each prompt then enters at `user_prompt_submit.py`, gets routed to an agent, triggers `pre_tool_use.py` before each tool call, generates audit records in `post_tool_use.py`, and closes out in `subagent_stop.py` when the agent finishes. The session closes at `session_end_hook.py`. The remaining event handlers (`stop_hook.py`, `subagent_start.py`, `task_completed.py`, `pre_compact.py`, `post_compact.py`) fire at lifecycle transitions and carry lighter responsibilities. Approval-grant activation is not among them: it rides the `AskUserQuestion` matcher on PostToolUse, in `adapters/claude_code.py::_handle_ask_user_question_result`. The question itself is Gaia's: the orchestrator opens exactly what `gaia approvals question <approval_id>` printed -- one question per signature, its commands numbered one per line, at most four signatures per call (`gaia/approvals/surface.py::render_signatures`) -- and the PreToolUse `AskUserQuestion` matcher refuses any other question that reads as a signature (`surface.reads_as_request`). No T3 falls to the host's own permission prompt, for a subagent or for the main session (`modules/tools/bash_validator.py::decide_t3_outcome`): the command is denied with an `approval_id`, the denial carries the `gaia approvals request-set` line that phrases the request (with `--agent-id` for the main session, whose shell has no dispatch identity), and the orchestrator opens the result with `gaia approvals question`. A host event that names no requester is denied with no `approval_id` (`floor.no-requester`).
+The hooks form a pipeline. A session opens at `session_start.py`, which hands the event to the host-agnostic `modules/session/session_lifecycle.py::start_session`; that core emits a one-shot `additionalContext` birth block for the orchestrator, the same one for every source, compaction included (see "The birth block and the kernel" below). Each prompt then enters at `user_prompt_submit.py`, gets routed to an agent, triggers `pre_tool_use.py` before each tool call, generates audit records in `post_tool_use.py`, and closes out in `subagent_stop.py` when the agent finishes. The session closes at `session_end_hook.py`. The remaining event handlers (`stop_hook.py`, `subagent_start.py`, `task_completed.py`, `pre_compact.py`, `post_compact.py`) fire at lifecycle transitions and carry lighter responsibilities. Approval-grant activation is not among them: it rides the `AskUserQuestion` matcher on PostToolUse, in `adapters/claude_code.py::_handle_ask_user_question_result`, and an Approve that activates no grant comes back to the orchestrator in that response's `additionalContext`, naming the approval, the reason and how to sign again. The question itself is Gaia's: the orchestrator opens exactly what `gaia approvals question <approval_id>` printed -- one question per signature whose text is the requester's `Detail:` and the effects Gaia computes from each step's sealed verdict, whose Approve preview holds each step's effect and exact bytes, whose Details preview explains the set and whose Reject preview says nothing runs, at most four signatures per call (`gaia/approvals/surface.py::render_signatures`) -- and the PreToolUse `AskUserQuestion` matcher refuses any other question that reads as a signature (`surface.reads_as_request`). No T3 falls to the host's own permission prompt, for a subagent or for the main session (`modules/tools/bash_validator.py::decide_t3_outcome`): the command is denied with an `approval_id`, the denial carries the `gaia approvals request-set` line that phrases the request, ending with `--caller` and the turn it was sealed under (with `--agent-id` and `--caller main` for the main session, whose shell has no dispatch identity), and the orchestrator opens the result with `gaia approvals question`. A host event that names no requester is denied with no `approval_id` (`floor.no-requester`).
 
 Every registered command runs through `hooks/launch.sh`, which picks the first of `python3`, `python` or `py -3` that is Python 3 and exports `GAIA_STORE_ENTRY_POINT` first, so a hook is a store entry point even from a copied `.claude/hooks` whose real path sits beside no package root (`gaia/store/writer.py::_runs_as_entry_point`). OpenCode loads none of these entry points: `opencode/plugin.ts` forwards the host's events to `opencode/bridge.py`, and `adapters/opencode.py` maps them onto the same host-neutral cores (session lifecycle, tool policy, the SubagentStop close). There the plugin, not a hook, checks the `question` call, and only the orchestrator may open a signature question.
 
@@ -23,7 +23,9 @@ Session opens
         |  worktrees of ended owners), warns when temp space is low;
         |  reaps dead DISPATCHED turns of sessions the registry no longer
         |  holds live (session_lifecycle._reap_dead_turns);
-        |  on the plugin channel, migrates a database that is behind
+        |  on the plugin channel, which runs no gaia install, migrates a database
+        |  that is behind by a structure-only chain and names the consent command
+        |  for one that reaches rows (modules/session/plugin_upgrade.py::reconcile)
         |  Emits one-shot hookSpecificOutput.additionalContext birth block
         |  (## User memory + ## Due + ## Resume point + ## Environment + ## Workspaces I manage,
         |   and ## Database schema when the database and the code disagree)
@@ -48,15 +50,28 @@ Orchestrator dispatches agent (Task/Agent tool call)
         |        phase 0 gaia_cli_only_guard for the orchestrator's Gaia coordination console;
         |        then the guards host_consent_verb, publish_attribution,
         |        gaia_db_write, subagent_memory_write, memory_skill, subagent_resume_point,
-        |        contract_ownership, protected_path, shell_write (system paths sign), sensitive_read;
+        |        contract_ownership, cli_caller (a gaia write names its --caller, the payload's
+        |        turn or main), protected_path, shell_write (system paths sign), sensitive_read;
+        |        a correctable form (attribution footers, nohup, trailing &) is denied naming
+        |        the command to run; no lane rewrites a call;
         |        then the signing lanes (signing_guards.py; a push over the comment limit signs);
-        |        a run of a script the user signed, unchanged, runs free (gaia/approvals/script_grant.py);
+        |        a signed script runs only as its set item: once, for the requesting turn;
         |        then unwrap -> decompose -> classify (blocked_commands, cloud_pipe_validator,
         |        mutative_verbs with the closed verb lexicon and the depth-1 execution scan)
         |        -> composition -> aggregate, where privilege_guard (sudo/su/doas) and
         |        production targets can only add a signature
         |  Task/Agent calls: validates the dispatch and births its contract row; the context
-        |        kernel is injected later, at SubagentStart
+        |        kernel is injected later, at SubagentStart. A dispatch to a seeded specialist
+        |        whose prompt carries neither `project=NAME` nor `project=none`, or names a
+        |        project the store does not hold, is refused before the row is born, on both
+        |        hosts (adapters/tool_policy.py::ToolPolicy._dispatch_refusal); a SendMessage
+        |        resume and an OpenCode `task_id` resume are not asked. The same function
+        |        refuses a dispatch to `general-purpose`, `Explore` or `Plan` whose prompt
+        |        declares neither `host_native=message` nor `host_native=m365`, and names
+        |        the seeded route (modules/agents/dispatch_binding.py::host_native_refusal)
+        |  SendMessage calls: run as written, never with updatedInput; the resumed agent's first
+        |        tool call carries `# Your Contract (resumed)` as additionalContext, opening the
+        |        continuation when its contract closed (ClaudeCodeAdapter._with_late_claim)
         |  Write/Edit calls: protected path validation (protected_paths.is_protected_hook_path)
         |  NOTE: .claude/ tree is protected on BOTH surfaces -- is_protected_hook_path for Write/Edit
         |        file_path, protected_path_guard.py for Bash command strings (categorical deny)
@@ -69,21 +84,29 @@ Orchestrator dispatches agent (Task/Agent tool call)
 Tool executes
         |
 [post_tool_use.py] <- fires on PostToolUse for: Bash|PowerShell|Monitor, Task, AskUserQuestion, Skill,
-        |                 and on PostToolUseFailure for: Bash|PowerShell|Monitor
+        |                 and on PostToolUseFailure and PermissionDenied for: Bash|PowerShell|Monitor
         |  Audits result, logs to the data home's logs/ (~/.gaia/logs, or GAIA_DATA_DIR); a signed call closes on its own
-        |        terminal event (success or failure), matched by tool_use_id
+        |        terminal event (success or failure), matched by tool_use_id; a call auto mode refused
+        |        (PermissionDenied) never ran, so its set item or single grant is released at once and
+        |        the host's reason is recorded on the approval
         |  Every gaia CLI call appends a `cli.invoked` harness event (verb, flag names, agent, role, session,
         |        outcome, exit code; never argument values); a call PreToolUse denied is recorded there instead,
         |        since no terminal event follows it. Every skill load appends `skill.loaded`
-        |        (modules/events/capability_usage.py)
+        |        (modules/events/capability_usage.py). A `gaia context project` call of the orchestrator that
+        |        exits 0 also appends `project.card_opened` with the project name and workspace it named,
+        |        which the session ledger reads to list the cards the session opened
         v
 [subagent_stop.py] <- fires on SubagentStop for all agents
         |  Validates the turn's own agent_contract_handoffs row
+        |  (a turn that ended with its hand-back tool is a close, not a cut)
         |  Records workflow metrics
         |  Writes to episodic memory
         v
-[subagent_start.py] <- fires on SubagentStart for all agents
-        |  Can inject additional context (e.g. persisted memory output)
+[subagent_start.py] <- fires on SubagentStart for all agents, a resumption included
+        |  Injects the kernel; on a resumption whose contract closed, opens the
+        |  continuation it writes (modules/agents/dispatch_lifecycle.py::open_resumed_turn);
+        |  Claude Code shows a resumed run none of it, so there the resumed agent's first
+        |  tool call carries the block (see SendMessage above)
 ```
 
 ## The birth block and the kernel
@@ -96,7 +119,7 @@ Claude Code replaces a hook's `additionalContext` over 10,000 chars with a 2,000
 2. the alarms that condition every write (database upgrade, data home, workspace, install integrity, schema mismatch). `## Install integrity` names each install link or Gaia settings key that drifted from the hashes the install recorded (`modules/session/install_integrity.py::integrity_notice`); it is a notice, never a block. A database at a newer schema than this install gets `## Database schema` with one line (`session_manifest.py::install_behind_line`): this Gaia is behind gaia.db, whether it still writes or refuses every write, and the update command for its channel, pinned to an exact `<version>` that `gaia doctor --target <version>` resolves. A database at an older schema gets the same heading with the migration rule (`bin/cli/migrate.py::MIGRATION_RULE`), the `gaia migrate apply --consent-chain vA..vB` command for its exact chain and `gaia migrate diagnose` for when that fails;
 3. `## User memory`, the user's live facts and preferences, each a title and its `ref=` (`user_sections.USER_HEADER`);
 4. `## Due`: the reminders and routines due now (`build_due_section`), absent when none is;
-5. `## Resume point`, only for `compact`, `resume` and `fork` (`build_resume_section`): this session's ledger (`gaia/session_ledger.py::render_resume_point`). After a compaction it is the ledger `pre_compact.py` stored at `<data_dir>/session_ledger/<session_id>.json`; on resume or fork it is rebuilt from the database with the stored compaction count. Lines are `session=` and `compactions=`, then `in_flight:` this session's open contract chains (a turn still running or waiting, or a task-bound one whose task is pending; an unbound NEEDS_VERIFICATION and a cut or dead turn are left to `gaia contract list`, `gaia/session_snapshot.py::_open_contracts`), `pending:` approvals pending or approved and unused, `written:` memory rows (`origin_session_id`, or a signal this session wrote), `changed:` memory rows other sessions changed since this one was born, `branches:` worktrees whose sidecar names one of its contracts, each list capped by `gaia/session_ledger.py::LIST_CAPS` with `(+N)`, then `note:`, the hand note, only when this session wrote it. Startup and clear carry no resume section and no global count of plans, proposals or signatures;
+5. `## Resume point`, only for `compact`, `resume` and `fork` (`build_resume_section`): this session's ledger (`gaia/session_ledger.py::render_resume_point`). After a compaction it is the ledger `pre_compact.py` stored at `<data_dir>/session_ledger/<session_id>.json`; on resume or fork it is rebuilt from the database with the stored compaction count. Lines are `session=` and `compactions=`, then `projects:` the projects whose card the orchestrator opened in this session (`card=opened`, from the `project.card_opened` events) joined with the projects its contracts were dispatched to (`turns=`), each with the `gaia context project` command that opens the card (`gaia/session_ledger.py::_projects`), `in_flight:` this session's open contract chains (a turn still running or waiting, or a task-bound one whose task is pending; an unbound NEEDS_VERIFICATION and a cut or dead turn are left to `gaia contract list`, `gaia/session_snapshot.py::_open_contracts`), `pending:` approvals pending or approved and unused, `written:` every memory row this session wrote, with no time window (`origin_session_id`, or a signal this session wrote), `changed:` memory rows other sessions changed since this one was born, `branches:` worktrees whose sidecar names one of its contracts, each list capped by `gaia/session_ledger.py::LIST_CAPS` with `(+N)`; `projects:` and `written:`, which no other verb lists, end instead with a `(+N) listed by` line naming `gaia session snapshot --session-id <id> --list <list>`, which prints that list whole; then `note:`, the hand note, only when this session wrote it. Startup and clear carry no resume section and no global count of plans, proposals or signatures;
 6. `## Environment` (`build_environment_section`): values only. `machine=`, `os=`, `arch=`, `wsl=` and `host=`; `gaia=` and `channel=`; `cli=`; `cwd=` relative to the home as `~/…`; `session=`; `zone=`; `data=` and `db=`; `tools=`, which is Gaia's detected catalog plus the binaries of the detected user `kind=tool` rows; then one `tool=<binary> "<title>" [replaces=<cli>] ref=memory:user/<slug>` line per such row;
 7. `## Workspaces I manage`.
 
@@ -106,7 +129,7 @@ The order defends what matters most if the block is ever cut. Over the budget it
 2. the project index (names only: each workspace as its groups, each group as its projects) degrades to one line per workspace naming its groups, then one line naming every group, then a line that counts projects, groups and workspaces; each level is tried first with the line pointing at `gaia map <word>`, then without it, so the line never costs a richer level. When user rows are trimmed, the index takes the richest of these that fits what they leave;
 3. whole user rows leave, stalest first (the reader orders them by `updated_at`), and one line names them. No row is ever cut mid-text, and only the rows the block carries count an injection.
 
-**The kernel** (`modules/context/kernel_builder.py::build_kernel_context`) holds the same budget, with OpenCode's `# Your skills` block counted inside it (`with_skills=True`). It carries none of the user's own rows: those reach the orchestrator through the birth block. In order it renders `# Your Contract`, `# Scope preferences: <workspace > group > project> (N)`, `# Scope memory: <chain>`, `# Project context`, `# Environment` and `# Your CLI`, then `# Your skills` where the host asks for it. `# Scope preferences` lists every live preference of the dispatch's workspace, group and project (`gaia.store.reader.scope_memory_rows`), each a title and its `ref=`. `# Scope memory` is one line counting the chain's facts and lessons and the project's other standing notes (`gaia.store.reader.anchor_index_by_project`), none of them preloaded, with the `gaia memory search` and `gaia memory show` commands that read them. `# Environment` is one line (`<OS>; host <host>; gaia CLI <path>; tools on PATH: <names>`, capped at 400 chars, carrying the host but no cwd or session) plus up to `KERNEL_TOOL_LINES` of the user's `tool=` lines. `# Project context` carries the dispatch project's `can_read` sections in the room left once every other block is at full size; when those blocks alone exceed the budget the skills lose their descriptions first. It degrades in three stages: sections whole where they fit and a `gaia context get-contract --section <s> --workspace <w> --project <identity>` line for the rest, then pointer lines only, then one line that names the sections and is shown whatever the room. A kernel still over the budget shrinks in this order: `# Your CLI` keeps its contract verbs and `gaia --help`, which rebuilds the rest, then `# Scope preferences` drops rows from the end of the reader's order, counted in a `+N more` line with the command that lists them. Only the preferences it still carries count a kernel access. `# Your Contract`, the `# Scope memory` line and `# Environment` are never shrunk, so a dispatch prompt over about 7,500 chars can still exceed the cap. That kernel opens with one line, so it survives the host's preview: its size, its blocks largest first, and the `gaia contract view --contract-id <id> --row` read that prints the goal whole.
+**The kernel** (`modules/context/kernel_builder.py::build_kernel_context`) holds the same budget, with OpenCode's `# Your skills` block counted inside it (`with_skills=True`). It carries none of the user's own rows: those reach the orchestrator through the birth block. In order it renders `# Your Contract`, `# Scope preferences: <workspace > group > project> (N)`, `# Scope memory: <chain>`, `# Project context`, `# Environment` and `# Your CLI`, then `# Your skills` where the host asks for it. `# Scope preferences` lists every live preference of the dispatch's workspace, group and project (`gaia.store.reader.scope_memory_rows`), each a title and its `ref=`. `# Scope memory` is one line counting the chain's facts and lessons and the project's other standing notes (`gaia.store.reader.anchor_index_by_project`), none of them preloaded, with the `gaia memory search` and `gaia memory show` commands that read them. `# Environment` is one line (`<OS>; host <host>; gaia CLI <path>; tools on PATH: <names>`, capped at 400 chars, carrying the host but no cwd or session) plus up to `KERNEL_TOOL_LINES` of the user's `tool=` lines. `# Project context` carries the dispatch project's `can_read` sections in the room left once every other block is at full size; when those blocks alone exceed the budget the skills lose their descriptions first. It degrades in three stages: sections whole where they fit and a `gaia context get-contract --section <s> --workspace <w> --project <identity>` line for the rest, then pointer lines only, then one line that names the sections and is shown whatever the room. A dispatch born with no project carries one line under that heading instead (`kernel_builder.py::build_no_project_block`): that it names no project, the workspace its scope is, and `gaia context project <name>`, which prints a project's workspace. A kernel still over the budget shrinks in this order: `# Your CLI` keeps its contract verbs and `gaia --help`, which rebuilds the rest, then `# Scope preferences` drops rows from the end of the reader's order, counted in a `+N more` line with the command that lists them. Only the preferences it still carries count a kernel access. `# Your Contract`, the `# Scope memory` line and `# Environment` are never shrunk, so a dispatch prompt over about 7,500 chars can still exceed the cap. That kernel opens with one line, so it survives the host's preview: its size, its blocks largest first, and the `gaia contract view --contract-id <id> --row` read that prints the goal whole.
 
 ## Entry point -> adapter -> module
 
@@ -135,10 +158,10 @@ hooks/
 ├── launch.sh              # Launcher every registered command runs through; exports GAIA_STORE_ENTRY_POINT, then picks the first Python 3 of python3, python, py -3
 ├── user_prompt_submit.py  # Sparse notices + heartbeat refresh
 ├── pre_tool_use.py        # Security gate + context injection (PreToolUse)
-├── post_tool_use.py       # Audit logging (PostToolUse, PostToolUseFailure)
+├── post_tool_use.py       # Audit logging (PostToolUse, PostToolUseFailure, PermissionDenied)
 ├── subagent_stop.py       # Contract validation + approval cleanup + memory (SubagentStop)
 ├── subagent_start.py      # Subagent start — additional context injection
-├── session_start.py       # SessionStart entry; manifest and registry work run in modules/session/session_lifecycle.py
+├── session_start.py       # SessionStart entry; points CLAUDE_ENV_FILE's TMPDIR at the session's tmp folder, and runs manifest and registry work in modules/session/session_lifecycle.py
 ├── session_end_hook.py    # Unregister session from heartbeat registry (SessionEnd)
 ├── stop_hook.py           # Stop event handler
 ├── task_completed.py      # Task completed event handler
@@ -151,7 +174,7 @@ hooks/
 
 **`hooks.json` is a generated artifact — do not edit it by hand.** Its single source of truth is `build/gaia.manifest.json` (`hooks.matchers` + `hooks.entries`); the file is produced by `generate_hooks_json()` in `scripts/build-plugin.py` and regenerated by `npm run generate:plugin-root`. A hand edit that is not also made in the manifest is reverted by the next regeneration, silently: the file comes back byte-identical to its committed state, so `git status` shows nothing and only the runtime behaviour changes. To change a matcher or add an event, edit `build/gaia.manifest.json` and regenerate. Two guards enforce this: `scripts/check_hooks_drift.py` at publish time (via `bin/pre-publish-validate.js`), and `TestHooksJsonManifestSync` in `tests/hooks/adapters/test_plugin_manifests.py` in the suite.
 
-**`modules/events/gaia_cli_grammar.py` is generated too.** It holds the `gaia` CLI's subcommand tree and declared options, which the `cli.invoked` recorder uses to name a call without storing argument values. Its source of truth is `bin/gaia`'s argparse parser; after adding or renaming a subcommand or an option, regenerate it with `python3 scripts/generate_gaia_cli_grammar.py` (`--check` reports drift without writing). `test_the_grammar_is_the_cli_parser_tree_and_its_declared_options` in `tests/hooks/modules/events/test_capability_usage.py` fails on any drift and names that command.
+**`modules/events/gaia_cli_grammar.py` is generated too.** It holds the `gaia` CLI's subcommand tree, declared options and the options that take values, which the `cli.invoked` recorder uses to name a call without storing argument values and `modules/security/cli_caller_guard.py` uses to resolve a call's verb path as the parser does. Its source of truth is `bin/gaia`'s argparse parser; after adding or renaming a subcommand or an option, or changing what an option takes, regenerate it with `python3 scripts/generate_gaia_cli_grammar.py` (`--check` reports drift without writing). `test_the_grammar_is_the_cli_parser_tree_and_its_declared_options` in `tests/hooks/modules/events/test_capability_usage.py` fails on any drift and names that command.
 
 Neither `pre_compact.py` nor `post_compact.py` can deliver model-facing `additionalContext`: Claude Code's hook-output validator has no `PreCompact`/`PostCompact` case in its discriminated union, and its response-consumption switch never applies their output even when the JSON is otherwise well-formed — so both emit a schema-valid empty `{}`. The post-compaction context is delivered by `session_start.py` when SessionStart fires with `source == "compact"` (see above). No hook shape can inject in the moment *before* compaction erases context, so `pre_compact.py` stores instead of speaking: it writes the session ledger (`gaia.session_ledger.write_ledger`) that the compact birth renders.
 
@@ -205,12 +228,56 @@ session opened in another workspace landed where no reader of the project looked
 - **History**: the writer, not a trigger, appends to `project_context_history`
   on every write, the first insert included, naming the agent and the
   proposing contract id (`gaia context accept` passes both).
+- **A written entry closes its proposal**
+  (`modules/context/context_writer.py::apply_proposal`): the outcome lists
+  under `landed` each entry written whole, and `gaia context accept` marks
+  the pending proposal holding that entry accepted
+  (`gaia/store/proposals.py::accept_landed`). An entry refused or failed in
+  any part is not in `landed`, so its proposal stays pending. A proposal whose
+  contract wrote its section before this existed is found from the history
+  row that contract left (`gaia/store/proposals.py::reconcile_applied`,
+  `gaia contract proposals reconcile`, a dry run without `--apply`).
 - **Fallback per section, not per project**: until the old rows are moved
   and the old table is retired, a project reads its own row
   for a section and otherwise the old row of its workspace. A per-project
   fallback would hide every unmoved section of a project as soon as one
   section was written. For the same reason a first write merges into the
   section the project's readers saw, so a delta never hides old keys.
+- **A `project_identity` delta lands in the project's own entry**
+  (`modules/context/context_writer.py::merge_into_section`): the project's row
+  is merged whole, so a key the delta does not name survives. A delta key that
+  matches no top-level key of that row, in either underscore or hyphen
+  spelling, becomes a field of the entry keyed by the project's slug
+  (`_own_identity_entry`); a row with no such entry keeps its flat keys and
+  takes the delta beside them. Only a first write, read from the old workspace
+  row, takes a subset: the project's entry and the keys the delta names, never
+  the entries of sibling projects.
+- **A `project_identity` key that names another project is refused**
+  (`modules/context/context_writer.py::_other_projects_named`, called from
+  `_route`): an entry that names one project while one of its keys names
+  another registered project is written nowhere. Folded into the named
+  project's entry, that key would be a field no later write can remove, and
+  the project it is about would never read it. The refusal names that project
+  and the `"project"` value that reaches it, and the accept verbs leave the
+  proposal pending.
+  - A key names a project by itself (identity, path, name, or the slug of an
+    entry in that project's row), by the `local_path` its value carries, or by
+    the `local_path` or `name` of the entry the named project's readers
+    already see under it.
+  - The last case is what covers an old workspace row that still holds
+    several projects' entries: a first write takes the project's own entry,
+    under whatever slug it is stored, and any entry no registered project
+    owns, and is refused for a sibling's entry instead of copying it into the
+    wrong row.
+  - A key that names no registered project is still a field of the entry. A
+    top-level key holding text is not a slug
+    (`gaia/store/project_context.py::_holds_slug`), so a flat key another
+    project's row holds does not name that project.
+- **A payload that wraps an entry is refused**
+  (`modules/agents/contract_validator.py::update_contracts_entry_problem`): a
+  `payload` holding its own `payload` and `drift` objects would store both as
+  section keys, so `gaia contract set/add/fill`, `finalize` and the accept
+  verbs drop the entry and name the repair.
 - **A workspace is a container, not an owner**: `project_context` holds
   project facts only. Scanner promotion (`tools/scan/promote.py`) moves each
   `project_identity` entry that resolves to a project (path, then name) into

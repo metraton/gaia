@@ -112,7 +112,7 @@ PRETOOL_BASH_BLOCKED = make_blocked_rm_fixture()
 PRETOOL_AGENT = {
     "tool_name": "Agent",
     "tool_input": {
-        "prompt": "Check pod status",
+        "prompt": "project=none Check pod status",
         "subagent_type": "cloud-troubleshooter",
     },
     "hook_event_name": "PreToolUse",
@@ -122,7 +122,7 @@ PRETOOL_AGENT = {
 PRETOOL_AGENT_DEVOPS = {
     "tool_name": "Agent",
     "tool_input": {
-        "prompt": "Run npm audit",
+        "prompt": "project=none Run npm audit",
         "subagent_type": "developer",
     },
     "hook_event_name": "PreToolUse",

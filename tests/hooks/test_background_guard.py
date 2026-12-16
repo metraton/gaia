@@ -92,11 +92,8 @@ def test_an_unbounded_background_command_is_refused_naming_the_route(case, comma
 @pytest.mark.parametrize("case,command", PASSED, ids=[c for c, _ in PASSED])
 def test_a_bounded_background_command_passes_with_its_input_intact(case, command, tmp_path):
     result = _pre_tool_use(command.format(scratch=_scratch(tmp_path)), tmp_path)
-    decision = json.loads(result.stdout.strip().splitlines()[-1])["hookSpecificOutput"]
-    assert decision["permissionDecision"] == "allow", (case, result.stdout[-600:])
-    assert decision["updatedInput"]["run_in_background"] is True
-    assert decision["updatedInput"]["command"].endswith(command.format(scratch=_scratch(tmp_path)))
-    assert decision["updatedInput"]["timeout"] == 600000
+    assert result.returncode == 0, (case, result.stderr[-600:])
+    assert "deny" not in result.stdout and "updatedInput" not in result.stdout, (case, result.stdout[-600:])
 
 
 def test_a_foreground_command_is_not_judged_by_the_background_rule(tmp_path):
@@ -107,9 +104,8 @@ def test_a_foreground_command_is_not_judged_by_the_background_rule(tmp_path):
 def test_a_foreground_command_keeps_its_redirect_into_scratch(tmp_path):
     command = f"ls -la {tmp_path} &> {_scratch(tmp_path)}/listing.log"
     result = _pre_tool_use(command, tmp_path, background=False)
-    decision = json.loads(result.stdout.strip().splitlines()[-1])["hookSpecificOutput"]
-    assert decision["permissionDecision"] == "allow", result.stdout[-600:]
-    assert decision["updatedInput"]["command"].endswith(command)
+    assert result.returncode == 0, result.stderr[-600:]
+    assert "deny" not in result.stdout and "updatedInput" not in result.stdout, result.stdout[-600:]
 
 
 def _agent_transcript(tmp_path: Path) -> Path:

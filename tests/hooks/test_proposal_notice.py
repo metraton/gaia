@@ -1,7 +1,7 @@
-"""One helper words every proposal a finished turn carries, for the dispatch result the orchestrator reads.
+"""The proposal notice reaches the orchestrator once per close, on whichever carrier delivers it first.
 
-``memory_delta`` and ``update_contracts`` are both proposals the orchestrator
-curates; each gets its own line, and a turn that proposed neither adds none.
+Its wording, one line per pending proposal with the verb that lands it, is
+pinned in tests/cli/test_proposals_landing.py.
 """
 
 from __future__ import annotations
@@ -26,42 +26,13 @@ from tests.contract.test_conclusion_to_orchestrator_background import (  # noqa:
     _cc_agent_result, _cc_dispatch, _cc_prompt,
 )
 
-VERB = "gaia contract proposals list"
+VERB = "gaia contract proposals accept --contract-id"
 CONTRACT_ID = "a21d060aefc6855cc.0123456789ab"
 FACT = {
     "operation": "create",
-    "create": {"slug": "atom_alpha_admin_url", "type": "atom", "description": "d", "body": "b"},
+    "create": {"slug": "atom_alpha_admin_url", "type": "atom", "kind": "fact", "description": "d", "body": "b"},
 }
-UPDATE = {"contract": "project_identity", "payload": {"alpha": {"workflow": "w"}}}
 EVIDENCE = {"contract": "evidence", "payload": {"brief_id": 1, "ac_id": "AC-1", "type": "text", "text": "t"}}
-
-
-def _notice(contract) -> str:
-    return proposal_notice(contract, contract_id=CONTRACT_ID, dispatch_project="alpha (/work/alpha)")
-
-
-def test_a_project_context_proposal_names_its_count_contract_and_accept_verb():
-    assert _notice({"update_contracts": [UPDATE, UPDATE]}) == (
-        f"2 project-context updates proposed for alpha — contract {CONTRACT_ID}; "
-        f"apply with `gaia context accept {CONTRACT_ID}`"
-    )
-
-
-def test_a_turn_proposing_both_kinds_gets_one_line_each_facts_first():
-    lines = _notice({
-        "memory_delta": {"version": 1, "proposals": [FACT]},
-        "update_contracts": [UPDATE],
-    }).splitlines()
-
-    assert lines[0] == f"1 project fact proposed for alpha — contract {CONTRACT_ID}"
-    assert lines[1].startswith(f"1 project-context update proposed for alpha — contract {CONTRACT_ID}")
-
-
-def test_a_section_keyed_object_is_counted_and_says_it_was_reshaped():
-    notice = _notice({"update_contracts": {"cluster_details": {"gke": {"version": "1.30"}}}})
-
-    assert notice.startswith("1 project-context update proposed")
-    assert "{section: payload}" in notice
 
 
 @pytest.mark.parametrize("contract", [
@@ -70,15 +41,10 @@ def test_a_section_keyed_object_is_counted_and_says_it_was_reshaped():
     {},
     {"update_contracts": []},
     {"update_contracts": [EVIDENCE]},
-    {"update_contracts": [{"contract": "project_identity"}]},
-    {"update_contracts": "project_identity"},
+    {"memory_delta": {"version": 1, "proposals": [FACT]}},
 ])
-def test_a_turn_with_nothing_for_the_orchestrator_to_accept_adds_no_notice(contract):
-    assert _notice(contract) == ""
-
-
-def test_evidence_entries_do_not_count_beside_a_real_proposal():
-    assert _notice({"update_contracts": [EVIDENCE, UPDATE]}).startswith("1 project-context update proposed")
+def test_a_contract_with_no_pending_proposal_in_the_store_adds_no_notice(contract):
+    assert proposal_notice(contract, contract_id=CONTRACT_ID, dispatch_project="alpha (/work/alpha)") == ""
 
 
 def _delta(count: int) -> dict:
@@ -105,7 +71,7 @@ def _background_prompts(db, *envelopes: dict) -> list[str]:
     return prompts
 
 
-@pytest.mark.parametrize("count, phrase", [(1, "1 project fact proposed"), (3, "3 project facts proposed")])
+@pytest.mark.parametrize("count, phrase", [(1, "1 proposal of contract"), (3, "3 proposals of contract")])
 def test_a_background_close_with_proposals_says_so_once_after_its_conclusion(db, count, phrase):
     first, second = _background_prompts(db, _envelope(conclusion=CONCLUSION, memory_delta=_delta(count)))
 
@@ -118,7 +84,7 @@ def test_a_background_close_with_an_empty_delta_adds_no_notice(db):
     first, second = _background_prompts(db, _envelope(conclusion=CONCLUSION, memory_delta=_delta(0)))
 
     assert first.count(CONCLUSION) == 1
-    assert "proposed" not in first and VERB not in first and not second
+    assert "proposal" not in first and VERB not in first and not second
 
 
 @pytest.mark.parametrize("delta, verb_count", [(None, 0), (_delta(1), 1)])
@@ -137,8 +103,8 @@ def test_a_re_finalized_contract_does_not_repeat_the_notice(db):
     envelope = _envelope(conclusion=CONCLUSION, memory_delta=_delta(1))
     first, again, last = _background_prompts(db, envelope, envelope)
 
-    assert first.count("1 project fact proposed") == 1
-    assert "proposed" not in again and not last
+    assert first.count("1 proposal of contract") == 1
+    assert "proposal" not in again and not last
 
 
 def test_a_foreground_close_keeps_its_notice_and_the_next_prompt_adds_none(db):
@@ -147,8 +113,8 @@ def test_a_foreground_close_keeps_its_notice_and_the_next_prompt_adds_none(db):
     _finalize(db, contract_id, _envelope(conclusion=CONCLUSION, memory_delta=_delta(1)))
     result, prompt = _context(_cc_agent_result("completed")), _context(_cc_prompt())
 
-    assert result.count("1 project fact proposed") == 1
-    assert "proposed" not in prompt and VERB not in prompt
+    assert result.count("1 proposal of contract") == 1
+    assert "proposal" not in prompt and VERB not in prompt
 
 
 def test_a_result_line_read_after_the_background_delivery_does_not_repeat_the_notice(db):
@@ -158,8 +124,8 @@ def test_a_result_line_read_after_the_background_delivery_does_not_repeat_the_no
     _finalize(db, contract_id, _envelope(conclusion=CONCLUSION, memory_delta=_delta(1)))
     prompt, result = _context(_cc_prompt()), _context(_cc_agent_result("completed"))
 
-    assert prompt.count("1 project fact proposed") == 1
-    assert "proposed" not in result and VERB not in result
+    assert prompt.count("1 proposal of contract") == 1
+    assert "proposal" not in result and VERB not in result
 
 
 def test_an_opencode_background_close_with_proposals_says_so_once(db, monkeypatch):
@@ -186,5 +152,5 @@ def test_an_opencode_background_close_with_proposals_says_so_once(db, monkeypatc
     _finalize(db, contract_id, _envelope(conclusion=CONCLUSION, memory_delta=_delta(3)))
     first, second = (_context(bridge.handle({"event": "chat.prompt", "sessionID": SESSION_ID})) for _ in range(2))
 
-    assert first.count(CONCLUSION) == first.count("3 project facts proposed") == first.count(VERB) == 1
-    assert "proposed" not in second
+    assert first.count(CONCLUSION) == first.count("3 proposals of contract") == first.count(VERB) == 1
+    assert "proposal" not in second

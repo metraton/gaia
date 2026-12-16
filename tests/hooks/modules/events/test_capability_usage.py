@@ -199,10 +199,9 @@ def test_an_orchestrator_read_is_recorded_once_with_its_outcome():
 def test_a_subagent_call_is_recorded_from_the_command_it_asked_for():
     command = "gaia contract view --draft-id x"
     verdict = _claude_pre(command, agent_id=SUBAGENT_ID, agent_type="developer")
-    rewritten = verdict["updated"]["command"]
-    assert rewritten != command
+    assert verdict["updated"] is None
 
-    _claude_post(rewritten, agent_id=SUBAGENT_ID, agent_type="developer")
+    _claude_post(command, agent_id=SUBAGENT_ID, agent_type="developer")
 
     [row] = _rows(CLI_INVOKED)
     assert row["agent"] == "developer"
@@ -284,7 +283,7 @@ def test_the_memory_skill_keeps_its_guard_event_beside_the_new_one():
 
     assert [row["meta"]["skill"] for row in _rows(SKILL_LOADED)] == ["gaia:memory"]
     assert len(_rows("memory.skill_loaded")) == 1
-    assert _claude_pre("gaia memory add --type project --name n --body b")["decision"] != "deny"
+    assert _claude_pre("gaia memory add --type project --name n --body b --caller main")["decision"] != "deny"
 
 
 def test_opencode_records_its_skill_tool():

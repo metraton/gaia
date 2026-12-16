@@ -35,9 +35,10 @@
 --   IF EXISTS carries it. A fresh install replays floor+1 .. 51, so
 --   v49_to_v50.sql creates the table and fills it from a corpus that has no
 --   deliberate signal yet, and this file drops it again in the same run --
---   ending in the v51 shape with nothing lost, which is why the guard's census
---   (taken before either file runs) reports zero and lets the chain through
---   unattended.
+--   ending in the v51 shape with nothing lost, which is why the guard lets that
+--   chain through unattended: no row of the source tables exists to move. On a
+--   database whose memory holds rows, the guard follows them into the table and
+--   names this DROP in the plan and the consent block.
 --
 --   The declaration was removed from gaia/store/schema.sql in the same commit.
 --   That removal is load-bearing rather than cosmetic: bootstrap replays

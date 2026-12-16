@@ -20,6 +20,7 @@ import pytest
 
 from tests.integration.test_question_lane_consent_parity import (
     AGENT_ID,
+    CLAUDE_CODE_TURN,
     GAIA_CLI,
     SUBAGENT_SESSION,
     _approve_in_question_lane,
@@ -48,9 +49,11 @@ def _request_set(cwd, commands, *, omit=()):
     for flag, value in PHRASES.items():
         if flag not in omit:
             argv += [flag, value]
-    argv += ["--agent-id", AGENT_ID, "--session-id", SUBAGENT_SESSION, "--json"]
+    argv += ["--agent-id", AGENT_ID, "--session-id", SUBAGENT_SESSION, "--caller", CLAUDE_CODE_TURN, "--json"]
     return subprocess.run(
-        argv, cwd=str(cwd), env=dict(os.environ), capture_output=True, text=True, timeout=180,
+        argv, cwd=str(cwd), env={k: v for k, v in os.environ.items()
+                                 if not k.startswith("GAIA_DISPATCH_") and k != "CLAUDE_SESSION_ID"},
+        capture_output=True, text=True, timeout=180,
     )
 
 

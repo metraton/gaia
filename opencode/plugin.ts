@@ -537,14 +537,14 @@ function pythonCommand(): string[] {
 }
 
 /**
- * Create and return a dispatched child's own TMPDIR, or undefined when it
- * cannot exist. Mirrors gaia/paths/resolver.py::dispatch_tmp_dir, which owns
- * the rule; tests/integration/test_opencode_shell_env.py compares the two.
+ * Create and return the TMPDIR every shell of one root session shares, or
+ * undefined when it cannot exist. Mirrors gaia/paths/resolver.py::session_tmp_dir,
+ * which owns the rule; tests/integration/test_opencode_shell_env.py compares the two.
  */
-function dispatchTmpDir(owner: string): string | undefined {
+function sessionTmpDir(rootSessionID: string): string | undefined {
   const override = process.env.GAIA_DATA_DIR
   const dataDir = override ? resolve(override) : join(homedir(), ".gaia")
-  const name = createHash("sha256").update(owner).digest("hex").slice(0, 12)
+  const name = "s-" + createHash("sha256").update(rootSessionID).digest("hex").slice(0, 12)
   try {
     mkdirSync(join(dataDir, "tmp", name), { recursive: true })
     // Python resolves symlinks in an overridden data dir, never in ~/.gaia.
@@ -1229,8 +1229,6 @@ export const GaiaOpenCodePlugin = async (input: any) => {
   // model's text and may drop or paraphrase the Environment block and the
   // session snapshot, so the next message carries the refresh with both.
   const environmentDue = new Set<string>()
-  // The early host binding names the dispatch before the child finishes.
-  const dispatchBySession = new Map<string, string>()
   // One issuance per session even when two edges reach it at once. Without it a
   // tool call landing while the event handler's attest is still in flight sees
   // a named session with no claim yet and composes no context at all.
@@ -1340,7 +1338,7 @@ export const GaiaOpenCodePlugin = async (input: any) => {
     if (refused) console.error(`[gaia-opencode:subagent-stop] repair prompt not delivered to ${sessionID}: ${refused}`)
   }
 
-  /** The dispatch handle Gaia reads as agent_id, or undefined for the primary.
+  /** The dispatch handle Gaia reads as agent_id and as the turn a grant binds to, or undefined for the primary.
    *
    * One predicate answers "is this session a dispatch?" for every site that
    * asks. A session other than a primary one exists only because a dispatch
@@ -1349,6 +1347,9 @@ export const GaiaOpenCodePlugin = async (input: any) => {
    * Keying the answer on that record alone left agent_id absent for the whole
    * child run, and Gaia's delegate mode reads an absent agent_id as an --agent
    * main thread and denies the specialist its tools.
+   *
+   * The handle is the child session, never the task callID: a resume keeps the
+   * session under a new callID, and the grants it sealed must survive it.
    *
    * The primary must stay undefined here: Gaia reads any truthy agent_id as a
    * subagent before it consults the attested control-plane context, so a handle
@@ -1362,7 +1363,7 @@ export const GaiaOpenCodePlugin = async (input: any) => {
     // Both arms fail closed on an unknown primary: no handle is issued, so an
     // unidentifiable session is never handed the unrestricted subagent lane.
     if (primarySessions.size === 0 || isPrimarySession(sessionID)) return undefined
-    return dispatchBySession.get(sessionID) ?? sessionID
+    return sessionID
   }
 
   /** The host's own record of the session's parent; the host, not this edge, says what is a root. */
@@ -1541,7 +1542,6 @@ export const GaiaOpenCodePlugin = async (input: any) => {
       }
       dispatch.childSessionID = childSessionID
       childBindings.set(childSessionID, reservation)
-      dispatchBySession.set(childSessionID, callID)
       agentBySession.set(childSessionID, dispatch.role)
     }).finally(() => {
       if (provisionalBindings.get(childSessionID) === reservation) {
@@ -1964,6 +1964,18 @@ export const GaiaOpenCodePlugin = async (input: any) => {
     } catch {
       return undefined
     }
+  }
+
+  async function rootSessionOf(sessionID: string): Promise<string> {
+    const seen = new Set<string>()
+    let session = sessionID
+    while (!isPrimarySession(session) && !seen.has(session)) {
+      seen.add(session)
+      const parent = await parentOf(session)
+      if (!parent) break
+      session = parent
+    }
+    return session
   }
 
   /** Ask, in the orchestrator's own question call, the pending signatures its specialists requested.
@@ -2514,6 +2526,10 @@ export const GaiaOpenCodePlugin = async (input: any) => {
       // `gaia approvals request-set` seals the requesting session from here,
       // under a host-neutral name read ahead of Claude Code's variables.
       output.env.GAIA_HOST_SESSION_ID = call.sessionID
+      // Tool temporaries (pytest's tmp_path above all) otherwise fill the
+      // host's /tmp, a small tmpfs where this runs.
+      const tmpdir = sessionTmpDir(await rootSessionOf(call.sessionID))
+      if (tmpdir) output.env.TMPDIR = tmpdir
       const context = roleContext(call.sessionID)
       const orchestrator = isPrimarySession(call.sessionID)
         && Boolean(context?.attestation) && context?.role === "gaia-orchestrator"
@@ -2529,10 +2545,6 @@ export const GaiaOpenCodePlugin = async (input: any) => {
       // Gaia's CLI reads a shell without GAIA_DISPATCH_AGENT as the main session, as on Claude Code.
       if (!orchestrator) output.env.GAIA_DISPATCH_AGENT = agent
       if (turn) output.env.GAIA_DISPATCH_TURN = turn
-      // Tool temporaries (pytest's tmp_path above all) otherwise fill the
-      // host's /tmp, a small tmpfs where this runs.
-      const tmpdir = dispatchTmpDir(call.sessionID)
-      if (tmpdir) output.env.TMPDIR = tmpdir
     },
     // Experimental hook, the only compaction point that can inject: the host
     // fires it before the summary completes, with a mutable {context, prompt}

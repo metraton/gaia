@@ -2,9 +2,8 @@
 
 Claude Code: payload ``agent_id`` is the subagent's id and is what the row is
 stamped with; ``session_id`` is the shared parent session.
-OpenCode: payload ``agent_id`` is the Task call id (``dispatchBySession``),
-``session_id`` is the child session, and the row is stamped with the child
-session id.
+OpenCode: payload ``agent_id`` and ``session_id`` are both the child session,
+and the row is stamped with it.
 
 Real DB, real contract CLI, the real validator; the payloads are the two
 shapes the adapters build.
@@ -47,8 +46,8 @@ HOSTS = {
         "other": ("acc-other-harness", "acc-other-harness", "parent-session", "toolu_other"),
     },
     "opencode": {
-        "me": ("ses_child_me", "call_me", "ses_child_me", "call_me"),
-        "other": ("ses_child_other", "call_other", "ses_child_other", "call_other"),
+        "me": ("ses_child_me", "ses_child_me", "ses_child_me", "call_me"),
+        "other": ("ses_child_other", "ses_child_other", "ses_child_other", "call_other"),
     },
 }
 
@@ -132,6 +131,17 @@ def test_foreign_row_write_is_denied_naming_the_owner(host):
         hook_payload={"agent_id": agent_id, "session_id": session_id},
     )
     assert not result.allowed
+
+
+def test_a_cli_write_names_the_turn_its_host_stamps(host):
+    from modules.security import cli_caller_guard
+
+    _stamped, agent_id, _session, _call = host["me"]
+    _stamped, other_agent_id, _session, _call = host["other"]
+    command = "gaia evidence add --brief b --ac AC-1 --caller {}"
+    assert cli_caller_guard.check(command.format(agent_id), agent_id) == (True, None)
+    allowed, reason = cli_caller_guard.check(command.format(other_agent_id), agent_id)
+    assert not allowed and other_agent_id in reason
 
 
 def test_init_by_a_turn_that_owns_a_row_is_denied(host):

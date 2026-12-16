@@ -204,6 +204,42 @@ def test_a_live_dispatchs_tmp_dir_is_kept(home):
     assert report["removed"] == [] and report["refused"] == []
 
 
+def test_a_closed_turns_quiet_tmp_dir_goes_while_its_session_runs(home):
+    from gaia.paths import scratch_dir
+    from gaia.retention import session_sweep
+
+    closed = _tmp_dir_of("harness-closed")
+    _age(closed / "pytest-of-user" / "big.bin", 3)
+    _age(closed / "pytest-of-user", 3)
+    contract_id = valid_agent_id("closed") + ".c1"
+    scratch = scratch_dir() / contract_id
+    scratch.mkdir(parents=True)
+    _age(scratch, 3)
+    _seed((contract_id, "harness-closed", "sess-live", "COMPLETE", None, _iso(3)))
+
+    report = session_sweep.run(home, repos=[])
+    assert not closed.exists()
+    assert scratch.exists()
+    assert [i["path"] for i in report["removed"]] == [str(closed)]
+    assert "while its session runs" in report["removed"][0]["reason"]
+
+
+@pytest.mark.parametrize("state", ["COMPLETE", "IN_PROGRESS", "APPROVAL_REQUEST"])
+def test_a_live_sessions_tmp_dir_touched_inside_or_not_closed_stays(home, state):
+    from gaia.retention import session_sweep
+
+    kept = _tmp_dir_of("harness-kept")
+    if state != "COMPLETE":
+        _age(kept / "pytest-of-user" / "big.bin", 3)
+        _age(kept / "pytest-of-user", 3)
+    _age(kept, 3)
+    _seed((valid_agent_id("kept") + ".k2", "harness-kept", "sess-live", state, None, _iso(3)))
+
+    report = session_sweep.run(home, repos=[])
+    assert kept.exists()
+    assert report["removed"] == []
+
+
 def test_an_ownerless_tmp_entry_stays_and_is_listed(home):
     from gaia.paths import tmp_dir
     from gaia.retention import session_sweep

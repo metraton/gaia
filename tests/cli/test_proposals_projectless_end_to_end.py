@@ -57,7 +57,8 @@ def _isolated_cli(tmp_path, monkeypatch):
 
     briefs = {}
     for name in ("brief-projectless-proposals", "brief-unrelated"):
-        upsert_brief("me", name, {"title": "t", "objective": "o"})
+        upsert_brief("me", name, {"title": "t", "objective": "o",
+                                  "acceptance_criteria": [{"ac_id": "AC-1", "description": "d"}]})
         briefs[name] = get_brief("me", name)["id"]
     insert_dispatched_handoff(CONTRACT_ID, AGENT, "me", dispatch_project=None,
                               brief_id=briefs["brief-projectless-proposals"])

@@ -127,10 +127,10 @@ def test_rm_rf_subdir_in_scratch_is_t0(scratch):
     assert result.category == "READ_ONLY"
 
 
-def test_rm_rf_the_shared_scratch_root_or_across_entries_stays_t3(scratch):
+def test_rm_rf_the_shared_scratch_root_stays_t3_and_across_entries_runs_free(scratch):
     root = os.path.dirname(scratch)
-    for command in (f"rm -rf {root}", f"rm -f {scratch}/x {root}/b.token/y"):
-        assert _detect(command).is_mutative is True, command
+    assert _detect(f"rm -rf {root}").is_mutative is True
+    assert _detect(f"rm -f {scratch}/x {root}/b.token/y").is_mutative is False
 
 
 # ---------------------------------------------------------------------------

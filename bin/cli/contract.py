@@ -770,33 +770,10 @@ def _continuation_tip_id(draft_id: str) -> str:
 
 
 def _continuation_seed(agent_id: str, parent_contract_id: str, parent_row: dict) -> dict:
-    """The envelope a fresh continuation link starts from.
+    """``gaia.contract.drafts.continuation_seed`` for the parent row, shared with the resume birth."""
+    from gaia.contract.drafts import continuation_seed
 
-    Deliberately the blank starting shape plus provenance, NOT a copy of the
-    record it continues. Each link is ITS turn's contract: copying the parent's
-    evidence forward would double-count it on every read of the chain and would
-    reproduce, in a new row, the very symptom being fixed -- a record frozen at
-    the previous close's content. What the parent holds stays readable where it
-    already is, and ``gaia contract chain`` is what puts the links back together.
-
-    The birth markers are carried across because they are dispatch metadata, not
-    contract content: the SubagentStop closure's last-resort lane matches the
-    dispatched agent's NAME inside a still-DISPATCHED row's envelope, and the
-    link is exactly such a row.
-    """
-    envelope = _initial_envelope(agent_id)
-    envelope["continues_contract_id"] = parent_contract_id
-    try:
-        from gaia.store.writer import BIRTH_AGENT_NAME_KEY
-
-        parent_envelope = json.loads(parent_row.get("raw_handoff_json") or "null")
-    except (TypeError, ValueError, ImportError):
-        return envelope
-    if isinstance(parent_envelope, dict):
-        for key in ("born_at_dispatch", BIRTH_AGENT_NAME_KEY):
-            if key in parent_envelope:
-                envelope[key] = parent_envelope[key]
-    return envelope
+    return continuation_seed(agent_id, parent_contract_id, parent_row.get("raw_handoff_json"))
 
 
 def _record_continuation_event(outcome: dict) -> None:
@@ -1022,6 +999,7 @@ def _load_target_draft(
     if draft_id is None:
         return None, None, as_json, None
     continuation = None
+    addressed = draft_id
     if chain == "open":
         draft_id, seed, continuation = _plan_continuation(draft_id)
         if continuation is not None:
@@ -1030,6 +1008,10 @@ def _load_target_draft(
             return draft_id, seed, as_json, continuation
     elif chain == "follow":
         draft_id = _continuation_tip_id(draft_id)
+    if draft_id != addressed:
+        print(_continuation_notice({
+            "created": False, "continues_contract_id": addressed, "contract_id": draft_id,
+        }), file=sys.stderr)
     if allow_adopt and not _draft_exists(draft_id):
         adopted = _maybe_adopt_draft(draft_id)
         if adopted is not None:
@@ -1602,21 +1584,11 @@ def _birth_agent_name(row: dict) -> "str | None":
     ``insert_dispatched_handoff``. This reads exactly that and nothing else --
     no inference from ``agent_id``, ``kind`` or the session.
 
-    Deliberately, honestly empty for three populations, because for them the
-    fact is NOT recorded anywhere the row can reach:
-
-    * legacy rows born before the minted-identity change, whose ``agent_id``
-      column happens to carry an agent name. Reading a name back out of that
-      column would mean deciding by SHAPE which handles are names -- a guess,
-      not a projection;
-    * rows finalized cleanly, since ``finalize_agent_contract_handoff`` replaces
-      ``raw_handoff_json`` wholesale with the contract envelope, which carries no
-      agent name (only ``mirror_partial_contract_handoff`` preserves the marker,
-      via ``_merge_birth_markers``);
-    * rows written by a non-dispatch writer (the hook backstop's own row).
-
-    That leaves it populated exactly where the recovery question is asked: rows
-    still born-and-open (DISPATCHED) and rows carrying mirrored partial evidence.
+    Every rewrite of a born row keeps the name (``writer.merge_birth_markers``,
+    finalize included), so it is empty only where it was never recorded: rows
+    born before the minted-identity change, whose ``agent_id`` column may hold
+    a name no shape test can tell from a handle; rows finalized before the name
+    was carried forward; and rows a non-dispatch writer wrote (the backstop's).
     """
     raw = row.get("raw_handoff_json")
     if not raw:
@@ -1917,6 +1889,14 @@ def cmd_finalize(args) -> int:
     reached a mutating verb first, so the link already exists by the time this
     follows the chain to it.
     """
+    from gaia.paths import db_path
+    from gaia.store.writer import schema_behind_message
+
+    gap = schema_behind_message(db_path())
+    if gap:
+        _print_error(f"finalize writes nothing to a store behind this code. {gap}",
+                     bool(getattr(args, "json", False)))
+        return 1
     draft_id, envelope, as_json, _continuation = _load_target_draft(
         args, chain="follow", sanitize=True
     )
@@ -2042,7 +2022,21 @@ def cmd_finalize(args) -> int:
             print(f"Rejected: {msg}", file=sys.stderr)
         return 1
 
-    from gaia.context_drift import stale_context_warning
+    from gaia.context_drift import stale_context_warning, unanswered_refusal, unanswered_rows
+
+    unanswered = unanswered_rows(envelope, draft_id, workspace)
+    if unanswered:
+        msg = unanswered_refusal(unanswered)
+        if as_json:
+            print(json.dumps({
+                "status": "rejected",
+                "reason": "memory_row_unanswered",
+                "rows": unanswered,
+                "error": msg,
+            }))
+        else:
+            print(f"Rejected: {msg}", file=sys.stderr)
+        return 1
 
     drift_warning = stale_context_warning(envelope)
     if drift_warning:

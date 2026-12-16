@@ -117,7 +117,13 @@ separate rule) -- the classification reads the SQL itself, and the number of row
 database. A file is refused only where those meet: a statement that rewrites or
 removes rows (`UPDATE`, `DELETE`, `DROP TABLE`, `ALTER TABLE ... DROP/RENAME`,
 `INSERT OR REPLACE`, or any statement the guard does not recognise) whose table
-already held rows before this run started.
+already held rows before this run started. A `DROP TABLE` (or `ALTER TABLE ...
+DROP`) of a table the chain itself created is read the same way once an earlier
+statement of the chain moved rows into it (`INSERT ... SELECT` or `CREATE TABLE
+... AS SELECT` from a table that held rows, followed through `RENAME TO`): the
+guard names it with "up to N rows", the sum of the source tables, because a
+`WHERE` is not evaluated. A table that was only created, or filled from literal
+`VALUES` or from an empty table, drops without a word.
 
 What this means when you author one:
 

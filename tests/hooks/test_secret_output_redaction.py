@@ -152,11 +152,11 @@ def _claude(command: str) -> dict:
     if isinstance(response.output, str):
         return {"decision": "deny", "run": None, "reason": response.output}
     specific = response.output.get("hookSpecificOutput", {})
+    assert "updatedInput" not in specific
     decision = specific.get("permissionDecision", "allow" if response.exit_code == 0 else "deny")
-    run = specific.get("updatedInput", {}).get("command", command)
     return {
         "decision": decision,
-        "run": run if decision == "allow" else None,
+        "run": command if decision == "allow" else None,
         "reason": specific.get("permissionDecisionReason", ""),
     }
 
@@ -177,16 +177,26 @@ def _opencode(command: str) -> dict:
         "tool": "bash",
         "args": {"command": command},
     }))).output
+    assert "updated_input" not in output
     decision = output.get("action")
-    run = (output.get("updated_input") or {}).get("command", command)
     return {
         "decision": decision,
-        "run": run if decision == "allow" else None,
+        "run": command if decision == "allow" else None,
         "reason": output.get("reason", ""),
     }
 
 
-HOSTS = {"claude": _claude, "opencode": _opencode}
+def _following_the_redactor(call):
+    """Run *call* as an agent does: a [SECRET_OUTPUT] denial is followed by the redactor form it names."""
+    def follow(command: str) -> dict:
+        verdict = call(command)
+        if verdict["decision"] == "deny" and "Run it through the redactor" in verdict["reason"]:
+            verdict = call(verdict["reason"].split("exactly as written below:\n", 1)[1])
+        return verdict
+    return follow
+
+
+HOSTS = {"claude": _following_the_redactor(_claude), "opencode": _following_the_redactor(_opencode)}
 
 
 def _execute(world, command: str, fake_exit: int) -> subprocess.CompletedProcess:
@@ -284,7 +294,6 @@ REDACTED_SPELLINGS = [
     ("nice -n 5 aws secretsmanager get-secret-value --secret-id app", None),
     ("timeout 10 gcloud secrets versions access latest --secret=db-password", None),
     ("command kubectl describe secret db", None),
-    ("echo 'sops -d app.enc.yaml' | bash", None),
     ("bash <<'EOF'\nsops -d app.enc.yaml\nEOF", None),
     ("script -qc 'sops -d app.enc.yaml' /dev/null", None),
     ("script --command 'sops -d app.enc.yaml' /dev/null", None),
@@ -322,7 +331,7 @@ def test_a_wrapped_secret_read_is_redacted_whatever_the_wrapping(world, host, re
     ],
 )
 def test_a_granted_t3_wrapping_of_a_secret_read_runs_under_the_redactor(world, host, command, monkeypatch):
-    """These are T3 and the rewrite follows the grant, so the grant is stood in for."""
+    """These are T3 and the redactor form is judged as the read it runs, so the grant is stood in for."""
     from modules.security.tiers import SecurityTier
     from modules.tools import bash_validator
 

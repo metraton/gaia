@@ -561,7 +561,8 @@ def close_brief_verified(
     Verify runs against the closed state first (``verify_brief(closing=True)``,
     which also reports the pending ACs that compute done); a refusal writes
     nothing. Only then are the plan closed, those ACs synced and the brief closed.
-    Returns ``{"closed": bool, "synced": [ac_id], "inconsistencies": [...]}``.
+    Returns ``{"closed": bool, "synced": [ac_id], "inconsistencies": [...]}``; a
+    close adds ``plan_old_status``, ``None`` when the brief has no plan.
 
     Raises StateTransitionForbidden for a dispatched agent that is not a curator,
     ValueError when the brief is missing or its plan cannot be closed (paused).
@@ -584,12 +585,188 @@ def close_brief_verified(
         ).fetchone()
     finally:
         con.close()
-    if plan is not None and plan["status"] == "active":
+    plan_old_status = plan["status"] if plan is not None else None
+    if plan_old_status == "active":
         set_plan_status(workspace, name, "closed", db_path=db_path)
     for ac_id in verdict["synced"]:
         set_ac_status(workspace, name, ac_id, "done", db_path=db_path)
     close_brief(workspace, name, db_path=db_path)
-    return {"closed": True, "synced": verdict["synced"], "inconsistencies": []}
+    return {"closed": True, "synced": verdict["synced"], "inconsistencies": [],
+            "plan_old_status": plan_old_status}
+
+
+_RETIRABLE_STATUSES = ("draft", "open", "in-progress")
+
+
+def _ac_computes_done(status: str, covering: list[dict], has_positive_evidence: bool) -> bool:
+    return (
+        status != "descoped"
+        and bool(covering)
+        and all(t["done"] for t in covering)
+        and has_positive_evidence
+    )
+
+
+def _acs_done_after_skips(state: dict, newly_skipped: set[int]) -> set[str]:
+    """The AC ids of ``state`` (derive_brief_state) that compute done once ``newly_skipped`` tasks are skipped."""
+    live = [
+        t for t in state["tasks"]
+        if t["status"] != "skipped" and t["order_num"] not in newly_skipped
+    ]
+    return {
+        ac["ac_id"] for ac in state["acceptance_criteria"]
+        if _ac_computes_done(
+            ac["status"],
+            [t for t in live if ac["ac_id"] in t["covers"]],
+            ac["has_positive_evidence"],
+        )
+    }
+
+
+def retire_brief(
+    workspace: str,
+    name: str,
+    reason: str,
+    *,
+    descope_open: bool = False,
+    db_path: Path | None = None,
+) -> dict:
+    """Archive an overtaken brief, closing its plan if it has one; ``reason`` becomes a decision, ``descope_open`` first clears blockers."""
+    from gaia.state.permissions import _assert_dispatch_can_advance_state
+    _assert_dispatch_can_advance_state("briefs")
+    if descope_open:
+        for table in ("plans", "tasks", "acceptance_criteria"):
+            _assert_dispatch_can_advance_state(table)
+
+    if not reason or not reason.strip():
+        raise ValueError("a retirement needs a reason (--reason); it is recorded as a brief decision")
+    reason = reason.strip()
+
+    con = _connect(db_path)
+    try:
+        brief = con.execute(
+            "SELECT id, status FROM briefs WHERE workspace = ? AND name = ?",
+            (workspace, name),
+        ).fetchone()
+        if brief is None:
+            raise ValueError(f"brief '{name}' not found in workspace '{workspace}'")
+        old_status = brief["status"] or "draft"
+        if old_status not in _RETIRABLE_STATUSES:
+            hint = (
+                f"use 'gaia brief set-status {name} archived'"
+                if old_status == "closed" else "nothing to retire"
+            )
+            raise ValueError(
+                f"brief '{name}' is '{old_status}'; only {list(_RETIRABLE_STATUSES)} "
+                f"briefs are retired -- {hint}"
+            )
+
+        plan = con.execute(
+            "SELECT id, status, pause_reason FROM plans WHERE brief_id = ?", (brief["id"],)
+        ).fetchone()
+        open_tasks = [] if plan is None else [
+            (task["order_num"], task["status"]) for task in con.execute(
+                "SELECT order_num, status FROM tasks WHERE plan_id = ? "
+                "AND status NOT IN ('done', 'skipped') ORDER BY order_num",
+                (plan["id"],),
+            )
+        ]
+        paused_for = plan["pause_reason"] if plan is not None else None
+        blockers = []
+        if paused_for is not None and not descope_open:
+            blockers.append(
+                f"plan is paused ({paused_for}) -- 'gaia plan resume {name}' first"
+            )
+        if not descope_open:
+            blockers += [
+                f"task order_num={order} is '{status}' -- mark it done or skipped"
+                for order, status in open_tasks
+            ]
+        computes_done = _acs_done_after_skips(
+            derive_brief_state(workspace, name, db_path=db_path),
+            {order for order, _ in open_tasks} if descope_open else set(),
+        )
+        synced, descoped = [], []
+        for ac in con.execute(
+            "SELECT ac_id, status FROM acceptance_criteria WHERE brief_id = ? "
+            "AND status NOT IN ('done', 'descoped') ORDER BY id",
+            (brief["id"],),
+        ):
+            if ac["status"] == "pending" and ac["ac_id"] in computes_done:
+                synced.append(ac["ac_id"])
+            elif descope_open:
+                descoped.append((ac["ac_id"], ac["status"]))
+            else:
+                blockers.append(f"AC '{ac['ac_id']}' is '{ac['status']}' -- mark it done or descoped")
+        result = {
+            "retired": False,
+            "blockers": blockers,
+            "synced": [] if blockers else synced,
+            "old_status": old_status,
+            "plan_old_status": plan["status"] if plan is not None else None,
+            "decision_id": None,
+            "resumed_plan_pause": None,
+            "skipped_tasks": [],
+            "descoped_acs": [],
+        }
+        if blockers:
+            return result
+
+        now = _now_iso()
+        if descope_open:
+            if paused_for is not None:
+                con.execute(
+                    "UPDATE plans SET paused_at = NULL, pause_reason = NULL, updated_at = ? "
+                    "WHERE id = ?",
+                    (now, plan["id"]),
+                )
+            if open_tasks:
+                from gaia.store.writer import skip_tasks_in_transaction
+                skip_tasks_in_transaction(con, plan["id"], [order for order, _ in open_tasks])
+                con.execute(
+                    "INSERT INTO brief_decisions (brief_id, decision) VALUES (?, ?)",
+                    (brief["id"], "Tasks " + ", ".join(f"T{o}" for o, _ in open_tasks)
+                     + f" pending -> skipped at retirement: {reason}"),
+                )
+            for ac_id, ac_status in descoped:
+                con.execute(
+                    "UPDATE acceptance_criteria SET status = 'descoped' "
+                    "WHERE brief_id = ? AND ac_id = ?",
+                    (brief["id"], ac_id),
+                )
+                con.execute(
+                    "INSERT INTO brief_decisions (brief_id, decision) VALUES (?, ?)",
+                    (brief["id"], f"{ac_id} {ac_status} -> descoped at retirement: {reason}"),
+                )
+            result.update(
+                resumed_plan_pause=paused_for,
+                skipped_tasks=[o for o, _ in open_tasks],
+                descoped_acs=[a for a, _ in descoped],
+            )
+
+        for ac_id in synced:
+            con.execute(
+                "UPDATE acceptance_criteria SET status = 'done' WHERE brief_id = ? AND ac_id = ?",
+                (brief["id"], ac_id),
+            )
+
+        cur = con.execute(
+            "INSERT INTO brief_decisions (brief_id, decision) VALUES (?, ?)",
+            (brief["id"], f"Retired without completion: {reason}"),
+        )
+        if plan is not None and plan["status"] != "closed":
+            con.execute(
+                "UPDATE plans SET status = 'closed', updated_at = ? WHERE id = ?",
+                (now, plan["id"]),
+            )
+        con.execute(
+            "UPDATE briefs SET status = 'archived', updated_at = ? WHERE id = ?",
+            (now, brief["id"]),
+        )
+        con.commit()
+        return {**result, "retired": True, "decision_id": cur.lastrowid}
+    finally:
+        con.close()
 
 
 # Legal brief status transitions; the statuses are gaia.state.VALID_BRIEF_STATUSES.
@@ -737,10 +914,15 @@ def set_status_brief(
 
         allowed = _LEGAL_TRANSITIONS.get(old_status, set())
         if new_status not in allowed:
+            retire = (
+                f"; a brief whose work was overtaken is archived with "
+                f"'gaia brief retire {name} --reason <why>'"
+                if new_status == "archived" and old_status in _RETIRABLE_STATUSES else ""
+            )
             raise ValueError(
                 f"illegal transition '{old_status}' -> '{new_status}' for "
                 f"brief '{name}'; allowed from '{old_status}': "
-                f"{sorted(allowed) or '(none)'}"
+                f"{sorted(allowed) or '(none)'}{retire}"
             )
 
         con.execute(
@@ -1359,8 +1541,8 @@ def derive_brief_state(
     * task ``blocked``: open and waiting on a task that is neither done nor
       skipped (a skipped task was deliberately set aside and does not hold
       others back).
-    * AC ``done``: not descoped, covered by at least one task, every covering
-      task done, and at least one positive evidence row.
+    * AC ``done``: not descoped, covered by at least one task not skipped,
+      every such task done, and at least one positive evidence row.
     * ``ready_to_close``: every AC done or descoped (a brief with no AC is not).
     """
     from gaia.state.task_closure import derive_gate_verdict
@@ -1427,17 +1609,14 @@ def derive_brief_state(
             "SELECT ac_id, status FROM acceptance_criteria WHERE brief_id = ? ORDER BY id",
             (brief_id,),
         ):
-            covering = [t for t in task_rows if ac["ac_id"] in t["covers"]]
+            linked = [t for t in task_rows if ac["ac_id"] in t["covers"]]
+            covering = [t for t in linked if t["status"] != "skipped"]
             acs.append({
                 "ac_id": ac["ac_id"],
                 "status": ac["status"],
-                "done": (
-                    ac["status"] != "descoped"
-                    and bool(covering)
-                    and all(t["done"] for t in covering)
-                    and ac["ac_id"] in positive
-                ),
+                "done": _ac_computes_done(ac["status"], covering, ac["ac_id"] in positive),
                 "covered_by": [t["order_num"] for t in covering],
+                "skipped_cover": [t["order_num"] for t in linked if t["status"] == "skipped"],
                 "has_positive_evidence": ac["ac_id"] in positive,
             })
     finally:
@@ -1635,8 +1814,8 @@ def verify_brief(
 
         # Invariant 5: if a plan is closed, at least one agent_contract_handoffs
         # row with agent_state='COMPLETE' must exist for this brief.
-        # Catches plans manually forced-closed without any agent completing them.
-        if plan_id is not None:
+        # Exempt for an archived brief: retire_brief closes its plan with a decision.
+        if plan_id is not None and brief_status != "archived":
             plan_status_row = con.execute(
                 "SELECT status FROM plans WHERE id = ?", (plan_id,)
             ).fetchone()

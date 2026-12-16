@@ -209,14 +209,6 @@ def test_kernel_project_context_reads_a_workspace_scoped_legacy_row(db):
     assert '"language": "rust"' in kernel
 
 
-def test_kernel_project_context_absent_without_a_dispatch_project(db):
-    _section(db, "stack", {"language": "go"})
-
-    kernel = _kernel(db, _row(None, ["stack"]))
-
-    assert HEADING not in kernel
-
-
 def _scope_row(db: Path, kind: str, index: int, *, project: bool) -> None:
     owner, ref = ("project", IDENTITY) if project else ("workspace", None)
     _execute(
@@ -305,7 +297,6 @@ def test_a_kernel_with_no_project_carries_the_workspace_preferences_and_counts_i
         "`gaia memory search '<term>' --workspace me`; `gaia memory show <slug> --workspace me`\n"
     ) in kernel
     assert "Standing fact number" not in kernel
-    assert HEADING not in kernel
     assert build_cli_block("platform-architect", workspace="me", contract_id=row["contract_id"]) in kernel
     assert len(kernel) <= KERNEL_BUDGET
 

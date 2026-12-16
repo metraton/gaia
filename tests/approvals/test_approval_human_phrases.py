@@ -121,8 +121,6 @@ def _request_line_in(reason, verb):
     [
         ({"what": None}, "--what"),
         ({"question": None}, "--question"),
-        ({"does": None}, "--does"),
-        ({"impact": None}, "--impact"),
         ({"rollback": None}, "--rollback"),
     ],
 )
@@ -133,6 +131,19 @@ def test_approval_human_phrases_request_set_names_the_missing_phrase(db, overrid
     assert code == 1
     assert named in out["error"]
     assert _rows(db, "SELECT id FROM approvals") == []
+
+
+def test_approval_human_phrases_request_set_needs_no_per_command_phrase(db):
+    """The question computes each step's effect, so a set is explained once, not per command."""
+    from bin.cli.approvals import cmd_request_set
+    from gaia.approvals import core, store
+
+    code, out = _run(cmd_request_set, _set_args(does=None, impact=None, on_failure="Nada queda a medias."))
+    assert code == 0, out
+    payload = json.loads(store.get_by_id(out["approval_id"])["payload_json"])
+    core.check_presentable(payload)
+    assert payload["on_failure"] == "Nada queda a medias."
+    assert "does" not in payload["items"][0]
 
 
 def test_approval_human_phrases_request_set_title_does_not_fall_back_to_rationale(db):
@@ -187,17 +198,13 @@ def test_approval_human_phrases_presentable_check_rejects_a_request_without_phra
     reactive = _build_sealed_payload(COMMAND, "push", "MUTATIVE", agent_type=AGENT, cwd=REPO, session_id=SESSION)
     with pytest.raises(core.NotPresentableError) as refused:
         core.check_presentable(reactive)
-    assert "--question" in str(refused.value) and "--does" in str(refused.value)
+    assert "--question" in str(refused.value) and "--does" not in str(refused.value)
 
     phrased = core.seal_request(
-        "command_set",
-        [{"command": COMMAND, "cwd": REPO, "does": PHRASES["does"], "impact": PHRASES["impact"]}],
+        "command_set", [{"command": COMMAND, "cwd": REPO}],
         what=PHRASES["what"], question=PHRASES["question"], session_id=SESSION, agent_id=AGENT,
     )
     core.check_presentable(phrased)
-    without_impact = {**phrased, "items": [{**phrased["items"][0], "impact": None}]}
-    with pytest.raises(core.NotPresentableError, match="--impact"):
-        core.check_presentable(without_impact)
 
 
 # --------------------------------------------------------------------------- #
@@ -214,8 +221,9 @@ def test_approval_human_phrases_reactive_bash_denial_names_command_and_request_l
     tokens = _request_line_in(reason, "request-set")
     assert tokens[tokens.index("--command") + 1] == COMMAND
     assert tokens[tokens.index("--cwd") + 1] == REPO
-    for flag in ("--what", "--question", "--does", "--impact", "--rollback"):
+    for flag in ("--what", "--question", "--rationale", "--if-fails", "--rollback"):
         assert flag in tokens
+    assert "--does" not in tokens and "--impact" not in tokens
     assert "Report APPROVAL_REQUEST with this approval_id" not in reason
 
 
@@ -251,9 +259,11 @@ def _retirement(db_path, approval_id):
     return status, events[-1]
 
 
-def test_approval_human_phrases_request_set_replaces_the_reactive_request(db):
+def test_approval_human_phrases_request_set_replaces_the_reactive_request(db, monkeypatch):
     from bin.cli.approvals import cmd_request_set
+    from gaia import agent_identity
 
+    monkeypatch.setattr(agent_identity, "_bound_caller", "a1b2c3")
     reactive, _ = _reactive_bash()
     foreign, _ = _reactive_bash(agent_type="developer")
     code, out = _run(cmd_request_set, _set_args())

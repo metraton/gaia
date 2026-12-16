@@ -1,4 +1,4 @@
-"""The gaia CLI's argparse grammar by subcommand path: its subcommands and its declared option strings."""
+"""The gaia CLI's argparse grammar by subcommand path: subcommands, option strings, and value-taking options (``:<nargs>`` unless one)."""
 
 SUBCOMMANDS = {
     '': (
@@ -13,8 +13,8 @@ SUBCOMMANDS = {
         'question reject reject-all replay request-file-write request-set revoke show stats'
     ),
     'brief': (
-        'ac close decision delete deps edit history list milestone new search set-project '
-        'set-status show verify'
+        'ac close decision delete deps edit history list milestone new retire search '
+        'set-project set-status show verify'
     ),
     'brief ac': 'add edit remove',
     'brief decision': 'add list',
@@ -27,7 +27,7 @@ SUBCOMMANDS = {
         'add chain fill fill-rate finalize init list proposals reap reconcile set validate '
         'view'
     ),
-    'contract proposals': 'accept backfill dismiss list',
+    'contract proposals': 'accept backfill dismiss list reconcile',
     'evidence': 'add list orphans show',
     'lint': 'comments',
     'login': 'start status',
@@ -40,7 +40,7 @@ SUBCOMMANDS = {
     'notifications': 'ack add cancel list show snooze',
     'paths': 'data db',
     'plan': 'change delete history list pause resume save set-status show',
-    'plan change': 'apply approve list propose request',
+    'plan change': 'apply approve list propose request withdraw',
     'project': 'move',
     'release': 'check publish smoke',
     'session': 'preview resume-point snapshot',
@@ -64,7 +64,7 @@ OPTIONS = {
         '--evidence-shape-file --evidence-type --help --json --workspace -h'
     ),
     'ac remove': '--help --json --workspace -h',
-    'ac set-status': '--help --json --workspace -h',
+    'ac set-status': '--help --json --reason --workspace -h',
     'approvals': '--help -h',
     'approvals approve': '--help --json --yes -h',
     'approvals audit-secrets': '--db --emit-sql --help --json -h',
@@ -86,8 +86,9 @@ OPTIONS = {
         '--session-id --verification --what -h'
     ),
     'approvals request-set': (
-        '--agent-id --command --cwd --does --expect-exit --help --impact --json --question '
-        '--rationale --rollback --session-id --shared-state --verification --what -h'
+        '--agent-id --command --cwd --does --expect-exit --help --if-fails --impact --json '
+        '--question --rationale --rollback --session-id --shared-state --verification --what '
+        '-h'
     ),
     'approvals revoke': '--help --reason --yes -h',
     'approvals show': '--consent-surface --help --json -h',
@@ -120,6 +121,7 @@ OPTIONS = {
         '--objective --objective-file --out-of-scope --out-of-scope-file --project --status '
         '--surface-type --title --workspace -h'
     ),
+    'brief retire': '--descope-open --help --json --reason --workspace -h',
     'brief search': '--help --json --limit --workspace -h',
     'brief set-project': '--clear --dry-run --force --help --json --workspace -h',
     'brief set-status': '--help --json --workspace -h',
@@ -157,10 +159,11 @@ OPTIONS = {
         '--workspace -h'
     ),
     'contract proposals': '--help -h',
-    'contract proposals accept': '--help --json --project --workspace -h',
+    'contract proposals accept': '--contract-id --help --json --project --workspace -h',
     'contract proposals backfill': '--apply --help --json --since-days -h',
-    'contract proposals dismiss': '--help --json --reason -h',
+    'contract proposals dismiss': '--contract-id --help --json --reason -h',
     'contract proposals list': '--all --contract-id --help --json --kind -h',
+    'contract proposals reconcile': '--apply --help --json -h',
     'contract reap': '--help --json --older-than-seconds -h',
     'contract reconcile': '--contract-id --harness-id --help --json --superseded-by -h',
     'contract set': '--agent-id --draft-id --help --json -h',
@@ -200,7 +203,7 @@ OPTIONS = {
         '--measured-at --method --name --project --project-ref --replace --replaces --status '
         '--supersedes --surface --type --until --workspace -h'
     ),
-    'memory append': '--body --body-file --help --json --workspace -h',
+    'memory append': '--body --body-file --description --help --json --workspace -h',
     'memory checkpoint': '--file --help --initiative --json --project --project-ref --workspace -h',
     'memory conflicts': '--exclude-class --help --json --limit --owner --threshold -h',
     'memory declare': '--binary --command --effect --help --json --project --withdraw --workspace -h',
@@ -262,6 +265,7 @@ OPTIONS = {
     'plan change list': '--help --json --workspace -h',
     'plan change propose': '--affects --help --json --summary --workspace -h',
     'plan change request': '--help --json --reason --workspace -h',
+    'plan change withdraw': '--help --json --reason --workspace -h',
     'plan delete': '--help --json --workspace --yes -h',
     'plan history': '--content --help --json --workspace -h',
     'plan list': '--brief --format --help --json --status --workspace -h',
@@ -285,7 +289,7 @@ OPTIONS = {
     'session preview': '--help --session-id -h',
     'session resume-point': '--help -h',
     'session resume-point set': '--help --session-id --text -h',
-    'session snapshot': '--help --json --session-id -h',
+    'session snapshot': '--help --json --list --session-id -h',
     'signals': '--help --json --limit --since -h',
     'status': '--help --json -h',
     'task': '--help --workspace -h',
@@ -338,4 +342,254 @@ OPTIONS = {
     ),
     'worktree show': '--help --json -h',
     'worktree show-capture': '--diff --help --json -h',
+}
+
+VALUE_OPTIONS = {
+    '': "",
+    'ac': '--workspace',
+    'ac add': (
+        '--artifact-path --description --description-file --evidence-shape '
+        '--evidence-shape-file --evidence-type --workspace'
+    ),
+    'ac edit': (
+        '--artifact-path --description --description-file --evidence-shape '
+        '--evidence-shape-file --evidence-type --workspace'
+    ),
+    'ac remove': '--workspace',
+    'ac set-status': '--reason --workspace',
+    'approvals': "",
+    'approvals approve': "",
+    'approvals audit-secrets': '--db',
+    'approvals clean': "",
+    'approvals history': '--limit --status',
+    'approvals list': '--session',
+    'approvals opencode-decide': '--call-id --decision-lane --reply --session-id --token',
+    'approvals opencode-present': '--agent-id --call-id --presenter-session-id --session-id --signature --token',
+    'approvals pending': '--session',
+    'approvals question': "",
+    'approvals reject': '--reason',
+    'approvals reject-all': '--workspace',
+    'approvals replay': "",
+    'approvals request-file-write': (
+        '--agent-id --does --impact --path --question --rationale --rollback --session-id '
+        '--verification --what'
+    ),
+    'approvals request-set': (
+        '--agent-id --command --cwd --does --expect-exit --if-fails --impact --question '
+        '--rationale --rollback --session-id --shared-state --verification --what'
+    ),
+    'approvals revoke': '--reason',
+    'approvals show': "",
+    'approvals stats': "",
+    'brief': '--workspace',
+    'brief ac': "",
+    'brief ac add': (
+        '--artifact --description --description-file --evidence-shape --evidence-shape-file '
+        '--evidence-type --id --workspace'
+    ),
+    'brief ac edit': (
+        '--artifact --description --description-file --evidence-shape --evidence-shape-file '
+        '--evidence-type --id --workspace'
+    ),
+    'brief ac remove': '--id --workspace',
+    'brief close': '--workspace',
+    'brief decision': "",
+    'brief decision add': '--rationale --supersedes --text --workspace',
+    'brief decision list': '--workspace',
+    'brief delete': '--workspace',
+    'brief deps': '--workspace',
+    'brief edit': '--content --content-file --field --workspace',
+    'brief history': '--workspace',
+    'brief list': '--format --status --workspace',
+    'brief milestone': "",
+    'brief milestone add': '--description --name --order --workspace',
+    'brief milestone remove': '--name --workspace',
+    'brief new': (
+        '--approach --approach-file --context --context-file --objective --objective-file '
+        '--out-of-scope --out-of-scope-file --project --status --surface-type --title '
+        '--workspace'
+    ),
+    'brief retire': '--reason --workspace',
+    'brief search': '--limit --workspace',
+    'brief set-project': '--workspace',
+    'brief set-status': '--workspace',
+    'brief show': '--workspace',
+    'brief verify': '--workspace',
+    'cleanup': "",
+    'context': "",
+    'context accept': '--workspace',
+    'context dump': '--section --workspace',
+    'context get': '--section --workspace',
+    'context get-contract': '--project --section --workspace',
+    'context move-contracts': '--contract --from --on-conflict --to',
+    'context move-memory': '--from --name --on-conflict --to',
+    'context move-project': '--decision --from-name --from-workspace --to-name --to-workspace',
+    'context project': '--workspace',
+    'context prune-workspaces': "",
+    'context query': "",
+    'context relocate': '--manifest',
+    'context scan': "",
+    'context show': '--section',
+    'context wipe': '--workspace',
+    'contract': "",
+    'contract add': '--agent-id --draft-id',
+    'contract chain': '--contract-id',
+    'contract fill': '--agent-id --draft-id --json --json-file',
+    'contract fill-rate': '--min --since --until --workspace',
+    'contract finalize': '--agent-id --draft-id --plan-task-id --session-id --workspace',
+    'contract init': '--agent-id --draft-id',
+    'contract list': (
+        '--agent --agent-id --agent-name --brief --contract-id --cut:? --grep --harness-id '
+        '--limit --plan-task --session --since --state --task --until --workspace'
+    ),
+    'contract proposals': "",
+    'contract proposals accept': '--contract-id --project --workspace',
+    'contract proposals backfill': '--since-days',
+    'contract proposals dismiss': '--contract-id --reason',
+    'contract proposals list': '--contract-id --kind',
+    'contract proposals reconcile': "",
+    'contract reap': '--older-than-seconds',
+    'contract reconcile': '--contract-id --harness-id --superseded-by',
+    'contract set': '--agent-id --draft-id',
+    'contract validate': '--agent-id --draft-id',
+    'contract view': '--agent-id --contract-id --draft-id --field --harness-id',
+    'defects': '--agent --limit --origin --severity --since --type --until --workspace',
+    'dev': '--channel --from-worktree --host --pack-dest --ref --workspace',
+    'doctor': '--target --workspace',
+    'evidence': "",
+    'evidence add': '--ac --artifact-file --brief --created-by --gate --task --text --type --workspace',
+    'evidence list': '--ac --brief --workspace',
+    'evidence orphans': "",
+    'evidence show': "",
+    'history': '--agent --limit --workspace -a -n',
+    'install': '--channel --db-path --host --workspace',
+    'lint': "",
+    'lint comments': '--base --head --repo',
+    'login': "",
+    'login start': '--account',
+    'login status': "",
+    'map': "",
+    'memory': "",
+    'memory add': (
+        '--binary --body --body-file --class --description --initiative --kind --measured-at '
+        '--method --name --project --project-ref --replaces --status --supersedes --surface '
+        '--type --until --workspace'
+    ),
+    'memory append': '--body --body-file --description --workspace',
+    'memory checkpoint': '--file --initiative --project --project-ref --workspace',
+    'memory conflicts': '--exclude-class --limit --owner --threshold',
+    'memory declare': '--binary --command --effect --project --workspace',
+    'memory delete': '--workspace',
+    'memory edit': "",
+    'memory episode-show': "",
+    'memory get-relevant': '--group --initiative --limit --max-chars --project --sections --types --workspace',
+    'memory link': '--from-file --kind --workspace',
+    'memory list': '--class --format --kind --limit --order --sort --status --type --workspace',
+    'memory move': '--from --from-file --initiative --kind --project --to --type --workspace',
+    'memory reclassify': '--class --from --from-file --status --surface --workspace',
+    'memory search': '--class --limit --scope --type --workspace',
+    'memory show': '--workspace',
+    'memory stats': "",
+    'memory story': '--max-depth --workspace',
+    'metrics': '--agent --range --since --until --workspace',
+    'migrate': "",
+    'migrate apply': '--consent-chain --db',
+    'migrate backup': '--db',
+    'migrate diagnose': '--db',
+    'migrate plan': '--db',
+    'migrate restore': '--db --from',
+    'milestone': '--workspace',
+    'milestone add': '--description --order --workspace',
+    'milestone edit': '--description --new-name --workspace',
+    'milestone remove': '--workspace',
+    'milestone set-status': '--workspace',
+    'notifications': "",
+    'notifications ack': '--workspace',
+    'notifications add': (
+        '--at --body --cron --every --headline --kind --memory --project --session-id --skill '
+        '--task --workspace'
+    ),
+    'notifications cancel': "",
+    'notifications list': '--limit --workspace',
+    'notifications show': "",
+    'notifications snooze': '--for --until',
+    'now': "",
+    'open': "",
+    'paths': "",
+    'paths data': "",
+    'paths db': "",
+    'plan': '--workspace',
+    'plan change': "",
+    'plan change apply': '--content-file --workspace',
+    'plan change approve': '--workspace',
+    'plan change list': '--workspace',
+    'plan change propose': '--affects --summary --workspace',
+    'plan change request': '--reason --workspace',
+    'plan change withdraw': '--reason --workspace',
+    'plan delete': '--workspace',
+    'plan history': '--workspace',
+    'plan list': '--brief --format --status --workspace',
+    'plan pause': '--reason --workspace',
+    'plan resume': '--workspace',
+    'plan save': '--brief --content --content-file --reason --status --workspace',
+    'plan set-status': '--workspace',
+    'plan show': '--workspace',
+    'project': "",
+    'project move': '--from --into',
+    'query': (
+        '--agent --command-like --format --group-by --last --since --surface --type --until '
+        '--workspace'
+    ),
+    'release': "",
+    'release check': '--gh',
+    'release publish': '--branch --gh',
+    'release smoke': '--tarball --version --workspace',
+    'scan': '--workspace',
+    'session': "",
+    'session preview': '--session-id',
+    'session resume-point': "",
+    'session resume-point set': '--session-id --text',
+    'session snapshot': '--list --session-id',
+    'signals': '--limit --since',
+    'status': "",
+    'task': '--workspace',
+    'task add': '--goal --order --workspace',
+    'task cover': '--workspace',
+    'task depend': '--workspace',
+    'task edit': '--goal --goal-file --workspace',
+    'task gate': "",
+    'task gate add': '--artifact-path --evidence-shape --evidence-type --type --workspace',
+    'task gate edit': (
+        '--artifact-path --evidence-shape --evidence-shape-file --evidence-type '
+        '--verification-type --workspace'
+    ),
+    'task gate list': '--workspace',
+    'task gate remove': '--workspace',
+    'task gate reverify': '--reason --workspace',
+    'task gate set-status': '--cause --workspace',
+    'task list': '--format --plan --status --workspace',
+    'task remove': '--workspace',
+    'task reorder': '--from --to --workspace',
+    'task set-status': '--reason --workspace',
+    'task show': '--id --workspace',
+    'uninstall': '--channel --db-path --snapshot-dir --workspace',
+    'update': '--channel --db-path --host --workspace',
+    'usage': "",
+    'usage ingest': '--projects-dir --session',
+    'usage show': '--plan --session --since --until',
+    'workspace': "",
+    'workspace curate': '--into --on-conflict',
+    'workspace current': "",
+    'workspace declare': "",
+    'workspace info': "",
+    'workspace list': "",
+    'workspace merge': "",
+    'workspace retire': '--into --on-conflict --undo',
+    'worktree': "",
+    'worktree create': '--agent-id --base --branch --contract-id --project --repo',
+    'worktree list': '--repo',
+    'worktree prune-branches': '--keep-branch --repo',
+    'worktree release': '--ac --brief --contract-id --created-by --keep-branch --repo --task-id --workspace',
+    'worktree show': "",
+    'worktree show-capture': "",
 }

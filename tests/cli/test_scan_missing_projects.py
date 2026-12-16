@@ -59,3 +59,19 @@ def test_scan_marks_the_workspaces_last_vanished_repo_missing(tmp_db, tmp_path):
     shutil.rmtree(root)
     root.mkdir()
     assert "no git repos" in classify_mod.scan(root, "century", db_path=tmp_db, apply=False).error
+
+
+def test_scan_of_a_subfolder_judges_only_the_repos_under_it(tmp_db, tmp_path):
+    from gaia.store.writer import declare_workspace
+    root = tmp_path / "aaxis"
+    for repo in ("rnd/probe", "rnd/gone", "sibling-a", "group/sibling-b"):
+        (root / repo / ".git").mkdir(parents=True)
+    declare_workspace("aaxis", root, db_path=tmp_db)
+    assert classify_mod.scan(root, "aaxis", db_path=tmp_db, apply=True).error is None
+
+    shutil.rmtree(root / "rnd" / "gone")
+    preview = classify_mod.scan(root / "rnd", "aaxis", db_path=tmp_db, apply=False)
+    assert [v["project"] for v in preview.vanished] == ["gone"]
+    assert classify_mod.scan(root / "rnd", "aaxis", db_path=tmp_db, apply=True).marked_missing == 1
+    assert _status(tmp_db, "aaxis") == {"probe": "active", "gone": "missing",
+                                        "sibling-a": "active", "sibling-b": "active"}

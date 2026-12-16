@@ -513,7 +513,7 @@ def three_call_transport(isolated_env):
         assert not _step(driven, label)["allowed"]
     tools = [e["sent"] for e in driven["exchanges"]
              if e["sent"].get("event") == "tool.execute.before" and e["sent"].get("tool") == "bash"]
-    assert [e["agentID"] for e in tools] == [before["callID"], "call-second", "call-third"]
+    assert [e["agentID"] for e in tools] == [SESSION_ID] * 3
     assert all(e["roleContext"] == tools[0]["roleContext"] for e in tools)
     assert len(_child_claims(driven)) == 1
     assert _step(driven, "identity")["childIdentity"] == "gaia-system"
@@ -525,7 +525,7 @@ def three_call_transport(isolated_env):
     assert _step(driven, "context")["allowed"]
     context = _step(driven, "context")["context"]
     compact = next(e["sent"] for e in driven["exchanges"] if e["sent"].get("event") == "session.compacting")
-    assert compact["agentID"] == "call-third"
+    assert compact["agentID"] == SESSION_ID
     assert compact["roleContext"] == tools[0]["roleContext"]
     return context, rows[0][0]
 

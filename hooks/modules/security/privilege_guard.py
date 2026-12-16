@@ -10,7 +10,7 @@ from .mutative_verbs import (
     _ENV_ASSIGN_PREFIX_RE,
     CATEGORY_MUTATIVE,
     MutativeResult,
-    _consume_shell_word,
+    consume_shell_word,
     _skip_wrapper_arguments,
 )
 
@@ -26,9 +26,9 @@ def privilege_program(command: str) -> Optional[str]:
             i += 1
         assignment = _ENV_ASSIGN_PREFIX_RE.match(s, i)
         if assignment:
-            i = _consume_shell_word(s, assignment.end())
+            i = consume_shell_word(s, assignment.end())
             continue
-        end = _consume_shell_word(s, i)
+        end = consume_shell_word(s, i)
         name = program_identity(s[i:end].strip("\"'"))
         if name in PRIVILEGE_PROGRAMS:
             return name

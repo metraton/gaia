@@ -123,6 +123,12 @@ if [[ "${TARGET}" != "sandbox" && "${TARGET}" != "local" ]]; then
   exit 2
 fi
 
+# The sandbox has its own HOME and database, so it is no turn of the caller's host session:
+# an inherited session id makes bin/gaia refuse `gaia install` and doctor compare the parent's build.
+if [[ "${TARGET}" == "sandbox" ]]; then
+  unset GAIA_HOST_SESSION_ID CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID
+fi
+
 # Default to @rc when no install source given.
 if [[ -z "${TARBALL_PATH}" && -z "${VERSION_SPEC}" ]]; then
   VERSION_SPEC="@rc"
@@ -583,12 +589,6 @@ fi
 
 wire_workspace
 
-# Without a live session in the sandbox, `gaia doctor` should return INFO for
-# "Hooks active & fresh"; a parent session's id inherited from the caller would
-# make it compare the parent's pinned build with this one (doctor.py
-# _SESSION_ID_ENV_VARS) and exit 1.
-unset CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID
-
 echo
 echo "=== Running checks ==="
 
@@ -623,9 +623,10 @@ else
   rc=$?
 fi
 ms=$(( $(now_ms) - t0 ))
-# A non-zero doctor rc (warning or error) fails the gate; PASS needs rc 0 and
-# at least 5 parsed checks.
-if [[ "${rc}" -ne 0 ]]; then
+# An error (rc 2) or a warning (status degraded; doctor exits 0 on warnings)
+# fails the gate; PASS needs a healthy status and at least 5 parsed checks.
+status="$(python3 -c "import json,sys; print(json.loads(sys.argv[1]).get('status',''))" "${out}" 2>/dev/null || true)"
+if [[ "${rc}" -ne 0 || "${status}" != "healthy" ]]; then
   nonpass="$(python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(', '.join(f\"{r['name']}={r['severity']}\" for r in d['checks'] if r['severity'] not in ('pass','info')))" "${out}" 2>/dev/null || echo "unparseable output")"
   record "gaia doctor --json" "FAIL" "doctor returned rc=${rc}; non-pass: ${nonpass:-none}" "${ms}"
 elif python3 -c "import json,sys; d=json.loads(sys.argv[1]); c=d['checks']; t=len(c); sys.exit(0 if t>=5 else 1)" "${out}" 2>/dev/null; then

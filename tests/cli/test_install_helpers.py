@@ -15,6 +15,7 @@ Parity with bin/gaia-update.js:
 """
 
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -1011,6 +1012,75 @@ class TestManageSymlinksFallbackCopy(unittest.TestCase):
 
             self.assertIn("agents", res["valid"])
             self.assertTrue((user_dir / "mine.md").exists())
+
+    def _no_symlinks(self):
+        return mock.patch.object(helpers.Path, "symlink_to", side_effect=OSError("WinError 1314"))
+
+    def test_unstamped_copy_of_the_package_tree_is_adopted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            claude = workspace / ".claude"
+            claude.mkdir()
+            pkg = self._make_pkg(Path(tmp) / "pkg", version="5.4.0")
+            shutil.copytree(pkg / "agents", claude / "agents")
+            (claude / "agents" / "__pycache__").mkdir()
+            (claude / "agents" / "__pycache__" / "a.pyc").write_bytes(b"\0")
+
+            with self._no_symlinks():
+                dry = helpers.manage_symlinks(workspace, plugin_root=pkg, dry_run=True)
+                self.assertEqual(helpers._read_stamps(claude), {})
+                res = helpers.manage_symlinks(workspace, plugin_root=pkg)
+                again = helpers.manage_symlinks(workspace, plugin_root=pkg)
+
+            self.assertIn("agents (adopted copy)", dry["fixed"])
+            self.assertIn("agents (adopted copy)", res["fixed"])
+            self.assertEqual(helpers._read_stamps(claude)["agents"]["version"], "5.4.0")
+            self.assertEqual(again["fixed"], [])
+            self.assertEqual((claude / "agents" / "a.md").read_text(), "v1")
+
+    def test_unstamped_copy_of_an_older_build_is_refreshed_and_kept_aside(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            claude = workspace / ".claude"
+            (claude / "hooks").mkdir(parents=True)
+            (claude / "hooks" / "pre.py").write_text("old")
+            (claude / "hooks" / "other.py").write_text("old")
+            (claude / "hooks" / "retired.py").write_text("old")
+            pkg = self._make_pkg(Path(tmp) / "pkg", version="5.5.0", content="v2")
+            (pkg / "hooks" / "other.py").write_text("v2")
+
+            with self._no_symlinks():
+                dry = helpers.manage_symlinks(workspace, plugin_root=pkg, dry_run=True)
+                self.assertEqual((claude / "hooks" / "pre.py").read_text(), "old")
+                res = helpers.manage_symlinks(workspace, plugin_root=pkg)
+
+            self.assertEqual(dry["action"], "updated")
+            self.assertIn("hooks (unstamped older copy)", dry["fixed"])
+            self.assertEqual(res["action"], "updated")
+            self.assertEqual((claude / "hooks" / "pre.py").read_text(), "v2")
+            self.assertFalse((claude / "hooks" / "retired.py").exists())
+            aside = list(claude.glob("hooks.unstamped-*"))
+            self.assertEqual(len(aside), 1)
+            self.assertEqual((aside[0] / "retired.py").read_text(), "old")
+            self.assertEqual(helpers._read_stamps(claude)["hooks"]["version"], "5.5.0")
+
+    def test_unstamped_dir_that_is_mostly_the_users_is_kept_and_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            claude = workspace / ".claude"
+            (claude / "agents").mkdir(parents=True)
+            (claude / "agents" / "a.md").write_text("edited")
+            (claude / "agents" / "mine.md").write_text("keep me")
+            (claude / "agents" / "yours.md").write_text("keep me too")
+            pkg = self._make_pkg(Path(tmp) / "pkg")
+
+            res = helpers.manage_symlinks(workspace, plugin_root=pkg)
+
+            self.assertEqual(res["unmanaged"], ["agents"])
+            self.assertIn("`gaia update`", res["details"])
+            self.assertEqual((claude / "agents" / "mine.md").read_text(), "keep me")
+            self.assertEqual(list(claude.glob("agents.unstamped-*")), [])
+            self.assertNotIn("agents", helpers._read_stamps(claude))
 
     def test_symlink_success_clears_stale_stamp(self):
         """If a copy was stamped but a later run can create a symlink (privilege

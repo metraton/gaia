@@ -435,14 +435,12 @@ class TestHTTPVerbDetection:
 class TestGitTagDetection:
     """Scenario #21 and #22: git tag behavior."""
 
-    def test_git_tag_create_is_mutative(self):
-        """Scenario #21: creating a tag by NAME is mutative (`tag` in MUTATIVE_VERBS,
-        and a positional tag name means create)."""
-        assert "tag" in MUTATIVE_VERBS
+    def test_git_tag_create_is_local(self):
+        """Scenario #21: creating a tag by NAME lands only in the repository (P2a); pushing it signs."""
         result = detect_mutative_command("git tag v1.0.0")
-        assert result.is_mutative is True
+        assert result.is_mutative is False
         assert result.verb == "tag"
-        assert result.category == "MUTATIVE"
+        assert detect_mutative_command("git push origin --tags").is_mutative is True
 
     def test_git_tag_bare_is_read_only(self):
         """rc.5 FIX 1: bare `git tag` (no name, no flags) LISTS tags -> READ_ONLY."""
@@ -466,10 +464,10 @@ class TestGitTagDetection:
         assert result.is_mutative is False
         assert result.category == "READ_ONLY"
 
-    def test_git_tag_annotate_is_mutative(self):
-        """rc.5 FIX 1: `git tag -a v1 -m x` creates an annotated tag -> MUTATIVE."""
+    def test_git_tag_annotate_is_local(self):
+        """`git tag -a v1 -m x` creates an annotated tag in the repository only (P2a)."""
         result = detect_mutative_command("git tag -a v1 -m x")
-        assert result.is_mutative is True
+        assert result.is_mutative is False
         assert result.verb == "tag"
 
     def test_git_tag_force_is_mutative(self):
@@ -1075,16 +1073,16 @@ class TestDetectMutativeCommand:
     @pytest.mark.parametrize("cmd,expected_verb", [
         ("git merge -s ours feature-x", "merge"),
         ("git rebase main", "rebase"),
-        ("git tag v1.0.0", "tag"),
         ("git tag -d v1.0.0", "tag"),
+        ("git tag -f v1.0.0", "tag"),
     ], ids=[
         "merge-strategy",
         "rebase",
-        "tag-create",
         "tag-delete",
+        "tag-force",
     ])
     def test_git_destructive_local_still_mutative(self, cmd, expected_verb):
-        """git merge/rebase/tag are NOT in the safe list."""
+        """A strategy merge, a rebase outside a managed worktree and a deleted or forced tag still sign."""
         result = detect_mutative_command(cmd)
         assert result.is_mutative is True
         assert result.verb == expected_verb
@@ -1303,13 +1301,12 @@ class TestDetectMutativeCommand:
         """push must NEVER be in GIT_LOCAL_SAFE_SUBCOMMANDS."""
         assert "push" not in GIT_LOCAL_SAFE_SUBCOMMANDS
 
-    def test_mutative_verbs_not_in_safe_subcommands(self):
-        """Subcommands that are in MUTATIVE_VERBS should not be in the safe list."""
+    def test_a_lexicon_word_in_the_repository_class_has_its_signing_forms(self):
+        """A git subcommand named by a change verb is in the repository class only with its signing forms declared."""
+        from modules.security.mutative_verbs import _GIT_REPOSITORY_SIGNING_FLAGS
+
         overlap = GIT_LOCAL_SAFE_SUBCOMMANDS & MUTATIVE_VERBS
-        assert overlap == set(), (
-            f"These subcommands are in both GIT_LOCAL_SAFE_SUBCOMMANDS and "
-            f"MUTATIVE_VERBS: {overlap}"
-        )
+        assert overlap == set(_GIT_REPOSITORY_SIGNING_FLAGS), overlap
 
 
 class TestGwsMacroPrefix:

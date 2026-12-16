@@ -83,6 +83,13 @@ def _write_python_helm_tf_repo(repo: Path) -> None:
     )
 
 
+def _git_track(repo: Path) -> None:
+    """Make ``repo`` a real git repository whose index holds every non-ignored file."""
+    shutil.rmtree(repo / ".git", ignore_errors=True)
+    subprocess.run(["git", "init", "--quiet"], cwd=str(repo), check=True)
+    subprocess.run(["git", "add", "-A"], cwd=str(repo), check=True)
+
+
 def _facet_rows(db_path: Path, workspace: str, project: str):
     """Return ``[(scope, key, value), ...]`` for a project, or [] if none."""
     from gaia.store.writer import _connect
@@ -214,12 +221,13 @@ def test_rescan_prunes_stale_facets(tmp_path, tmp_db):
     root = tmp_path / "myws"
     repo = _mk_repo(root, "svc")
     _write_python_helm_tf_repo(repo)
+    _git_track(repo)
 
     _scan_declared(root, "myws", tmp_db)
     first = dict(((s, k), v) for (s, k, v) in _facet_rows(tmp_db, "myws", "svc"))
     assert ("orchestration", "helm") in first, first
 
-    # The chart is removed from the repo; rescan must drop the stale facet.
+    # The chart leaves the folder while the index still lists it.
     (repo / "Chart.yaml").unlink()
     _scan_declared(root, "myws", tmp_db)
     second = dict(((s, k), v) for (s, k, v) in _facet_rows(tmp_db, "myws", "svc"))
@@ -230,6 +238,91 @@ def test_rescan_prunes_stale_facets(tmp_path, tmp_db):
     # The surviving fingerprint (language/framework/infra) is still present.
     assert ("language", "python") in second, second
     assert ("infrastructure", "terraform") in second, second
+
+
+def test_machine_cloud_and_kube_config_yield_no_facet(tmp_path, tmp_db, monkeypatch):
+    """Cloud and kube configuration of the machine says nothing about a repo."""
+    home = tmp_path / "home"
+    for relative in (
+        ".aws/config",
+        ".config/gcloud/properties",
+        ".azure/azureProfile.json",
+        ".kube/config",
+    ):
+        (home / relative).parent.mkdir(parents=True, exist_ok=True)
+        (home / relative).write_text("{}\n", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("KUBECONFIG", str(home / ".kube" / "config"))
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "demo")
+
+    root = tmp_path / "myws"
+    repo = _mk_repo(root, "svc")
+    (repo / "pyproject.toml").write_text('[project]\nname = "svc"\n', encoding="utf-8")
+
+    report = _scan_declared(root, "myws", tmp_db)
+    assert report.error is None, report.error
+
+    rows = _facet_rows(tmp_db, "myws", "svc")
+    assert ("language", "python", "pyproject.toml") in rows, rows
+    assert [r for r in rows if r[0] in ("infrastructure", "orchestration")] == [], rows
+
+
+def test_ignored_and_fixture_folders_yield_no_facet(tmp_path, tmp_db):
+    """Only tracked files outside fixture folders are evidence; the repo's own
+    cloud use is still detected from them."""
+    root = tmp_path / "myws"
+    repo = _mk_repo(root, "svc")
+    (repo / "pyproject.toml").write_text('[project]\nname = "svc"\n', encoding="utf-8")
+    (repo / ".gitignore").write_text("mutants/\n", encoding="utf-8")
+    own = repo / "deploy"
+    ignored = repo / "mutants" / "iac"
+    fixture = repo / "tests" / "fixtures" / "iac"
+    for folder in (own, ignored, fixture):
+        folder.mkdir(parents=True)
+    (own / "main.tf").write_text('provider "google" {}\n', encoding="utf-8")
+    (ignored / "main.tf").write_text('provider "aws" {}\n', encoding="utf-8")
+    (ignored / "Dockerfile").write_text("FROM alpine\n", encoding="utf-8")
+    (ignored / "package.json").write_text('{"name": "mutant"}\n', encoding="utf-8")
+    (fixture / "main.tf").write_text('provider "azurerm" {}\n', encoding="utf-8")
+    (fixture / "Chart.yaml").write_text("apiVersion: v2\nname: fx\n", encoding="utf-8")
+    (fixture / "deployment.yaml").write_text(
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: fx\n", encoding="utf-8"
+    )
+    _git_track(repo)
+
+    report = _scan_declared(root, "myws", tmp_db)
+    assert report.error is None, report.error
+
+    assert _facet_rows(tmp_db, "myws", "svc") == [
+        ("infrastructure", "gcp", "terraform_provider"),
+        ("infrastructure", "terraform", "deploy"),
+        ("language", "python", "pyproject.toml"),
+    ]
+
+
+def test_card_prints_a_valueless_facet_as_detected(tmp_path, tmp_db, capsys):
+    """A facet with no value is present: the card says detected, never (none)."""
+    root = tmp_path / "myws"
+    repo = _mk_repo(root, "svc")
+    (repo / "deployment.yaml").write_text(
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: svc\n", encoding="utf-8"
+    )
+    _scan_declared(root, "myws", tmp_db)
+    assert ("orchestration", "kubernetes", None) in _facet_rows(tmp_db, "myws", "svc")
+
+    import sys as _sys
+    from types import SimpleNamespace
+    _sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bin"))
+    from cli.context import _cmd_project
+
+    capsys.readouterr()
+    assert _cmd_project(SimpleNamespace(name="svc", workspace="myws", json=False)) == 0
+    line = next(
+        ln for ln in capsys.readouterr().out.splitlines() if "orchestration.kubernetes" in ln
+    )
+    assert line.split() == ["orchestration.kubernetes", "detected"], line
 
 
 # ---------------------------------------------------------------------------
@@ -243,9 +336,8 @@ def test_identity_collapse_cross_workspace_facets(tmp_path, tmp_db, capsys):
     from gaia.store.writer import _connect
 
     repo = _mk_repo(tmp_path, "aaxis", "aos", "aos-iac")
-    shutil.rmtree(repo / ".git")
-    subprocess.run(["git", "init", "--quiet"], cwd=str(repo), check=True)
     _write_python_helm_tf_repo(repo)
+    _git_track(repo)
 
     r1 = _scan_declared(tmp_path / "aaxis", "aaxis", tmp_db)
     r2 = _scan_declared(tmp_path / "aaxis" / "aos", "aos", tmp_db)

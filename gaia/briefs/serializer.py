@@ -610,7 +610,10 @@ def _computed_ac_label(ac: dict[str, Any], task_done: dict[int, bool]) -> str:
     if ac["done"]:
         label = "computed: done"
     elif not ac["covered_by"]:
-        label = "computed: not done -- no covering task"
+        skipped = ", ".join(f"T{o}" for o in ac.get("skipped_cover", []))
+        label = "computed: not done -- no covering task" + (
+            f" ({skipped} skipped; descope it or cover it again)" if skipped else ""
+        )
     elif not all(task_done.get(order) for order in ac["covered_by"]):
         pending = ", ".join(f"T{o}" for o in ac["covered_by"] if not task_done.get(o))
         label = f"computed: not done -- waiting on {pending}"

@@ -130,6 +130,39 @@ class TestUnknownWrapperMutationsAreSigned:
         assert classify_command_tier(f"ghx api graphql --input {payload}") == T0
         assert classify_command_tier(f"ghx api graphql -F query=@{mutation}") == T3
 
+    @staticmethod
+    def _script(tmp_path, document, assignments):
+        (tmp_path / "queries").mkdir(exist_ok=True)
+        (tmp_path / "queries" / "board.graphql").write_text(document)
+        script = tmp_path / "snapshot.sh"
+        script.write_text(
+            "#!/usr/bin/env bash\nset -euo pipefail\n" + assignments.format(root=tmp_path)
+            + 'gh api graphql --paginate --slurp -F query=@"$here/queries/board.graphql"\n'
+        )
+        return f"bash {script}"
+
+    @pytest.mark.parametrize("assignments", [
+        'here="{root}"\n',
+        "readonly here={root}\n",
+        'base={root}\nhere="${{base}}"\n',
+    ])
+    def test_a_script_document_path_from_a_literal_variable_is_read(self, tmp_path, assignments):
+        command = self._script(tmp_path, "query { viewer { login } }", assignments)
+        assert classify_command_tier(command) == T0
+        _clear_caches()
+        mutation = self._script(tmp_path, "mutation { addStar(input: {starrableId: \"x\"}) { id } }", assignments)
+        assert classify_command_tier(mutation) == T3
+
+    @pytest.mark.parametrize("assignments", [
+        'here="$(cd "$(dirname "$0")" && pwd)"\n',
+        "",
+        'here="{root}"\nhere=/elsewhere\n',
+        'here="{root}"\nsource ./env.sh\n',
+        'here="{root}"\nread -r here\n',
+    ])
+    def test_a_script_document_path_it_cannot_resolve_still_signs(self, tmp_path, assignments):
+        assert classify_command_tier(self._script(tmp_path, "query { viewer { login } }", assignments)) == T3
+
     @pytest.mark.parametrize("command", [
         "ghx pr list",
         "ghx -C /repo pr list",

@@ -461,9 +461,9 @@ def _option_values(arguments: List[str]) -> List[str]:
 
 def _shipped_gaia_script_arguments(base: str, arguments: List[str], cwd: Optional[str]) -> Optional[List[str]]:
     """The arguments after a script of the installed Gaia's ``bin/`` that an interpreter runs, or None."""
-    from .mutative_verbs import _HOOK_ROOT, _SCRIPT_FILE_INTERPRETERS, _gaia_shipped_script, script_positional
+    from .mutative_verbs import _HOOK_ROOT, SCRIPT_FILE_INTERPRETERS, _gaia_shipped_script, script_positional
 
-    path = script_positional(base, arguments) if base in _SCRIPT_FILE_INTERPRETERS else None
+    path = script_positional(base, arguments) if base in SCRIPT_FILE_INTERPRETERS else None
     if not path or path not in arguments:
         return None
     script = Path(os.path.join(cwd or os.getcwd(), os.path.expanduser(path)))
@@ -572,15 +572,15 @@ def _secret_in_code(code: str, interpreter: str, cwd: Optional[str]) -> str:
 
 def _interpreter_code(tokens: List[str], cwd: Optional[str]) -> Tuple[str, str]:
     """The interpreter of *tokens* and the code it runs (inline, or its script file read), else ``("", "")``."""
-    from .mutative_verbs import _INLINE_CODE_MAP, _SCRIPT_FILE_INTERPRETERS, _read_script_content, script_positional
+    from .mutative_verbs import INLINE_CODE_MAP, SCRIPT_FILE_INTERPRETERS, _read_script_content, script_positional
 
     base = command_name(tokens[0])
     arguments = tokens[1:]
-    inline_flags = _INLINE_CODE_MAP.get(base, frozenset())
+    inline_flags = INLINE_CODE_MAP.get(base, frozenset())
     for index, argument in enumerate(arguments[:-1]):
         if argument in inline_flags:
             return base, arguments[index + 1]
-    path = script_positional(base, arguments) if base in _SCRIPT_FILE_INTERPRETERS else None
+    path = script_positional(base, arguments) if base in SCRIPT_FILE_INTERPRETERS else None
     return (base, _read_script_content(path, cwd) or "") if path else ("", "")
 
 

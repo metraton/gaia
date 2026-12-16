@@ -76,11 +76,9 @@ class TestQuotedHeredocToGaiaContentFlagIsData:
         )
         result = _validate(command)
         assert result.allowed is True, result.reason
-        assert result.modified_input is None
-
     def test_prose_redirect_passes_when_the_hook_names_the_checkout(self, checkout):
         command = _heredoc(
-            "gaia plan save --brief=b --content-file=-", "'PLAN'", "PLAN",
+            "gaia plan save --brief=b --content-file=- --caller a1", "'PLAN'", "PLAN",
             "Write the summary > notes.md and review it.\n",
         )
         payload = {
@@ -120,8 +118,6 @@ class TestPlannerRewriteWithQuotedReasonIsData:
         result = _validate(command)
         assert result.allowed is True, result.reason
         assert result.tier.value != "T3"
-        assert result.modified_input is None
-
 
 class TestQuotedHeaderGainsNoWiderExemption:
     @pytest.mark.parametrize("header", [
@@ -147,7 +143,7 @@ class TestQuotedHeaderGainsNoWiderExemption:
         assert result.allowed is True, result.reason
 
     def test_a_message_flag_leaves_the_command_its_own_verdict(self, checkout):
-        result = _validate(_heredoc("git tag -a v1 -F -", "'X'", "X", "release notes\n"))
+        result = _validate(_heredoc("git tag -f -a v1 -F -", "'X'", "X", "release notes\n"))
         assert result.allowed is False
 
     def test_command_chained_after_the_terminator_is_still_analysed(self, checkout):

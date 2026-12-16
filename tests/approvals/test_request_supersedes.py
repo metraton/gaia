@@ -41,7 +41,7 @@ def _request(commands: list[str], cwd: str, *, agent: str = AGENT) -> str:
          "does": "Merges one pull request.", "impact": "main receives the change."}
         for command in commands
     ]
-    return core.request_command_set(items, session_id=SESSION, agent_id=agent, **PHRASES)
+    return core.request_command_set(items, session_id=SESSION, agent_id=agent, turn="main", **PHRASES)
 
 
 def _approve(approval_id: str) -> None:
@@ -51,7 +51,7 @@ def _approve(approval_id: str) -> None:
 
 
 def _reserve(command: str, cwd: str, call: str, *, agent: str = AGENT) -> dict | None:
-    return core.match_command(command, cwd=cwd, session_id=SESSION, agent_id=agent, tool_use_id=call)
+    return core.match_command(command, cwd=cwd, session_id=SESSION, agent_id=agent, tool_use_id=call, turn="")
 
 
 def _run(command: str, cwd: str, call: str) -> None:

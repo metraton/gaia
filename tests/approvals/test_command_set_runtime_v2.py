@@ -44,6 +44,12 @@ def _approved_set(db_path):
         (["git push origin main && docker push x", "git push origin backup"], "atomic"),
         (["vim file", "git push origin main"], "interactive"),
         (["ssh host", "git push origin main"], "interactive"),
+        (["ssh -o BatchMode=yes host", "git push origin main"], "interactive"),
+        (["ssh -t host 'rm -rf /tmp/x'", "git push origin main"], "interactive"),
+        (["ssh -Tt host 'rm -rf /tmp/x'", "git push origin main"], "interactive"),
+        (["ssh host -t 'rm -rf /tmp/x'", "git push origin main"], "interactive"),
+        (["ssh -o RequestTTY=force host 'rm -rf /tmp/x'", "git push origin main"], "interactive"),
+        (["sudo ssh -oRequestTTY=yes host 'rm -rf /tmp/x'", "git push origin main"], "interactive"),
         (["cp x .claude/settings.json", "git push origin main"], "protected"),
         (["rm -rf /", "git push origin main"], "permanently blocked"),
     ],
@@ -59,6 +65,16 @@ def test_ssh_prefixed_tools_are_not_interactive():
     # stood aside; ssh-keygen is genuinely not T3, so a set of only it signs nothing.
     with pytest.raises(CommandSetValidationError, match="at least one command classified T3"):
         validate_request_set(['ssh-keygen -t ed25519 -f /tmp/k -N ""'])
+
+
+@pytest.mark.parametrize("command", [
+    "ssh -o BatchMode=yes metra-tower 'taskkill /F /PID 4242'",
+    "ssh -T host 'rm -rf /tmp/x'",
+    "ssh -p 2222 -l ops host rm -rf /tmp/x",
+])
+def test_ssh_with_a_remote_command_and_no_tty_is_signable(command):
+    items = validate_request_set([command])
+    assert [item["command"] for item in items] == [command]
 
 
 def test_exact_order_and_post_success_commit(isolated_db):

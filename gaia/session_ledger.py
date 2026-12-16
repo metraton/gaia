@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+import shlex
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -14,8 +16,11 @@ from gaia.signals import change_phrase
 logger = logging.getLogger(__name__)
 
 RESUME_HEADER = "## Resume point"
-LIST_CAPS = {"in_flight": 8, "pending": 6, "written": 5, "changed": 6, "branches": 5}
+CARD_OPENED_EVENT = "project.card_opened"
+LIST_CAPS = {"projects": 5, "in_flight": 8, "pending": 6, "written": 5, "changed": 6, "branches": 5}
+SNAPSHOT_LISTED = frozenset({"projects", "written"})
 TEXT_MAX_CHARS = 80
+_PLAIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 _LEDGER_DIR = "session_ledger"
 _LEDGER_MAX_AGE_SECONDS = 30 * 24 * 3600
 _ISO = "%Y-%m-%dT%H:%M:%SZ"
@@ -74,17 +79,61 @@ def _pending(con, session_id: str, since: str) -> list[dict[str, Any]]:
     return pending
 
 
+def _card(name: Any, workspace: Any) -> Optional[dict[str, Any]]:
+    """One opened card as a plain project name and workspace, a ``workspace/name`` operand split; None when either is not a plain name."""
+    name, workspace = str(name or ""), str(workspace or "")
+    qualifier, slash, bare = name.partition("/")
+    if slash and workspace in ("", qualifier):
+        workspace, name = qualifier, bare
+    if not _PLAIN_NAME.fullmatch(name) or (workspace and not _PLAIN_NAME.fullmatch(workspace)):
+        return None
+    return {"name": name, "workspace": workspace, "card": True, "turns": 0}
+
+
+def _projects(con, session_id: str, since: str) -> list[dict[str, Any]]:
+    """Projects whose card this session's orchestrator opened, named as its call named them and newest first, then those it only dispatched to, busiest first."""
+    from gaia.store.project_context import name_variants, resolve_project
+
+    cards: dict[tuple[str, str], dict[str, Any]] = {}
+    for name, workspace in con.execute(
+        "SELECT json_extract(payload, '$.name'), json_extract(payload, '$.workspace') FROM harness_events "
+        "WHERE type = ? AND json_extract(payload, '$.session_id') = ? ORDER BY id DESC",
+        (CARD_OPENED_EVENT, session_id),
+    ).fetchall():
+        card = _card(name, workspace)
+        if card:
+            cards.setdefault((card["name"].lower(), card["workspace"]), card)
+    dispatched = []
+    for display, turns in con.execute(
+        "SELECT dispatch_project, COUNT(*) FROM agent_contract_handoffs WHERE session_id = ? "
+        "AND dispatch_project IS NOT NULL GROUP BY dispatch_project ORDER BY COUNT(*) DESC, dispatch_project",
+        (session_id,),
+    ).fetchall():
+        project = resolve_project(con, display)
+        if project is None:
+            continue
+        folder = Path(display.partition(" (")[2].rstrip(")")).name
+        spelled = {variant.lower() for known in (project["name"], folder) if known for variant in name_variants(known)}
+        card = next((c for c in cards.values()
+                     if c["name"].lower() in spelled and c["workspace"] in ("", project["workspace"])), None)
+        if card is None:
+            dispatched.append({"name": project["name"], "workspace": project["workspace"], "card": False, "turns": turns})
+        else:
+            card["turns"] += turns
+            card["workspace"] = project["workspace"]
+    return [*cards.values(), *dispatched]
+
+
 def _written(con, session_id: str, since: str) -> list[dict[str, Any]]:
-    """Live memory rows this session created (``origin_session_id``) or changed (a signal it wrote), last updated at or after *since* or of unknown age, newest first."""
+    """Every live memory row this session created (``origin_session_id``) or changed (a signal it wrote), newest first, whatever its age."""
     rows = con.execute(
         "SELECT m.workspace, m.name FROM memory m "
         "LEFT JOIN (SELECT workspace, ref, MAX(id) AS last_signal FROM signals "
         "  WHERE session_id = ? AND source = 'memory' AND op != 'delete' GROUP BY workspace, ref) s "
         "  ON s.workspace = m.workspace AND s.ref = m.name "
         "WHERE m.deleted_at IS NULL AND (m.origin_session_id = ? OR s.last_signal IS NOT NULL) "
-        "AND (m.updated_at IS NULL OR m.updated_at >= ?) "
         "ORDER BY m.updated_at DESC, m.name",
-        (session_id, session_id, since),
+        (session_id, session_id),
     ).fetchall()
     return [{"workspace": r[0], "slug": r[1]} for r in rows]
 
@@ -146,11 +195,11 @@ def _branches(con, session_id: str, since: str) -> list[dict[str, Any]]:
 
 
 _SOURCES = (("in_flight", _in_flight), ("pending", _pending), ("written", _written),
-            ("changed", _changed), ("branches", _branches))
+            ("changed", _changed), ("branches", _branches), ("projects", _projects))
 
 
 def _since(previous_built_at: Optional[str]) -> str:
-    """Where ``written`` and ``branches`` start: the previous ledger, which already carried what came before, and never more than a day back."""
+    """Where ``branches`` starts: the previous ledger, which already carried what came before, and never more than a day back."""
     floor = time.strftime(_ISO, time.gmtime(time.time() - RECENT_WINDOW_SECONDS))
     return max(previous_built_at or "", floor)
 
@@ -229,7 +278,16 @@ def _clip(text: str) -> str:
     return text if len(text) <= TEXT_MAX_CHARS else text[: TEXT_MAX_CHARS - 3].rstrip() + "..."
 
 
+def _project_line(project: dict[str, Any]) -> str:
+    card = " card=opened" if project.get("card") else ""
+    turns = f" turns={project['turns']}" if project.get("turns") else ""
+    scope = f" --workspace {shlex.quote(project['workspace'])}" if project.get("workspace") else ""
+    opener = f"gaia context project {shlex.quote(project['name'])}{scope}"
+    return f"projects: {_clip(project['name'])}{card}{turns} open=`{opener}`"
+
+
 _LINES = {
+    "projects": _project_line,
     "in_flight": lambda c: f'in_flight: "{_clip(c["title"] or c["contract_id"])}" state={c["state"]} ref=contract:{c["contract_id"]}',
     "pending": lambda a: f'pending: {a["id"]} "{_clip(a["what"])}" state={a["state"]}',
     "written": lambda m: f'written: {m["slug"]} ref=memory:{m["workspace"]}/{m["slug"]}',
@@ -238,14 +296,24 @@ _LINES = {
 }
 
 
+def render_list(ledger: dict[str, Any], key: str) -> str:
+    """Every item of the ledger's *key* list, one line each and uncapped; an empty or unavailable list says so."""
+    if key in (ledger.get("unavailable") or []):
+        return f"unavailable: {key}"
+    return "\n".join(_LINES[key](item) for item in ledger.get(key) or []) or f"{key}: (none)"
+
+
 def render_resume_point(ledger: dict[str, Any], note: Optional[str] = None, header: str = RESUME_HEADER) -> str:
-    """*header* then the ledger as values with refs, each list capped with a ``(+N)`` remainder, then the hand note whole."""
+    """*header* then the ledger as values with refs, each list capped with a ``(+N)`` remainder, which for a ``SNAPSHOT_LISTED`` list names the command that lists it whole, then the hand note whole."""
     lines = [header, f"session={ledger['session_id']} compactions={ledger.get('compactions') or 0}"]
     for key, line in _LINES.items():
         items = ledger.get(key) or []
         shown = [line(item) for item in items[: LIST_CAPS[key]]]
-        if len(items) > len(shown):
-            shown[-1] += f" (+{len(items) - len(shown)})"
+        rest = len(items) - len(shown)
+        if rest and key in SNAPSHOT_LISTED:
+            shown.append(f"{key}: (+{rest}) listed by `gaia session snapshot --session-id {ledger['session_id']} --list {key}`")
+        elif rest:
+            shown[-1] += f" (+{rest})"
         lines.extend(shown)
     if ledger.get("unavailable"):
         lines.append("unavailable: " + ",".join(ledger["unavailable"]))

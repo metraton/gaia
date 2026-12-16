@@ -1,13 +1,10 @@
-"""A script the user signed runs again free while its bytes, and the local files it names, are unchanged."""
+"""A signed script run runs once, for the turn that requested it, with exactly the signed arguments and files; no later run goes free."""
 
 from __future__ import annotations
 
-import argparse
-import io
 import json
 import sqlite3
 import sys
-from contextlib import redirect_stdout
 from pathlib import Path
 
 import pytest
@@ -23,6 +20,7 @@ from gaia.store import writer  # noqa: E402
 SESSION = "ses-signed-script"
 AGENT = "developer"
 HARNESS_ID = "a" + "8" * 16
+OTHER_TURN = "a" + "9" * 16
 REPORT = 'import subprocess\nimport sys\n\nimport helper\n\nsubprocess.run(["gh", "api", sys.argv[1]], check=True)\n'
 HELPER = 'NAME = "report"\n'
 
@@ -51,7 +49,7 @@ def work(tmp_path, monkeypatch):
     return directory
 
 
-def _validate(command: str, cwd: Path, tool_use_id: str):
+def _validate(command: str, cwd: Path, tool_use_id: str, turn: str = HARNESS_ID):
     from modules.security import mutative_verbs
 
     mutative_verbs._detect_mutative_command.cache_clear()
@@ -60,96 +58,105 @@ def _validate(command: str, cwd: Path, tool_use_id: str):
     return BashValidator().validate(
         command, is_subagent=True, session_id=SESSION, agent_type=AGENT, cwd=str(cwd),
         hook_payload={"cwd": str(cwd), "tool_use_id": tool_use_id, "session_id": SESSION,
-                      "agent_id": HARNESS_ID, "agent_type": AGENT},
+                      "agent_id": turn, "agent_type": AGENT},
     )
 
 
-def _sign(command: str, cwd: Path) -> str:
+def _approve(command: str, cwd: Path) -> str:
     approval_id = core.request_command_set(
         [{"command": command, "cwd": str(cwd), "does": "Reads one GitHub endpoint.",
           "impact": "Nothing changes; it prints the answer."}],
         what="Read the report data.", question="Run the report?", session_id=SESSION, agent_id=AGENT,
         rollback="Nothing to undo.", verification="Read the printed answer.", shared_state="None.",
+        turn=HARNESS_ID,
     )
     activation = store.activate_approval_atomically(approval_id, approver_session="ses-user", agent_id=AGENT)
     assert activation.success, activation.reason
+    return approval_id
+
+
+def _sign_and_run(command: str, cwd: Path) -> str:
+    approval_id = _approve(command, cwd)
     signed_run = _validate(command, cwd, "toolu_signed_run")
     assert signed_run.allowed and signed_run.consumed_approval_id == approval_id, signed_run.reason
     assert writer.settle_plan_command(approval_id, session_id=SESSION, tool_use_id="toolu_signed_run", success=True)
     return approval_id
 
 
+def _asks(result) -> bool:
+    return not result.allowed and bool(result.approval_id)
+
+
 def test_an_unsigned_script_run_asks(work):
-    result = _validate("python3 report.py repos", work, "toolu_unsigned")
-    assert not result.allowed and result.approval_id, result.reason
+    assert _asks(_validate("python3 report.py repos", work, "toolu_unsigned"))
 
 
-def test_a_signed_script_runs_again_free_while_its_bytes_are_unchanged(work):
-    _sign("python3 report.py repos", work)
+def test_a_signed_script_run_records_no_script_grant(work):
+    _sign_and_run("python3 report.py repos", work)
 
-    again = _validate("python3 report.py repos", work, "toolu_again")
-    other_arguments = _validate("python3 report.py users", work, "toolu_other_arguments")
-
-    assert again.allowed, again.reason
-    assert other_arguments.allowed, other_arguments.reason
+    scopes = {grant["scope"] for grant in writer.list_approval_grants(session_id=None, limit=50)}
+    assert "SCOPE_SCRIPT" not in scopes
 
 
-@pytest.mark.parametrize("edited", ["report.py", "helper.py"])
-def test_editing_the_script_or_a_file_it_names_asks_again(work, edited):
-    _sign("python3 report.py repos", work)
-    path = work / edited
+def test_a_second_run_of_the_same_bytes_asks_again(work):
+    _sign_and_run("python3 report.py repos", work)
+
+    assert _asks(_validate("python3 report.py repos", work, "toolu_again"))
+
+
+def test_the_same_script_with_other_arguments_asks_in_the_signing_turn(work):
+    _sign_and_run("python3 report.py repos", work)
+
+    assert _asks(_validate("python3 report.py users", work, "toolu_other_arguments"))
+
+
+def test_a_scratch_log_redirect_frees_no_later_run(work, tmp_path):
+    log = tmp_path / "data" / "scratch" / "a8888888888888888.tok.log"
+    _sign_and_run(f"python3 report.py repos &> {log}", work)
+
+    assert _asks(_validate("python3 report.py repos", work, "toolu_plain"))
+    assert _asks(_validate(f"python3 report.py repos &> {log}", work, "toolu_logged"))
+
+
+def test_a_signed_run_from_another_turn_asks(work):
+    _approve("python3 report.py repos", work)
+
+    assert not _validate("python3 report.py repos", work, "toolu_other_turn", turn=OTHER_TURN).allowed
+
+
+def test_editing_the_script_after_the_signature_refuses_the_run(work):
+    _approve("python3 report.py repos", work)
+    path = work / "report.py"
     path.write_text(path.read_text() + "\n")
 
-    result = _validate("python3 report.py repos", work, "toolu_edited")
-    assert not result.allowed and result.approval_id, result.reason
-
-
-def test_another_script_with_the_same_bytes_asks(work):
-    _sign("python3 report.py repos", work)
-    (work / "copy.py").write_text(REPORT)
-
-    result = _validate("python3 copy.py repos", work, "toolu_copy")
-    assert not result.allowed and result.approval_id, result.reason
+    assert not _validate("python3 report.py repos", work, "toolu_edited").allowed
 
 
 @pytest.mark.parametrize("form", [
+    "python3 copy.py repos",
     "python3 -c 'import subprocess, sys; subprocess.run([\"gh\", \"api\", sys.argv[1]])' repos",
     "python3 report.py $(cat target)",
     "GH_HOST=example.com python3 report.py repos",
     "python3 -I report.py repos",
 ])
-def test_inline_code_computed_arguments_and_other_prefixes_still_ask(work, form):
-    _sign("python3 report.py repos", work)
+def test_another_file_inline_code_computed_arguments_and_other_prefixes_ask(work, form):
+    _sign_and_run("python3 report.py repos", work)
+    (work / "copy.py").write_text(REPORT)
     (work / "target").write_text("repos\n")
 
-    result = _validate(form, work, "toolu_form")
-    assert not result.allowed, result.reason
+    assert not _validate(form, work, "toolu_form").allowed
 
 
-@pytest.mark.parametrize("command,told", [("python3 report.py repos", True), ("git push origin main", False)])
-def test_the_signature_says_only_a_script_run_is_signed_once(work, command, told):
+def test_the_signature_never_promises_a_later_free_run(work):
     from gaia.approvals import surface
 
     approval_id = core.request_command_set(
-        [{"command": command, "cwd": str(work), "does": "Runs it.", "impact": "Prints."}],
+        [{"command": "python3 report.py repos", "cwd": str(work), "does": "Runs it.", "impact": "Prints."}],
         what="Run it.", question="Run it?", session_id=SESSION, agent_id=AGENT,
         rollback="Nothing.", verification="Read it.", shared_state="None.",
     )
-    shown = surface.render(json.loads(store.get_by_id(approval_id)["payload_json"]), approval_id)
-    assert (surface.SCRIPT_GRANT_NOTE in repr(shown).lower()) is told
+    payload = json.loads(store.get_by_id(approval_id)["payload_json"])
+    shown = repr(surface.render(payload, approval_id)).lower()
 
-
-def test_the_script_grant_is_listed_and_revoking_it_asks_again(work):
-    from bin.cli.approvals import cmd_list
-
-    _sign("python3 report.py repos", work)
-    out = io.StringIO()
-    with redirect_stdout(out):
-        assert cmd_list(argparse.Namespace(json=True, all_sessions=True, session=None)) == 0
-    (script_grant,) = [g for g in json.loads(out.getvalue())["grants"] if g["scope"] == "SCOPE_SCRIPT"]
-    assert script_grant["first_command"] == "python3 report.py repos"
-    assert script_grant["grant_state"] == "PENDING"
-
-    assert writer.revoke_approval_grant(script_grant["approval_id"])["status"] == "applied"
-    result = _validate("python3 report.py repos", work, "toolu_revoked")
-    assert not result.allowed and result.approval_id, result.reason
+    assert "go free" not in shown
+    assert all("script_grant" not in item for item in payload["items"])

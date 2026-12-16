@@ -5,19 +5,32 @@ description: Use when presenting a returned APPROVAL_REQUEST for informed user c
 
 # Present Approval — Orchestrator Branch
 
-Gaia builds every signature. In Claude Code a signature is one English
-question whose first line is its title, `Signature N/M:` (the desktop app does
-not show the header), then who asks and how many commands (and the
-folder, when every command is `git -C` of the same one), each command
-numbered on its own line, and a closing `What it does:` / `What they do:` line
-with what the set does. In OpenCode each command is its own one-line question, marked
-`[ GAIA-SECURITY ]`. Details adds what each command does, its impact, the
-verification and the rollback. The specialist's phrases -- what each command
-does, its impact, the verification, the rollback -- are sealed with the
-command when it requests (`subagent-request-approval`); the frame around them
-(`Signature N/M:`, who asks and how many commands, `What it does:`) is
-composed by `gaia/approvals/surface.py` when the question is shown. Neither
-part is yours to write or change.
+Gaia builds every signature. In Claude Code a signature is one question whose
+text Gaia computes (`gaia/approvals/surface.py::_request_text`):
+
+```
+Approval request · <agent> · <N> commands
+
+Detail: <the requester's text>
+
+What will happen:
+✖ Deletes 76 folders in ~/.claude/projects  (cannot be undone)
+· Runs 1 local step  (no risk)
+```
+
+`N` counts every command of the set. Each `What will happen` line is computed
+from the verdicts sealed when the steps were requested
+(`gaia/approvals/effects.py::effect_lines`): symbol, verb, count, where and an
+undo note, most severe first. The Approve option's preview lists each
+command's effect line above its exact bytes, as an inline code span (a
+multi-line command keeps a fenced block); the Details option's preview explains
+the set -- Why, What it touches, If it fails midway, How to undo, How to check
+-- and ends with `Reference:` and the short id `gaia approvals show` prints;
+the Reject option's preview says `Nothing runs.` Template words are English;
+the Detail and the Details text are the specialist's, sealed when it requested
+(`subagent-request-approval`) and written in the user's language. Neither
+part is yours to write or change. OpenCode's question is being rebuilt for
+OpenCode 2 (brief `gaia-on-opencode-2`); this skill describes Claude Code's.
 You never print, copy, summarise or translate any part of it; you
 only run `gaia approvals question` and open what it gives you, unchanged. You
 can run it again at any time for the approvals still pending -- for example
@@ -27,12 +40,13 @@ A signature is approved only when its question gets Approve (in OpenCode,
 every one of its questions); a Reject rejects the whole signature. Every
 signature in a call is decided on its own. One call asks at most 4 questions:
 4 signatures in Claude Code, 4 commands in OpenCode. A signature carries at
-most 4 commands either way, enforced when it is requested.
+most 10 commands in Claude Code and 4 in OpenCode, enforced when it is
+requested.
 
 In Claude Code, any question you type that reads as a signature -- a
 `Signature N/M`, `Firma N/M` or `Aprobación` header, Approve / Reject / Details
-options, a `[ GAIA-SECURITY ]` or `Signature N/M:` opening, a `<agent> requests <k> commands`
-opening (or the earlier `<agent> pide <k> comandos`) -- is refused unless it
+options, a `[ GAIA-SECURITY ]`, `Approval request ·` or `Signature N/M:` opening, a
+`<agent> requests <k> commands` opening (or the earlier `<agent> pide <k> comandos`) -- is refused unless it
 is exactly what `gaia approvals question` printed.
 
 ## Presenting
@@ -44,21 +58,30 @@ approval id in its contract. You decide when to ask.
 
 A T3 command you run yourself is denied the same way, never sent to the
 host's permission prompt. Run the request line its denial prints, which
-carries `--agent-id` so the request is yours, then present the
+carries `--agent-id` and `--caller main` so the request is yours, then present the
 `approval_id` it prints like any other. A protected write you attempt is
 refused outright: dispatch a specialist for it.
 
-1. Run `gaia approvals question <approval_id> [<approval_id> ...]` with the
-   pending ids -- up to 4 questions in all: one per signature in Claude Code,
-   one per command in OpenCode.
+1. Ask every signature that is pending at once, never one by one: each
+   separate question interrupts the user again. In Claude Code run
+   `gaia approvals question` with no ids: it asks the pending signatures this
+   session's specialists requested, oldest first, 4 per call, and says on
+   stderr how many are left for the next call. When a specialist returns
+   `APPROVAL_REQUEST` while others you dispatched with it are still running
+   and the user is not waiting on that one, let them return first and ask
+   their signatures together. In OpenCode, and to ask particular signatures
+   only, run `gaia approvals question <approval_id> [<approval_id> ...]` --
+   up to 4 questions in all: one per signature in Claude Code, one per
+   command in OpenCode.
 2. Call your question tool (AskUserQuestion in Claude Code, question in
    OpenCode) with that output unchanged, and print nothing about the
    signature. Gaia checks the call before the questions open -- the hook in
    Claude Code, the plugin in OpenCode, which fills the call with every
    signature's questions -- and ties each answer to its own signature. In
    Claude Code any pending approval is accepted by its id, whichever session
-   requested it (`gaia/approvals/core.py::question_batch`): pass only the ids
-   your own specialists returned. In OpenCode, ask two signatures of the same
+   requested it (`gaia/approvals/core.py::question_batch`): name only the ids
+   your own specialists returned; with no ids Gaia keeps to this session
+   (`gaia/approvals/core.py::pending_in_session`). In OpenCode, ask two signatures of the same
    specialist in separate calls: that specialist runs one approval at a time.
 3. Details: Gaia names the command to run -- the hook's message in Claude
    Code, your call's result in OpenCode --
@@ -81,11 +104,13 @@ reroute the work through the governed surface.
 ## After the answer
 
 Read the decision with `gaia approvals show <approval_id>` (its State); confirm
-it left `pending` before resuming the requester. Approved:
+it left `pending` before resuming the requester. An Approve that activated
+no grant is named in Claude Code by the hook's message, with its reason: tell
+the user, then present it again or let the user run
+`gaia approvals approve <approval_id>`. Approved:
 resume the specialist that requested it -- the same agent, not a new one --
-with `execution`; the signature is bound to that agent's name and this
-session, not to the one running agent, so a second agent of the same name
-could spend it. An id a specialist's newer request replaced reads `replaced`
+with `execution`; the signature is bound to the turn that requested it, so
+only that turn, resumed with `SendMessage`, can spend it, once. An id a specialist's newer request replaced reads `replaced`
 or shows a revoked grant: present the newer id instead. When a
 grant's TTL is running out mid-verification, re-mint it: verification after
 the mutation is narration, and "execute now, nothing before" costs more than a

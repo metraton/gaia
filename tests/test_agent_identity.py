@@ -134,16 +134,6 @@ def test_subagent_stop_roster_recognises_gaia_agents_under_either_spelling(
     assert (payload["agent_type"] in roster) is is_gaia_agent
 
 
-@pytest.mark.parametrize("agent_type, _same", _spellings("gaia-operator"))
-def test_dispatch_identity_exported_to_the_cli_is_canonical(agent_type, _same):
-    from adapters.tool_policy import build_dispatch_identity_command
-
-    payload = _parsed_payload(agent_id="a0123456789abcdef", agent_type=agent_type)
-    command = build_dispatch_identity_command("gaia memory list", payload["agent_type"])
-
-    assert f"GAIA_DISPATCH_AGENT={canonical_agent_name(agent_type)}" in command
-
-
 # --------------------------------------------------------------------------- #
 # Dispatch-side check: the Agent/Task tool's subagent_type
 # --------------------------------------------------------------------------- #

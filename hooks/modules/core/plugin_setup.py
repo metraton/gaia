@@ -473,8 +473,12 @@ def _detect_npm_package_info() -> tuple[str, str | None] | None:
 
 _PLUGIN_ROOT_HOOKS_TOKEN = "${CLAUDE_PLUGIN_ROOT}/hooks/"
 
+_PLUGIN_ROOT_TOKEN = "${CLAUDE_PLUGIN_ROOT}"
+_NPM_PACKAGE_ROOT = "@jaguilar87/gaia"
+
 _GAIA_HOOK_SCRIPT_RE = re.compile(
-    r"(?P<root>\.claude|\$\{CLAUDE_PLUGIN_ROOT\})/hooks/(?P<name>[A-Za-z0-9_]+\.py)\b"
+    r"(?P<root>\.claude|\$\{CLAUDE_PLUGIN_ROOT\}|@jaguilar87/gaia)"
+    r"/hooks/(?P<name>[A-Za-z0-9_]+\.py)\b"
 )
 
 
@@ -498,12 +502,12 @@ def _workspace_hook_dirs(workspace: Path) -> set[str]:
 def is_gaia_hook_command(command: object, workspace: Path, entrypoints: frozenset[str]) -> bool:
     """True when *command* is a Gaia hook registration -- the one ownership test.
 
-    Qualifies: a ``.claude/hooks/<name>.py`` or ``${CLAUDE_PLUGIN_ROOT}/hooks/<name>.py``
-    target whose name is an entrypoint this package ships; any target left under
-    the unexpanded placeholder, which only Gaia's hooks.json carries; and a
-    target in *workspace*'s own ``.claude/hooks`` whose file is gone -- the
-    registration of an entrypoint a release retired. A user script that exists
-    there under a name Gaia does not ship is never matched.
+    Qualifies: a ``.claude/hooks``, ``${CLAUDE_PLUGIN_ROOT}/hooks`` or
+    ``@jaguilar87/gaia/hooks`` (an old installer's node_modules root) target whose
+    name is an entrypoint this package ships; any target left under the unexpanded
+    placeholder, which only Gaia's hooks.json carries; and a target in *workspace*'s
+    own ``.claude/hooks`` whose file is gone -- the registration of a retired
+    entrypoint. A user script under a name Gaia does not ship is never matched.
     """
     if not isinstance(command, str):
         return False
@@ -512,8 +516,11 @@ def is_gaia_hook_command(command: object, workspace: Path, entrypoints: frozense
     if match is None:
         return False
     name = match.group("name")
-    if name in entrypoints or match.group("root") != ".claude":
+    root = match.group("root")
+    if name in entrypoints or root == _PLUGIN_ROOT_TOKEN:
         return True
+    if root == _NPM_PACKAGE_ROOT:
+        return False
     in_workspace = any(f"{d}/{name}" in normalized for d in _workspace_hook_dirs(workspace))
     return in_workspace and not (workspace / ".claude" / "hooks" / name).exists()
 

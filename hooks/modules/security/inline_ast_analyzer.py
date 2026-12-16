@@ -76,7 +76,7 @@ import re
 import sys
 import tokenize
 from dataclasses import dataclass
-from typing import Callable, Dict, FrozenSet, List, Optional, Set, Tuple
+from typing import Callable, Dict, FrozenSet, Iterator, List, Optional, Set, Tuple
 
 
 logger = logging.getLogger(__name__)
@@ -431,6 +431,19 @@ def _argv_bindings(tree: ast.AST, alias_map: "_AliasResolver") -> Dict[str, ast.
     if not loaded <= set(bound) | {"print"}:
         return {}
     return {node.targets[0].id: node.value for node in tree.body if isinstance(node, ast.Assign)}
+
+
+def literal_process_argvs(code: str) -> Iterator[Tuple[str, ...]]:
+    """Each argv Python *code* hands a process call, as this reader proves it literal; the hook's caller rule (cli_caller_guard) reads script argv through it."""
+    for tree in _python_views(code) or ():
+        aliases = _AliasResolver()
+        aliases.collect(tree)
+        bindings = _argv_bindings(tree, aliases)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and aliases.resolve_call(node.func) in _ARGV_PROCESS_CALLS:
+                argv = _literal_argv(node, bindings)
+                if argv is not None:
+                    yield argv
 
 
 _URLOPEN = "urllib.request.urlopen"

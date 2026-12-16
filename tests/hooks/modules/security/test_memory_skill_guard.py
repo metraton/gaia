@@ -28,11 +28,11 @@ from modules.tools.bash_validator import BashValidator  # noqa: E402
 SESSION = "ses-memory-skill-guard"
 SUBAGENT_ID = "a" + "5" * 16
 WRITES = (
-    "gaia memory add --type project --initiative gaia --name probe --body probe",
-    "gaia memory append probe_slug --body more",
-    "gaia memory reclassify probe_slug --class anchor",
-    "gaia memory link probe_slug other_slug",
-    "gaia memory checkpoint --file /tmp/close.json --initiative gaia",
+    "gaia memory add --type project --initiative gaia --name probe --body probe --caller main",
+    "gaia memory append probe_slug --body more --caller main",
+    "gaia memory reclassify probe_slug --class anchor --caller main",
+    "gaia memory link probe_slug other_slug --caller main",
+    "gaia memory checkpoint --file /tmp/close.json --initiative gaia --caller main",
 )
 ADD = WRITES[0]
 
@@ -180,8 +180,8 @@ def test_subagents_keep_the_subagent_guard():
 
 
 @pytest.mark.parametrize("command", (
-    "gaia memory reclassify --from-file /tmp/closes.tsv --from me",
-    "gaia memory link --from-file - --workspace me",
+    "gaia memory reclassify --from-file /tmp/closes.tsv --from me --caller main",
+    "gaia memory link --from-file - --workspace me --caller main",
 ))
 def test_a_batch_write_waits_for_the_skill_and_stays_refused_to_a_specialist(command):
     assert _refused(_orchestrator_bash(command))

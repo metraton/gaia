@@ -147,24 +147,24 @@ def test_remove_inside_root_is_not_mutative(worktrees):
 # (b) Creating a worktree is the act that contracts the cleanup obligation
 # ---------------------------------------------------------------------------
 
-def test_add_is_mutative(worktrees, validator):
-    assert _tier(validator, f"git worktree add {worktrees['wt']}") == "T3"
+def test_add_outside_the_local_roots_is_mutative(worktrees, validator):
+    assert _tier(validator, "git worktree add /var/tmp/wt-elsewhere") == "T3"
 
 
-def test_add_is_not_unknown_and_names_the_obligation(worktrees):
-    """It must no longer be an unrecognized, harmless-by-elimination verb."""
-    result = _detect(f"git worktree add {worktrees['wt']} -b feature")
+def test_add_outside_the_local_roots_is_not_unknown_and_names_where(worktrees):
+    """It must not be an unrecognized, harmless-by-elimination verb."""
+    result = _detect("git worktree add -b feature /var/tmp/wt-elsewhere")
     assert result.is_mutative is True
     assert result.verb == "worktree add"
     assert result.confidence == "high"
-    assert "obligation" in result.reason.lower()
+    assert "outside" in result.reason.lower()
 
 
-def test_add_inside_the_managed_root_is_still_mutative(worktrees, validator):
-    """The recycling exception covers removal only -- creation is never exempt,
-    wherever the new worktree is placed."""
+def test_add_inside_the_managed_root_is_local(worktrees, validator):
+    """Creating a worktree inside a managed root lands only in the user's local roots (P2a)."""
     inside = os.path.join(worktrees["root"], "wt-new")
-    assert _tier(validator, f"git worktree add {inside}") == "T3"
+    assert _tier(validator, f"git worktree add {inside}") == "T0"
+    assert _tier(validator, f"git worktree add --force {inside}") == "T3"
 
 
 # ---------------------------------------------------------------------------
@@ -393,7 +393,8 @@ def test_lane_stands_aside_for_non_worktree_git(worktrees):
         ("git add .", "T0"),
         ("git push origin main", "T3"),
         ("git branch -D feature", "T3"),
-        ("git rm -r src", "T3"),
+        ("git rm -r src", "T0"),
+        ("git rm -r -f src", "T3"),
         ("rm -rf /etc/passwd", "T3"),
         ("kubectl delete pod my-pod", "T3"),
     ],

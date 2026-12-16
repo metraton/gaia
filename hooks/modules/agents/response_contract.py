@@ -155,7 +155,7 @@ class MemorializeSuggestionsBlock:
 
 
 MEMORY_DELTA_VERSION = 1
-MEMORY_DELTA_OPERATIONS = {"create", "append", "reclassify", "link"}
+MEMORY_DELTA_OPERATIONS = {"create", "append", "reclassify", "link", "confirm"}
 
 
 @dataclass(frozen=True)

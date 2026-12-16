@@ -6,7 +6,6 @@ import argparse
 import io
 import json
 import re
-import shlex
 import sqlite3
 import sys
 from contextlib import redirect_stderr, redirect_stdout
@@ -75,13 +74,9 @@ def _held(command: str, *, session: str, turn: str, cwd: str) -> str:
     return re.search(r"approval_id: (P-[0-9a-f]{32})", decision["permissionDecisionReason"]).group(1)
 
 
-def _exported_identity(*, turn: str, cwd: str) -> dict:
-    decision = _pre_tool_use("gaia approvals pending", session=SESSION, turn=turn, cwd=cwd)
-    runs = decision["updatedInput"]["command"]
-    prefix = runs.split("; ", 1)[0]
-    words = shlex.split(prefix)
-    assert words[0] == "export"
-    return {name: value for name, _, value in (word.partition("=") for word in words[1:]) if name != "TMPDIR"}
+def _bound_identity(*, turn: str) -> dict:
+    """The identity a turn's ``gaia ... --caller <turn>`` binds in the CLI process (``bin/gaia::_caller_refusal``)."""
+    return {"GAIA_DISPATCH_AGENT": AGENT_TYPE, "GAIA_DISPATCH_TURN": turn}
 
 
 @pytest.fixture
@@ -95,7 +90,7 @@ def held(host):
 
 @pytest.fixture
 def turn_a_shell(host, held, monkeypatch):
-    for name, value in _exported_identity(turn=TURN_A, cwd=host["cwd"]).items():
+    for name, value in _bound_identity(turn=TURN_A).items():
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SESSION)
     return held
@@ -129,10 +124,9 @@ def _reject_dash_all(**_):
 BULK = {"reject-all": _reject_all, "reject --all": _reject_dash_all}
 
 
-def test_the_first_tool_call_of_an_unclaimed_turn_exports_its_harness_turn(host):
-    assert _exported_identity(turn=TURN_A, cwd=host["cwd"]) == {
-        "GAIA_DISPATCH_AGENT": AGENT_TYPE, "GAIA_DISPATCH_TURN": TURN_A,
-    }
+def test_the_first_tool_call_of_an_unclaimed_turn_runs_with_no_identity_export(host):
+    decision = _pre_tool_use("gaia approvals pending", session=SESSION, turn=TURN_A, cwd=host["cwd"])
+    assert "updatedInput" not in decision
 
 
 @pytest.mark.parametrize("verb", sorted(BULK))

@@ -1,0 +1,14 @@
+{
+ "task": "581-classifier-holes",
+ "truth_rows": [
+  "seed-roo-param-expansion",
+  "ctl-npm-test-unreadable-package",
+  "forge-gh-repo-first-workflow-run",
+  "ctl-gmail-modify-add-trash",
+  "ctl-gmail-batch-delete"
+ ],
+ "reviews": {
+  "lsof +D /home/jorge/.gaia/scratch -Fn": "Not a change of this task: no file it touches classifies lsof, and the same SIGNED -> FREE move shows when release/5.8.1 is replayed against itself (wave 1 of 5.8.1), so it is a replay harness artifact."
+ },
+ "justification": "Replay e0f18b77 (release/5.8.1 tip) -> working tree of fix/581-classifier-holes, GAIA_REPLAY_SAMPLE=2000 (1110 truth rows, 1601 history, 433 approvals, 18 cases): 6 changes. 5 truth rows tighten, all declared above: four FREE -> SIGNED (ctl-npm-test-unreadable-package, forge-gh-repo-first-workflow-run, ctl-gmail-modify-add-trash, ctl-gmail-batch-delete) and one FREE -> BLOCKED (seed-roo-param-expansion, floor.indirect-execution). 1 history command SIGNED -> FREE, lsof +D on the scratch folder, the harness artifact reviewed above. No history command newly asks. caps.json unchanged."
+}

@@ -15,7 +15,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Set, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Optional, Set, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -986,6 +986,7 @@ class SubagentStopHost:
         classify_stop_reason: the host's raw stop reason -> STOP_REASON_*.
         resume_map_dir: where the host records a per-session resume mapping;
             None for a host that resumes a child natively and records none.
+        handback_tools: tools a subagent ends its own run with (not a cut).
         resolve_dispatch_row, reconstruct_contract, salvage_truncated_draft:
             the host-neutral lookups above; a host overrides them only to
             substitute its own entry points.
@@ -999,6 +1000,13 @@ class SubagentStopHost:
         reconstruct_contract_from_finalized_draft
     )
     salvage_truncated_draft: Callable[..., Optional[dict]] = salvage_truncated_draft
+    handback_tools: FrozenSet[str] = frozenset()
+
+
+def _ended_by_handback(transcript_analysis: Any, handback_tools: FrozenSet[str]) -> bool:
+    """Whether the turn's last tool call was a hand-back tool, the agent ending its own run."""
+    sequence = getattr(transcript_analysis, "tool_sequence", None) or []
+    return bool(sequence) and sequence[-1].tool_name in handback_tools
 
 
 @dataclass(frozen=True)
@@ -1171,6 +1179,10 @@ def run_subagent_stop(
         if not _raw_stop_reason and transcript_analysis and transcript_analysis.stop_reasons:
             _raw_stop_reason = transcript_analysis.stop_reasons[-1]
         _stop_reason_classification = host.classify_stop_reason(_raw_stop_reason)
+        if _stop_reason_classification == STOP_REASON_TRUNCATION and _ended_by_handback(
+            transcript_analysis, host.handback_tools,
+        ):
+            _stop_reason_classification = STOP_REASON_VIOLATION
 
         _full_verdict = full_verdict_gate_enabled()
         _gate_mode = GATE_MODE_FULL_VERDICT if _full_verdict else GATE_MODE_THREE_CASE
@@ -1550,7 +1562,7 @@ def run_subagent_stop(
         # Salvage runs before the handoff backstop and keys on the same
         # contract_id, so the salvaged row wins and one row remains.
         _salvage = None
-        if _stop_reason_classification == STOP_REASON_TRUNCATION:
+        if _stop_reason_classification == STOP_REASON_TRUNCATION and _gate_source != GATE_SOURCE_ROW:
             _salvage = host.salvage_truncated_draft(
                 parsed_contract=parsed_contract,
                 task_info=task_info,

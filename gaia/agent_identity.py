@@ -11,8 +11,8 @@ Only Gaia's own namespace is removed. A name carrying any other plugin's
 namespace (``other:gaia-orchestrator``) is returned unchanged, so it never
 equals a bare Gaia name and cannot borrow the permissions of one.
 
-The orchestrator's name, and what an install artifact must carry for a host to
-start as it, are owned here too.
+The orchestrator's name, what an install artifact must carry for a host to
+start as it, and how a CLI call names its caller are owned here too.
 """
 
 from __future__ import annotations
@@ -35,6 +35,10 @@ DISPATCH_AGENT_ENV = "GAIA_DISPATCH_AGENT"
 DISPATCH_TURN_ENV = "GAIA_DISPATCH_TURN"
 
 HOST_SESSION_ENVS = ("GAIA_HOST_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID")
+
+CALLER_FLAG = "--caller"
+
+MAIN_SESSION_CALLER = "main"
 
 
 def canonical_agent_name(name: object) -> str:
@@ -62,9 +66,122 @@ def dispatch_turn_from_env() -> str:
     return (os.environ.get(DISPATCH_TURN_ENV) or "").strip()
 
 
+def host_exported_agent() -> str:
+    """The dispatched agent the host exported to this shell, or "": only OpenCode's plugin exports one, Claude Code none."""
+    return dispatch_agent_from_env() if os.environ.get(HOST_SESSION_ENVS[0]) else ""
+
+
 def host_session_from_env() -> str:
     """Return the host session id this process runs under, or "" outside a host."""
     return next((os.environ[name] for name in HOST_SESSION_ENVS if os.environ.get(name)), "")
+
+
+def inherited_dispatch() -> tuple[str, str]:
+    """The dispatch agent and turn the nearest ancestor process started with under this host session, else ("", "")."""
+    session = host_session_from_env()
+    pid = os.getppid()
+    for _ in range(64):
+        if not session or pid <= 1:
+            break
+        try:
+            environ = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+            parent = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1]
+        except (OSError, IndexError):
+            break
+        values = dict(item.decode(errors="replace").split("=", 1) for item in environ if b"=" in item)
+        if values.get(DISPATCH_AGENT_ENV):
+            if session not in (values.get(name) for name in HOST_SESSION_ENVS):
+                break
+            return canonical_agent_name(values[DISPATCH_AGENT_ENV]), (values.get(DISPATCH_TURN_ENV) or "").strip()
+        pid = int(parent)
+    return "", ""
+
+
+def split_caller(argv) -> tuple[list[str], list[str]]:
+    """Return the values ``--caller`` names in *argv* and the words left, in order."""
+    named: list[str] = []
+    rest: list[str] = []
+    words = list(argv)
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if word == CALLER_FLAG:
+            named.append(words[index + 1] if index + 1 < len(words) else "")
+            index += 2
+            continue
+        if word.startswith(f"{CALLER_FLAG}="):
+            named.append(word.split("=", 1)[1])
+        else:
+            rest.append(word)
+        index += 1
+    return named, rest
+
+
+def caller_conflict(named: list[str]) -> str | None:
+    """Say why the callers *named* disagree with the identity this shell was exported, or None."""
+    if not named or not all(name.strip() for name in named):
+        return f"{CALLER_FLAG} needs a value: your turn id, or {MAIN_SESSION_CALLER}"
+    if len(set(named)) > 1:
+        return f"{CALLER_FLAG} names {len(set(named))} different callers; name one"
+    caller = named[0]
+    agent, turn = dispatch_agent_from_env(), dispatch_turn_from_env()
+    if not agent:
+        agent, turn = inherited_dispatch()
+    if caller == MAIN_SESSION_CALLER and agent:
+        return (f"{CALLER_FLAG} {caller} names the main session, but this shell runs "
+                f"the {agent} turn {turn or '(unnamed)'}")
+    if caller != MAIN_SESSION_CALLER and turn and caller != turn:
+        return f"{CALLER_FLAG} {caller} names another turn; this shell runs the turn {turn}"
+    return None
+
+
+_bound_caller = ""
+
+
+def bind_caller(caller: str) -> None:
+    """Make a verified *caller* the turn every reader in this process and its children sees."""
+    global _bound_caller
+    _bound_caller = caller
+    if caller != MAIN_SESSION_CALLER:
+        os.environ[DISPATCH_TURN_ENV] = caller
+
+
+def bound_caller() -> str:
+    """The ``--caller`` this process verified and bound (a turn id or the main-session value), else ""."""
+    return _bound_caller
+
+
+def caller_agent(turn: str) -> str:
+    """The agent the hook-born contract row of *turn* names, read from its live link; "" when none does."""
+    from gaia.store.writer import BIRTH_AGENT_NAME_KEY, find_dispatch_row_by_harness_agent_id
+
+    row = find_dispatch_row_by_harness_agent_id(turn) or {}
+    try:
+        envelope = json.loads(row.get("raw_handoff_json") or "{}")
+    except (TypeError, ValueError):
+        return ""
+    return canonical_agent_name(envelope.get(BIRTH_AGENT_NAME_KEY)) if isinstance(envelope, dict) else ""
+
+
+def bind_caller_agent(caller: str) -> str | None:
+    """Judge this process as the agent turn *caller* was born as, never as a human under a host session; say why it cannot run, or None."""
+    if caller == MAIN_SESSION_CALLER:
+        return None
+    recorded, exported = caller_agent(caller), dispatch_agent_from_env()
+    if exported:
+        if recorded and recorded != exported:
+            return (f"{CALLER_FLAG} {caller} was dispatched as {recorded}, but this shell "
+                    f"exports {DISPATCH_AGENT_ENV}={exported}")
+        return None
+    if not recorded and not host_session_from_env():
+        return None
+    if not recorded:
+        return (f"{CALLER_FLAG} {caller} names a dispatched turn, but no contract row the hook "
+                f"wrote for it records its agent, so it cannot be judged as that agent and did "
+                f"not run. A turn whose contract closed before Gaia kept its agent's name "
+                f"cannot write again: it needs a fresh dispatch.")
+    os.environ[DISPATCH_AGENT_ENV] = recorded
+    return None
 
 
 def _frontmatter_name(agent_file: Path) -> str | None:

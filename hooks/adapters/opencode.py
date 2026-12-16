@@ -288,12 +288,6 @@ class OpenCodeAdapter(HookAdapter):
         reason = output.get("reason")
         return reason if isinstance(reason, str) else ""
 
-    def inject_updated_input(
-        self, output: Dict[str, object], updated_input: Dict[str, object]
-    ) -> Dict[str, object]:
-        output["updated_input"] = updated_input
-        return output
-
     def request_consent(self, request: ConsentRequest) -> HookResponse:
         return HookResponse(
             output={
@@ -538,9 +532,7 @@ class OpenCodeAdapter(HookAdapter):
             return HookResponse(output={"action": "allow"})
         if original_tool == "task":
             return self._adapt_task_with_kernel(_DispatchPolicy(), policy_event)
-        translated = self._format_policy_verdict(policy.pre_tool_verdict(
-            policy_event, dispatch_identity_in_env=env_identity is not None,
-        ))
+        translated = self._format_policy_verdict(policy.pre_tool_verdict(policy_event))
         if env_identity is not None and isinstance(translated.output, dict) and translated.output.get("action") == "allow":
             translated.output["shell_env"] = {
                 "session_id": event.session_id,
@@ -848,7 +840,9 @@ class OpenCodeAdapter(HookAdapter):
         self._link_resumed_row(row, tool_input.get("task_id"))
 
         try:
-            kernel = self._child_kernel(row, str(tool_input.get("subagent_type") or ""))
+            kernel = self._child_kernel(
+                row, str(tool_input.get("subagent_type") or ""), tool_input.get("task_id"),
+            )
         except Exception:
             kernel = None
         if not kernel:
@@ -1095,6 +1089,7 @@ class OpenCodeAdapter(HookAdapter):
         gates the control-plane lane on a mapping; an adapter dataclass would
         fail that gate silently while still looking present in the payload.
         """
+        child_session = event.session_id if event.host_agent_id else ""
         payload = dict(event.payload)
         payload.update(
             {
@@ -1104,8 +1099,8 @@ class OpenCodeAdapter(HookAdapter):
                 ),
                 "session_id": event.session_id,
                 "tool_use_id": event.call_id or "",
-                "agent_id": event.host_agent_id or "",
-                "harness_agent_id": event.session_id if event.host_agent_id else "",
+                "agent_id": child_session,
+                "harness_agent_id": child_session,
                 "agent_type": self._policy_agent_type(event),
                 "role_context": self._forward_role_context(event),
             }
@@ -1489,14 +1484,19 @@ class OpenCodeAdapter(HookAdapter):
         return HookResponse(output={"action": "allow"})
 
     @staticmethod
-    def _child_kernel(row: dict, agent_name: str) -> str | None:
+    def _child_kernel(row: dict, agent_name: str, child_session: object) -> str | None:
         """Claude Code's SubagentStart kernel for *row* plus the skills block, or None without a contract.
 
         The skills block stands in for the preload OpenCode does not perform.
+        A fresh dispatch has no *child_session* yet, so its kernel names no
+        caller; the child's shell exports the turn, so its writes need none.
         """
         from modules.context.kernel_builder import build_kernel_context
 
-        return build_kernel_context(row, agent_name=agent_name, with_skills=True)
+        return build_kernel_context(
+            row, agent_name=agent_name, with_skills=True,
+            caller=child_session if isinstance(child_session, str) else "",
+        )
 
     @classmethod
     def _bound_child_kernel(cls, session_id: str, agent_name: str) -> str | None:
@@ -1511,6 +1511,6 @@ class OpenCodeAdapter(HookAdapter):
             row = find_dispatch_row_by_harness_agent_id(str(session_id)) if session_id else None
             if row is None or not row.get("claimed_at"):
                 return None
-            return cls._child_kernel(row, agent_name)
+            return cls._child_kernel(row, agent_name, session_id)
         except Exception:
             return None

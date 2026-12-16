@@ -19,6 +19,7 @@ import sys
 import pytest
 
 from tests.hooks.test_terminal_event_close import (  # noqa: F401 - the fixture is used by name
+    AGENT_ID,
     AGENT_TYPE,
     SESSION,
     _adapter,
@@ -51,7 +52,7 @@ def _request_set(data_dir, steps: list[tuple[str, str]]) -> subprocess.Completed
     argv += ["--what", "Publicar la rama y abrir el PR", "--question", "¿Publico la rama?",
              "--rollback", "Borrar la rama remota y cerrar el PR.",
              "--verification", "gh pr view", "--shared-state", "Sí: la rama remota y el PR.",
-             "--session-id", SESSION, "--agent-id", AGENT_TYPE, "--json"]
+             "--session-id", SESSION, "--agent-id", AGENT_TYPE, "--caller", AGENT_ID, "--json"]
     return subprocess.run(
         argv, cwd=steps[0][1], env=_cli_env(data_dir), capture_output=True, text=True, timeout=180,
     )
@@ -105,7 +106,7 @@ def test_signed_set_runs_whole_with_a_local_commit_and_a_sealed_folder(host, tmp
     for position, command in enumerate(calls):
         tool_use_id = f"toolu_step_{position}"
         ran = _pre(adapter, command, tool_use_id, repo)
-        assert ran is not None, f"step {position + 1} ({command}) must run under the one signature"
+        assert ran == command, f"step {position + 1} ({command}) must run as written under the one signature"
         _post_success(adapter, ran, tool_use_id, repo)
 
     assert _grant(host["db"], approval_id)["status"] == "CONSUMED"
@@ -166,12 +167,12 @@ def test_the_questions_the_user_answers_show_every_unsigned_step_in_order(host):
 
     [claude_code] = json.loads(asked.stdout)["questions"]
     lines = claude_code["question"].splitlines()
-    assert lines[0].endswith(" requests 2 commands"), "only the signed steps are counted"
-    assert lines[1] == "" and lines[7] == ""
-    assert lines[2:7] == [
-        f"{position}. {command}" + (" (unsigned step)" if command in (COMMIT, log, status) else "")
-        for position, command in enumerate(steps, start=1)
-    ]
+    assert lines[0].endswith(f" · {len(steps)} commands"), "every step of the set is counted"
+    assert lines[-1] == "· Runs 3 local steps  (no risk)"
+    preview = claude_code["options"][0]["preview"].split("\n\n")
+    assert preview[1::2] == [f"`{command}`" for command in steps]
+    assert [line.endswith("(no risk)") for line in preview[0::2]] == [
+        command in (COMMIT, log, status) for command in steps]
 
     questions = opencode["signature"]["questions"]
     assert len(questions) == 2, "only the signed steps are asked"
@@ -191,9 +192,10 @@ def test_signed_set_request_shows_unsigned_steps_in_position_without_reserving_t
     from gaia.approvals import core
 
     [shown] = core.question_batch([approval_id])
-    lines = shown.text.splitlines()
-    assert lines[0].endswith(" requests 2 commands"), "only the signed steps are counted"
-    assert lines[2:5] == [f"1. {PUSH}", f"2. {COMMIT} (unsigned step)", f"3. {MERGE_ONE}"]
+    assert shown.text.splitlines()[0].endswith(" · 3 commands"), "every step of the set is counted"
+    preview = shown.questions[0]["options"][0]["preview"].split("\n\n")
+    assert preview[1::2] == [f"`{PUSH}`", f"`{COMMIT}`", f"`{MERGE_ONE}`"]
+    assert preview[2] == "Step 2: · Runs 1 local step  (no risk)"
 
     _approve(approval_id)
     adapter = _adapter()
@@ -236,7 +238,7 @@ def test_signed_single_command_denied_by_the_host_is_not_consumed(host):
 
     repo = host["repo"]
     payload = _build_sealed_payload(
-        PUSH, "push", "MUTATIVE", agent_type=AGENT_TYPE, cwd=repo, session_id=SESSION,
+        PUSH, "push", "MUTATIVE", agent_type=AGENT_TYPE, cwd=repo, session_id=SESSION, turn=AGENT_ID,
     )
     approval_id = store.insert_requested(payload, agent_id=AGENT_TYPE, session_id=SESSION)
     core.record_presentation(approval_id, native_ref="toolu_q1", session_id=SESSION, agent_id="gaia-orchestrator")
@@ -251,14 +253,6 @@ def test_signed_single_command_denied_by_the_host_is_not_consumed(host):
     assert _pre(adapter, PUSH, "toolu_retry", repo) is not None, "the retry spends the same signature"
     assert _grant(host["db"], approval_id)["status"] == "CONSUMED"
     assert _pending_count(host["db"]) == 0
-
-
-def test_signed_set_dispatch_identity_still_reaches_the_command(host):
-    """The DB guards fail open without GAIA_DISPATCH_AGENT: the command the host runs must export it."""
-    ran = _pre(_adapter(), "printenv GAIA_DISPATCH_AGENT", "toolu_identity", host["repo"])
-    env = {key: value for key, value in os.environ.items() if key != "GAIA_DISPATCH_AGENT"}
-    shell = subprocess.run(["bash", "-c", ran], env=env, capture_output=True, text=True, timeout=30)
-    assert shell.stdout.strip() == AGENT_TYPE
 
 
 def test_signed_set_an_approve_that_activates_nothing_is_recorded(host):

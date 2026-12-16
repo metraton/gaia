@@ -76,6 +76,7 @@ def test_update_contracts_without_the_literal_keys_is_refused_then_repaired(gaia
 @pytest.mark.parametrize("entry,reason", [
     ({"contract": "x", "payload": "not an object"}, "not an object"),
     ("x", "update_contracts[0]"),
+    ({"contract": "x", "payload": {"payload": {"k": 1}, "drift": {"key_path": "k"}}}, '"drift" beside "contract"'),
 ])
 def test_update_contracts_refused_at_write_by_fill(gaia, entry, reason):
     refused = gaia("fill", "--json", json.dumps({"update_contracts": [entry]}))

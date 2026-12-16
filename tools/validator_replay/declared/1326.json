@@ -1,0 +1,6 @@
+{
+ "task": 1326,
+ "truth_rows": [],
+ "reviews": {},
+ "justification": "Change #217 removes the declared-read path. Replay 790af563 -> task/1326-undo-declared-read (sample 2000; truth 1164, history 1618, approvals 412, cases 18): 0 changes, violations none. Replay workers classify against empty stores, so the removed reader never fired here; that a declared form keeps its undeclared verdict is proven by tests/hooks/modules/security/test_declared_read_form.py."
+}

@@ -8,9 +8,9 @@ enforcement layer for dangerous command detection.
 5-Phase Pipeline:
   1. UNWRAP      -- ShellUnwrapper measures wrapper-shell nesting (bash -c,
                     sh -c, ...); depth >= _OBFUSCATION_DEPTH_LIMIT = permanent
-                    block. _detect_indirect_execution() then judges shell
-                    wrappers, eval, python -c, node -e and the rest of
-                    INDIRECT_EXEC_PATTERNS.
+                    block. _detect_indirect_execution() then judges every
+                    argv that runs a program the line does not show
+                    (unseen_code.program_source) and a ${var@P} expansion.
   2. DECOMPOSE   -- StageDecomposer splits into operator-linked stages.
   3. CLASSIFY    -- blocked_commands + cloud_pipe_validator + mutative_verbs.
   4. COMPOSITION -- cross-stage composition rules (exfiltration, RCE,
@@ -57,7 +57,7 @@ from ..security.blocked_commands import is_blocked_command
 from ..security.kubectl_secret_output import check_kubectl_secret_output
 from ..security import mutative_verbs as _mutative_verbs
 from ..security.mutative_verbs import (
-    _peel_leading_command_wrappers,
+    peel_leading_command_wrappers,
     detect_mutative_command,
     build_t3_block_response,
     LocalWorkCaller,
@@ -92,7 +92,8 @@ from ..security.approval_messages import (
 )
 from ..security.fail_open import clear_classification, note_mutative_classification
 from ..security.verdict import COMPOSITION_RULES, UNDETERMINED, UNKNOWN_SPAN, blocked_rule, render, signing_rule
-from ..security.shell_unwrapper import _SHELLS, ShellUnwrapper, shell_command_string
+from ..security.shell_unwrapper import SHELLS, ShellUnwrapper
+from ..security.unseen_code import INLINE, SHOWN_FILE, STRING, UNSEEN, program_source
 from ..security.data_heredoc import data_heredoc_header
 from ..security.program_heredoc import heredoc_program
 from ..security.shell_substitution import (
@@ -113,10 +114,12 @@ _MEMORY_GUARD_RULES = {
     COMPUTED_WORDS_REJECTION: "floor.computed-gaia-words",
 }
 from ..security.contract_ownership_guard import check as check_contract_ownership
+from ..security.gaia_cli_invocation import other_install_entry
 from ..security.protected_path_guard import check as check_protected_path_write
 from ..security.shell_write_guard import check as check_shell_write
 from ..security.host_output_guard import RULE as HOST_OUTPUT_RULE, check as check_host_tool_output
 from ..security.signing_guards import signing_guard
+from ..security.store_behind import lookup_refusal
 from ..security.privilege_guard import privilege_verdict
 from ..security.sensitive_read_guard import check as check_sensitive_read
 from ..security.publish_attribution_guard import check as check_publish_attribution
@@ -131,15 +134,17 @@ from ..security.comment_push_gate import check as check_comment_push
 from ..security.composition_rules import (
     build_composition_stages,
     check_composition,
+    classify_stage,
     fed_unknown_program,
     redirected_into_unknown,
     CompositionDecision,
+    CompositionResult,
+    StageType,
 )
-from .shell_parser import get_shell_parser, shell_split, strip_comment
+from .shell_parser import arithmetic_end, get_shell_parser, shell_split, strip_comment
 from .cloud_pipe_validator import validate_cloud_pipe, violation_kind
 from .hook_response import (
     build_hook_permission_response,
-    inject_updated_input,
     read_permission_decision,
     read_permission_reason,
 )
@@ -158,7 +163,6 @@ class BashValidationResult:
     tier: SecurityTier
     reason: str
     suggestions: List[str] = None
-    modified_input: Optional[Dict[str, Any]] = None
     # When set, the caller should return this dict (exit 0) instead of a
     # plain error string (exit 2).  Used for structured block responses that
     # should correct the agent rather than terminate execution.
@@ -198,7 +202,6 @@ def _carries_ruling(validate):
             decision = read_permission_decision(result.block_response) or "deny"
             result.block_response = build_hook_permission_response(
                 decision, f"{read_permission_reason(result.block_response)}\n{line}",
-                updated_input=result.modified_input if decision == "ask" else None,
             )
         return result
     return wrapper
@@ -270,7 +273,7 @@ def _reads_message_from_stdin(program: str, args: List[str]) -> bool:
 
 
 def _xargs_payload(reader: str) -> Optional[str]:
-    words = _peel_leading_command_wrappers(reader)[0].split()
+    words = peel_leading_command_wrappers(reader)[0].split()
     if not words or os.path.basename(words[0]) != "xargs":
         return None
     return " ".join(_xargs_target(words[1:])) or "echo"
@@ -286,7 +289,7 @@ def _xargs_target(args: List[str]) -> List[str]:
 
 
 def _heredoc_reader(head: str) -> bool:
-    words = _peel_leading_command_wrappers(head)[0].split()
+    words = peel_leading_command_wrappers(head)[0].split()
     if not words:
         return False
     program, args = os.path.basename(words[0]), words[1:]
@@ -332,6 +335,9 @@ def _heredoc_openers(line: str) -> List[_Heredoc]:
         elif line.startswith(("||", "&&"), index):
             index = start = index + 2
             continue
+        elif (arithmetic := arithmetic_end(line, index)) is not None:
+            index = arithmetic
+            continue
         elif _starts_command(line, index):
             for heredoc in openers:
                 heredoc.piped = heredoc.piped or (char == "|" and heredoc.segment == start)
@@ -360,10 +366,10 @@ def _xargs_line_is_argument(heredoc: _Heredoc, line: str) -> bool:
     target = _xargs_payload(heredoc.reader)
     if heredoc.piped or target is None or (heredoc.expands and set("$`") & set(line)):
         return False
-    words = _peel_leading_command_wrappers(heredoc.reader)[0].split()
+    words = peel_leading_command_wrappers(heredoc.reader)[0].split()
     replaces = any(word.startswith(("-I", "-i", "-J", "--replace")) for word in words[1:])
-    program = _peel_leading_command_wrappers(target)[0].split()
-    return not replaces and bool(program) and os.path.basename(program[0]) not in _SHELLS
+    program = peel_leading_command_wrappers(target)[0].split()
+    return not replaces and bool(program) and os.path.basename(program[0]) not in SHELLS
 
 
 def _heredoc_lines(body: List[str]) -> List[str]:
@@ -401,7 +407,7 @@ def _rules_t3_outcome(decide):
     """Name the rule of a T3 outcome; an undeterminable span the decision reads makes it UNKNOWN."""
     @functools.wraps(decide)
     def wrapper(command: str, verb: str, category: str, *, rule: str = "", **kwargs) -> BashValidationResult:
-        result = decide(command, verb, category, **kwargs)
+        result = decide(command, verb, category, rule=rule, **kwargs)
         signing, undetermined = signing_rule(verb, category, command, rule)
         if signing.startswith("unknown.") and not undetermined:
             undetermined = "the span the decision reads"
@@ -438,19 +444,27 @@ FORBIDDEN_FOOTER_PATTERNS = [
     r"Co-authored-by:\s+Gemini\b",
 ]
 
-# Indirect execution other than a shell's command string (which
-# shell_command_string recognises): eval, inline interpreter code and a
-# process substitution fed to a shell, matched as written and wrapper-peeled.
+# Regex work a deadline cannot interrupt grows faster than length, so length bounds it.
+MAX_JUDGED_COMMAND_CHARS = 65_536
 
-INDIRECT_EXEC_PATTERNS = [
-    re.compile(r"^\s*eval\s+", re.IGNORECASE),
-    re.compile(r"^\s*python3?\s+-c\s+", re.IGNORECASE),
-    re.compile(r"^\s*node\s+-e\s+", re.IGNORECASE),
-    re.compile(r"^\s*perl\s+-e\s+", re.IGNORECASE),
-    re.compile(r"^\s*ruby\s+-e\s+", re.IGNORECASE),
-    re.compile(r"^\s*bash\s+<\(", re.IGNORECASE),
-    re.compile(r"^\s*sh\s+<\(", re.IGNORECASE),
-]
+_PROMPT_EXPANSION_RE = re.compile(r"\$\{[^}]*@P\}")
+# Arithmetic evaluates a variable's value as an expression and expands an array
+# subscript inside it, so `x='a[$(id)]'; echo $((x))` runs id as eval would.
+_ARITHMETIC_CONTEXT_RE = re.compile(
+    r"\(\(|\$\[|\$\{!|\$\{\w+\[|(?<![\w-])let\s|\[\[[^\]]*\s-(?:eq|ne|lt|le|gt|ge)\s"
+)
+_SUBSCRIPT_SUBSTITUTION_RE = re.compile(r"[A-Za-z_]\w*\[[^\]]*(?:\$\(|`)")
+
+
+def _evaluates_subscript_substitution(command: str) -> bool:
+    """True when *command* carries a subscript holding a command substitution and an arithmetic context the shell performs."""
+    if _mutative_verbs.unquoted_expansion(command, _ARITHMETIC_CONTEXT_RE) is None:
+        return False
+    try:
+        texts = [command, *shell_split(command)]
+    except ValueError:
+        texts = [command]
+    return any(_SUBSCRIPT_SUBSTITUTION_RE.search(text) for text in texts)
 
 def _plan_grant_for_denial(command: str) -> Optional[dict]:
     """Identify the plan-first grant a refused command belongs to, or None."""
@@ -469,8 +483,9 @@ def _record_plan_command_denial(
     session_id: str,
     tool_use_id: str,
     agent_type: str,
+    refusal: Optional[dict] = None,
 ) -> None:
-    """Leave a durable denial on the approval a refused command belongs to.
+    """Leave a durable denial, with the *refusal* check that decided it, on the approval a refused command belongs to.
 
     Never raises and changes no grant state: the caller has already decided the
     denial. A command belonging to no live plan-first grant has no approval row
@@ -490,9 +505,28 @@ def _record_plan_command_denial(
             index=match["index"],
             command_fingerprint=match["fingerprint"],
             agent_id=agent_type,
+            refusal=refusal,
         )
     except Exception:
         return
+
+
+def _plan_item_refusal(
+    match: Optional[dict], *, cwd: Optional[str], session_id: str, agent_type: str, turn: str, tool_use_id: str,
+) -> Optional[dict]:
+    """The check that kept this call from reserving the signed item *match* names, judged as match_command judged it, else None."""
+    if match is None:
+        return None
+    try:
+        from gaia.approvals.core import event_turn
+        from gaia.store.writer import plan_item_refusal
+
+        return plan_item_refusal(
+            match["approval_id"], match["index"], cwd=cwd or os.getcwd(), session_id=session_id,
+            agent_id=agent_type or None, turn=event_turn(turn), tool_use_id=tool_use_id,
+        )
+    except Exception:
+        return None
 
 
 def _uncorrelated_set_denial(pending_set: dict, *, session_id: str, tool_use_id: str) -> str:
@@ -580,26 +614,43 @@ class BashValidator:
         return "".join(pieces)
 
     def _detect_indirect_execution(
-        self, command: str, is_subagent: bool = False,
+        self, command: str, is_subagent: bool = False, piped_from: Optional[str] = None,
     ) -> Optional[BashValidationResult]:
-        """Judge indirect execution wrappers, which hide the real command in a string.
+        """Judge a command that runs a program its text does not show, or a shell handed one as a string.
 
-        A wrapped command that is blocked is denied. A subagent's wrapper is
-        refused with the correct form; for the main session a mutative one
-        returns None and reaches the T3 gate, and any other asks the host.
-        Inline interpreter code (python3 -c, ...) also returns None, to its own
-        scanner in mutative_verbs. None as well when no wrapper is present.
+        Code from a network or decode producer is refused for every role. A
+        blocked wrapped command is denied, a subagent's is refused with the
+        correct form; for the main session a mutative one returns None and
+        reaches the T3 gate, and any other asks the host. Literal inline code
+        returns None to its content lanes once it clears the blocked floor.
         """
-        shell_string = shell_command_string(command)
-        peeled = _peel_leading_command_wrappers(command)[0]
-        if shell_string is None and not any(
-            pattern.search(text) for pattern in INDIRECT_EXEC_PATTERNS for text in (command, peeled)
-        ):
-            return None
+        unheredoc = _scan_heredocs(command)[0]
+        source = program_source(f"{piped_from} | {unheredoc}" if piped_from else unheredoc)
+        evaluates = _mutative_verbs.unquoted_expansion(unheredoc, _PROMPT_EXPANSION_RE) is not None \
+            or _evaluates_subscript_substitution(unheredoc)
+        if not evaluates and (source is None or source.kind in (INLINE, SHOWN_FILE)):
+            blocked = is_blocked_command(source.code) if source is not None and source.kind == INLINE else None
+            if blocked is None or not blocked.is_blocked:
+                return None
+            return BashValidationResult(
+                allowed=False, tier=SecurityTier.T3_BLOCKED,
+                reason=f"Indirect execution of blocked command detected: {blocked.category} (inline code)",
+                suggestions=[blocked.suggestion] if blocked.suggestion else [],
+                rule="floor.indirect-execution",
+            )
+        producer_rule = {
+            StageType.NETWORK_READ: "floor.composition-network-to-exec",
+            StageType.NETWORK_WRITE: "floor.composition-network-to-exec",
+            StageType.DECODE: "floor.composition-decode-to-exec",
+        }.get(classify_stage(source.producer)) if source is not None and source.producer else None
+        if producer_rule is not None:
+            return BashValidationResult(
+                allowed=False, tier=SecurityTier.T3_BLOCKED,
+                reason=f"'{source.runner}' runs code produced by '{source.producer[:80]}' that the command does not show",
+                rule=producer_rule,
+            )
 
-        inner = shell_string
-        if inner is None:
-            inner = self._extract_inner_command(command)
+        inner = None if source is None else (source.code if source.kind == STRING else source.producer)
         if inner:
             blocked = is_blocked_command(inner)
             if blocked.is_blocked:
@@ -619,17 +670,6 @@ class BashValidator:
         logger.info("Indirect execution detected: %s", command[:80])
         result = detect_mutative_command(command)
 
-        # Inline interpreter code (python3 -c) has its own scanner in
-        # mutative_verbs, whose verdict is trusted over this generic dialog.
-        from ..security.mutative_verbs import _INLINE_CODE_CLIS
-        base_cmd = command.strip().split()[0].rsplit("/", 1)[-1].lower()
-        if base_cmd in _INLINE_CODE_CLIS:
-            logger.info(
-                "Inline code classified by pattern scanner: %s",
-                command[:80],
-            )
-            return None
-
         # A mutative shell wrapper reaches mutative_verbs' T3 gate for the
         # orchestrator. A subagent never signs a wrapped command: it is
         # refused below so the inner command runs directly and gets its own
@@ -646,8 +686,13 @@ class BashValidator:
                     f"'{inner_result.verb}' — requires confirmation"
                 )
         if is_subagent:
+            shown = (
+                "" if source is None or source.kind != UNSEEN else
+                f"'{source.runner}' would run code the command does not show "
+                "(a stream, a process substitution or a computed word). "
+            )
             deny_msg = (
-                "Shell wrapper refused (bash -c, sh -c, eval). Run the "
+                f"{shown}Shell wrapper refused (bash -c, sh -c, eval). Run the "
                 "command directly as one command; the Bash tool reports "
                 "its exit code itself, so do not wrap it in a shell to "
                 "capture it. For multi-step logic, commit a script file "
@@ -677,21 +722,6 @@ class BashValidator:
             block_response=hook_block,
             rule="floor.indirect-execution",
         )
-
-    def _extract_inner_command(self, command: str) -> Optional[str]:
-        """Extract the inner command from an indirect execution wrapper.
-
-        E.g., 'bash -c "az group delete --name foo"' → 'az group delete --name foo'
-        """
-        # Match: shell -c "..." or shell -c '...'
-        match = re.search(r"""-[ce]\s+(['"])(.*?)\1""", command, re.DOTALL)
-        if match:
-            return match.group(2).strip()
-        # Match: shell -c ... (unquoted, take rest of line)
-        match = re.search(r"-[ce]\s+(\S+.*)", command)
-        if match:
-            return match.group(1).strip()
-        return None
 
     def _has_operators(self, command: str) -> bool:
         """Quick check if command has operators (before parsing).
@@ -885,8 +915,30 @@ class BashValidator:
         # phase 0, which can return early. See modules.security.fail_open.
         clear_classification()
         self.last_warning = ""
+        if len(command or "") > MAX_JUDGED_COMMAND_CHARS:
+            return BashValidationResult(
+                allowed=False,
+                tier=SecurityTier.T3_BLOCKED,
+                reason=(
+                    f"The command is {len(command)} characters long; the validator judges at most "
+                    f"{MAX_JUDGED_COMMAND_CHARS}, and a command it cannot judge does not run."
+                ),
+                rule="floor.unjudgeable",
+            )
         cwd = (hook_payload or {}).get("cwd") or cwd
         turn = str((hook_payload or {}).get("agent_id") or "")
+        from gaia.agent_identity import MAIN_SESSION_CALLER
+
+        if turn == MAIN_SESSION_CALLER:
+            return BashValidationResult(
+                allowed=False,
+                tier=SecurityTier.T3_BLOCKED,
+                reason=(
+                    f"The host event names its turn '{turn}', the value that stands for the main "
+                    "session, which has no turn; no turn of this call is known, so it does not run."
+                ),
+                rule="floor.no-requester",
+            )
 
         # Phase 0 runs ahead of every transformation of `command`, because the
         # role closure must judge the string exactly as the harness sent it.
@@ -916,6 +968,17 @@ class BashValidator:
 
         command = command.strip()
 
+        # The redactor form a [SECRET_OUTPUT] denial prints runs its inner command, which decides
+        # the verdict; ahead of the lanes that would judge the installed redactor's path instead.
+        from gaia.secret_reads import redacted_inner
+
+        inner = redacted_inner(command)
+        if inner is not None:
+            return BashValidator.validate.__wrapped__(
+                self, inner, is_subagent=is_subagent, session_id=session_id,
+                agent_type=agent_type, hook_payload=hook_payload, cwd=cwd,
+            )
+
         # The OpenCode plugin's consent verbs run from its own spawn; from a
         # shell they would let a requester approve itself. Categorical, and ahead
         # of the sealed-retry lane so no signature can carry them.
@@ -931,6 +994,12 @@ class BashValidator:
                 rule="floor.host-consent-verb",
             )
 
+        # Ahead of the memory guards and every lane that can ask, whatever the verb.
+        other_copy = _other_gaia_copy_refusal(command, cwd)
+        if other_copy is not None:
+            logger.warning("BLOCKED Gaia CLI of another install: %s", command[:120])
+            return other_copy
+
         sealed = self._sealed_elsewhere(command, session_id, agent_type, hook_payload)
         if sealed is not None:
             return self._validate_sealed_elsewhere(
@@ -938,17 +1007,13 @@ class BashValidator:
                 agent_type=agent_type, hook_payload=hook_payload,
             )
 
-        # EARLY NORMALIZATION: footers are stripped first so every later check
-        # and the pending-approval lookup see the same string on retry.
+        # A correctable form is denied naming the corrected command, never rewritten; that command
+        # meets the attribution and permanent floors first, so a denial never names one that cannot run.
         submitted = command
-        command_was_modified = False
-        if self._detect_claude_footers(command):
+        if self._detect_claude_footers(command) and data_heredoc_header(command) is None:
             command = self._strip_claude_footers(command)
-            command_was_modified = True
-            logger.info("Auto-stripped Claude Code footer from commit command")
-        # What the host runs, redirects included: every grant lookup and seal reads
-        # it, so a signature never covers a redirect it was not shown.
-        run_command = self._strip_run_decorators(command)[0]
+        command = self._strip_run_decorators(command)[0]
+        run_command = command
 
         # Refuses a publishing command whose text or named body file still
         # carries Claude attribution after the strip; ahead of tier
@@ -956,6 +1021,8 @@ class BashValidator:
         attribution_allowed, attribution_reason = check_publish_attribution(
             command, cwd,
         )
+        if attribution_allowed and command != submitted and not is_blocked_command(command).is_blocked:
+            return _correctable_form_denial(command, submitted)
         if not attribution_allowed:
             logger.warning("BLOCKED Claude attribution in published text: %s", command[:100])
             return BashValidationResult(
@@ -1059,6 +1126,23 @@ class BashValidator:
                 ],
             )
 
+        if hook_payload is not None:
+            # Function-local for the reason phase 0's guard is: both import
+            # modules.tools, which imports this module.
+            from ..security.cli_caller_guard import check as check_cli_caller, check_scripts
+
+            caller_allowed, caller_reason = check_cli_caller(write_guard_scope, turn, cwd)
+            if caller_allowed:
+                caller_allowed, caller_reason = check_scripts(write_guard_scope, turn, cwd)
+            if not caller_allowed:
+                logger.warning("BLOCKED gaia write naming no or another caller: %s", command[:100])
+                return BashValidationResult(
+                    allowed=False,
+                    tier=SecurityTier.T3_BLOCKED,
+                    reason=caller_reason,
+                    rule="floor.cli-caller",
+                )
+
         # The Write/Edit backstop never sees a Bash command string, so a writer
         # such as `git mv x .claude/hooks/y.py` (local-safe, non-mutative) needs
         # this categorical guard.
@@ -1115,9 +1199,9 @@ class BashValidator:
         guarded = signing_guard(command, cwd, is_subagent, comment_push)
         if guarded is not None:
             call_id = str((hook_payload or {}).get("tool_use_id", ""))
-            return self._runs(_granted_result(
+            return _granted_result(
                 run_command, session_id=session_id, agent_type=agent_type, cwd=cwd,
-                tool_use_id=call_id,
+                tool_use_id=call_id, turn=turn,
             ) or decide_t3_outcome(
                 run_command,
                 verb=guarded.verb,
@@ -1130,14 +1214,13 @@ class BashValidator:
                 guidance=guarded.guidance,
                 rule=guarded.rule,
                 turn=turn,
-            ), run_command, submitted)
+            )
         fed_unknown = redirected_into_unknown(write_guard_scope)
 
         # After the write guards, so their refusals win; the operator splitter
         # would otherwise cut a data heredoc's prose into "components".
         data_heredoc_result = self._validate_data_heredoc(
             command,
-            command_was_modified=command_was_modified,
             is_subagent=is_subagent,
             session_id=session_id,
             agent_type=agent_type,
@@ -1146,10 +1229,10 @@ class BashValidator:
         if data_heredoc_result is not None:
             return data_heredoc_result
 
-        # SMART SANITIZATION strips nohup, a trailing `&` or a trailing redirect.
-        # It runs after the write guards, which must see a redirect into a
-        # guarded target, and returns no verdict: the cleaned command flows
-        # into classification only (tests/hooks/test_sanitizer_redirect_t3_evasion.py).
+        # SMART SANITIZATION strips nohup, a trailing `&` or a trailing redirect
+        # (a stdin one can be a runner's program, so as_written keeps it). It runs
+        # after the write guards and returns no verdict (test_sanitizer_redirect_t3_evasion.py).
+        as_written = command
         sanitize_result = self._try_sanitize_command(command)
         if sanitize_result is not None:
             cleaned_command, stripped_parts = sanitize_result
@@ -1174,7 +1257,7 @@ class BashValidator:
             )
 
         indirect_result = self._detect_indirect_execution(
-            command, is_subagent=is_subagent,
+            as_written, is_subagent=is_subagent,
         )
         if indirect_result is not None:
             return indirect_result
@@ -1247,9 +1330,10 @@ class BashValidator:
             cwd=(hook_payload or {}).get("cwd") or None,
             run_form=run_command,
             turn=turn,
+            as_written=as_written,
         )
         if _composition_result is not None:
-            return self._runs(_composition_result, run_command, submitted)
+            return _composition_result
 
         # PHASE 5: AGGREGATE (3e). The invocation directory seeds the cwd fold; a
         # fold from None would resolve a relative script against the hook's own
@@ -1286,22 +1370,12 @@ class BashValidator:
         if result.allowed and (fed_unknown or fed_unknown_program(build_composition_stages(decomposed.stages))):
             result = decide_t3_outcome(
                 run_command, verb="unknown_sink", category="MUTATIVE", has_orchestrator_above=is_subagent,
-                session_id=session_id, agent_type=agent_type, rule=UNKNOWN_SPAN, turn=turn,
+                session_id=session_id, agent_type=agent_type, rule=UNKNOWN_SPAN, turn=turn, cwd=payload_cwd,
             )
-        result = _reserve_signed_item_run_free(
+        return _reserve_signed_item_run_free(
             result, run_command, session_id=session_id, agent_type=agent_type,
-            cwd=payload_cwd, tool_use_id=tool_use_id,
+            cwd=payload_cwd, tool_use_id=tool_use_id, turn=turn,
         )
-        return self._runs(result, run_command, submitted)
-
-    @staticmethod
-    def _runs(result: BashValidationResult, run_command: str, submitted: str) -> BashValidationResult:
-        """Name *run_command* as the host's input when it differs from what was submitted, the ask dialog included."""
-        if run_command != submitted:
-            result.modified_input = {"command": run_command}
-            if result.block_response is not None and read_permission_decision(result.block_response) == "ask":
-                inject_updated_input(result.block_response, {"command": run_command})
-        return result
 
     def _fail_closed_on_code_heredoc(
         self, heredocs: List[_Heredoc], result: BashValidationResult, *, is_subagent: bool, cwd: Optional[str],
@@ -1370,7 +1444,6 @@ class BashValidator:
     def _validate_data_heredoc(
         self,
         command: str,
-        command_was_modified: bool,
         is_subagent: bool,
         session_id: str,
         agent_type: str,
@@ -1379,12 +1452,10 @@ class BashValidator:
         """Classify a data-heredoc command by its header alone, or return None.
 
         None hands the command back to the ordinary pipeline unchanged. Only an
-        allowed verdict with nothing to rewrite is adopted: a T3 header must
-        be consented over bytes that include its body, so it is refused before
-        the header is classified (classifying it would mint a pending approval
-        for the body-less string), and a sanitizer rewrite of the header would
-        otherwise become updatedInput and drop the body from what runs. The
-        permanent-deny floor reads the header too: the body is stdin the CLI
+        allowed verdict is adopted: a T3 header must be consented over bytes
+        that include its body, so it is refused before the header is classified
+        (classifying it would mint a pending approval for the body-less string).
+        The permanent-deny floor reads the header too: the body is stdin the CLI
         stores, so a force push it merely names runs nowhere.
         """
         header = data_heredoc_header(command)
@@ -1403,12 +1474,9 @@ class BashValidator:
         if (
             not result.allowed
             or result.tier == SecurityTier.T3_BLOCKED
-            or result.modified_input is not None
             or result.block_response is not None
         ):
             return None
-        if command_was_modified:
-            result.modified_input = {"command": command}
         return result
 
     @staticmethod
@@ -1438,22 +1506,41 @@ class BashValidator:
         """Validate the one compound accepted as its sealed command run alone in its sealed directory.
 
         The chain rules never see it, and every check a single command gets
-        applies to the sealed command. A rewrite of that command keeps the
-        ``cd`` so the host still runs it where it was sealed.
+        applies to the sealed command.
         """
-        from gaia.approvals.core import sealed_invocation
-
         sealed_cwd, sealed_command = sealed
-        result = self.validate(
+        return self.validate(
             sealed_command, is_subagent=is_subagent, session_id=session_id,
             agent_type=agent_type, hook_payload={**hook_payload, "cwd": sealed_cwd},
         )
-        if result.modified_input and "command" in result.modified_input:
-            result.modified_input = {
-                **result.modified_input,
-                "command": sealed_invocation(sealed_cwd, result.modified_input["command"]),
-            }
-        return result
+
+    def _command_floor(
+        self,
+        command: str,
+        *,
+        is_subagent: bool,
+        caller: Optional[LocalWorkCaller],
+        piped_from: Optional[str],
+        cwd: Optional[str],
+    ) -> Optional[BashValidationResult]:
+        """The refusal one operator-free command gets on its own, or None; a chain applies it to every component."""
+        indirect_result = self._detect_indirect_execution(
+            command, is_subagent=is_subagent, piped_from=piped_from,
+        )
+        if indirect_result is not None:
+            return indirect_result
+        if detect_mutative_command(command, cwd=cwd, caller=caller).is_mutative:
+            return None
+        flag_result = classify_by_flags(command, caller, piped_from=piped_from)
+        if flag_result is not None and flag_result.outcome == FLAG_BLOCKED:
+            return BashValidationResult(
+                allowed=False,
+                tier=SecurityTier.T3_BLOCKED,
+                reason=f"Command blocked by flag classifier: {flag_result.reason}",
+                suggestions=[],
+                rule=blocked_rule(flag_result.command_family),
+            )
+        return None
 
     def _validate_single_command(
         self,
@@ -1488,13 +1575,9 @@ class BashValidator:
         the deny list before dispatching to this method.
         """
 
-        # A component of a split chain ("cd /tmp && python3 -c ...") gets the same
-        # indirect-execution gate as the whole command.
-        indirect_result = self._detect_indirect_execution(
-            command, is_subagent=is_subagent,
-        )
-        if indirect_result is not None:
-            return indirect_result
+        floor = self._command_floor(command, is_subagent=is_subagent, caller=caller, piped_from=piped_from, cwd=cwd)
+        if floor is not None:
+            return floor
 
         # ``cwd`` is the directory folded from a preceding ``cd`` component (see
         # _validate_compound_command), against which a relative script resolves.
@@ -1503,16 +1586,19 @@ class BashValidator:
         if result.is_mutative:
             granted = _granted_result(
                 signed, session_id=session_id, agent_type=agent_type, cwd=cwd, tool_use_id=tool_use_id,
+                turn=turn,
             )
             if granted is not None:
                 return granted
-            signed_script = _signed_script_result(signed, result, cwd)
-            if signed_script is not None:
-                return signed_script
+            denied_item = _plan_grant_for_denial(signed)
             _record_plan_command_denial(
-                _plan_grant_for_denial(signed), "plan_command_not_reserved",
+                denied_item, "plan_command_not_reserved",
                 session_id=session_id, tool_use_id=tool_use_id,
                 agent_type=agent_type,
+                refusal=_plan_item_refusal(
+                    denied_item, cwd=cwd, session_id=session_id, agent_type=agent_type, turn=turn,
+                    tool_use_id=tool_use_id,
+                ),
             )
             return decide_t3_outcome(
                 signed,
@@ -1530,17 +1616,9 @@ class BashValidator:
 
         # Flag-dependent mutations a verb scan misses ("sed" has no mutative verb,
         # "sed -i" is). Git is excluded from the MUTATIVE path, since
-        # detect_mutative_command() handles git deliberately; a git BLOCKED
-        # result still stops the command.
+        # detect_mutative_command() handles git deliberately.
         flag_result = classify_by_flags(command, caller, piped_from=piped_from)
         if flag_result is not None:
-            if flag_result.outcome == FLAG_BLOCKED:
-                return BashValidationResult(
-                    allowed=False,
-                    tier=SecurityTier.T3_BLOCKED,
-                    reason=f"Command blocked by flag classifier: {flag_result.reason}",
-                    suggestions=[],
-                )
             if flag_result.outcome == FLAG_MUTATIVE:
                 # Skip git commands -- mutative_verbs already handles them.
                 if flag_result.command_family.startswith("git_"):
@@ -1548,7 +1626,7 @@ class BashValidator:
                 else:
                     granted = _granted_result(
                         signed, session_id=session_id, agent_type=agent_type, cwd=cwd,
-                        tool_use_id=tool_use_id,
+                        tool_use_id=tool_use_id, turn=turn,
                     )
                     if granted is not None:
                         return granted
@@ -1625,6 +1703,12 @@ class BashValidator:
         tripped, tripped_command = None, command
         callers = local_work_callers(command, components, cwd, agent_id)
         feeders = self._decomposer.pipe_feeders(command or "", components)
+        floor_cwd = cwd
+        for index, (comp, caller, feeder) in enumerate(zip(components, callers, feeders), 1):
+            floor = self._command_floor(comp, is_subagent=is_subagent, caller=caller, piped_from=feeder, cwd=floor_cwd)
+            if floor is not None:
+                return self._blocked_component(floor, index, components)
+            floor_cwd = cwd_after_component(comp, floor_cwd)
         for comp, caller, feeder in zip(components, callers, feeders):
             detected = detect_mutative_command(comp, cwd=scan_cwd, caller=caller)
             if package_inputs_rewritten and runs_package_script(comp):
@@ -1658,7 +1742,7 @@ class BashValidator:
         if has_t3:
             signed = self._match_signed_pipeline(
                 run_form or command, components, session_id=session_id, agent_type=agent_type,
-                tool_use_id=tool_use_id, cwd=cwd,
+                tool_use_id=tool_use_id, cwd=cwd, turn=turn,
             )
             if signed is not None:
                 return signed
@@ -1696,17 +1780,7 @@ class BashValidator:
             running_cwd = cwd_after_component(component, running_cwd)
 
             if not result.allowed:
-                return BashValidationResult(
-                    allowed=False,
-                    tier=SecurityTier.T3_BLOCKED,
-                    reason=(
-                        f"Compound command blocked: component {i}/{len(components)} "
-                        f"'{component[:50]}' is not allowed\n"
-                        f"Reason: {result.reason}"
-                    ),
-                    suggestions=result.suggestions,
-                    block_response=result.block_response,
-                )
+                return self._blocked_component(result, i, components)
             component_results.append(result)
 
         # All components validated -- derive highest tier from results already
@@ -1729,6 +1803,24 @@ class BashValidator:
             tier=highest_tier,
             reason=f"All {len(components)} components validated",
             consumed_approval_id=consumed_approval_id,
+        )
+
+    @staticmethod
+    def _blocked_component(result: BashValidationResult, index: int, components: List[str]) -> BashValidationResult:
+        """The chain's verdict when component *index* is refused on its own: that refusal, its rule kept, named by position."""
+        component = components[index - 1]
+        return BashValidationResult(
+            allowed=False,
+            tier=SecurityTier.T3_BLOCKED,
+            reason=(
+                f"Compound command blocked: component {index}/{len(components)} "
+                f"'{component[:50]}' is not allowed\n"
+                f"Reason: {result.reason}"
+            ),
+            suggestions=result.suggestions,
+            block_response=result.block_response,
+            rule=result.rule,
+            undetermined=result.undetermined,
         )
 
     @staticmethod
@@ -1763,8 +1855,9 @@ class BashValidator:
         agent_type: str,
         tool_use_id: str,
         cwd: Optional[str],
+        turn: str,
     ) -> Optional[BashValidationResult]:
-        """Reserve a pipeline whose exact bytes are a live signed set item, else None.
+        """Reserve a pipeline whose exact bytes are a live signed set item of *turn*, else None.
 
         Only a chain whose every separator is a pipe qualifies: the component
         count must equal the unquoted pipe-stage count ``request-set`` sealed.
@@ -1781,12 +1874,14 @@ class BashValidator:
             from gaia.approvals.core import match_command
             cs_match = match_command(
                 command, cwd=cwd or os.getcwd(), session_id=session_id,
-                agent_id=agent_type or None, tool_use_id=tool_use_id,
+                agent_id=agent_type or None, tool_use_id=tool_use_id, turn=turn,
             )
         except Exception as exc:
+            refusal = lookup_refusal(command, exc)
+            if refusal is None:
+                return None
             return BashValidationResult(
-                allowed=False, tier=SecurityTier.T3_BLOCKED,
-                reason=f"COMMAND_SET persistence failed closed: {exc}", rule="floor.approval-store",
+                allowed=False, tier=SecurityTier.T3_BLOCKED, reason=refusal[0], rule=refusal[1],
             )
         if cs_match is None:
             return None
@@ -1807,8 +1902,11 @@ class BashValidator:
         cwd: Optional[str] = None,
         run_form: Optional[str] = None,
         turn: str = "",
+        as_written: Optional[str] = None,
     ) -> Optional[BashValidationResult]:
         """Check cross-stage composition patterns (Phase 4); an escalation is matched and sealed as *run_form*, the bytes the host runs, under *turn*.
+
+        A runner reading its program through ``<`` from a literal file is judged as that file piped into it.
 
         Detects dangerous pipe compositions:
         - Exfiltration: sensitive_read | network_write  -> permanent block
@@ -1822,15 +1920,16 @@ class BashValidator:
         Returns:
             BashValidationResult if a composition rule fires, else None.
         """
-        if not decomposed.stages or len(decomposed.stages) < 2:
+        shown = program_source(_scan_heredocs(as_written or decomposed.raw)[0])
+        if shown is not None and shown.kind == SHOWN_FILE:
+            result = CompositionResult(
+                decision=CompositionDecision.ESCALATE, pattern="file_to_exec",
+                reason=f"'{shown.runner}' runs the program redirected from '{shown.code}', as a file piped into it does",
+            )
+        elif not decomposed.stages or len(decomposed.stages) < 2 or not any(s.operator == "|" for s in decomposed.stages):
             return None
-
-        has_pipe = any(s.operator == "|" for s in decomposed.stages)
-        if not has_pipe:
-            return None
-
-        comp_stages = build_composition_stages(decomposed.stages)
-        result = check_composition(comp_stages)
+        else:
+            result = check_composition(build_composition_stages(decomposed.stages))
 
         if result.decision == CompositionDecision.BLOCK:
             return BashValidationResult(
@@ -1842,21 +1941,26 @@ class BashValidator:
 
         if result.decision == CompositionDecision.ESCALATE:
             # A signable pipe runs on its grant here: returning the T3 outcome
-            # first would leave the signed set item unreachable.
-            if check_sensitive_read(decomposed.raw, cwd)[0]:
+            # first would leave its signed set item or single grant unreachable.
+            signed_form = run_form or decomposed.raw
+            if check_sensitive_read(decomposed.raw, cwd)[0] and _categorical_refusal(signed_form, cwd) is None:
                 signed = self._match_signed_pipeline(
-                    run_form or decomposed.raw, decomposed.stages, session_id=session_id,
-                    agent_type=agent_type, tool_use_id=tool_use_id, cwd=cwd,
+                    signed_form, decomposed.stages, session_id=session_id,
+                    agent_type=agent_type, tool_use_id=tool_use_id, cwd=cwd, turn=turn,
+                ) or _consumed_single_grant(
+                    signed_form, session_id=session_id, agent_type=agent_type, cwd=cwd, turn=turn,
                 )
                 if signed is not None:
                     return signed
             return decide_t3_outcome(
-                run_form or decomposed.raw,
+                signed_form,
                 verb=result.pattern,
                 category="MUTATIVE",
                 has_orchestrator_above=is_subagent,
                 session_id=session_id,
                 agent_type=agent_type,
+                cwd=cwd,
+                tool_use_id=tool_use_id,
                 turn=turn,
             )
 
@@ -2063,10 +2167,30 @@ def command_verdict(command: str, *, cwd: Optional[str], caller: Optional[LocalW
 
 
 def gate_forms(command: str) -> Tuple[str, str]:
-    """What the gate makes of *command*: (the form the host runs, the form it classifies, trailing redirect stripped too)."""
+    """What the gate makes of *command*: (the form it lets run, without nohup or a trailing &; the form it classifies, trailing redirect stripped too)."""
     validator = BashValidator()
     sanitized = validator._try_sanitize_command(command)
     return validator._strip_run_decorators(command)[0], sanitized[0] if sanitized else command
+
+
+CORRECTABLE_FORM_RULE = "floor.correctable-form"
+_FOOTER_WHY = "carries an AI attribution footer, which no commit or published text here carries"
+_DECORATOR_WHY = (
+    "starts with nohup or ends with a background &; a command that must outlive the call "
+    "runs with the tool's run_in_background instead, its output sent to your scratch entry"
+)
+
+
+def _correctable_form_denial(corrected: str, submitted: str) -> BashValidationResult:
+    """Deny *submitted*, naming *corrected*: its text without attribution footers, nohup or a trailing &."""
+    why = _DECORATOR_WHY if BashValidator()._strip_run_decorators(submitted)[1] else _FOOTER_WHY
+    return BashValidationResult(
+        allowed=False,
+        tier=SecurityTier.T3_BLOCKED,
+        reason=(f"[CORRECTABLE_FORM] Gaia runs a command exactly as written, and this one {why}. "
+                f"Run instead exactly the command below:\n{corrected}"),
+        rule=CORRECTABLE_FORM_RULE,
+    )
 
 
 def _shell_write_floor(write_guard_scope: str, cwd: Optional[str]) -> Optional[BashValidationResult]:
@@ -2094,27 +2218,45 @@ def _pipe_floor(classified: str) -> Optional[BashValidationResult]:
         tier=SecurityTier.T3_BLOCKED,
         reason=read_permission_reason(pipe_block),
         suggestions=[],
-        modified_input=None,
         block_response=pipe_block,
         rule="floor.shell-write" if violation_kind(classified) == "redirect" else "floor.cloud-pipe",
     )
 
 
+def _other_gaia_copy_refusal(command: str, cwd: Optional[str]) -> Optional[BashValidationResult]:
+    """Refuse a Gaia CLI started by the path of another install (stale code after an upgrade), naming this session's CLI."""
+    found = other_install_entry(command, cwd)
+    if found is None:
+        return None
+    word, root = found
+    current = _mutative_verbs._HOOK_ROOT / "bin" / "gaia"
+    return BashValidationResult(
+        allowed=False,
+        tier=SecurityTier.T3_BLOCKED,
+        reason=(
+            f"'{word}' is the Gaia CLI of another install ({root}), not the one this session runs. "
+            f"Run the same command with the current Gaia CLI: {current}"
+        ),
+        rule="floor.other-gaia-copy",
+    )
+
+
 def run_time_floor(command: str, cwd: Optional[str]) -> Optional[BashValidationResult]:
-    """The refusal the gate's shell-write and redirect floors give *command*, in the order validate() applies them, else None."""
-    refusal = _shell_write_floor(data_heredoc_header(command) or command, cwd)
+    """The refusal the gate's other-copy, shell-write and redirect floors give *command*, in that order, else None."""
+    refusal = _other_gaia_copy_refusal(command, cwd) or _shell_write_floor(
+        data_heredoc_header(command) or command, cwd
+    )
     if refusal is not None:
         return refusal
     return _pipe_floor(_scan_heredocs(gate_forms(command)[1])[0])
 
 
-def _pending_requests_of(session_id: str, agent_id: str) -> list:
-    """Return the pending requests, oldest first, whose sealed requester is this session and agent.
+def _pending_requests_of(session_id: str, agent_id: str, turn: str) -> list:
+    """Return the pending requests, oldest first, whose sealed requester is this session and agent and whose turn is *turn*.
 
-    A pending is reused only by its own requester: approving it seals a
-    grant bound to ``requested_by``, so naming it to anyone else yields a
-    grant that requester cannot consume and a second signature for the same
-    command. A payload that names no requester is never reused.
+    Approving a pending seals a grant only its own requester and turn can
+    consume, so naming it to anyone else yields a second signature for the
+    same command.
     """
     from gaia.approvals.store import get_pending
     import json as _json
@@ -2126,12 +2268,15 @@ def _pending_requests_of(session_id: str, agent_id: str) -> list:
             payload = _json.loads(row.get("payload_json") or "")
         except Exception:
             continue
-        if isinstance(payload, dict) and payload.get("requested_by") == requester:
+        if (
+            isinstance(payload, dict) and payload.get("requested_by") == requester
+            and payload.get("requested_turn") == turn
+        ):
             own.append((row, payload))
     return own
 
 
-def _find_pending_in_db(session_id: str, command: str, agent_id: str) -> Optional[str]:
+def _find_pending_in_db(session_id: str, command: str, agent_id: str, turn: str) -> Optional[str]:
     """Return the requester's newest pending request sealed for exactly these command bytes, else None.
 
     Byte for byte, as its grant will match: naming a request sealed for other
@@ -2139,7 +2284,7 @@ def _find_pending_in_db(session_id: str, command: str, agent_id: str) -> Optiona
     is not the one blocked.
     """
     try:
-        for row, payload in reversed(_pending_requests_of(session_id, agent_id)):
+        for row, payload in reversed(_pending_requests_of(session_id, agent_id, turn)):
             if payload.get("exact_content") == command:
                 return row.get("id")
     except Exception as _err:
@@ -2147,7 +2292,7 @@ def _find_pending_in_db(session_id: str, command: str, agent_id: str) -> Optiona
     return None
 
 
-def _find_pending_plan_set_in_db(command: str, session_id: str, agent_id: str) -> Optional[str]:
+def _find_pending_plan_set_in_db(command: str, session_id: str, agent_id: str, turn: str) -> Optional[str]:
     """Return the id of this requester's pending plan-first COMMAND_SET that carries ``command``.
 
     A blocked command that is an item of a set its requester has not had
@@ -2169,7 +2314,7 @@ def _find_pending_plan_set_in_db(command: str, session_id: str, agent_id: str) -
     Args:
         command: The Bash command that was classified T3.
         session_id: Session of the host event that was blocked.
-        agent_id: Agent of the host event that was blocked.
+        agent_id: Agent of the host event that was blocked; ``turn`` its ``core.event_turn``.
 
     Returns:
         The approval_id (P-{hex}) of the pending set, else None.
@@ -2177,7 +2322,7 @@ def _find_pending_plan_set_in_db(command: str, session_id: str, agent_id: str) -
     try:
         # Newest-first, mirroring _find_pending_in_db: the most recently
         # requested set is the one the user is being asked about.
-        for row, payload in reversed(_pending_requests_of(session_id, agent_id)):
+        for row, payload in reversed(_pending_requests_of(session_id, agent_id, turn)):
             if payload.get("request_type") != "COMMAND_SET":
                 continue
             request_fingerprint = payload.get("request_fingerprint")
@@ -2344,6 +2489,7 @@ def _build_sealed_payload(
     cwd: str | None = None,
     session_id: str = "",
     turn: str = "",
+    rule: str = "",
 ) -> dict:
     """Build a sealed_payload dict from hook-intercepted command context.
 
@@ -2351,7 +2497,7 @@ def _build_sealed_payload(
     each item carries the directory it was attempted in (``cwd``, else this
     process's), no declared non-zero exit, its position and fingerprint, and
     the payload names the requesting session and agent exactly as the host
-    event gave them (``core.RequesterError`` when either is missing), and ``turn``.
+    event gave them (``core.RequesterError`` when either is missing), and ``core.event_turn(turn)``.
 
     Called by decide_t3_outcome before it stores the request through
     gaia.approvals.store.insert_requested.
@@ -2413,10 +2559,14 @@ def _build_sealed_payload(
     # (command bytes) nor request_fingerprint (ordered commands) reads these
     # fields, so they cannot move what a retry must keep byte-identical.
     authored = _authored_statements(verb, category)
-    from gaia.approvals.core import seal_request
+    from gaia.approvals.command_set import sealed_verdict
+    from gaia.approvals.core import event_turn, seal_request
 
     directory = cwd or os.getcwd()
-    items = normalized_set if is_command_set else [{"command": command, "rationale": ""}]
+    items = normalized_set if is_command_set else [{
+        "command": command, "rationale": "",
+        "verdict": sealed_verdict(command, directory, verb=verb, category=category, rule=rule),
+    }]
     # The program's name, not its path: the title is limited to 120 characters.
     base = os.path.basename(command.split()[0]) if command.strip() else "unknown"
     return seal_request(
@@ -2425,7 +2575,7 @@ def _build_sealed_payload(
         what=f"Run {base} {verb} ({category.lower()})",
         session_id=session_id,
         agent_id=agent_type,
-        turn=turn,
+        turn=event_turn(turn),
         rollback=authored.get("rollback"),
         verification=authored.get("verification"),
         impact=authored.get("impact"),
@@ -2446,16 +2596,17 @@ def _own_install_cli() -> str:
 
 
 def _granted_result(
-    command: str, *, session_id: str, agent_type: str, cwd: str | None, tool_use_id: str,
+    command: str, *, session_id: str, agent_type: str, cwd: str | None, tool_use_id: str, turn: str,
 ) -> BashValidationResult | None:
     """The one grant lookup every signing lane runs: a reserved set item, else a consumed single grant, else None.
 
-    A refusal is returned instead when the store fails or a signed set item arrives without host correlation.
+    Only a grant sealed under *turn* matches. A refusal is returned instead when the store fails
+    or a signed set item arrives without host correlation.
     """
     refusal = _categorical_refusal(command, cwd)
     if refusal is not None:
         return refusal
-    from gaia.approvals.core import grant_lookup_filter, match_command
+    from gaia.approvals.core import match_command
     from gaia.store.writer import find_pending_plan_command
 
     try:
@@ -2471,13 +2622,15 @@ def _granted_result(
             )
         reserved = match_command(
             command, cwd=cwd or os.getcwd(), session_id=session_id,
-            agent_id=agent_type or None, tool_use_id=tool_use_id,
+            agent_id=agent_type or None, tool_use_id=tool_use_id, turn=turn,
         )
     except Exception as exc:
-        return BashValidationResult(
-            allowed=False, tier=SecurityTier.T3_BLOCKED,
-            reason=f"COMMAND_SET persistence failed closed: {exc}", rule="floor.approval-store",
-        )
+        refusal = lookup_refusal(command, exc)
+        if refusal is not None:
+            return BashValidationResult(
+                allowed=False, tier=SecurityTier.T3_BLOCKED, reason=refusal[0], rule=refusal[1],
+            )
+        reserved = None
     if reserved is not None:
         return BashValidationResult(
             allowed=True, tier=SecurityTier.T3_BLOCKED,
@@ -2485,20 +2638,25 @@ def _granted_result(
             consumed_approval_id=reserved["approval_id"],
             command_set_reservation=reserved,
         )
+    return _consumed_single_grant(command, session_id=session_id, agent_type=agent_type, cwd=cwd, turn=turn)
+
+
+def _consumed_single_grant(
+    command: str, *, session_id: str, agent_type: str, cwd: str | None, turn: str,
+) -> BashValidationResult | None:
+    """Allow *command* on the single grant sealed for this directory, requester and *turn*, only when this call's consume landed."""
+    from gaia.approvals.core import grant_lookup_filter
+    from gaia.store.writer import consume_db_semantic_grant
 
     grant = check_approval_grant(
         command, session_id=session_id,
-        requester=grant_lookup_filter(cwd=cwd or os.getcwd(), session_id=session_id, agent_id=agent_type),
+        requester=grant_lookup_filter(
+            cwd=cwd or os.getcwd(), session_id=session_id, agent_id=agent_type, turn=turn,
+        ),
     )
-    if grant is None:
-        return None
     approval_id = getattr(grant, "_db_approval_id", None)
-    if approval_id:
-        try:
-            from gaia.store.writer import consume_db_semantic_grant
-            consume_db_semantic_grant(approval_id)
-        except Exception as exc:
-            logger.warning("DB semantic grant consume failed (non-fatal): %s", exc)
+    if not (approval_id and consume_db_semantic_grant(approval_id)):
+        return None
     return BashValidationResult(
         allowed=True, tier=SecurityTier.T3_BLOCKED,
         reason="Grant confirmed" if grant.confirmed else "Grant active, pending confirmation",
@@ -2506,30 +2664,9 @@ def _granted_result(
     )
 
 
-def _signed_script_result(command: str, verdict, cwd: str | None) -> BashValidationResult | None:
-    """Allow a run of a script whose script grant still matches its files; a destructive verdict asks every time."""
-    if verdict.rule == "sign.destroys" or verdict.category.upper() == "DESTRUCTIVE":
-        return None
-    if _categorical_refusal(command, cwd) is not None:
-        return None
-    from gaia.approvals.script_grant import signed_script_grant
-
-    try:
-        grant_id = signed_script_grant(command, cwd or os.getcwd())
-    except Exception as exc:
-        logger.warning("script grant lookup failed (asks instead): %s", exc)
-        return None
-    if grant_id is None:
-        return None
-    return BashValidationResult(
-        allowed=True, tier=SecurityTier.T3_BLOCKED,
-        reason=f"Script signed under {grant_id}, unchanged since it was signed",
-    )
-
-
 def _reserve_signed_item_run_free(
     result: BashValidationResult, command: str, *, session_id: str, agent_type: str, cwd: str | None,
-    tool_use_id: str,
+    tool_use_id: str, turn: str,
 ) -> BashValidationResult:
     """Reserve an allowed *command* that is this requester's next signed item sealed for *cwd*, so its set advances.
 
@@ -2540,16 +2677,18 @@ def _reserve_signed_item_run_free(
     if not (result.allowed and result.consumed_approval_id is None and session_id and tool_use_id and cwd):
         return result
     try:
-        from gaia.approvals.core import match_command
+        from gaia.approvals.core import event_turn, match_command
         from gaia.store.writer import find_unconsumed_plan_item
 
         held = find_unconsumed_plan_item(
-            command, session_id=session_id, agent_id=agent_type, cwd=cwd, tool_use_id=tool_use_id,
+            command, session_id=session_id, agent_id=agent_type, turn=event_turn(turn), cwd=cwd,
+            tool_use_id=tool_use_id,
         )
         if held is None or held["refusal"] is not None or held["cwd"] != cwd:
             return result
         reserved = match_command(
             command, cwd=cwd, session_id=session_id, agent_id=agent_type or None, tool_use_id=tool_use_id,
+            turn=turn,
         )
     except Exception as exc:
         logger.warning("free-step reservation failed (left unreserved): %s", exc)
@@ -2610,14 +2749,14 @@ def _unreserved_item_cause(held: dict, tool_use_id: str | None, command: str) ->
 
 
 def _approved_signature_denial(
-    command: str, session_id: str, agent_type: str, *, cwd: str | None, tool_use_id: str | None,
+    command: str, session_id: str, agent_type: str, *, cwd: str | None, tool_use_id: str | None, turn: str,
 ) -> BashValidationResult | None:
-    """The denial naming a live, approved set that still holds *command* for this requester and why this call cannot run it, else None."""
+    """The denial naming a live, approved set that still holds *command* for this requester and *turn* and why this call cannot run it, else None."""
     try:
         from gaia.store.writer import find_unconsumed_plan_item
 
         held = find_unconsumed_plan_item(
-            command, session_id=session_id, agent_id=agent_type, cwd=cwd, tool_use_id=tool_use_id,
+            command, session_id=session_id, agent_id=agent_type, turn=turn, cwd=cwd, tool_use_id=tool_use_id,
         )
     except Exception as exc:
         logger.warning("approved-signature probe failed (non-fatal): %s", exc)
@@ -2663,6 +2802,7 @@ def decide_t3_outcome(
     cwd: str | None = None,
     tool_use_id: str | None = None,
     turn: str = "",
+    rule: str = "",
 ) -> BashValidationResult:
     """Single decision point for the outcome of a T3 (state-mutating) command.
 
@@ -2752,27 +2892,29 @@ def decide_t3_outcome(
             rule="floor.no-requester",
         )
     requester = "" if has_orchestrator_above else agent_type
+    from gaia.approvals.core import event_turn
+    turn = event_turn(turn)
 
     # A chain's pending id is content-derived, so a retry reuses it through the
     # fingerprint dedup in insert_requested; the singular probe would match a
     # leftover pending of one sub-command and degrade the chain to one grant.
     if not is_chain_command_set:
         approved = _approved_signature_denial(
-            command, session_id, agent_type, cwd=cwd, tool_use_id=tool_use_id,
+            command, session_id, agent_type, cwd=cwd, tool_use_id=tool_use_id, turn=turn,
         )
         if approved is not None:
             return approved
         # A pending plan-first COMMAND_SET carrying this exact command is named
         # ahead of the singular probe: only the set's id routes the user's reply
         # into the reservation lane, and a singular id would strand the set.
-        approval_id = _find_pending_plan_set_in_db(command, session_id, agent_type)
+        approval_id = _find_pending_plan_set_in_db(command, session_id, agent_type, turn)
         if approval_id:
             logger.info(
                 "Naming pending plan-first COMMAND_SET approval_id=%s for: %s",
                 approval_id, command[:80],
             )
         else:
-            approval_id = _find_pending_in_db(session_id, command, agent_type)
+            approval_id = _find_pending_in_db(session_id, command, agent_type, turn)
             if approval_id:
                 logger.info(
                     "Reusing pending approval_id=%s for retry: %s",
@@ -2805,6 +2947,7 @@ def decide_t3_outcome(
         cwd=cwd,
         session_id=session_id,
         turn=turn,
+        rule=rule,
     )
     try:
         from gaia.approvals.store import insert_requested

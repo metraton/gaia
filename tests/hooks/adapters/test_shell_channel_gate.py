@@ -98,12 +98,11 @@ def test_powershell_destructive_command_is_classified_like_its_bash_twin():
     assert (powershell["approval_id"] is None) == (bash["approval_id"] is None), (powershell, bash)
 
 
-def test_powershell_read_only_command_passes_with_identity_in_powershell_syntax():
+def test_powershell_read_only_command_passes_as_written():
     verdict = _claude("PowerShell", {"command": READ_ONLY})
 
     assert verdict["decision"] == "allow", verdict
-    assert verdict["updated_command"].startswith("$env:GAIA_DISPATCH_AGENT='developer'; "), verdict
-    assert verdict["updated_command"].endswith(READ_ONLY), verdict
+    assert verdict["updated_command"] is None, verdict
 
 
 def test_unknown_tool_with_a_command_is_refused_on_both_hosts():
@@ -137,7 +136,7 @@ def test_powershell_secret_read_is_refused_toward_the_bash_tool():
     bash = _claude("Bash", {"command": command})
     powershell = _claude("PowerShell", {"command": command})
 
-    assert bash["decision"] == "allow", bash
+    assert bash["decision"] == "deny" and "redactor" in bash["reason"], bash
     assert powershell["decision"] == "deny", powershell
     assert "Bash tool" in powershell["reason"], powershell
 

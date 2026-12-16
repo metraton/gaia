@@ -2,9 +2,11 @@
 
 A script already in the project is signed only when its body changes something
 live; a runner is signed when its package would come from a registry; adding a
-dependency is signed; a frozen install from the lockfile is not.
+dependency is signed; a frozen install from the lockfile is not, inside the
+caller's own worktree or scratch entry.
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -139,11 +141,6 @@ CASES = [
     ("npm it left-pad", SIGNED),
     ("npm install-test left-pad", SIGNED),
     # 4. Frozen install from the lockfile versus an install that may rewrite it.
-    ("npm ci", UNSIGNED),
-    ("bun install --frozen-lockfile", UNSIGNED),
-    ("pnpm install --frozen-lockfile", UNSIGNED),
-    ("yarn install --immutable", UNSIGNED),
-    ("pnpm install --frozen-lockfile=true", UNSIGNED),
     ("pnpm install --frozen-lockfile=false", SIGNED),
     ("bun install --frozen-lockfile=false", SIGNED),
     ("yarn install --immutable=false", SIGNED),
@@ -299,10 +296,38 @@ def test_frozen_install_without_a_manifest_is_signed(tmp_path):
         assert detect_mutative_command(command, cwd=str(tmp_path)).is_mutative is True
 
 
+@pytest.fixture
+def own_entry(tmp_path, monkeypatch):
+    """A scratch entry owned by the caller ``aowner01``, and that caller."""
+    from gaia.paths import scratch_dir
+    from modules.security.mutative_verbs import LocalWorkCaller
+
+    monkeypatch.setenv("GAIA_DATA_DIR", str(tmp_path / "data"))
+    entry = Path(os.path.realpath(scratch_dir())) / "aowner01.tok"
+    entry.mkdir(parents=True)
+    return entry, LocalWorkCaller("aowner01", str(entry))
+
+
+@pytest.mark.parametrize("command", [
+    "npm ci", "bun install --frozen-lockfile", "pnpm install --frozen-lockfile",
+    "yarn install --immutable", "pnpm install --frozen-lockfile=true",
+])
+def test_a_frozen_install_is_free_only_in_the_callers_own_work(own_entry, tmp_path, command):
+    entry, caller = own_entry
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    for folder in (entry, elsewhere):
+        (folder / "package.json").write_text(json.dumps({"scripts": {"prepare": "tsc -p ."}}))
+
+    assert detect_mutative_command(command, cwd=str(entry), caller=caller).is_mutative is UNSIGNED
+    assert detect_mutative_command(command, cwd=str(elsewhere), caller=caller).is_mutative is SIGNED
+
+
 @pytest.mark.parametrize("scripts,signed", [
     ({"test": "vitest run", "postinstall": "kubectl apply -f k8s/"}, SIGNED),
     ({"test": "vitest run"}, UNSIGNED),
 ], ids=["mutating-postinstall", "harmless"])
-def test_install_ci_test_is_a_frozen_install(tmp_path, scripts, signed):
-    (tmp_path / "package.json").write_text(json.dumps({"scripts": scripts}))
-    assert detect_mutative_command("npm cit", cwd=str(tmp_path)).is_mutative is signed
+def test_install_ci_test_is_a_frozen_install(own_entry, scripts, signed):
+    entry, caller = own_entry
+    (entry / "package.json").write_text(json.dumps({"scripts": scripts}))
+    assert detect_mutative_command("npm cit", cwd=str(entry), caller=caller).is_mutative is signed

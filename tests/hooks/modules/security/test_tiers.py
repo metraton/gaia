@@ -354,21 +354,25 @@ class TestGitTagTierMatrix:
     def test_git_tag_listing_is_t0(self, cmd):
         assert classify_command_tier(cmd) == SecurityTier.T0_READ_ONLY
 
-    # Create / delete / force forms -> T3 (require approval).
     @pytest.mark.parametrize("cmd", [
-        "git tag v1.2.3",               # positional tag NAME to create
-        "git tag v1.2.3 HEAD",          # create pointing at a commit
-        "git tag -a v1 -m x",           # annotated create
-        "git tag --annotate v1 -m x",
-        "git tag -s v1 -m x",           # signed create
-        "git tag -d v1",                # delete
+        "git tag -d v1",
         "git tag --delete v1",
-        "git tag -f v1",                # force (re)create
+        "git tag -f v1",
         "git tag --force v1",
-        "git tag -m msg v1",            # message implies create
     ])
-    def test_git_tag_mutation_is_t3(self, cmd):
+    def test_git_tag_delete_or_force_is_t3(self, cmd):
         assert classify_command_tier(cmd) == SecurityTier.T3_BLOCKED
+
+    @pytest.mark.parametrize("cmd", [
+        "git tag v1.2.3",
+        "git tag v1.2.3 HEAD",
+        "git tag -a v1 -m x",
+        "git tag --annotate v1 -m x",
+        "git tag -s v1 -m x",
+        "git tag -m msg v1",
+    ])
+    def test_git_tag_create_lands_only_in_the_repository(self, cmd):
+        assert classify_command_tier(cmd) != SecurityTier.T3_BLOCKED
 
     # Regression: other git verbs are unchanged by the git-tag refinement.
     @pytest.mark.parametrize("cmd,expected", [

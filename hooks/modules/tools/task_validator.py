@@ -46,6 +46,9 @@ AVAILABLE_AGENTS = [
 # orchestrator can legitimately use.
 NATIVE_AGENTS = ["Explore", "Plan", "general-purpose", "claude-code-guide"]
 
+# claude-code-guide is left out: its answer about the host is always the whole deliverable.
+DECLARED_NATIVE_AGENTS = frozenset({"Explore", "Plan", "general-purpose"})
+
 # Meta-agents that don't require context_provider.
 # gaia-system is NOT a meta-agent: it has project_context_contracts rows
 # seeded into ~/.gaia/gaia.db from its frontmatter with
@@ -180,6 +183,7 @@ __all__ = [
     "AVAILABLE_AGENTS",
     "META_AGENTS",
     "NATIVE_AGENTS",
+    "DECLARED_NATIVE_AGENTS",
     "T3_KEYWORDS",
 ]
 

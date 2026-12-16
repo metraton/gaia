@@ -82,9 +82,11 @@ def test_d27_host_parity_block_bytes_match(approval_id):
 
     assert _same_but_text(claude_code, opencode)
     assert opencode[0]["question"] == f"[ GAIA-SECURITY ] [ AGENT-REQUEST ] [ developer ] [ COMMAND ] [ {PUSH} ]"
-    assert claude_code[0]["question"] == (
-        f"Signature 1/1: developer requests 1 command\n\n1. {PUSH}\n\nWhat it does: Publicar la rama de prueba."
-    )
+    lines = claude_code[0]["question"].split("\n")
+    assert lines[:3] == [
+        "Approval request · developer · 1 command", "", "Detail: Publicar la rama de prueba.",
+    ]
+    assert PUSH in claude_code[0]["options"][0]["preview"]
 
 
 def test_d27_host_parity_details_bytes_match(approval_id):
@@ -93,7 +95,7 @@ def test_d27_host_parity_details_bytes_match(approval_id):
 
     assert _same_but_text(claude_code, opencode)
     assert opencode[0]["question"].startswith("[ GAIA-SECURITY ] [ DETAILS ] [ developer ]")
-    assert "\nUndo: Borrar la rama remota." in claude_code[0]["question"]
+    assert "\n\nHow to undo: Borrar la rama remota.\n\n" in claude_code[0]["question"]
 
 
 def test_d27_host_parity_opencode_question_carries_only_the_short_question(approval_id):

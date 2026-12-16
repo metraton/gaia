@@ -164,14 +164,14 @@ REQUEST_SET = (
     "--what 'Upgrade the npm install of Gaia' --question 'Upgrade Gaia?' "
     "--does 'Rewrites node_modules/@jaguilar87/gaia/package.json and the installed code' "
     "--impact 'The host runs the new hooks' --verification 'gaia doctor' --shared-state 'None' "
-    "--rollback 'Install the previous version again'"
+    "--rollback 'Install the previous version again' --caller " + HARNESS
 )
 
 CASES = [
     ("chmod-own-scratch", "chmod +x {S}/run.sh", "W", FREE),
     ("chmod-recursive-own-scratch", "chmod -R u+w {S}", "W", FREE),
     ("chmod-own-worktree", "chmod +x {W}/x.sh", "W", FREE),
-    ("chmod-other-agent-scratch", "chmod +x {SR}/" + OTHER + "/a.txt", "W", SIGN),
+    ("chmod-other-agent-scratch", "chmod +x {SR}/" + OTHER + "/a.txt", "W", FREE),
     ("chmod-other-agent-worktree", "chmod +x {OW}/x.sh", "W", SIGN),
     ("chmod-reference-option", "chmod --reference={S}/a.txt {S}/run.sh", "W", SIGN),
     ("rm-own-worktree", "rm -f {W}/gone.txt", "W", FREE),

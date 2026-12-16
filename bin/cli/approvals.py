@@ -1355,6 +1355,34 @@ def _opencode_question(approval_id: str, details: bool) -> dict:
     }
 
 
+def _in_opencode() -> bool:
+    return bool(os.environ.get("GAIA_HOST_SESSION_ID"))
+
+
+def _session_pending_ids(args) -> list[str] | None:
+    from gaia.approvals import core
+    from gaia.approvals.surface import BATCH_MAX
+
+    if _in_opencode():
+        _print_error("in OpenCode, name the approval ids your specialists returned", args)
+        return None
+    session_id = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CLAUDE_SESSION_ID")
+    if not session_id:
+        _print_error("no Claude Code session in this shell; name the approval ids to ask", args)
+        return None
+    pending = core.pending_in_session(session_id)
+    if not pending:
+        _print_error(f"no pending signature in session {session_id}", args)
+        return None
+    if len(pending) > BATCH_MAX:
+        print(
+            f"{len(pending) - BATCH_MAX} more signatures stay pending; "
+            "run gaia approvals question again after this answer",
+            file=sys.stderr,
+        )
+    return pending[:BATCH_MAX]
+
+
 def cmd_question(args) -> int:
     """Print the question-tool input that asks pending signatures, and nothing else.
 
@@ -1370,13 +1398,17 @@ def cmd_question(args) -> int:
     """
     from gaia.approvals import core
 
-    opencode = bool(os.environ.get("GAIA_HOST_SESSION_ID"))
+    opencode = _in_opencode()
     approval_ids = []
     for raw_id in args.approval_ids:
         approval_id = _require_canonical_approval_id(raw_id, args)
         if approval_id is None:
             return 1
         approval_ids.append(approval_id)
+    if not approval_ids:
+        approval_ids = _session_pending_ids(args)
+        if approval_ids is None:
+            return 1
     try:
         if opencode:
             surfaces = core.question_batch(approval_ids, one_per_session=True, per_command=True)
@@ -1640,9 +1672,14 @@ def _requester_identity(args) -> tuple[str, str]:
 
 
 def _requesting_turn() -> str:
-    from gaia.agent_identity import dispatch_agent_from_env, dispatch_turn_from_env
+    from gaia.agent_identity import CALLER_FLAG, bound_caller, dispatch_agent_from_env
 
-    return dispatch_turn_from_env() if dispatch_agent_from_env() else ""
+    if not bound_caller() and dispatch_agent_from_env():
+        raise ValueError(
+            f"this shell runs a dispatched turn and the request names no {CALLER_FLAG}, so no turn "
+            f"could spend its signature; run it again with {CALLER_FLAG} <your turn id>"
+        )
+    return bound_caller()
 
 
 def _sealed_elsewhere_lines(steps: list, requested_from: str) -> list[dict]:
@@ -1739,8 +1776,8 @@ def cmd_request_set(args) -> int:
     """Validate and persist a plan-first COMMAND_SET approval request.
 
     Sealed by gaia.approvals.core.request_command_set, which refuses the
-    request when a phrase is missing and names it: ``--what`` (the title),
-    ``--question``, and one ``--does`` and ``--impact`` per command. Each
+    request when a phrase is missing and names it: ``--what`` (the Detail)
+    and ``--question``; ``--does`` and ``--impact`` per command are optional. Each
     command carries its ``--cwd`` and ``--expect-exit`` declarations, and the
     requester is the explicit ``--session-id``/``--agent-id`` or the dispatch
     environment. ``steps`` in the output lists every step in order, an
@@ -1756,6 +1793,7 @@ def cmd_request_set(args) -> int:
     """
     try:
         from gaia.approvals import core
+        from gaia.approvals.surface import command_cap
         session_id, agent_id = _requester_identity(args)
         items = _request_set_items(args)
         approval_id = core.request_command_set(
@@ -1768,8 +1806,10 @@ def cmd_request_set(args) -> int:
             verification=getattr(args, "verification", None),
             shared_state=getattr(args, "shared_state", None),
             rationale=args.rationale,
+            on_failure=getattr(args, "on_failure", None),
             requested_from=os.getcwd(),
             turn=_requesting_turn(),
+            command_cap=command_cap(_in_opencode()),
         )
         sealed = json.loads(_import_approval_store().get_by_id(approval_id)["payload_json"])
         replaced = core.replaced_by(approval_id)
@@ -2467,12 +2507,15 @@ def register(subparsers) -> None:
             "approvals, in the order given, with Approve / Reject / Details. In\n"
             "Claude Code each signature is one question listing its commands;\n"
             "in OpenCode each command is one question. Pass it unchanged: Gaia\n"
-            "checks it and binds each answer."
+            "checks it and binds each answer.\n\n"
+            "With no ids, in Claude Code, it asks every pending signature this\n"
+            "session's specialists requested, oldest first, 4 per call, and says\n"
+            "on stderr how many stay pending for the next call."
         ),
     )
     p_question.add_argument(
-        "approval_ids", nargs="+", metavar="APPROVAL_ID",
-        help="Full canonical approval_id P-<32 lowercase hex>, 1 to 4",
+        "approval_ids", nargs="*", metavar="APPROVAL_ID",
+        help="Full canonical approval_id P-<32 lowercase hex>, 0 to 4",
     )
     p_question.add_argument(
         "--details", action="store_true",
@@ -2534,7 +2577,8 @@ def register(subparsers) -> None:
         help=(
             "Create a governed plan-first COMMAND_SET request: the commands of one "
             "purpose; unrelated commands go in separate requests. Every phrase is "
-            "written in English and shown to the user verbatim"
+            "written in the language the user writes in, explains the set as a whole, "
+            "and is shown to the user verbatim; Gaia computes each command's effect"
         ),
     )
     p_request_set.add_argument(
@@ -2548,23 +2592,33 @@ def register(subparsers) -> None:
             "test) is shown in its position as unsigned and is neither asked nor "
             "reserved. At least one step must be T3. The content of a file a signed "
             "step runs or reads (a script, --*-file, -f) is sealed too: write the "
-            "file before requesting, and a change before running needs a new signature"
+            "file before requesting, and a change before running needs a new signature. "
+            "A signed step that succeeded needs a new signature to run again; one that "
+            "never started, or failed where the failure proves nothing landed (a git push "
+            "of one ref, one gh pr/issue/workflow/run call), may run again from the "
+            "requesting turn until 30 minutes after the signature's window"
         ),
     )
     p_request_set.add_argument(
         "--what",
-        help="Required title: what the set does, in one human sentence (120 characters at most)",
+        help=(
+            "Required: what the set does, in one human sentence (120 characters at most); "
+            "the question shows it as Detail"
+        ),
     )
     p_request_set.add_argument(
         "--question", help="Required: the short question the user answers (60 characters at most)"
     )
     p_request_set.add_argument(
         "--does", action="append",
-        help="Required: what each command does, once per --command (100 characters at most)",
+        help=(
+            "Optional: what each command does, once per --command (100 characters at most); "
+            "the question shows Gaia's computed effect instead"
+        ),
     )
     p_request_set.add_argument(
         "--impact", action="append",
-        help="Required: the impact of each command, once per --command (100 characters at most)",
+        help="Optional: the impact of each command, once per --command (100 characters at most)",
     )
     p_request_set.add_argument(
         "--cwd", action="append",
@@ -2575,24 +2629,32 @@ def register(subparsers) -> None:
         help="Non-zero exits a command may end with and still advance the set, e.g. 2=1",
     )
     p_request_set.add_argument(
-        "--rationale", help="Why the set is needed, in English; kept with the signature for review",
+        "--rationale", help="Why the set is needed; shown in Details as Why",
     )
     p_request_set.add_argument(
         "--verification",
-        help="Required: how the resulting state will be confirmed; sealed and shown in Details",
+        help="Required: how the resulting state will be confirmed; shown in Details as How to check",
     )
     p_request_set.add_argument(
         "--shared-state", dest="shared_state",
         help=(
-            "Required: whether the set rewrites state others rely on (a shared branch, "
-            "a cluster, a registry) and which, as a human sentence; shown in Details"
+            "Required: what the set touches that others rely on (a shared branch, "
+            "a cluster, a registry), or that it touches nothing shared, as a human "
+            "sentence; shown in Details as What it touches"
+        ),
+    )
+    p_request_set.add_argument(
+        "--if-fails", dest="on_failure",
+        help=(
+            "What a failure midway leaves behind and how to recover; shown in Details "
+            "as If it fails midway"
         ),
     )
     p_request_set.add_argument(
         "--rollback",
         help=(
             "Required: how the set is undone, or that it cannot be undone, as a human "
-            "sentence in English, not a command; shown verbatim in Details"
+            "sentence, not a command; shown in Details as How to undo"
         ),
     )
     p_request_set.add_argument("--agent-id")

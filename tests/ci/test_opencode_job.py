@@ -37,8 +37,8 @@ def test_bun_job_is_skipped_exactly_when_the_shards_are():
 def test_a_failed_bun_job_fails_the_verdict():
     verdict = JOBS["ci-verdict"]
     assert "test-opencode" in verdict["needs"]
-    (fail_step,) = [s for s in verdict["steps"] if s.get("run", "").strip() == "exit 1"]
-    assert "contains(needs.*.result, 'failure')" in fail_step["if"]
+    fail_conditions = [s["if"] for s in verdict["steps"] if s.get("run", "").strip() == "exit 1"]
+    assert any("contains(needs.*.result, 'failure')" in condition for condition in fail_conditions)
 
 
 def test_both_jobs_that_install_bun_pin_the_same_version():

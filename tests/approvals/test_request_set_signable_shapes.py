@@ -49,13 +49,15 @@ def request_set(tmp_path, bootstrapped_db_template):
     (scripts / "migrate.py").write_text(PYTHON_SCRIPT)
     shell = {k: v for k, v in dict(env).items() if not k.startswith("CLAUDE")}
 
-    def run(command: str) -> subprocess.CompletedProcess:
+    def run(*commands: str) -> subprocess.CompletedProcess:
+        steps = [word for command in commands for word in (
+            "--command", command.format(scripts=scripts, gaia=e2e.GAIA_CLI),
+            "--does", "Runs the planned change", "--impact", "Changes the scratch target",
+        )]
         return subprocess.run(
             [
-                sys.executable, str(e2e.GAIA_CLI), "approvals", "request-set",
-                "--command", command.format(scripts=scripts), "--cwd", env["WORKSPACE"],
+                sys.executable, str(e2e.GAIA_CLI), "approvals", "request-set", *steps, "--cwd", env["WORKSPACE"],
                 "--what", "Run the planned change", "--question", "Run it?",
-                "--does", "Runs the planned change", "--impact", "Changes the scratch target",
                 "--rollback", "Recreate the scratch target", "--session-id", "ses-773",
                 "--verification", "kubectl get namespace scratch",
                 "--shared-state", "Sí: el namespace scratch del clúster.",
@@ -77,6 +79,20 @@ def test_request_set_accepts_executable_shape(request_set, case):
 def test_request_set_rejects_shape_that_cannot_run_once_signed(request_set, case):
     result = request_set(REJECTED[case])
     assert result.returncode != 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("command", ["gaia release check --gh ghx", "python3 {gaia} release check --gh ghx"])
+def test_request_set_refuses_a_gaia_write_naming_no_caller_with_the_form_to_run(request_set, command):
+    """A gaia write with no --caller, which the hook refuses once signed, is refused at request time naming its form."""
+    result = request_set(command)
+    assert result.returncode != 0, result.stdout
+    assert "`gaia release check --caller main`" in result.stdout + result.stderr
+
+
+def test_request_set_seals_a_gaia_write_naming_its_caller_and_a_gaia_read_naming_none(request_set):
+    """The form the refusal names is signable, and a read-only gaia step needs no caller."""
+    result = request_set("gaia memory list --kind defect", "gaia release check --gh ghx --caller main")
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_request_set_rejects_unquoted_parentheses_naming_the_argument(request_set):

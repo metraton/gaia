@@ -29,12 +29,15 @@ for _path in (str(REPO_ROOT), str(HOOKS_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
+from tests.fixtures.agent_ids import valid_agent_id  # noqa: E402
+
 GAIA_CLI = REPO_ROOT / "bin" / "gaia"
 
 ORCHESTRATOR_SESSION = "ses-orchestrator"
 SUBAGENT_SESSION = "ses-subagent"
 SUBAGENT_CALL = "call-subagent-1"
 AGENT_ID = "gaia-system"
+CLAUDE_CODE_TURN = valid_agent_id("question-lane-claude-code-turn")
 FIRST_COMMAND = "git push origin main"
 SECOND_COMMAND = "docker push registry/app:1"
 
@@ -91,7 +94,7 @@ def attestation(substrate):
     ).token
 
 
-def _request_set(tmp_path, commands=(FIRST_COMMAND, SECOND_COMMAND)):
+def _request_set(tmp_path, commands=(FIRST_COMMAND, SECOND_COMMAND), caller=SUBAGENT_SESSION):
     """Seal the set with the real plan-first producer, never by hand."""
     argv = [sys.executable, str(GAIA_CLI), "approvals", "request-set"]
     for command in commands:
@@ -105,9 +108,11 @@ def _request_set(tmp_path, commands=(FIRST_COMMAND, SECOND_COMMAND)):
         "--shared-state", "Sí: publica en el remoto compartido.",
         "--agent-id", AGENT_ID,
         "--session-id", SUBAGENT_SESSION,
+        "--caller", caller,
         "--json",
     ]
-    env = dict(os.environ)
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("GAIA_DISPATCH_") and k != "CLAUDE_SESSION_ID"}
     result = subprocess.run(
         argv, cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=180,
     )
@@ -134,7 +139,7 @@ def _bash_event(
         "sessionID": session_id,
         "callID": call_id,
         "agent": AGENT_ID,
-        "agentID": AGENT_ID,
+        "agentID": session_id,
         "roleContext": {
             "role": AGENT_ID,
             "issuer": "opencode-runtime",
@@ -383,33 +388,47 @@ def _isolated_substrate(tmp_path, monkeypatch, name):
 
 
 def _claude_code_verdict(command, call_id=SUBAGENT_CALL):
-    """Drive the Claude Code adapter over its native spelling of the event."""
+    """Drive the Claude Code adapter over its native spelling of the event, whose agent_id is the subagent's a<hex> turn."""
     from adapters.claude_code import ClaudeCodeAdapter
 
     payload = {
         "hook_event_name": "PreToolUse",
         "session_id": SUBAGENT_SESSION,
         "tool_use_id": call_id,
-        "agent_id": AGENT_ID,
+        "agent_id": CLAUDE_CODE_TURN,
         "agent_type": AGENT_ID,
         "tool_name": "Bash",
         "tool_input": {"command": command},
     }
     adapter = ClaudeCodeAdapter()
-    response = adapter.adapt_pre_tool_use(
-        adapter.parse_event(json.dumps(payload)), _dispatch_identity_in_env=True,
-    )
+    response = adapter.adapt_pre_tool_use(adapter.parse_event(json.dumps(payload)))
     decision = (response.output or {}).get("hookSpecificOutput", {}) \
         if isinstance(response.output, dict) else {}
     return response.exit_code == 0 and decision.get("permissionDecision") != "deny"
 
 
-def _opencode_verdict(command, token):
+def _opencode_verdict(command, token, call_id=SUBAGENT_CALL):
     """Drive the OpenCode adapter over its native spelling of the same event."""
     from adapters.opencode import OpenCodeAdapter
 
-    response = OpenCodeAdapter().adapt_pre_tool_use(_bash_event(command, token))
+    response = OpenCodeAdapter().adapt_pre_tool_use(_bash_event(command, token, call_id=call_id))
     return response.output.get("action") == "allow"
+
+
+_HOST_TURN = {"claude_code": CLAUDE_CODE_TURN, "opencode": SUBAGENT_SESSION}
+
+
+def _host_verdict(host, command, call_id=SUBAGENT_CALL):
+    """The verdict *host* gives its subagent's call, each event in that host's own spelling."""
+    if host == "claude_code":
+        return _claude_code_verdict(command, call_id)
+    from modules.security.host_attestation import host_run_id, issue
+
+    token = issue(
+        host_run=host_run_id(), session_id=SUBAGENT_SESSION,
+        role=AGENT_ID, issuer="opencode-runtime",
+    ).token
+    return _opencode_verdict(command, token, call_id)
 
 
 def _reservation_outcome(db_path, approval_id):
@@ -439,23 +458,12 @@ def test_both_hosts_reach_the_same_verdict_on_the_same_granted_command(
     outcomes = {}
     for host in ("claude_code", "opencode"):
         root, db_path = _isolated_substrate(tmp_path, monkeypatch, host)
-        approval_id = _request_set(root)
+        approval_id = _request_set(root, caller=_HOST_TURN[host])
         _approve_in_question_lane(approval_id)
         _bind_child_session(db_path)
 
-        if host == "claude_code":
-            allowed = _claude_code_verdict(FIRST_COMMAND)
-        else:
-            from modules.security.host_attestation import host_run_id, issue
-
-            token = issue(
-                host_run=host_run_id(), session_id=SUBAGENT_SESSION,
-                role=AGENT_ID, issuer="opencode-runtime",
-            ).token
-            allowed = _opencode_verdict(FIRST_COMMAND, token)
-
         outcomes[host] = {
-            "allowed": allowed,
+            "allowed": _host_verdict(host, FIRST_COMMAND),
             "reservation": _reservation_outcome(db_path, approval_id),
         }
 
@@ -467,36 +475,36 @@ def test_both_hosts_reach_the_same_verdict_on_the_same_granted_command(
     ) == [SUBAGENT_CALL]
 
 
-def test_neither_host_lets_one_call_reserve_twice(substrate, tmp_path, attestation):
+@pytest.mark.parametrize("host", ["claude_code", "opencode"])
+def test_neither_host_lets_one_call_reserve_twice(tmp_path, monkeypatch, host):
     """The restored freshness property, met identically on both hosts.
 
-    The call that reserved index 0 is replayed against index 1 through each
-    adapter in turn: the neutral point refuses it whichever host asks.
+    Each host spends a grant its own subagent turn requested: the call that
+    reserved index 0 is replayed against index 1 and refused, and a fresh call
+    id then runs that index.
     """
-    approval_id = _request_set(tmp_path)
-    _approve_in_question_lane(approval_id)
-    _bind_child_session(substrate)
-
     from gaia.store import writer
 
-    assert _opencode_verdict(FIRST_COMMAND, attestation) is True
+    root, db_path = _isolated_substrate(tmp_path, monkeypatch, host)
+    approval_id = _request_set(root, caller=_HOST_TURN[host])
+    _approve_in_question_lane(approval_id)
+    _bind_child_session(db_path)
+
+    assert _host_verdict(host, FIRST_COMMAND) is True
     assert writer.settle_plan_command(
         approval_id, session_id=SUBAGENT_SESSION, tool_use_id=SUBAGENT_CALL,
         success=True,
     ) is True
 
-    assert _opencode_verdict(SECOND_COMMAND, attestation) is False
-    assert _claude_code_verdict(SECOND_COMMAND) is False
-    row = _grant_row(substrate, approval_id)
+    assert _host_verdict(host, SECOND_COMMAND) is False
+    row = _grant_row(db_path, approval_id)
     assert row["next_index"] == 1
     assert row["reservation_tool_use_id"] is None
     assert json.loads(row["reserved_tool_use_ids_json"]) == [SUBAGENT_CALL]
 
-    # What was refused is the reused call, not the command or the host: a fresh
-    # call id runs the same index the two refusals above could not reach.
-    assert _claude_code_verdict(SECOND_COMMAND, call_id="call-subagent-2") is True
+    assert _host_verdict(host, SECOND_COMMAND, call_id="call-subagent-2") is True
     assert json.loads(
-        _grant_row(substrate, approval_id)["reserved_tool_use_ids_json"]
+        _grant_row(db_path, approval_id)["reserved_tool_use_ids_json"]
     ) == [SUBAGENT_CALL, "call-subagent-2"]
 
 

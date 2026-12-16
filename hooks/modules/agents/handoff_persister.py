@@ -469,8 +469,8 @@ def clean_rescue_envelope(envelope, *, log: Optional[list] = None):
 def _carry_birth_markers(_writer, contract_id, raw_handoff_json: str, db_path) -> str:
     """Carry a born row's dispatch marks onto the envelope about to replace it.
 
-    Only ever ADDS the birth-marker keys the target row already carries, so an
-    envelope that states them itself is left exactly as it is.
+    The target row's stored marks win over the envelope's own
+    (``writer.merge_birth_markers``).
 
     Never raises: an unreadable row returns the envelope unchanged. What is at
     risk here is the row's provenance, never the capture -- a rescue that lost

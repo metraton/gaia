@@ -81,6 +81,8 @@ def _pre_tool_use(command, cwd, **extra):
     response = adapter.adapt_pre_tool_use(adapter.parse_event(json.dumps(payload)))
     if response.exit_code == 2:
         return "deny", response.output
+    if "hookSpecificOutput" not in (response.output or {}):
+        return "allow", ""
     decision = response.output["hookSpecificOutput"]
     return decision["permissionDecision"], decision.get("permissionDecisionReason", "")
 

@@ -6,9 +6,9 @@ description: Use when the specialist that requested a T3 operation or COMMAND_SE
 # Approved Execution
 
 The approved work runs in the specialist that requested it, resumed by the
-orchestrator; the signature is bound to that agent's name and the host
-session, so any agent of that name in the session can consume it, and the one
-that requested it is the one that runs it. Approval does not turn the
+orchestrator; the signature is bound to the turn that requested it (the
+`--caller` its request named), so only that turn, resumed, can spend it, and
+each signed command runs once (`gaia/store/writer.py::_sealed_item_binds`). Approval does not turn the
 orchestrator into an executor and does not broaden scope.
 
 ## Source boundary
@@ -38,7 +38,11 @@ source changes. The same prohibition applies to fixtures and bulk operations.
    `APPROVAL_REQUEST` and the same approval id; the orchestrator asks the
    user and resumes you after the answer. This is the same in Claude Code and
    OpenCode, and nothing is asked in your session.
-3. After every result, checkpoint the exact command, index and exit status.
+3. After every result, checkpoint the exact command, index and exit status
+   on the contract `# Your Contract (resumed)` names, and close that one. In
+   Claude Code that block arrives as context on your first tool call
+   (`agent-protocol`, principle 2). The contract that requested the approval is closed and keeps it; a
+   write addressed to it lands on the live one and the CLI names that one.
 4. A command that exits with a code its request declared with `--expect-exit`
    has succeeded for the set: continue with the next index. Only a declaration
    made when the set was requested counts; you cannot declare one now. Any other failure
@@ -49,7 +53,8 @@ source changes. The same prohibition applies to fixtures and bulk operations.
    it holds no index, so it neither spends nor advances the signature.
 5. A call the host refused before running it (Claude Code's
    `Permission to use Bash ... has been denied`) spends nothing: the item
-   keeps its index. Retry the same sealed bytes once, as a new call; if the
+   keeps its index, and Claude Code's `PermissionDenied` event releases its
+   reservation at once and records the host's reason on the approval. Retry the same sealed bytes once, as a new call; if the
    host refuses again, stop and report the refusal with the approval id
    instead of requesting anew. A call that never reports back is recorded as
    no result, not as a failure, and does not advance the set. Its item stays
@@ -59,10 +64,22 @@ source changes. The same prohibition applies to fixtures and bulk operations.
    not proof that the command did not run: read the target's state before
    retrying.
    A request made with `request-set` is a set even with one command, so its
-   first undeclared non-zero exit freezes it. Only a signature decided on the
-   request a block sealed by itself -- the user's `gaia approvals approve <id>`
-   from a terminal -- is a single-command one: its command is given back once
-   after a non-zero exit, for the same sealed bytes in the same directory
+   first undeclared non-zero exit freezes it. You may run the frozen command
+   again without a new signature only if its failure proves nothing landed: a
+   `git push` of one ref, or one `gh` call, by `gh` or a tool declared to
+   replace it (`pr merge|close|reopen|ready|comment`,
+   `issue close|reopen|comment`, `workflow run`, `run rerun|cancel`) without
+   `--delete-branch` (`gaia/approvals/retry.py::failure_proves_no_effect`). The
+   same applies to a step that never started because the signature expired
+   unused. Either way the retry has to be the same sealed bytes, from your own
+   turn (a resumed turn counts), within 30 minutes after the signature's own
+   30 minutes (`gaia/approvals/core.py::reopen_for_retry`), and the rest of the
+   set then runs in order. Any other failed command -- a script, a test or
+   build runner, a pipeline, an apply, a push of several refs -- and any
+   command that already succeeded needs a new request. A signature decided on
+   the request a block sealed by itself -- the user's
+   `gaia approvals approve <id>` from a terminal -- is a single-command one:
+   under the same rule on what a failure proves, its command is given back once,
    while its window lasts (`gaia/store/writer.py::retry_db_semantic_grant`).
    To leave a stalled set behind, request what still has to run: the new
    request revokes the old signature (`subagent-request-approval`).

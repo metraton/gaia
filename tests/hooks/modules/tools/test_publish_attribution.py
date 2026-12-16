@@ -16,7 +16,7 @@ import pytest
 HOOKS_DIR = Path(__file__).parent.parent.parent.parent.parent / "hooks"
 sys.path.insert(0, str(HOOKS_DIR))
 
-from modules.tools.bash_validator import BashValidator  # noqa: E402
+from modules.tools.bash_validator import CORRECTABLE_FORM_RULE, BashValidator  # noqa: E402
 
 MARKER = "[CLAUDE_ATTRIBUTION]"
 
@@ -86,11 +86,17 @@ def validator():
 
 
 def _published_text_is_clean(result, command):
-    """True when the command is refused, or what it would run carries no attribution."""
+    """True when the command is refused, or denied naming a command with no attribution, or itself carries none."""
     if MARKER in (result.reason or ""):
         return True
-    effective = (result.modified_input or {}).get("command", command)
-    return ATTRIBUTION.search(effective) is None
+    if result.rule == CORRECTABLE_FORM_RULE:
+        return ATTRIBUTION.search(_named(result)) is None
+    return result.allowed and ATTRIBUTION.search(command) is None
+
+
+def _named(result) -> str:
+    """The command a correctable-form denial names to run instead."""
+    return result.reason.split("below:\n", 1)[1].split("\nRule: ", 1)[0]
 
 
 class TestBodyFilesAreScanned:
@@ -149,23 +155,23 @@ class TestInlineTextNeverPublishesAttribution:
         result = validator.validate(command)
 
         assert MARKER not in (result.reason or "")
-        assert result.modified_input is None
+        assert result.rule != CORRECTABLE_FORM_RULE
 
 
-class TestCommitFooterStripStillWorks:
-    def test_co_authored_by_trailer_is_stripped_and_commit_allowed(self, validator):
+class TestCommitFooterIsDeniedNamingTheFooterFreeCommit:
+    def test_co_authored_by_trailer_is_denied_naming_the_commit_without_it(self, validator):
         command = 'git commit -m "feat: add x\n\n' + FOOTERS["co_authored_by"] + '"'
 
         result = validator.validate(command)
 
-        assert result.allowed is True
-        assert "feat: add x" in result.modified_input["command"]
-        assert ATTRIBUTION.search(result.modified_input["command"]) is None
+        assert result.allowed is False and result.rule == CORRECTABLE_FORM_RULE
+        assert _named(result) == 'git commit -m "feat: add x"'
+        assert validator.validate(_named(result)).allowed is True
 
-    def test_generated_with_footer_is_stripped_and_commit_allowed(self, validator):
+    def test_generated_with_footer_is_denied_naming_the_commit_without_it(self, validator):
         command = 'git commit -m "fix: y\n\n' + FOOTERS["generated_with"] + '"'
 
         result = validator.validate(command)
 
-        assert result.allowed is True
-        assert ATTRIBUTION.search(result.modified_input["command"]) is None
+        assert result.allowed is False and result.rule == CORRECTABLE_FORM_RULE
+        assert ATTRIBUTION.search(_named(result)) is None

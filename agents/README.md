@@ -65,7 +65,7 @@ its own verification, or BLOCKED / NEEDS_INPUT
 ```
 agents/
 ├── gaia-orchestrator.md   # Routing + governance layer (no file tools, no domain)
-├── gaia-operator.md       # Workspace materializer: loads a technique on demand (gmail, blog, ticket, diagram deck, explanation) and closes on the technique's own verdict
+├── gaia-operator.md       # Workspace materializer: loads a technique on demand (gmail, blog, ticket, diagram deck, explanation) and closes on the technique's own verdict; also takes web research and connector reads no surface owns
 ├── gaia-system.md         # Meta-agent: builds and audits Gaia's own machinery — agents, skills, hooks, CLI, build manifests, routing
 ├── gaia-planner.md        # Feature planning: audits feasibility against live code, decomposes a settled brief into outcome-defined tasks with gates
 ├── developer.md           # Application code, CI/CD pipelines, developer tooling — turns a goal into working, proven code

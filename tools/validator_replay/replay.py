@@ -11,12 +11,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import corpus
+from . import corpus, runner
 
 STATES = ("FREE", "SIGNED", "BLOCKED", "UNKNOWN")
 CORPORA = ("truth", "history", "approvals", "cases")
 PINNED = ("truth", "cases")
-DEFAULT_BASE = "origin/feat/gaia-5-7"
 SAMPLE_SEED = "gaia-validator-replay"
 UNCAPPED_ERRORS = ("timeout",)
 
@@ -100,7 +99,8 @@ def compare(units: Dict[str, dict], members: Dict[str, List[Tuple[str, str]]], o
                 if entry[side] not in STATES:
                     reason = entry[f"{side}_rule"] or entry[side]
                     error_counts[side][reason] = error_counts[side].get(reason, 0) + 1
-    return {"matrix": matrix, "changes": changes, "errors": errors, "error_counts": error_counts,
+    classified = {side: sum(results.get(key, missing)["verdict"] in STATES for key in units) for side, results in (("old", old), ("new", new))}
+    return {"matrix": matrix, "changes": changes, "errors": errors, "error_counts": error_counts, "classified": classified,
             "timing": timing(units, old, new), "sizes": {name: len(pairs) for name, pairs in members.items()}}
 
 
@@ -130,10 +130,11 @@ def _loosens(change: dict) -> bool:
 def check_caps(result: dict, caps: dict, declared: dict) -> List[str]:
     """Each cap the diff exceeds, as ``name: value > cap``."""
     reviews = declared.get("reviews", {})
+    tightened_rules = declared.get("tightened_rules", {})
     allowed = set(declared.get("truth_rows", []))
     changes = result["changes"]
     asking = [c for c in changes if c["corpus"] == "history" and c["old"] == "FREE" and c["new"] != "FREE"
-              and not (reviews.get(c["key"]) or reviews.get(c["command"]))]
+              and not (reviews.get(c["key"]) or reviews.get(c["command"]) or tightened_rules.get(c["new_rule"]))]
     measured = {
         "history_newly_asking_max_count": len(asking),
         "history_newly_asking_max_fraction": len(asking) / max(result["sizes"]["history"], 1),
@@ -144,6 +145,18 @@ def check_caps(result: dict, caps: dict, declared: dict) -> List[str]:
     }
     return [f"{name}: {value:.4g} > {caps[name]}" if isinstance(value, float) else f"{name}: {value} > {caps[name]}"
             for name, value in measured.items() if value > caps[name]]
+
+
+def check_sides(result: dict) -> List[str]:
+    """Each side that classified no unit, or lost units to a worker failure: a replay that compared nothing must not pass."""
+    violations = []
+    for side in ("old", "new"):
+        lost = result["error_counts"][side].get(runner.WORKER_LOST, 0)
+        if not result["classified"][side]:
+            violations.append(f"{side} side classified no unit ({lost} lost to a worker failure)")
+        elif lost:
+            violations.append(f"{side} side lost {lost} units to a worker failure ({runner.WORKER_LOST})")
+    return violations
 
 
 def _markdown(report: dict) -> str:
@@ -174,7 +187,10 @@ def run(*, caps, out: Path, db: Path, table: Path = corpus.DEFAULT_TABLE, cases:
         declared=None, since: Optional[str] = None, old: Optional[str] = None, repo: Path = corpus.REPO,
         workers: Optional[int] = None, classifiers: Optional[Tuple[Classifier, Classifier]] = None,
         sample: Optional[int] = None) -> dict:
-    """Classify the corpus at *old* (default: merge-base with ``DEFAULT_BASE``) and at the working tree; write report.json and report.md under *out*."""
+    """Classify the corpus at revision *old* and at the working tree; write report.json and report.md under *out*; refuses to start with no *old*."""
+    if classifiers is None and not old:
+        raise ValueError("no old revision to replay against: set GAIA_REPLAY_OLD to a revision of this line whose "
+                         "tests/hooks/modules/security/test_effect_and_target_truth_table.py exists")
     if sample is None and os.environ.get("GAIA_REPLAY_SAMPLE"):
         sample = int(os.environ["GAIA_REPLAY_SAMPLE"])
     out = Path(out).resolve()
@@ -187,10 +203,7 @@ def run(*, caps, out: Path, db: Path, table: Path = corpus.DEFAULT_TABLE, cases:
     units, members = build_units(table, cases, db, since, sample)
     old_name, new_name = old or "stub-old", "working-tree"
     if classifiers is None:
-        from . import runner
-
-        old_name = old or runner.merge_base(repo, DEFAULT_BASE)
-        old_root = runner.checkout(repo, old_name, out / "checkouts")
+        old_root = runner.checkout(repo, old, out / "checkouts")
         workers = workers or max(1, (os.cpu_count() or 2) // 2)
         classifiers = (lambda u: runner.classify(old_root, u, out / "old", workers),
                        lambda u: runner.classify(repo, u, out / "new", workers))
@@ -199,7 +212,7 @@ def run(*, caps, out: Path, db: Path, table: Path = corpus.DEFAULT_TABLE, cases:
     result = compare(units, members, old_side, new_side)
     result.update(old=old_name, new=new_name, units=len(units), sample=sample, seconds=round(time.monotonic() - started, 1),
                   caps_file=str(caps) if not isinstance(caps, dict) else "inline", caps=caps_values,
-                  violations=check_caps(result, caps_values, declared_values))
+                  violations=check_sides(result) + check_caps(result, caps_values, declared_values))
     (out / "report.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
     (out / "report.md").write_text(_markdown(result), encoding="utf-8")
     return result

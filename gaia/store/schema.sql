@@ -564,6 +564,8 @@ CREATE TABLE IF NOT EXISTS plan_changes (
     proposed_at   TEXT,
     approved_at   TEXT,
     applied_at    TEXT,
+    withdrawn_at     TEXT,  -- v76: set when an open change is withdrawn; status keeps the state it was withdrawn from
+    withdrawn_reason TEXT,  -- v76: why it was withdrawn
     FOREIGN KEY (plan_id) REFERENCES plans(id) ON DELETE CASCADE
 );
 
@@ -574,6 +576,16 @@ CREATE TABLE IF NOT EXISTS plan_change_tasks (
     PRIMARY KEY (change_id, task_id),
     FOREIGN KEY (change_id) REFERENCES plan_changes(id) ON DELETE CASCADE,
     FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+);
+
+-- v76: the gates a change names for an affected task; apply stales only
+-- those on that task, and every gate of an affected task that has none here.
+CREATE TABLE IF NOT EXISTS plan_change_gates (
+    change_id INTEGER NOT NULL,
+    gate_id   INTEGER NOT NULL,
+    PRIMARY KEY (change_id, gate_id),
+    FOREIGN KEY (change_id) REFERENCES plan_changes(id) ON DELETE CASCADE,
+    FOREIGN KEY (gate_id) REFERENCES task_gates(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS tasks (
@@ -1189,12 +1201,14 @@ END;
 
 -- v74: an exact literal command form a project declares with an effect
 -- (gaia/store/declarations.py), written only by the signed `gaia memory declare`.
+-- v77: files holds the JSON seals of the script and its depth-1 files at declare time.
 CREATE TABLE IF NOT EXISTS command_declarations (
     workspace   TEXT NOT NULL,
     project     TEXT NOT NULL,
     command     TEXT NOT NULL,
     effect      TEXT NOT NULL CHECK (effect IN ('read', 'local', 'runs-project-code')),
     declared_at TEXT NOT NULL,
+    files       TEXT,
     PRIMARY KEY (workspace, project, command)
 );
 

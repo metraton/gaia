@@ -1,0 +1,11 @@
+{
+ "task": "block-a",
+ "truth_rows": [
+  "unknown-v9-a20"
+ ],
+ "tightened_rules": {
+  "floor.correctable-form": "Intended by task 8 (plan 104, change #230): a nohup prefix, a trailing background & or AI attribution footers are denied naming the exact command to run instead of being rewritten; a history command newly denied under this rule is the declared class."
+ },
+ "reviews": {},
+ "justification": "Block A replay guard (gate 2274, change #230): the bash validator at 81b6efc0 (task 1 tip, first parent of the first task 5 merge fcc961a5) against the release/5.8.1 tip that task 14 installs, which carries tasks 5, 7, 8, 17, 18 and the CI fix 271461f6. Truth row unknown-v9-a20 (`nohup $CMD &`) moves UNKNOWN(unknown.dynamic-span) -> BLOCKED(floor.correctable-form), as declared by task 8 in 1328.json. Tasks 5 and 17 declared no row of their own."
+}

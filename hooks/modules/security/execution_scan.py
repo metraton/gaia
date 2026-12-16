@@ -109,7 +109,7 @@ _JS_SPECIFIER = re.compile(r"""(?:\brequire\s*\(\s*|\bfrom\s+|\bimport\s*\(?\s*)
 _PY_IMPORT = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))", re.M)
 _JS_SUFFIXES = ("", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", "/index.js", "/index.ts")
 
-_PYTHON = re.compile(r"python(?:\d+(?:\.\d+)?)?")
+PYTHON_PROGRAM = re.compile(r"python(?:\d+(?:\.\d+)?)?")
 _SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
 _JS_RUNTIMES = frozenset({"node", "bun", "deno", "tsx", "ts-node"})
 _INLINE_FLAGS = {
@@ -338,8 +338,8 @@ def _remote_change(words: List[str], families: Mapping[str, str]) -> bool:
     )
 
 
-def _callees(text: str, entry_dir: Path, base: Path, entry: str) -> List[Tuple[str, str]]:
-    """The literal local files *text* names, read once each; their own callees are not followed."""
+def _named_files(text: str, entry_dir: Path, base: Path) -> List[Path]:
+    """The existing local files *text* names literally: script paths, relative JS specifiers, local Python imports."""
     names = [m.group(1) for m in _PATH_TOKEN.finditer(text)]
     found: List[Path] = []
     for name in names:
@@ -349,6 +349,56 @@ def _callees(text: str, entry_dir: Path, base: Path, entry: str) -> List[Tuple[s
     for match in _PY_IMPORT.finditer(text):
         module = (match.group(1) or match.group(2)).lstrip(".").replace(".", "/")
         found.extend(p for p in (_resolve(module + ".py", entry_dir), _resolve(module + "/__init__.py", entry_dir)) if p)
+    return found
+
+
+def execution_texts(command: str, cwd: Optional[str]) -> Optional[Tuple[List[Tuple[str, str]], bool]]:
+    """The texts *command*'s execution can run, its named files followed up to ``MAX_CALLEES``, and whether one went unread; None when it starts none."""
+    base = Path(cwd or os.getcwd())
+    found = _execution(command, base)
+    if isinstance(found, ScanVerdict):
+        return None
+    if found is None:
+        return ([], True) if _unreadable_entry(command, base) else None
+    texts = list(found.texts)
+    seen = {label for label, _ in texts}
+    unread = False
+    index = 0
+    while index < len(texts):
+        label, text = texts[index]
+        index += 1
+        if text == PARTIAL:
+            unread = True
+            continue
+        directory = Path(label).parent if label.startswith("/") else found.base
+        unread = unread or _runs_unread_file(text, directory)
+        for path in _named_files(text, directory, found.base):
+            if str(path) in seen:
+                continue
+            seen.add(str(path))
+            body = _read(path)
+            if body is None or len(texts) > MAX_CALLEES:
+                unread = True
+                continue
+            texts.append((str(path), body))
+    return texts, unread
+
+
+def _unreadable_entry(command: str, base: Path) -> bool:
+    """Whether *command* runs, as its own program, a script-shaped local file the scan cannot read."""
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return False
+    if not tokens or not (tokens[0].startswith(("./", "../", "~/")) or tokens[0].endswith(_SCRIPT_SUFFIXES)):
+        return False
+    path = _resolve(tokens[0], base)
+    return path is not None and path.name != "gaia" and _read(path) is None
+
+
+def _callees(text: str, entry_dir: Path, base: Path, entry: str) -> List[Tuple[str, str]]:
+    """The literal local files *text* names, read once each; their own callees are not followed."""
+    found = _named_files(text, entry_dir, base)
     seen = {entry}
     result: List[Tuple[str, str]] = []
     for path in found:
@@ -424,7 +474,7 @@ def _execution(command: str, base: Path):
 
 
 def _language(name: str) -> Optional[str]:
-    if _PYTHON.fullmatch(name):
+    if PYTHON_PROGRAM.fullmatch(name):
         return "python"
     if name in _SHELLS:
         return "shell"

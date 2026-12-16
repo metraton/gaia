@@ -84,18 +84,14 @@ def classify_identity_shape(payload: Optional[dict]) -> str:
     """Classify a ``project_identity`` payload as one of the four shapes.
 
     Returns ``"empty"`` | ``"map"`` | ``"scanner"`` | ``"flat"``. The order of
-    the checks is load-bearing: a map is recognized first (no top-level
-    ``name``), then the scanner form (``name`` + ``workspace_repos`` list),
-    leaving only the single-project/workspace-identity ``flat`` form.
+    the checks is load-bearing: a map is recognized first (not itself an entry,
+    holding one, whatever text sits beside), then the scanner form (``name`` +
+    ``workspace_repos`` list), leaving only the single-project ``flat`` form.
     """
     if not isinstance(payload, dict) or not payload:
         return "empty"
 
-    is_map = (
-        "name" not in payload
-        and all(isinstance(v, dict) for v in payload.values())
-        and any(is_project_entry(v) for v in payload.values())
-    )
+    is_map = not is_project_entry(payload) and any(is_project_entry(v) for v in payload.values())
     if is_map:
         return "map"
 

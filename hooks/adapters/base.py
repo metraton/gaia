@@ -117,13 +117,6 @@ class HookAdapter(ABC):
         ...
 
     @abstractmethod
-    def inject_updated_input(
-        self, output: Dict[str, object], updated_input: Dict[str, object]
-    ) -> Dict[str, object]:
-        """Attach rewritten input to an existing host response."""
-        ...
-
-    @abstractmethod
     def capabilities(self) -> FrozenSet[HostCapability]:
         """DECLARE which host capabilities this adapter supports.
 

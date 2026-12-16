@@ -22,7 +22,10 @@ from modules.tools.bash_validator import BashValidator  # noqa: E402
 
 AGENT_TYPES = ("developer", "gaia-system")
 MAPPED = {"request-set", "request-file-write", "question", "show"}
-SUFFIXES = (" P-1", " --command 'echo hi' --what 'Push the branch' --cwd /tmp/x", " --path /tmp/x/f --text 'set it'")
+TURN = "arequest000000001"
+CALLER = f" --caller {TURN}"
+SUFFIXES = tuple(s + CALLER for s in (
+    " P-1", " --command 'echo hi' --what 'Push the branch' --cwd /tmp/x", " --path /tmp/x/f --text 'set it'"))
 ESC = "build"
 
 NOT_FREE = {
@@ -50,9 +53,9 @@ NOT_FREE = {
     "computed-verb": "gaia approvals $V P-1",
 }
 DATA_FREE = {
-    "chain-inside-single-quotes": "gaia approvals request-set --command 'echo a; git push --force origin main' --what x",
-    "quoted-heredoc-literal": "gaia approvals request-set --command \"$(cat <<'EOF'\ngit push --force origin main\nEOF\n)\" --what x",
-    "substitution-text-single-quoted": "gaia approvals request-set --command 'echo $(rm -rf build)' --what x",
+    "chain-inside-single-quotes": f"gaia approvals request-set --command 'echo a; git push --force origin main' --what x{CALLER}",
+    "quoted-heredoc-literal": f"gaia approvals request-set --command \"$(cat <<'EOF'\ngit push --force origin main\nEOF\n)\" --what x{CALLER}",
+    "substitution-text-single-quoted": f"gaia approvals request-set --command 'echo $(rm -rf build)' --what x{CALLER}",
 }
 SPELLINGS = [
     ["approvals", "appr", "P-1"], ["approvals", "approv", "P-1"], ["approvals", "repl", "P-1"],
@@ -107,7 +110,7 @@ def _verdict(command, cwd, agent_type):
     mutative_verbs.detect_mutative_command.cache_clear()
     tiers._classify_command_tier_cached.cache_clear()
     payload = {"cwd": cwd, "tool_use_id": "t-request", "session_id": "s-request",
-               "agent_id": "arequest000000001", "agent_type": agent_type}
+               "agent_id": TURN, "agent_type": agent_type}
     result = BashValidator().validate(command, is_subagent=True, session_id="s-request", agent_type=agent_type,
                                       hook_payload=payload)
     if result.allowed:
@@ -137,7 +140,7 @@ def test_the_map_frees_only_the_request_verbs_and_tightens_nothing(agent_type, w
 @pytest.mark.parametrize("agent_type", AGENT_TYPES)
 def test_without_the_map_the_request_signs(agent_type, world, monkeypatch):
     command = (f"gaia approvals request-set --command 'git -C {world['repo']} push origin feature-x:release/1.x' "
-               f"--cwd {world['repo']} --what 'Push'")
+               f"--cwd {world['repo']} --what 'Push'{CALLER}")
     assert _verdict(command, world["repo"], agent_type) == "FREE"
     _without_approvals_map(monkeypatch)
     assert _verdict(command, world["repo"], agent_type) != "FREE"
@@ -175,6 +178,9 @@ def test_a_freed_spelling_never_reaches_approve_or_replay(argv, world):
 def test_a_freed_request_set_stores_a_presentable_approval(world, capsys, monkeypatch):
     monkeypatch.setenv("GAIA_HOST_SESSION_ID", "s-request")
     monkeypatch.setenv("GAIA_DISPATCH_AGENT", "arequest000000001")
+    from gaia import agent_identity
+
+    monkeypatch.setattr(agent_identity, "_bound_caller", "arequest000000001")
     module, plugins, _ = _dispatcher()
     from gaia.paths.resolver import db_path
 

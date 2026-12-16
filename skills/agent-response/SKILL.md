@@ -64,10 +64,15 @@ retry or remainder.
 **Phase 2 — the findings.** `key_outputs`, and `report_prose` when the why is needed or when this
 row's coordinate is about to be handed to another agent. Read `memory_delta` too: its proposals are
 the specialist's, not yet memory, and what is kept, merged or dropped is yours to curate per
-Skill('memory'). The dispatch result flags a non-empty one with a line, `N project facts proposed
-for <project> — contract <id>`; a result without that line carries none. A project-context proposal
-(`update_contracts`) is curated by you too, flagged by its own line, and if you accept it you apply it
-with `gaia context accept <contract-id>`.
+Skill('memory'). The dispatch result names what the close left pending under a line `N proposals of
+contract <id> for <project> wait for your decision`: one line per proposal with its id, its kind
+(`memory`, `context`, or `thread` for an open gap that recurred across contract rows), what it would
+write, and the verb that lands it, `gaia contract proposals accept <id>`; a result without that line
+left none. Nothing lands until you accept it, and a subagent is refused both verbs. One command
+decides a whole contract, `gaia contract proposals accept --contract-id <contract-id>`, or drops it,
+`gaia contract proposals dismiss --contract-id <contract-id> --reason <why>`; a write that is refused
+leaves its proposal pending and says why. `gaia context accept <contract-id>` still applies a
+contract's project-context entries alone.
 
 **Phase 3 — evidence on demand, only for the claim about to be made.** `commands_run` and
 `verbatim_outputs` for a positive; `patterns_checked` for a NEGATIVE; `cross_layer_impacts` before

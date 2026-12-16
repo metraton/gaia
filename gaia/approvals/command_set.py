@@ -5,9 +5,9 @@ The runtime accepts an ordered sequence of steps, each a single program or a
 pipeline whose highest stage decides its tier, holding at least one exact T3
 command; a step that does not classify T3 is kept as an unsigned step of the
 same sequence. Chains, protected paths, interactive programs, unquoted
-parentheses, and permanently blocked commands are rejected before an approval
-row can be minted: a request the runtime could only refuse after the user
-signed is refused here instead.
+parentheses, permanently blocked commands and gaia writes naming no caller
+are rejected before an approval row can be minted: a request the runtime
+could only refuse after the user signed is refused here instead.
 
 A signature covers what a signed step executes, not only its bytes: each file
 the step runs or reads is sealed by content or by stat identity
@@ -37,20 +37,27 @@ _CHAIN = re.compile(r"(?:&&|\|\||;|\n)")
 _SUBSTITUTION = re.compile(r"(?:`|\$\()")
 _NAME = r"[A-Za-z_][A-Za-z0-9_]*="
 _PLAIN_ASSIGNMENT = re.compile(_NAME + r"(?:\$\{?\w+\}?|[^\s$`'\"\\;&|<>()]*)(?=[ \t])")
-_SUBSTITUTION_ASSIGNMENT = re.compile(_NAME + r"\$\(([^$`'\"\\;&|<>()\n]+)\)(?=[ \t])")
+_BODY = r"\$\(([^$`'\"\\;&|<>()\n]+)\)"
+_SUBSTITUTION_ASSIGNMENT = re.compile(_NAME + _BODY + r"(?=[ \t])")
+_QUOTED_SUBSTITUTION_ASSIGNMENT = re.compile(_NAME + '"' + _BODY + '"' + r"(?=[ \t])")
+_ENV = re.compile(r"env[ \t]+")
 
 
 def split_assignment_prefix(command: str) -> tuple[list[str], str]:
-    """Split the leading ``NAME=value`` words off ``command``: (substitution bodies, remainder).
+    """Split the leading ``NAME=value`` words off ``command``, past a bare ``env``: (substitution bodies, remainder).
 
-    A value is a plain word, ``$VAR`` or ``$(body)`` with a body that is one
-    simple command. Anything else stops the split and stays in the remainder,
-    where the chain and substitution checks refuse it.
+    A value is a plain word, ``$VAR`` or ``$(body)``, bare or double-quoted, with a body that is one
+    simple command; under ``env`` only quoted, since the shell splits it into words there. Anything
+    else stops the split and stays in the remainder, where the chain and substitution checks refuse it.
     """
     bodies: list[str] = []
-    rest = command
+    under_env = _ENV.match(command)
+    rest = command[under_env.end():] if under_env else command
+    shapes = (_QUOTED_SUBSTITUTION_ASSIGNMENT,) if under_env else (
+        _QUOTED_SUBSTITUTION_ASSIGNMENT, _SUBSTITUTION_ASSIGNMENT,
+    )
     while True:
-        match = _SUBSTITUTION_ASSIGNMENT.match(rest)
+        match = next((found for found in (shape.match(rest) for shape in shapes) if found), None)
         if match:
             bodies.append(match.group(1).strip())
         else:
@@ -58,13 +65,11 @@ def split_assignment_prefix(command: str) -> tuple[list[str], str]:
             if not match:
                 return bodies, rest
         rest = rest[match.end():].lstrip(" \t")
-# The trailing lookahead rejects a hyphen where `\b` accepted one: `ssh\b`
-# matched `ssh-keygen`, a batch tool that never prompts, and refused it as
-# interactive. Every alternative here names a program, and a hyphen starts a
-# different program's name, never the same one's arguments.
 _INTERACTIVE = re.compile(
-    r"^(?:sudo\s+)?(?:vim?|nano|emacs|less|more|top|htop|watch|ssh|mysql|psql)(?![-\w])"
+    r"^(?:sudo\s+)?(?:vim?|nano|emacs|less|more|top|htop|watch|mysql|psql)(?![-\w])"
 )
+_SSH_VALUE_LETTERS = frozenset("BbcDEeFIiJLlmOoPpQRSWw")
+_REQUESTS_TTY = re.compile(r"(?i)^\s*requesttty\s*(?:=|\s)\s*(?:yes|force)\b")
 # An interpreter is interactive only when it is left to open its REPL: no
 # program argument (script, -c/-e/-p code, -m module) or an explicit -i.
 _INTERPRETER = re.compile(r"^(?:python(?:\d+(?:\.\d+)*)?|node)$")
@@ -143,6 +148,39 @@ def _opens_repl(stage: str) -> bool:
         if token in _PROGRAM_FLAGS or not token.startswith("-"):
             return False
     return True
+
+
+def _opens_remote_session(stage: str) -> bool:
+    """True when an ssh stage runs no remote command, or asks for a terminal by an option read before that command."""
+    tokens = shlex.split(stage)
+    if tokens and tokens[0] == "sudo":
+        tokens = tokens[1:]
+    if not tokens or Path(tokens[0]).name != "ssh":
+        return False
+    destination, index = None, 1
+    while index < len(tokens):
+        token = tokens[index]
+        index += 1
+        if token == "--":
+            break
+        if not token.startswith("-") or token == "-":
+            if destination is not None:
+                return False
+            destination = token
+            continue
+        for position, letter in enumerate(token[1:], start=1):
+            if letter == "t":
+                return True
+            if letter in _SSH_VALUE_LETTERS:
+                value = token[position + 1:]
+                if not value and index < len(tokens):
+                    value, index = tokens[index], index + 1
+                if letter == "o" and _REQUESTS_TTY.match(value):
+                    return True
+                break
+    if destination is None and index < len(tokens):
+        index += 1
+    return index >= len(tokens)
 
 
 #: The largest file sealed by its content. Hashing streams, so the bound is not
@@ -340,19 +378,22 @@ def requester_scratch_owner() -> str:
 
 def validate_request_set(
     commands: list[str], *, cwd: str | None = None, cwds: list[str] | None = None,
-    scratch_owner: str | None = None,
+    scratch_owner: str | None = None, turn: str | None = None,
 ) -> list[dict]:
     """Validate and normalize a plan-first set without minting or consuming grants.
 
     ``cwds`` gives each command the directory it will run in, so a relative
     script is read where it will execute; ``cwd`` applies one to all.
-    ``scratch_owner`` defaults to :func:`requester_scratch_owner`.
+    ``scratch_owner`` defaults to :func:`requester_scratch_owner`. ``turn`` is
+    the turn that will run the set, the main session when empty or ``main``.
     """
     if not isinstance(commands, list) or len(commands) < 1:
         raise CommandSetValidationError("COMMAND_SET requires at least one command")
 
     _hooks_importable()
+    from gaia.agent_identity import MAIN_SESSION_CALLER
     from modules.security.blocked_commands import is_blocked_command
+    from modules.security.cli_caller_guard import unnamed_write_refusal
     from modules.security.flag_classifiers import (
         OUTCOME_BLOCKED,
         OUTCOME_MUTATIVE,
@@ -365,6 +406,7 @@ def validate_request_set(
 
     if scratch_owner is None:
         scratch_owner = requester_scratch_owner()
+    runner = "" if turn in (None, MAIN_SESSION_CALLER) else turn.strip()
     normalized: list[dict] = []
     for index, raw in enumerate(commands):
         if not isinstance(raw, str) or not raw or raw != raw.strip():
@@ -377,7 +419,9 @@ def validate_request_set(
             stages = pipe_stages(program)
             if any(not stage for stage in stages):
                 raise CommandSetValidationError("has an empty pipeline stage")
-            interactive = any(_INTERACTIVE.search(s) or _opens_repl(s) for s in stages)
+            interactive = any(
+                _INTERACTIVE.search(s) or _opens_repl(s) or _opens_remote_session(s) for s in stages
+            )
         except (CommandSetValidationError, ValueError) as exc:
             raise CommandSetValidationError(f"command[{index}] {exc}") from exc
         if parenthesized:
@@ -396,8 +440,8 @@ def validate_request_set(
         run_form, classified = gate_forms(raw)
         if run_form != raw:
             raise CommandSetValidationError(
-                f"command[{index}] runs as {run_form!r}: the host drops nohup and a trailing &, "
-                "so request that form -- the signed bytes are the bytes that run"
+                f"command[{index}] must be requested as {run_form!r}: the hook denies nohup and a "
+                "trailing &, so request that form -- the signed bytes are the bytes that run"
             )
         stage_cwd = cwds[index] if cwds else cwd
         floor = run_time_floor(raw, stage_cwd)
@@ -405,7 +449,10 @@ def validate_request_set(
             raise CommandSetValidationError(
                 f"command[{index}] is refused at run time by {floor.rule}: {floor.reason.splitlines()[0]}"
             )
-        escalates = len(stages) > 1 and _require_executable_pipeline(index, raw)
+        unnamed = unnamed_write_refusal(raw, runner, stage_cwd)
+        if unnamed is not None:
+            raise CommandSetValidationError(f"command[{index}] is refused at run time by floor.cli-caller: {unnamed}")
+        composition = _require_executable_pipeline(index, raw) if len(stages) > 1 else ""
 
         for body in bodies:
             body_flag = classify_by_flags(body)
@@ -419,12 +466,15 @@ def validate_request_set(
                     f"command[{index}] assignment substitution $({body}) must be a read-only command"
                 )
         try:
-            is_t3 = escalates or _signed_by_gate(raw, classified, stage_cwd, scratch_owner)
+            signer = (composition, "MUTATIVE", "", raw) if composition else _signed_by_gate(
+                raw, classified, stage_cwd, scratch_owner)
         except CommandSetValidationError as exc:
             raise CommandSetValidationError(f"command[{index}] {exc}") from exc
         item = {"command": raw, "fingerprint": command_fingerprint(raw), "rationale": "",
-                "signed": bool(is_t3)}
-        if is_t3:
+                "signed": signer is not None}
+        if signer is not None:
+            verb, category, rule, words = signer
+            item["verdict"] = sealed_verdict(words, stage_cwd, verb=verb, category=category, rule=rule)
             try:
                 files = sealed_files(program, stage_cwd or os.getcwd())
             except (CommandSetValidationError, ValueError) as exc:
@@ -437,8 +487,23 @@ def validate_request_set(
     return normalized
 
 
-def _signed_by_gate(raw: str, classified: str, cwd: str | None, scratch_owner: str) -> bool:
-    """Whether the gate signs ``raw``; raises CommandSetValidationError for a stage the flag classifier blocks."""
+def sealed_verdict(command: str, cwd: str | None, *, verb: str, category: str, rule: str = "") -> dict:
+    """The classifier verdict a signed item is sealed with: its verb, effect rule, resolved target and whether the effect can be undone.
+
+    ``undoable`` is no unless Gaia can show the effect reversible, and no signed effect has such a proof today.
+    """
+    _hooks_importable()
+    from modules.security.targets import resolved_target
+    from modules.security.verdict import signing_rule
+
+    return {"verb": verb, "rule": signing_rule(verb, category, command, rule)[0],
+            "target": resolved_target(command, cwd=cwd), "undoable": False}
+
+
+def _signed_by_gate(
+    raw: str, classified: str, cwd: str | None, scratch_owner: str,
+) -> tuple[str, str, str, str] | None:
+    """The (verb, category, rule, words) of the first lane that signs ``raw``, else None; raises for a flag-blocked stage."""
     from modules.security.composition_rules import (
         build_composition_stages,
         fed_unknown_program,
@@ -447,6 +512,7 @@ def _signed_by_gate(raw: str, classified: str, cwd: str | None, scratch_owner: s
     from modules.security.flag_classifiers import OUTCOME_BLOCKED, OUTCOME_MUTATIVE, classify_by_flags
     from modules.security.mutative_verbs import LocalWorkCaller, local_work_callers
     from modules.security.signing_guards import signing_guard
+    from modules.security.verdict import UNKNOWN_SPAN
     from modules.tools.bash_validator import command_verdict
     from modules.tools.stage_decomposer import StageDecomposer
 
@@ -459,25 +525,29 @@ def _signed_by_gate(raw: str, classified: str, cwd: str | None, scratch_owner: s
         callers = [LocalWorkCaller(scratch_owner, cwd)]
     else:
         callers = local_work_callers(classified, stages, cwd, scratch_owner)
-    signed = (
-        signing_guard(raw, cwd, is_subagent=True) is not None
-        or bool(redirected_into_unknown(raw))
-        or bool(fed_unknown_program(build_composition_stages(decomposer.decompose(classified).stages)))
-    )
+    guard = signing_guard(raw, cwd, is_subagent=True)
+    signer = None if guard is None else (guard.verb, "MUTATIVE", guard.rule, raw)
+    if signer is None and (
+        redirected_into_unknown(raw)
+        or fed_unknown_program(build_composition_stages(decomposer.decompose(classified).stages))
+    ):
+        signer = ("unknown_sink", "MUTATIVE", UNKNOWN_SPAN, raw)
     for stage, caller, feeder in zip(stages, callers, decomposer.pipe_feeders(classified, stages)):
         flag = classify_by_flags(stage, caller, piped_from=feeder)
         if flag is not None and flag.outcome == OUTCOME_BLOCKED:
             raise CommandSetValidationError("is permanently blocked")
-        signed = signed or command_verdict(stage, cwd=cwd, caller=caller).is_mutative or (
-            flag is not None
-            and flag.outcome == OUTCOME_MUTATIVE
-            and not flag.command_family.startswith("git_")
-        )
-    return signed
+        if signer is not None:
+            continue
+        verdict = command_verdict(stage, cwd=cwd, caller=caller)
+        if verdict.is_mutative:
+            signer = (verdict.verb, verdict.category, verdict.rule, stage)
+        elif flag is not None and flag.outcome == OUTCOME_MUTATIVE and not flag.command_family.startswith("git_"):
+            signer = (flag.matched_pattern or flag.command_family, "MUTATIVE", "", stage)
+    return signer
 
 
-def _require_executable_pipeline(index: int, command: str) -> bool:
-    """Refuse a pipeline the Bash policy refuses before any grant is consulted; return whether its composition escalates to a signature.
+def _require_executable_pipeline(index: int, command: str) -> str:
+    """Refuse a pipeline the Bash policy refuses before any grant is consulted; return the composition pattern that escalates it to a signature, else "".
 
     The Bash policy denies a piped cloud CLI output, a blocked stage
     composition and a secret read ahead of its COMMAND_SET match, so signing
@@ -507,4 +577,6 @@ def _require_executable_pipeline(index: int, command: str) -> bool:
         raise CommandSetValidationError(
             f"command[{index}] reads a secret, which the Bash policy refuses"
         )
-    return composition.decision == CompositionDecision.ESCALATE
+    if composition.decision != CompositionDecision.ESCALATE:
+        return ""
+    return composition.pattern or "composition"

@@ -102,7 +102,8 @@ def _in_flight(session_id):
 def _gaia(*argv, env=None):
     return subprocess.run(
         [sys.executable, str(_ROOT / "bin" / "gaia"), *argv],
-        capture_output=True, text=True, timeout=60, env={**os.environ, **(env or {})},
+        capture_output=True, text=True, timeout=60,
+        env={**{k: v for k, v in os.environ.items() if not k.startswith("GAIA_DISPATCH_")}, **(env or {})},
     )
 
 
@@ -318,9 +319,9 @@ def test_resume_point_verb_writes_what_the_ledger_reads_and_refuses_another_sess
     from gaia.session_snapshot import read_resume_point
 
     own = _gaia("session", "resume-point", "set", "--session-id", SESSION_A, "--text", "resume at task 21",
-                env={"CLAUDE_CODE_SESSION_ID": SESSION_A})
+                "--caller", "main", env={"CLAUDE_CODE_SESSION_ID": SESSION_A})
     foreign = _gaia("session", "resume-point", "set", "--session-id", SESSION_A, "--text", "planted",
-                    env={"CLAUDE_CODE_SESSION_ID": SESSION_B})
+                    "--caller", "main", env={"CLAUDE_CODE_SESSION_ID": SESSION_B})
 
     assert own.returncode == 0, own.stderr
     assert foreign.returncode == 1 and "cannot write the resume point" in foreign.stderr

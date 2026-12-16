@@ -421,11 +421,8 @@ class TestNonceEndToEnd:
     approval_grants module directly.
     """
 
-    def test_full_flow_block_activate_passthrough(self, clean_grants_dir):
-        """Block a T3 command, seed the post-approval DB grant, verify passthrough.
-
-        Note: git commit removed from MUTATIVE_VERBS in v5; uses git push instead.
-        """
+    def test_a_grant_whose_request_names_no_turn_runs_nothing_and_stays_unspent(self, clean_grants_dir):
+        """A grant with no sealed requester or turn, the shape of one sealed before turn binding, matches no call."""
         from modules.tools.bash_validator import BashValidator
 
         command = "git push origin main"
@@ -434,17 +431,13 @@ class TestNonceEndToEnd:
 
         result = validator.validate(command)
         assert result.allowed is False
-        assert result.block_response is not None
-        assert result.block_response["hookSpecificOutput"]["permissionDecision"] == "deny"
         assert result.rule == "floor.no-requester" and result.approval_id is None
 
-        # Seed the DB grant the activation path would create after user approval.
         _write_active_grant(clean_grants_dir, command, session_id=session_id)
 
-        # After activation, grant passthrough: GAIA approved, no second dialog
-        result2 = validator.validate(command, session_id=session_id)
-        assert result2.allowed is True
-        assert "grant" in result2.reason.lower()
+        retried = validator.validate(command, session_id=session_id)
+        assert retried.allowed is False
+        assert check_approval_grant(command) is not None
 
     def test_a_blocked_t3_without_a_requester_seals_nothing(self, clean_grants_dir):
         from modules.tools.bash_validator import BashValidator
@@ -470,13 +463,14 @@ class TestBashValidatorIntegration:
         result = BashValidator().validate('git commit -m "feat(auth): add login endpoint"', session_id=session_id)
         assert result.allowed is True
 
-    def test_git_push_allowed_with_matching_active_grant(self, clean_grants_dir):
+    def test_git_push_with_a_grant_that_names_no_turn_still_asks(self, clean_grants_dir):
+        """The exact bytes are not enough: a grant whose request names no turn is spent by no call."""
         from modules.tools.bash_validator import BashValidator
 
         session_id = "test-session-123"
         _write_active_grant(clean_grants_dir, "git push origin feature/branch", session_id=session_id)
         result = BashValidator().validate("git push origin feature/branch", session_id=session_id)
-        assert result.allowed is True
+        assert result.allowed is False
 
     def test_nonce_grant_does_not_cross_cli_same_verb(self, clean_grants_dir):
         _write_active_grant(clean_grants_dir, "terraform apply prod/vpc")

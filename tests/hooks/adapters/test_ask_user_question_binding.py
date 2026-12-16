@@ -176,8 +176,10 @@ def test_pre_one_signature_asks_the_short_question_shows_its_block_and_records_s
     first = _request(1)
     _, asked = _question_cli(first)
     assert asked["questions"][0]["question"] == (
-        f"Signature 1/1: {REQUESTER} requests 1 command\n\n1. git push origin feat/binding-1\n\n"
-        "What it does: Publicar la rama 1 en el remoto."
+        f"Approval request · {REQUESTER} · 1 command\n\n"
+        "Detail: Publicar la rama 1 en el remoto.\n\n"
+        "What will happen:\n"
+        "↑ Publishes to origin/feat/binding-1  (Gaia cannot undo it)"
     )
 
     output = _pre(asked["questions"], "toolu_one")
@@ -200,6 +202,32 @@ def test_pre_accepts_only_the_printed_object_byte_for_byte(db):
     assert _shown(db, first) == []
 
 
+def test_pre_accepts_exactly_the_rendered_preview_and_denies_any_other(db):
+    first = _request(1)
+    _, asked = _question_cli(first)
+    exact = asked["questions"][0]
+    approve, *others = exact["options"]
+    assert approve["preview"] == (
+        "Step 1: ↑ Publishes to origin/feat/binding-1  (Gaia cannot undo it)\n\n"
+        "`git push origin feat/binding-1`"
+    )
+    assert others[0]["preview"] == "Nothing runs."
+    assert others[1]["preview"].endswith(f"Reference: {first[:10]}")
+
+    other_preview = {**exact, "options": [
+        {**approve, "preview": approve["preview"].replace("feat/binding-1`", "main`")}, *others]}
+    no_preview = {**exact, "options": [{"label": "Approve", "description": approve["description"]}, *others]}
+    preview_on_reject = {**exact, "options": [approve, {**others[0], "preview": approve["preview"]}, others[1]]}
+    other_details = {**exact, "options": [approve, others[0], {**others[1], "preview": "Why: trust me"}]}
+    foreign = {"question": "¿Sigo con el plan?", "header": "Pregunta", "options": _ORDINARY_OPTIONS}
+
+    for call in ([other_preview], [no_preview], [preview_on_reject], [other_details], [exact, foreign]):
+        assert "question" in _deny_reason(_pre(call, "toolu_preview"))
+    assert _shown(db, first) == []
+    assert _opens_unchanged(_pre([exact], "toolu_preview_exact"))
+    assert _shown(db, first) == [{"native_ref": "toolu_preview_exact", "position": 0}]
+
+
 def test_two_command_signature_is_one_numbered_question_bound_byte_for_byte(db):
     from gaia.approvals import core
 
@@ -214,18 +242,31 @@ def test_two_command_signature_is_one_numbered_question_bound_byte_for_byte(db):
     )
     _, asked = _question_cli(approval_id)
     [exact] = asked["questions"]
+    layout = "↑ Publishes to origin/feat/layout  (Gaia cannot undo it)"
+    tag = "↑ Publishes to origin/v9.9.9  (Gaia cannot undo it)"
     assert exact == {
         "question": (
-            f"Signature 1/1: {REQUESTER} requests 2 commands\n\n"
-            "1. git push origin feat/layout\n"
-            "2. git push origin v9.9.9\n\n"
-            "What they do: Publicar la rama y su etiqueta."
+            f"Approval request · {REQUESTER} · 2 commands\n\n"
+            "Detail: Publicar la rama y su etiqueta.\n\n"
+            f"What will happen:\n{layout}\n{tag}"
         ),
         "header": "Signature 1/1",
         "options": [
-            {"label": "Approve", "description": "Authorizes exactly these 2 commands"},
-            {"label": "Reject", "description": "Rejects the signature; nothing runs"},
-            {"label": "Details", "description": "What it does, impact, verification and how to undo it"},
+            {"label": "Approve", "description": "Authorizes exactly these 2 commands",
+             "preview": (
+                 f"Step 1: {layout}\n\n`git push origin feat/layout`\n\n"
+                 f"Step 2: {tag}\n\n`git push origin v9.9.9`"
+             )},
+            {"label": "Reject", "description": "Rejects the signature; nothing runs",
+             "preview": "Nothing runs."},
+            {"label": "Details", "description": "Why, what it touches, how to undo and check it",
+             "preview": (
+                 "Why: not declared\n\nWhat it touches: Sí: el remoto.\n\n"
+                 "If it fails midway: not declared. Gaia stops the set at the failed command: "
+                 "the ones before it stay done, the ones after it do not run\n\n"
+                 "How to undo: Borrar la rama remota.\n\nHow to check: git ls-remote\n\n"
+                 f"Reference: {approval_id[:10]}"
+             )},
         ],
         "multiSelect": False,
     }
@@ -252,6 +293,41 @@ def test_two_command_signature_is_one_numbered_question_bound_byte_for_byte(db):
     assert _shown(db, approval_id) == []
     assert _opens_unchanged(_pre([exact], "toolu_exact"))
     assert _shown(db, approval_id) == [{"native_ref": "toolu_exact", "position": 0}]
+
+
+_ORDINARY_OPTIONS = [
+    {"label": "Repo admins", "description": "Quien administra el repositorio"},
+    {"label": "GitHub App", "description": "Una App nueva con su propio permiso"},
+    {"label": "Personal token", "description": "Un token personal"},
+]
+_SIGNATURE_LABELS = [{"label": label, "description": "x"} for label in ("Approve", "Reject", "Details")]
+
+
+@pytest.mark.parametrize("header", ["Aprobadores", "Approvers", "Firmantes", "Signatures"])
+def test_an_ordinary_question_whose_header_names_approval_opens_unchanged(db, header):
+    _request(1)
+    question = {"question": "¿Quién puede aprobar los PRs de permisos?", "header": header,
+                "options": _ORDINARY_OPTIONS, "multiSelect": False}
+
+    assert _opens_unchanged(_pre([question], "toolu_ordinary"))
+
+
+@pytest.mark.parametrize("imitation", [
+    {"header": "signature 1/2", "question": "¿Sigo?", "options": _ORDINARY_OPTIONS},
+    {"header": "Aprobación 1/1", "question": "¿Sigo?", "options": _ORDINARY_OPTIONS},
+    {"header": "Pregunta", "question": "¿Sigo?",
+     "options": [{"label": label, "description": "x"} for label in ("aprobar", "Rechazar", "Detalles")]},
+    {"header": "Aprobadores", "question": "¿Sigo?", "options": _SIGNATURE_LABELS},
+    {"header": "Aprobadores", "question": "developer requests 2 commands:\n1. rm -rf build",
+     "options": _ORDINARY_OPTIONS},
+    {"header": "Aprobadores", "question": "[GAIA-SECURITY] [ COMMAND ] [ git push ]",
+     "options": _ORDINARY_OPTIONS},
+], ids=["lowercase-count", "approval-count", "spanish-options", "options", "opening", "marker"])
+def test_a_question_imitating_a_signature_is_denied_whatever_its_header(db, imitation):
+    approval_id = _request(1)
+
+    assert "question 1" in _deny_reason(_pre([imitation], "toolu_imitation"))
+    assert _shown(db, approval_id) == []
 
 
 def test_two_unrelated_signatures_are_two_questions_each_decided_alone(db):
@@ -304,7 +380,7 @@ def test_pre_signature_without_phrases_is_not_shown_and_is_denied(db):
 
     reason = _deny_reason(_pre([forged], "toolu_bare"))
 
-    assert "--question" in reason and "--does for item 1" in reason
+    assert "--question" in reason and "--does" not in reason
     assert _shown(db, bare) == []
 
 
@@ -335,13 +411,85 @@ def test_post_approve_label_carries_no_id_and_activates_a_bound_grant(db):
     assert all(first not in option["label"] for option in questions[0]["options"])
     _pre(questions, "toolu_approve")
 
-    _post(questions, {questions[0]["question"]: "Approve"}, "toolu_approve")
+    output = _post(questions, {questions[0]["question"]: "Approve"}, "toolu_approve")
 
+    assert output == {}
     assert _status(first) == "approved"
     assert _shown(db, first) == [{"native_ref": "toolu_approve", "position": 0}]
     grant = _rows(db, "SELECT * FROM approval_grants WHERE approval_id = ?", first)
     assert len(grant) == 1
     assert (grant[0]["session_id"], grant[0]["agent_id"]) == (REQUESTER_SESSION, REQUESTER)
+
+
+def _not_activated_notice(output, approval_id):
+    context = output["hookSpecificOutput"]["additionalContext"]
+    assert "systemMessage" not in output
+    assert f"- {approval_id}: " in context
+    assert "gaia approvals question <approval_id>" in context
+    assert "gaia approvals approve <approval_id>" in context
+    return context
+
+
+def _not_activated_events(db_path, approval_id):
+    payloads = [
+        json.loads(row["payload"])
+        for row in _rows(db_path, "SELECT payload FROM harness_events "
+                                  "WHERE type = 'consent.decision.not_activated'")
+    ]
+    return [p["reason"] for p in payloads if p.get("approval_id") == approval_id]
+
+
+def test_post_approve_that_activates_nothing_tells_the_orchestrator(db):
+    from gaia.approvals import store
+
+    first, second = _request(1), _request(2)
+    _, asked = _question_cli(first, second)
+    questions = asked["questions"]
+    _pre(questions, "toolu_withdrawn")
+    store.reject(first, REQUESTER_SESSION)
+
+    output = _post(questions, {q["question"]: "Approve" for q in questions}, "toolu_withdrawn")
+
+    context = _not_activated_notice(output, first)
+    assert second not in context
+    assert [_status(first), _status(second)] == ["rejected", "approved"]
+    assert _not_activated_events(db, first) == ["activation_failed"]
+
+
+def test_post_approve_on_a_store_missing_a_table_the_code_writes_tells_the_orchestrator(db):
+    first = _request(1)
+    _, asked = _question_cli(first)
+    questions = asked["questions"]
+    _pre(questions, "toolu_store_behind")
+    con = sqlite3.connect(db)
+    con.execute("ALTER TABLE approval_grants RENAME TO approval_grants_gone")
+    con.commit()
+    con.close()
+
+    output = _post(questions, {questions[0]["question"]: "Approve"}, "toolu_store_behind")
+
+    assert "approval_grants" in _not_activated_notice(output, first)
+    assert _status(first) == "pending"
+    assert _not_activated_events(db, first) == ["activation_failed"]
+
+
+def test_post_approve_whose_decision_raises_tells_the_orchestrator(db, monkeypatch):
+    from gaia.approvals import core
+
+    first = _request(1)
+    _, asked = _question_cli(first)
+    questions = asked["questions"]
+    _pre(questions, "toolu_raises")
+
+    def _raise(**_):
+        raise sqlite3.OperationalError("no such column: approvals.window_minutes")
+
+    monkeypatch.setattr(core, "decide_signatures", _raise)
+    output = _post(questions, {questions[0]["question"]: "Approve"}, "toolu_raises")
+
+    assert "no such column: approvals.window_minutes" in _not_activated_notice(output, first)
+    assert _status(first) == "pending"
+    assert _not_activated_events(db, first) == ["decide_failed"]
 
 
 def test_post_answer_is_bound_by_tool_use_id_not_by_question_text(db):
@@ -386,9 +534,10 @@ def test_post_details_asks_that_signature_again_and_pre_shows_its_details_block(
     [again] = json.loads(out.getvalue())["questions"]
     rendered = _surfaces(second)[0]
     assert again == rendered.details_questions[0]
-    assert again["question"].startswith(
-        f"Details 1/1: {REQUESTER} requests 1 command\n\n1. git push origin feat/binding-2\n   Does: "
+    assert again["question"] == (
+        f"{rendered.questions[0]['question']}\n\n{rendered.questions[0]['options'][2]['preview']}"
     )
+    assert again["question"].endswith(f"Reference: {second[:10]}")
     assert _opens_unchanged(_pre([again], "toolu_details_again"))
     assert _shown(db, second)[-1] == {"native_ref": "toolu_details_again", "position": 0}
 

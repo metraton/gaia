@@ -241,6 +241,79 @@ class TestRealCorpusIsClassifiedPrecisely(unittest.TestCase):
                 )
 
 
+class TestRowsMovedWithinTheChainAreFollowed(unittest.TestCase):
+    """A DROP is named when an earlier step of the chain moved rows into the table."""
+
+    MOVE = "CREATE TABLE stash (a TEXT);\nINSERT INTO stash (a) SELECT name FROM memory;\n"
+
+    def _chain(self, census, *scripts):
+        named = [(f"step{i}", sql) for i, sql in enumerate(scripts)]
+        return migration_guard.assess_chain(named, census)
+
+    def test_the_real_v49_to_v51_chain_names_the_capture_table_drop(self):
+        verdicts = self._chain(
+            {"memory": 6},
+            (_MIGRATIONS_DIR / "v49_to_v50.sql").read_text(),
+            (_MIGRATIONS_DIR / "v50_to_v51.sql").read_text(),
+        )
+        self.assertEqual(
+            [("DROP TABLE", "memory_deliberate_capture_v50", 6, True)],
+            [(r.verb, r.table, r.rows, r.moved) for r in verdicts[1].reaches],
+        )
+
+    def test_a_drop_in_a_later_migration_of_a_table_filled_earlier_is_named(self):
+        verdicts = self._chain({"memory": 4}, self.MOVE, "DROP TABLE stash;")
+        self.assertEqual((), verdicts[0].reaches)
+        self.assertEqual([("DROP TABLE", "stash", 4)], [(r.verb, r.table, r.rows) for r in verdicts[1].reaches])
+
+    def test_the_drop_is_named_when_it_follows_the_move_in_the_same_script(self):
+        reaches = migration_guard.scan(self.MOVE + "DROP TABLE IF EXISTS stash;", {"memory": 4})
+        self.assertEqual([("DROP TABLE", "stash", 4)], [(r.verb, r.table, r.rows) for r in reaches])
+
+    def test_the_move_is_followed_through_a_rename_and_a_chained_copy(self):
+        verdicts = self._chain(
+            {"memory": 3},
+            self.MOVE + "ALTER TABLE stash RENAME TO stash_old;\n"
+            "CREATE TABLE copy AS SELECT a FROM stash_old;\n",
+            "DROP TABLE stash_old;\nDROP TABLE copy;\nALTER TABLE copy DROP COLUMN a;\n",
+        )
+        self.assertEqual(
+            [("DROP TABLE", "stash_old"), ("DROP TABLE", "copy")],
+            [(r.verb, r.table) for r in verdicts[1].reaches],
+        )
+
+    def test_rows_read_through_a_join_or_a_comma_list_count_as_moved(self):
+        census = {"memory": 2, "episodes": 5}
+        for source in ("memory JOIN episodes ON 1", "episodes e, memory m"):
+            with self.subTest(source=source):
+                reaches = migration_guard.scan(
+                    f"CREATE TABLE stash (a TEXT);\nINSERT INTO stash SELECT 1 FROM {source};\n"
+                    "DROP TABLE stash;",
+                    census,
+                )
+                self.assertEqual([7], [r.rows for r in reaches])
+
+    def test_a_drop_of_a_table_that_never_held_rows_stays_quiet(self):
+        for census, sql in (
+            ({"memory": 0}, self.MOVE),
+            ({"memory": 9}, "CREATE TABLE stash (a TEXT);\nINSERT INTO stash VALUES ('seed');\n"),
+            ({"memory": 9}, "CREATE TABLE stash (a TEXT);\n"),
+            ({}, self.MOVE),
+        ):
+            with self.subTest(census=census, sql=sql):
+                self.assertEqual((), migration_guard.scan(sql + "DROP TABLE stash;", census))
+
+    def test_updating_a_table_of_copies_is_still_not_a_reach(self):
+        self.assertEqual(
+            (), migration_guard.scan(self.MOVE + "UPDATE stash SET a = '';\nDELETE FROM stash;", {"memory": 4})
+        )
+
+    def test_the_block_says_the_rows_were_moved_in_and_the_count_is_an_upper_bound(self):
+        verdicts = self._chain({"memory": 4}, self.MOVE + "DROP TABLE stash;")
+        block = migration_guard.format_chain_block(verdicts, "v1..v2", Path("gaia.db"), 1)
+        self.assertIn("DROP TABLE on `stash` -- up to 4 row(s) at risk, moved into it earlier", block)
+
+
 class TestFreshDatabaseIsNeverGated(unittest.TestCase):
     """The comfort that makes the system usable is preserved by construction:
     a database with nothing in it has nothing to lose."""
@@ -451,6 +524,42 @@ class TestTheGateBitesEndToEnd(unittest.TestCase):
 
         self.assertEqual(1, result.returncode)
         self.assertIn("BLOCKED: migration chain v49..v50", result.stderr)
+
+    def test_a_chain_that_only_moves_rows_and_drops_their_table_is_stopped(self):
+        start = self.expected - 2
+        db = _live_db(self.tmp, start, memory_rows=5)
+        self._stage(
+            f"v{start}_to_v{start + 1}.sql",
+            "CREATE TABLE gate_demo_stash (a TEXT);\n"
+            "INSERT INTO gate_demo_stash SELECT name FROM memory;\n",
+        )
+        self._stage(f"v{start + 1}_to_v{self.expected}.sql", "DROP TABLE gate_demo_stash;\n")
+        label = migration_guard.chain_label(start, self.expected)
+
+        refused = _run_bootstrap(self.runner, db)
+        self.assertEqual(1, refused.returncode, refused.stdout + refused.stderr)
+        self.assertIn(f"BLOCKED: migration chain {label}", refused.stderr)
+        self.assertIn(
+            f"v{start + 1}_to_v{self.expected}: DROP TABLE on `gate_demo_stash` -- up to 5 row(s)",
+            refused.stderr,
+        )
+
+        applied = _run_bootstrap(self.runner, db, consent=label)
+        self.assertEqual(0, applied.returncode, applied.stdout + applied.stderr)
+
+    def test_the_same_chain_on_a_database_with_no_rows_applies_unattended(self):
+        start = self.expected - 2
+        db = _live_db(self.tmp, start, memory_rows=0)
+        self._stage(
+            f"v{start}_to_v{start + 1}.sql",
+            "CREATE TABLE gate_demo_stash (a TEXT);\n"
+            "INSERT INTO gate_demo_stash SELECT name FROM memory;\n",
+        )
+        self._stage(f"v{start + 1}_to_v{self.expected}.sql", "DROP TABLE gate_demo_stash;\n")
+
+        result = _run_bootstrap(self.runner, db)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertNotIn("BLOCKED", result.stderr)
 
     def test_a_chain_with_several_data_migrations_asks_once(self):
         start = self.expected - 2

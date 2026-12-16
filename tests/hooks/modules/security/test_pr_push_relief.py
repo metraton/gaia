@@ -203,6 +203,9 @@ def test_a_merge_strategy_in_a_managed_worktree_still_asks(managed_worktree):
     "push -u origin feat/x",
     "push --set-upstream origin feat/x",
     "push origin feat/x -u",
+    "push origin feat/x:feat/y",
+    "push origin feat/x feat/y",
+    "push origin HEAD:feat/x",
 ])
 def test_push_of_a_named_feature_branch_is_free(repo, push):
     assert not _mutative(f"git -C {repo} {push}")
@@ -232,9 +235,8 @@ def test_push_of_a_feature_branch_is_free_at_the_bash_boundary(repo):
     "push --tags origin",
     "push origin +feat/x",
     "push origin feat/x:main",
-    "push origin feat/x:feat/y",
     "push origin :feat/x",
-    "push origin feat/x feat/y",
+    "push origin feat/x feat/y:main",
     "push https://example.invalid/o/r.git feat/x",
     "push origin v1.4.0",
     "push origin feat/not-a-local-branch",

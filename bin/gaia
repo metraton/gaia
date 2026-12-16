@@ -17,6 +17,7 @@ import codecs
 import importlib
 import locale
 import os
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -267,13 +268,19 @@ READ -- changes nothing. The orchestrator runs these itself.
                  code); run it on a diff before presenting its push.
 
 WRITE the orchestrator owns -- coordination state, in bounded shapes.
-  brief          new | edit | set-status (not closed) | close | set-project |
+  brief          new | edit | set-status (not closed) | close | retire | set-project |
                  ac add|edit|remove | decision add
                  close verifies first, syncs the ACs that compute done and
                  closes the plan and the brief, or refuses and writes nothing.
-  plan           set-status (not closed) | pause | resume | change request|approve
+                 retire archives a brief whose work was overtaken, once every
+                 task is done or skipped and every AC done or descoped
+                 (--descope-open skips and descopes what is still open); its
+                 --reason is recorded as a brief decision.
+  plan           set-status (not closed) | pause | resume |
+                 change request|approve|withdraw
                  steer the plan without judging or authoring it: the planner
-                 proposes and applies a change, a verifier records verdicts.
+                 proposes and applies a change, a verifier records verdicts;
+                 withdraw drops an open change that will not be applied.
   task           set-status (no --override) | gate reverify
   session        resume-point set
   notifications  ack | add | snooze | cancel
@@ -484,17 +491,63 @@ def _run_with_plugins(argv, plugins):
             handler = getattr(mod, f"cmd_{name}")
             if name == "contract":
                 _fill_contract_finalize_session_id(args, mod)
-            return handler(args) or 0
+            try:
+                return handler(args) or 0
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                    raise
+                print(f"gaia {name}: the Gaia database stayed locked by another session past the "
+                      f"retry window ({exc}); nothing more was written by this command. "
+                      f"Run it again in a moment.", file=sys.stderr)
+                return 1
 
     # Subcommand registered but handler not found -- should not happen
     print(f"gaia: unknown subcommand '{args.subcommand}'", file=sys.stderr)
     return 1
 
 
+def _caller_refusal(argv):
+    """Bind the ``--caller`` *argv* names; return (refusal or None, argv without it)."""
+    from gaia.agent_identity import (
+        CALLER_FLAG, MAIN_SESSION_CALLER, bind_caller, bind_caller_agent, caller_conflict,
+        host_exported_agent, host_session_from_env, split_caller,
+    )
+
+    named, rest = split_caller(argv)
+    if named:
+        conflict = caller_conflict(named)
+        if conflict is None:
+            bind_caller(named[0])
+            conflict = bind_caller_agent(named[0])
+        return conflict, rest
+    if not host_session_from_env() or host_exported_agent():
+        return None, rest
+    hooks_dir = str(_PACKAGE_ROOT / "hooks")
+    if hooks_dir not in sys.path:
+        sys.path.insert(0, hooks_dir)
+    from modules.security.cli_caller_guard import unnamed_write
+
+    phrase = unnamed_write(rest)
+    if phrase is None:
+        return None, rest
+    verb = " ".join(("gaia", *phrase))
+    return (
+        f"'{verb}' writes under a host session and names no caller, so it did not run. "
+        f"Name it after the verb: `{verb} {CALLER_FLAG} <your turn id>` from a dispatched "
+        f"turn (the id your kernel's CLI block gives), or `{verb} {CALLER_FLAG} "
+        f"{MAIN_SESSION_CALLER}` from the main session."
+    ), rest
+
+
 def main(argv=None):
     """CLI entry point. Returns exit code."""
     raw_argv = sys.argv[1:] if argv is None else list(argv)
     os.environ.setdefault("GAIA_STORE_ENTRY_POINT", "bin/gaia")
+
+    refusal, raw_argv = _caller_refusal(raw_argv)
+    if refusal is not None:
+        print(f"gaia: {refusal}", file=sys.stderr)
+        return 2
 
     if not os.environ.get(_FAST_PATH_DISABLE_ENV):
         fast_name = _fast_path_subcommand(raw_argv)

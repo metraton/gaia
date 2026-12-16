@@ -10,7 +10,7 @@ consent cycle through this module, so the invariants below have one owner:
   exits, position and fingerprint;
 * one key per request (``request_key``) and one per item (:func:`command_key`);
 * nothing is shown without its requester's phrases: a title, a question, and
-  per item what it does and its impact (:func:`check_presentable`, which every
+  for a file write what it does and its impact (:func:`check_presentable`, which every
   host runs before showing). The requesting verbs demand them; a reactive block
   seals without them and points its requester to :func:`request_line`, and the
   phrased request that follows replaces it (withdrawn as ``reemplazada``), as
@@ -101,7 +101,8 @@ class DecisionResult:
     reason: str = ""
 
 
-def _ensure_hooks_importable() -> None:
+def ensure_hooks_importable() -> None:
+    """Put Gaia's ``hooks/`` on ``sys.path`` so ``modules.security`` imports."""
     hooks_dir = str(Path(__file__).resolve().parents[2] / "hooks")
     if hooks_dir not in sys.path:
         sys.path.insert(0, hooks_dir)
@@ -159,7 +160,6 @@ def _expected_exits(raw: object, position: int) -> list[int]:
 
 def _seal_items(kind: str, items: Iterable[Mapping[str, Any]]) -> list[dict]:
     from gaia.approvals.command_set import command_fingerprint
-    from gaia.approvals.script_grant import script_seal
 
     sealed: list[dict] = []
     for position, raw in enumerate(items):
@@ -181,13 +181,13 @@ def _seal_items(kind: str, items: Iterable[Mapping[str, Any]]) -> list[dict]:
                 item["signed"] = False
             if raw.get("files"):
                 item["files"] = list(raw["files"])
+            if raw.get("verdict"):
+                item["verdict"] = dict(raw["verdict"])
         for phrase in ("does", "impact"):
             if _optional_text(raw.get(phrase)):
                 item[phrase] = raw[phrase].strip()
         if not isinstance(cwd, str) or not os.path.isabs(cwd):
             raise SealError(f"item {position}: cwd must be an absolute directory")
-        if kind != _FILE_KIND and is_signed(item) and script_seal(target, cwd) is not None:
-            item["script_grant"] = True
         fingerprint = command_fingerprint(target)
         item.update(
             cwd=cwd,
@@ -215,15 +215,18 @@ def seal_request(
     impact: Optional[str] = None,
     rationale: Optional[str] = None,
     shared_state: Optional[str] = None,
+    on_failure: Optional[str] = None,
     operation: Optional[str] = None,
     risk_level: str = "medium",
     requested_from: Optional[str] = None,
     turn: Optional[str] = None,
+    command_cap: Optional[int] = None,
 ) -> dict:
     """Build the sealed payload for any request kind: ``command``, ``command_set`` or ``file_write``.
 
     ``what`` is the signature's title and ``question`` its question; each item
-    may carry ``does`` and ``impact``. All four are checked against the
+    may carry ``does`` and ``impact``; ``on_failure`` says what a failure midway
+    leaves behind. They and ``command_cap`` are checked against the
     signature surface limits here, when the request is made
     (``surface.SurfaceLimitError``). ``requested_from`` is the requester's shell
     folder: the surface names an item's folder only when it differs. ``turn``
@@ -234,7 +237,7 @@ def seal_request(
     rebuild the semantic signature.
     """
     from gaia.approvals.command_set import request_fingerprint
-    from gaia.approvals.surface import check_phrases
+    from gaia.approvals.surface import BATCH_MAX, check_phrases
 
     if kind not in _COMMAND_KINDS and kind != _FILE_KIND:
         raise SealError(f"unknown request kind {kind!r}")
@@ -242,7 +245,9 @@ def seal_request(
     question_text = _optional_text(question)
     requester = resolve_requester(session_id, agent_id)
     sealed = _seal_items(kind, items)
-    check_phrases(title=what_text, question=question_text, items=sealed)
+    check_phrases(
+        title=what_text, question=question_text, items=sealed, command_cap=command_cap or BATCH_MAX,
+    )
     targets = [item.get("command") or item["path"] for item in sealed]
     request_key = request_fingerprint(targets)
 
@@ -263,6 +268,8 @@ def seal_request(
         "rationale": _optional_text(rationale) or what_text,
         "risk_level": risk_level,
     }
+    if _optional_text(on_failure):
+        payload["on_failure"] = on_failure.strip()
     if requested_from is not None:
         if not os.path.isabs(requested_from):
             raise SealError("requested_from must be an absolute directory")
@@ -289,7 +296,7 @@ def seal_request(
         if len(sealed) > 1:
             payload["command_set"] = sealed
     else:
-        _ensure_hooks_importable()
+        ensure_hooks_importable()
         from modules.security.approval_scopes import SCOPE_FILE_PATH, build_file_path_signature
 
         signature = build_file_path_signature(targets[0])
@@ -322,12 +329,14 @@ def _targets(payload: Mapping[str, Any]) -> list[str]:
     return [item.get("command") or item.get("path") for item in _payload_items(payload)]
 
 
-def _missing(what: object, question: object, items: Iterable[Mapping[str, Any]]) -> list[str]:
+def _missing(
+    what: object, question: object, items: Iterable[Mapping[str, Any]], *, item_phrases: bool,
+) -> list[str]:
     missing = [
         flag for flag, value in (("--what (title)", what), ("--question", question))
         if _optional_text(value) is None
     ]
-    for position, item in enumerate(items, start=1):
+    for position, item in enumerate(items if item_phrases else (), start=1):
         missing.extend(
             f"--{phrase} for item {position}"
             for phrase in ("does", "impact")
@@ -338,7 +347,10 @@ def _missing(what: object, question: object, items: Iterable[Mapping[str, Any]])
 
 def missing_phrases(payload: Mapping[str, Any]) -> list[str]:
     """Name, by the flag that supplies it, each phrase ``payload`` lacks; empty when presentable."""
-    return _missing(payload.get("what"), payload.get("question"), _payload_items(payload))
+    return _missing(
+        payload.get("what"), payload.get("question"), _payload_items(payload),
+        item_phrases=payload.get("operation") == _FILE_OPERATION,
+    )
 
 
 def check_presentable(payload: Mapping[str, Any]) -> None:
@@ -352,8 +364,12 @@ def request_line(payload: Mapping[str, Any], agent_id: str = "") -> str:
     """The request that replaces phraseless ``payload`` with a phrased one; each ``<...>`` is the requester's.
 
     A given *agent_id* is spelled as ``--agent-id``, for a requester whose
-    shell has no ``GAIA_DISPATCH_AGENT`` to seal the request under.
+    shell has no ``GAIA_DISPATCH_AGENT`` to seal the request under. The line
+    names the turn ``payload`` was sealed under as ``--caller``, the only
+    caller whose request its retry can spend.
     """
+    from gaia.agent_identity import CALLER_FLAG
+
     items = _payload_items(payload)
     if payload.get("operation") == _FILE_OPERATION:
         words = ["gaia approvals request-file-write", "--path", shlex.quote(_targets(payload)[0])]
@@ -366,28 +382,32 @@ def request_line(payload: Mapping[str, Any], agent_id: str = "") -> str:
             for cwd in cwds[:1] if len(set(cwds)) == 1 else cwds:
                 words += ["--cwd", shlex.quote(cwd)]
     words += [
-        "--what", shlex.quote("<title, in the user's language, 120 max>"),
+        "--what", shlex.quote("<what the set does, in the user's language, 120 max>"),
         "--question", shlex.quote("<short question, 60 max>"),
     ]
-    for position in range(1, len(items) + 1):
+    if payload.get("operation") == _FILE_OPERATION:
         words += [
-            "--does", shlex.quote(f"<what item {position} does, 100 max>"),
-            "--impact", shlex.quote(f"<impact of item {position}, 100 max>"),
+            "--does", shlex.quote("<what the edit does, 100 max>"),
+            "--impact", shlex.quote("<its impact, 100 max>"),
         ]
+    else:
+        words += ["--rationale", shlex.quote("<why the set is needed>")]
     words += [ROLLBACK_FLAG, shlex.quote("<how to undo it, or that it cannot be undone>")]
     if payload.get("operation") != _FILE_OPERATION:
         words += [
             "--verification", shlex.quote("<how the result will be checked>"),
-            "--shared-state", shlex.quote("<whether it rewrites shared state, and which>"),
+            "--shared-state", shlex.quote("<what it touches that others rely on, or that it touches nothing shared>"),
+            "--if-fails", shlex.quote("<what a failure midway leaves behind>"),
         ]
     if agent_id:
         words += ["--agent-id", shlex.quote(agent_id)]
+    words += [CALLER_FLAG, shlex.quote(event_turn(payload.get("requested_turn")))]
     return " ".join(words)
 
 
 def _require_phrases(
     what: object, question: object, items: list[Mapping[str, Any]], rollback: object,
-    owed: Optional[Mapping[str, object]] = None,
+    owed: Optional[Mapping[str, object]] = None, *, item_phrases: bool = False,
 ) -> None:
     """Refuse a new request lacking a phrase, its rollback sentence included.
 
@@ -395,7 +415,7 @@ def _require_phrases(
     rollback and these are owed only when a request is made, not when one is
     shown, so a signature sealed before they were owed stays presentable.
     """
-    missing = _missing(what, question, items)
+    missing = _missing(what, question, items, item_phrases=item_phrases)
     if _optional_text(rollback) is None:
         missing.append(ROLLBACK_FLAG)
     missing.extend(flag for flag, value in (owed or {}).items() if _optional_text(value) is None)
@@ -445,7 +465,7 @@ def _signed_commands(payload: Mapping[str, Any]) -> list[tuple[Optional[str], st
 
 
 def _replaceable(payload: Mapping[str, Any]) -> list[str]:
-    """The requester's pending requests ``payload`` retires, oldest first.
+    """The pending requests of ``payload``'s requester and turn that it retires, oldest first.
 
     A phraseless one of the same kind whose every target ``payload`` carries,
     and any one asking a signature for a command ``payload`` signs in the same
@@ -456,9 +476,13 @@ def _replaceable(payload: Mapping[str, Any]) -> list[str]:
     is_file = payload.get("operation") == _FILE_OPERATION
     targets = set(_targets(payload))
     signed = _signed_commands(payload)
+    own_turn = [
+        (row, old) for row, old in _own_pendings(payload["requested_by"])
+        if old.get("requested_turn") == payload.get("requested_turn")
+    ]
     return [
         row["id"]
-        for row, old in _own_pendings(payload["requested_by"])
+        for row, old in own_turn
         if holds_any(_signed_items(old), signed) or (
             (old.get("operation") == _FILE_OPERATION) == is_file
             and set(_targets(old)) <= targets
@@ -506,7 +530,8 @@ def _persist_replacing(payload: dict) -> str:
                     except ValueError:
                         continue
                 for old in revoke_grants_holding(
-                    signed, session_id=session_id, agent_id=agent_id, con=con,
+                    signed, session_id=session_id, agent_id=agent_id,
+                    turn=payload.get("requested_turn"), con=con,
                 ):
                     if store.get_by_id(old, con=con) is not None:
                         store.record_event(
@@ -539,19 +564,22 @@ def request_command_set(
     verification: Optional[str] = None,
     shared_state: Optional[str] = None,
     rationale: Optional[str] = None,
+    on_failure: Optional[str] = None,
     requested_from: Optional[str] = None,
     turn: Optional[str] = None,
+    command_cap: Optional[int] = None,
 ) -> str:
     """Validate a plan-first set, seal it and persist the pending request; return its approval_id.
 
     A step that does not classify T3 is sealed as an unsigned step: shown in
-    its position, never asked, never reserved. Every phrase is required
-    (:class:`NotPresentableError` names each one missing), ``verification``
-    and ``shared_state`` included. The requester's phraseless reactive
+    its position, never asked, never reserved. The title, question, rollback,
+    ``verification`` and ``shared_state`` are required
+    (:class:`NotPresentableError` names each one missing); ``rationale``,
+    ``on_failure`` and each item's does and impact are optional. The requester's phraseless reactive
     requests the set covers are replaced, and so is any older request or live
     grant of its own still holding a command the set signs, unconsumed, in the
-    same directory. Each signed step is sealed with the
-    content of the files its command runs or reads. ``requested_from`` is the
+    same directory. Each signed step is sealed with the classifier verdict and
+    the content of the files its command runs or reads. ``requested_from`` is the
     requester's shell folder.
     """
     from gaia.approvals.command_set import CommandSetValidationError, validate_request_set
@@ -559,11 +587,11 @@ def request_command_set(
     commands = [item.get("command") for item in items]
     try:
         cwds = [item.get("cwd") for item in items]
-        validated = validate_request_set(commands, cwds=cwds if all(cwds) else None)
+        validated = validate_request_set(commands, cwds=cwds if all(cwds) else None, turn=turn)
     except CommandSetValidationError as exc:
         raise SealError(str(exc)) from exc
     sealed_items = [
-        {**item, "signed": checked["signed"], "files": checked.get("files")}
+        {**item, "signed": checked["signed"], "files": checked.get("files"), "verdict": checked.get("verdict")}
         for item, checked in zip(items, validated)
     ]
     _require_phrases(
@@ -573,7 +601,8 @@ def request_command_set(
     payload = seal_request(
         "command_set", sealed_items, what=what, session_id=session_id, agent_id=agent_id,
         question=question, rollback=rollback, verification=verification, rationale=rationale,
-        shared_state=shared_state, requested_from=requested_from, turn=turn,
+        shared_state=shared_state, on_failure=on_failure, requested_from=requested_from, turn=turn,
+        command_cap=command_cap,
     )
     return _persist_replacing(payload)
 
@@ -620,7 +649,7 @@ def request_file_write(
     path is reused; a phraseless reactive one is replaced.
     """
     item = {"path": path, "does": does, "impact": impact}
-    _require_phrases(what, question, [item], rollback)
+    _require_phrases(what, question, [item], rollback, item_phrases=True)
     payload = seal_request(
         _FILE_KIND, [item], what=what, session_id=session_id, agent_id=agent_id,
         question=question, rollback=rollback, verification=verification, impact=impact, turn=turn,
@@ -659,7 +688,7 @@ def protected_write_verdict(
     ``request_line`` that replaces it; a phrased one carries ``None``. Raises
     when the request cannot be persisted; the caller then denies the write.
     """
-    _ensure_hooks_importable()
+    ensure_hooks_importable()
     from modules.security.protected_paths import is_protected_hook_path, resolved_write_target
     from modules.security.sensitive_paths import is_account_path
     from gaia.store.writer import check_db_file_path_grant
@@ -758,6 +787,17 @@ def question_batch(
         check_presentable(payload)
         requests.append((payload, approval_id))
     return surface.render_batch(requests) if per_command else surface.render_signatures(requests)
+
+
+def pending_in_session(session_id: str) -> list[str]:
+    """The ids of every pending signature ``session_id`` requested with all its phrases, oldest first."""
+    from gaia.approvals.store import list_pending
+
+    return [
+        row["id"]
+        for row in list_pending(session_id=_required_text(session_id, "session_id"))
+        if not missing_phrases(_row_payload(row))
+    ]
 
 
 #: ``metadata_json.kind`` of the NOOP event recording that ``gaia approvals
@@ -1001,8 +1041,9 @@ def match_command(
     session_id: str,
     agent_id: Optional[str],
     tool_use_id: str,
+    turn: object,
 ) -> Optional[dict]:
-    """Reserve ``command`` if it is exactly the next sealed item for this directory and requester.
+    """Reserve ``command`` if it is exactly the next sealed item for this directory, requester and :func:`event_turn`.
 
     The reservation carries ``command``, the sealed bytes its EXECUTED or
     FAILED event records whatever form the call took (:func:`sealed_elsewhere`).
@@ -1011,6 +1052,7 @@ def match_command(
 
     reserved = reserve_plan_command(
         command, session_id=session_id, tool_use_id=tool_use_id, cwd=cwd, agent_id=agent_id,
+        turn=event_turn(turn),
     )
     return None if reserved is None else {**reserved, "command": command}
 
@@ -1119,9 +1161,9 @@ def close_call(
     Only the host event that reports this ``tool_use_id``'s outcome may call
     this; a turn or session ending is never one. A ``reserved`` set item settles
     through :func:`close_command`; a single-command grant was already spent at
-    its match, so its outcome is exit 0 or not. The first non-zero exit returns
-    it to PENDING for the rest of its window, for one retry of the same signed
-    bytes in the same directory; a second failure leaves it spent.
+    its match, so its outcome is exit 0 or not. The first non-zero exit of a
+    command whose failure proves no effect (``retry.failure_proves_no_effect``) returns
+    it to PENDING for one retry of the same bytes; a second failure leaves it spent.
     ``command`` is the sealed bytes the call matched, which the EXECUTED or
     FAILED event records.
     """
@@ -1135,7 +1177,9 @@ def close_call(
             return outcome
     else:
         outcome = "executed" if exit_code == 0 else "failed"
-        if outcome == "failed":
+        from gaia.approvals.retry import failure_proves_no_effect
+
+        if outcome == "failed" and failure_proves_no_effect(command):
             from gaia.store.writer import retry_db_semantic_grant
 
             retry_db_semantic_grant(approval_id)
@@ -1195,18 +1239,73 @@ def release_call(
     return released
 
 
-def grant_lookup_filter(*, cwd: str, session_id: object, agent_id: object) -> dict:
+REOPENED_KIND = "reopened_for_retry"
+
+
+def reopen_for_retry(
+    command: str, *, cwd: str, session_id: str, agent_id: str, turn: str,
+) -> Optional[str]:
+    """Reopen the grant ``turn`` sealed whose failed or never-run next item is exactly ``command``; return its id."""
+    from gaia.approvals import store
+    from gaia.approvals.command_set import command_fingerprint
+    from gaia.approvals.retry import retry_deadline, retry_reason
+    from gaia.store.writer import _now_iso, reopen_plan_grant, requester_plan_grants
+
+    if not (turn and session_id and agent_id):
+        return None
+    fingerprint = command_fingerprint(command)
+    now_iso = _now_iso()
+    for grant in requester_plan_grants(session_id, agent_id):
+        items = json.loads(grant.get("command_set_json") or "[]")
+        index = int(grant.get("next_index") or 0)
+        if index >= len(items):
+            continue
+        item = items[index]
+        sealed_here = item.get("cwd") == cwd and item.get("command") == command
+        sealed_elsewhere = command == sealed_invocation(item.get("cwd") or "", item.get("command") or "")
+        if not (sealed_here or sealed_elsewhere) or item.get("fingerprint") != command_fingerprint(item.get("command") or ""):
+            continue
+        if sealed_here and item.get("fingerprint") != fingerprint:
+            continue
+        if _row_payload(store.get_by_id(grant["approval_id"]) or {}).get("requested_turn") != turn:
+            continue
+        reason = retry_reason(grant, item, now_iso=now_iso)
+        if reason is None:
+            continue
+        if not reopen_plan_grant(
+            grant["approval_id"], status=grant["status"], next_index=index,
+            expires_at=retry_deadline(grant),
+        ):
+            continue
+        store.record_event(
+            grant["approval_id"], "NOOP", agent_id=agent_id, session_id=session_id,
+            metadata_json=json.dumps(
+                {"kind": REOPENED_KIND, "reason": reason, "index": index}, sort_keys=True,
+            ),
+        )
+        return grant["approval_id"]
+    return None
+
+
+def event_turn(harness_agent_id: object) -> str:
+    """The turn a host event speaks for: its ``agent_id``, or the main-session value when it carries none."""
+    from gaia.agent_identity import MAIN_SESSION_CALLER
+
+    return _optional_text(harness_agent_id) or MAIN_SESSION_CALLER
+
+
+def grant_lookup_filter(*, cwd: str, session_id: object, agent_id: object, turn: object) -> dict:
     """Return the ``requester`` filter a single-command grant lookup applies.
 
-    Resolved like the seal, so a retry names the directory and requester its
-    request was sealed with. An unresolved requester carries ``None`` values,
-    which match only grants sealed before requesters were recorded.
+    Resolved like the seal, so a retry names the directory, requester and turn
+    its request was sealed with. An unresolved requester carries ``None``
+    values, which match no grant.
     """
     try:
         requester = resolve_requester(session_id, agent_id)
     except RequesterError:
         requester = {"session_id": None, "agent_id": None}
-    return {**requester, "cwd": cwd}
+    return {**requester, "cwd": cwd, "turn": event_turn(turn)}
 
 
 # --------------------------------------------------------------------------- #
@@ -1264,7 +1363,7 @@ class ForeignRequestError(WithdrawError):
 
     def __init__(self, approval_id: str, owner: str, *, shell_has_turn: bool):
         self.owner = owner
-        detail = "" if shell_has_turn else "; this shell carries no GAIA_DISPATCH_TURN, so it owns none"
+        detail = "" if shell_has_turn else "; this call names no --caller turn, so it owns none"
         super().__init__(
             f"{approval_id} was not made by this turn but by {owner}{detail}. A dispatched "
             "specialist withdraws only its own turn's requests; this one stays for the user or the orchestrator"
@@ -1272,16 +1371,20 @@ class ForeignRequestError(WithdrawError):
 
 
 def require_own_turn(approval_id: str, row: Optional[Mapping[str, Any]] = None) -> None:
-    """Refuse a dispatched shell's withdrawal of anything not sealed under its GAIA_DISPATCH_TURN; a shell with no GAIA_DISPATCH_AGENT (user, orchestrator) keeps the full scope."""
-    from gaia.agent_identity import dispatch_agent_from_env, dispatch_turn_from_env, host_session_from_env
+    """Refuse a withdrawal of anything not sealed under the verified ``--caller`` turn (else GAIA_DISPATCH_TURN); the main session and the user's terminal keep the full scope."""
+    from gaia.agent_identity import (
+        MAIN_SESSION_CALLER, bound_caller, dispatch_agent_from_env, dispatch_turn_from_env,
+        host_session_from_env,
+    )
     from gaia.approvals import store
 
-    if not dispatch_agent_from_env():
+    caller = bound_caller()
+    if caller == MAIN_SESSION_CALLER or not (caller or dispatch_agent_from_env()):
         return
     row = row if row is not None else store.get_by_id(approval_id)
     payload = _row_payload(row) if row is not None else {}
     sealed_turn = payload.get("requested_turn")
-    turn = dispatch_turn_from_env()
+    turn = caller or dispatch_turn_from_env()
     if turn and sealed_turn == turn:
         return
     requester = payload.get("requested_by") if isinstance(payload.get("requested_by"), dict) else {}

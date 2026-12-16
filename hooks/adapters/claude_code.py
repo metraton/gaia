@@ -27,13 +27,10 @@ from .base import HookAdapter
 # The shared tool policy's helpers keep their historical import path here.
 from .tool_policy import (  # noqa: F401
     DISPATCH_BINDING_REJECTED_EVENT,
-    GAIA_DISPATCH_AGENT_ENV,
     PolicyVerdict,
     ToolPolicy,
     _is_anomalous_dispatch_binding_rejection,
     _record_dispatch_binding_rejection,
-    build_dispatch_identity_command,
-    dispatch_tmpdir,
     failure_verdict,
 )
 from .types import (
@@ -138,22 +135,6 @@ def read_permission_reason(host_output: Dict[str, Any]) -> str:
     )
 
 
-def inject_updated_input(
-    host_output: Dict[str, Any], updated_input: Dict[str, Any]
-) -> Dict[str, Any]:
-    """Attach ``updatedInput`` to an already-formatted host response, in place.
-
-    Used when business logic must propagate a modified tool input (e.g. a
-    footer-stripped command) through an existing block/ask response so the
-    modification survives the native permission dialog. Returns the same dict
-    for convenience. No-op when ``host_output`` is not a host response.
-    """
-    if not isinstance(host_output, dict):
-        return host_output
-    host_output.setdefault(_HOOK_SPECIFIC_OUTPUT, {})["updatedInput"] = updated_input
-    return host_output
-
-
 # What Claude Code's ``stop_reason`` means for a broken or incomplete envelope is
 # host-specific judgment and lives in this adapter only: the portable core
 # (gaia.contract.validator, gaia.contract.crosscheck) never imports
@@ -169,6 +150,9 @@ _STOP_REASON_TOOL_USE = "tool_use"
 # the tool result landed, and no further message ever came, so the turn never
 # reached end_turn and its contract was never emitted.
 _TRUNCATION_STOP_REASONS = frozenset({_STOP_REASON_MAX_TOKENS, _STOP_REASON_TOOL_USE})
+
+# A subagent ends its run by calling this tool, so its turn stops on "tool_use" without being cut.
+_HANDBACK_TOOLS = frozenset({"SubagentHandback"})
 
 
 def classify_stop_reason(stop_reason: Optional[str]) -> str:
@@ -309,12 +293,6 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
     def read_permission_reason(self, output: Dict[str, object]) -> str:
         """Read Claude Code's nested permission reason."""
         return read_permission_reason(output)
-
-    def inject_updated_input(
-        self, output: Dict[str, object], updated_input: Dict[str, object]
-    ) -> Dict[str, object]:
-        """Attach rewritten input using Claude Code's hook response shape."""
-        return inject_updated_input(output, updated_input)
 
     def format_completion_response(self, result: CompletionResult) -> HookResponse:
         """Format a CompletionResult for SubagentStop.
@@ -510,7 +488,12 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         exit_code = 0
         ran = True
 
-        if raw.get("hook_event_name") == HookEventType.POST_TOOL_USE_FAILURE.value:
+        if raw.get("hook_event_name") == HookEventType.PERMISSION_DENIED.value:
+            # Auto mode refused the call before it ran; no PostToolUseFailure follows.
+            output = str(raw.get("reason") or "")
+            failed = True
+            ran = False
+        elif raw.get("hook_event_name") == HookEventType.POST_TOOL_USE_FAILURE.value:
             # A failed call has no tool_response; its outcome is the top-level
             # ``error`` ("Exit code 3" for a Bash exit).
             output = str(raw.get("error") or "")
@@ -638,9 +621,7 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
             request.reason, updated_input=request.updated_input
         )
 
-    def adapt_pre_tool_use(
-        self, event: HookEvent, *, _dispatch_identity_in_env: bool = False,
-    ) -> HookResponse:
+    def adapt_pre_tool_use(self, event: HookEvent) -> HookResponse:
         """Run the shared tool policy, then Claude Code's own tools, as a hook response.
 
         SendMessage and AskUserQuestion exist only in this host, so they are
@@ -654,9 +635,7 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
             return self._format_pre_tool_verdict(self._with_late_claim(
                 event, ungated_command_verdict(tool_name, event.payload.get("tool_input")),
             ))
-        verdict = self.pre_tool_verdict(
-            event, dispatch_identity_in_env=_dispatch_identity_in_env,
-        )
+        verdict = self.pre_tool_verdict(event)
         if verdict.is_silent and isinstance(tool_name, str):
             tool_input = event.payload.get("tool_input", {})
             try:
@@ -746,14 +725,9 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         tool_name: str,
         parameters: dict,
         hook_data: dict | None = None,
-        *,
-        _dispatch_identity_in_env: bool = False,
     ) -> HookResponse:
         """Decide one Bash call through the shared policy, as a hook response."""
-        return self._format_pre_tool_verdict(self._bash_verdict(
-            tool_name, parameters, hook_data=hook_data,
-            dispatch_identity_in_env=_dispatch_identity_in_env,
-        ))
+        return self._format_pre_tool_verdict(self._bash_verdict(tool_name, parameters, hook_data=hook_data))
 
     def _adapt_task(
         self,
@@ -865,10 +839,8 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
     ) -> HookResponse:
         """Deny a SendMessage whose ``to`` is not an agent id or whose message is blank.
 
-        An accepted call records which agent_id this session resumes, the
-        mapping ``adapt_subagent_start`` reads to hand the resumed agent its
-        own draft back. ``agent_id`` is the identifier ``gaia.contract.drafts``
-        keys a draft by.
+        An accepted call runs as written and marks the resume pending for
+        ``_with_late_claim``: this host drops SubagentStart context on a resume.
         """
         from modules.core.state import create_pre_hook_state, save_hook_state
         # The agent_id shape is owned by gaia.contract.validator and re-exported
@@ -908,6 +880,7 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         # A failure to record the mapping must never block a legitimate resume.
         try:
             self._cache_resume_mapping(session_id or "unknown", agent_id)
+            self._resume_pending_marker(agent_id).touch()
         except Exception:
             logger.debug("Resume mapping cache write failed (non-fatal)", exc_info=True)
 
@@ -963,11 +936,18 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         any other text (the Other row, a dismissal) or no answer counts as no
         choice. ``core.signature_decision`` folds them into one decision. A
         label is never searched for an approval id. An Approve that activates
-        nothing is recorded (``decision_audit``) so a lost signature stays
-        findable. Details asks the model to present that signature again with
-        ``--details``, whose questions carry each command's Details text.
+        nothing is recorded (``decision_audit``) and named to the model with its
+        reason. The Details option's preview already explains the set; a user
+        who still picks it is asked again with ``--details``, whose question
+        carries that explanation in its text.
         """
         from gaia.approvals import core, surface
+        from gaia.approvals.decision_audit import (
+            LANE_CLAUDE_CODE_QUESTION,
+            REASON_ACTIVATION_FAILED,
+            REASON_DECIDE_FAILED,
+            record_decision_not_activated,
+        )
 
         tool_use_id = str(hook_data.get("tool_use_id") or "")
         try:
@@ -993,52 +973,68 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
             answer = answers.get(question.get("question")) if isinstance(question, dict) else None
             option_keys[position] = surface.OPTION_KEYS.get(answer)
             chosen.setdefault(approval_id, []).append(answer)
+        audit_reason = REASON_ACTIVATION_FAILED
         try:
             decided = core.decide_signatures(
                 native_ref=tool_use_id, session_id=session_id, option_keys=option_keys,
             )
         except Exception as exc:
             logger.error("AskUserQuestion: decision failed: %s", exc, exc_info=True)
-            return HookResponse(output={}, exit_code=0)
+            audit_reason = REASON_DECIDE_FAILED
+            positions: Dict[str, List[int]] = {}
+            for position, approval_id in shown:
+                positions.setdefault(approval_id, []).append(position)
+            failed = core.DecisionResult("no_decision", reason=f"the decision failed: {exc}")
+            decided = [
+                (approval_id, core.signature_decision([option_keys.get(p) for p in at]), failed)
+                for approval_id, at in positions.items()
+            ]
 
         details: List[str] = []
+        unsigned: List[str] = []
         for approval_id, option_key, result in decided:
             logger.info(
                 "AskUserQuestion decision: approval_id=%s decision=%s status=%s reason=%s",
                 approval_id, option_key, result.status, result.reason,
             )
-            answer = chosen.get(approval_id, [])
             if option_key == "approve" and result.status != "activated":
-                from gaia.approvals.decision_audit import (
-                    LANE_CLAUDE_CODE_QUESTION,
-                    REASON_ACTIVATION_FAILED,
-                    record_decision_not_activated,
-                )
-
                 record_decision_not_activated(
-                    reason=REASON_ACTIVATION_FAILED,
+                    reason=audit_reason,
                     lane=LANE_CLAUDE_CODE_QUESTION,
                     session_id=session_id,
                     approval_id=approval_id,
-                    decision_values=answer,
+                    decision_values=chosen.get(approval_id, []),
                     detail=result.reason,
                 )
+                unsigned.append(f"- {approval_id}: {result.reason or 'no reason was given'}")
             if option_key == "details":
                 details.append(approval_id)
 
-        if not details:
+        notices: List[str] = []
+        if unsigned:
+            notices.append(
+                "The user chose Approve, but Gaia activated no grant, so the command "
+                "stays blocked and the requester must not be resumed as if it were "
+                "signed:\n" + "\n".join(unsigned) + "\nTell the user so in plain words. "
+                "Present it again with `gaia approvals question <approval_id>`, or the "
+                "user can approve it from a terminal with "
+                "`gaia approvals approve <approval_id>`."
+            )
+        if details:
+            notices.append(
+                "The user chose Details. Ask again with "
+                f"`gaia approvals question --details {' '.join(details)}` and pass "
+                "its output unchanged to AskUserQuestion: Gaia shows the Details "
+                "block when that question opens. Print nothing about the "
+                "signature yourself."
+            )
+        if not notices:
             return HookResponse(output={}, exit_code=0)
         return HookResponse(
             output={
                 "hookSpecificOutput": {
                     "hookEventName": "PostToolUse",
-                    "additionalContext": (
-                        "The user chose Details. Ask again with "
-                        f"`gaia approvals question --details {' '.join(details)}` and pass "
-                        "its output unchanged to AskUserQuestion: Gaia shows the Details "
-                        "block when that question opens. Print nothing about the "
-                        "signature yourself."
-                    ),
+                    "additionalContext": "\n\n".join(notices),
                 },
             },
             exit_code=0,
@@ -1063,6 +1059,7 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
             resolve_dispatch_row=self._resolve_dispatch_row,
             reconstruct_contract=self._reconstruct_contract_from_finalized_draft,
             salvage_truncated_draft=self._salvage_truncated_draft,
+            handback_tools=_HANDBACK_TOOLS,
         )
         try:
             from modules.tools.background_guard import close_refusal
@@ -1360,6 +1357,28 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
             except (json.JSONDecodeError, OSError):
                 f.unlink(missing_ok=True)
 
+    @staticmethod
+    def _resume_pending_marker(agent_id: str) -> Path:
+        """The file whose presence says ``agent_id`` was resumed and has not yet made a tool call."""
+        marker_dir = tmp_dir() / "gaia-resume-pending"
+        marker_dir.mkdir(parents=True, exist_ok=True)
+        return marker_dir / agent_id
+
+    @classmethod
+    def _take_resumed_contract(cls, agent_id: str) -> Optional[str]:
+        """``open_resumed_turn``'s block for the first call after a resume of ``agent_id``, consuming the mark; None otherwise."""
+        from modules.agents.response_contract import _AGENT_ID_PATTERN
+
+        if not _AGENT_ID_PATTERN.match(agent_id):
+            return None
+        marker = cls._resume_pending_marker(agent_id)
+        if not marker.is_file():
+            return None
+        from modules.agents.dispatch_lifecycle import open_resumed_turn
+
+        marker.unlink(missing_ok=True)
+        return open_resumed_turn(host_agent_id=agent_id)
+
     def _build_resume_draft_context(self, session_id: str) -> Optional[str]:
         """Build the additionalContext hint pointing a resumed agent at its own draft.
 
@@ -1458,7 +1477,7 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
 
     @classmethod
     def _with_late_claim(cls, event: HookEvent, verdict: PolicyVerdict) -> PolicyVerdict:
-        """Claim a subagent's born row by call id at the first call the policy lets run, adding its kernel."""
+        """Add a subagent's contract at the first call the policy lets run: the resumed block after a SendMessage, else its born row claimed by call id."""
         if verdict.refusal is not None or verdict.consent is not None:
             return verdict
         if verdict.decision not in (None, "allow"):
@@ -1466,21 +1485,24 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         agent_id = event.payload.get("agent_id")
         if not agent_id:
             return verdict
-        tool_use_id = cls._subagent_meta(event.payload).get("toolUseId")
-        if not tool_use_id:
-            return verdict
         try:
             from modules.agents.dispatch_lifecycle import claim_dispatch_kernel
+
+            kernel = cls._take_resumed_contract(str(agent_id))
         except Exception as exc:
             logger.debug("late dispatch claim failed (non-fatal): %s", exc)
             return verdict
-        kernel = claim_dispatch_kernel(
-            agent_name=event.payload.get("agent_type") or None,
-            dispatch_prompt_id=None,
-            dispatch_description=None,
-            host_agent_id=str(agent_id),
-            dispatch_tool_use_id=str(tool_use_id),
-        )
+        if not kernel:
+            tool_use_id = cls._subagent_meta(event.payload).get("toolUseId")
+            if not tool_use_id:
+                return verdict
+            kernel = claim_dispatch_kernel(
+                agent_name=event.payload.get("agent_type") or None,
+                dispatch_prompt_id=None,
+                dispatch_description=None,
+                host_agent_id=str(agent_id),
+                dispatch_tool_use_id=str(tool_use_id),
+            )
         if not kernel:
             return verdict
         logger.info("Late dispatch claim at first tool call: harness_agent_id=%s", agent_id)
@@ -1500,7 +1522,8 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         1. Cache hit (normal start via Task/Agent tool): PreToolUse cached the
            events digest; this method forwards it, then claims the born row
            and injects the kernel.
-        2. Cache miss + resume-mapping hit: ``_adapt_send_message`` recorded
+        2. Resumption (the ``agent_id`` owns a row): ``open_resumed_turn``'s block.
+        2b. Cache miss + resume-mapping hit: ``_adapt_send_message`` recorded
            which agent_id this session resumes; if that agent has a live
            ``gaia.contract.drafts`` draft, a hint pointing at it is injected so
            the resumed agent continues its own draft.
@@ -1545,6 +1568,16 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
             )
 
         agent_type = raw.get("agent_type", "")
+        from modules.agents.dispatch_lifecycle import open_resumed_turn
+
+        resumed_contract = open_resumed_turn(host_agent_id=raw.get("agent_id") or None)
+        if resumed_contract:
+            return ContextResult(
+                context_injected=True,
+                additional_context=resumed_contract,
+                sections_provided=[],
+            )
+
         resume_parts: List[str] = []
 
         try:

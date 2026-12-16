@@ -283,6 +283,67 @@ CLASSIFIER_TRUTH_TABLE = [
         True,
         T3,
     ),
+    (
+        "gmail-modify-add-trash",
+        GATED,
+        "gws gmail users messages modify --params '{\"userId\":\"me\",\"id\":\"m1\"}' "
+        "--json '{\"addLabelIds\":[\"TRASH\"]}'",
+        True,
+        T3,
+    ),
+    (
+        "gmail-modify-add-spam",
+        GATED,
+        "gws gmail users messages modify --params '{\"userId\":\"me\",\"id\":\"m1\"}' "
+        "--json '{\"addLabelIds\":[\"Label_1\",\"spam\"]}'",
+        True,
+        T3,
+    ),
+    (
+        "gmail-batch-modify-add-trash",
+        GATED,
+        "gws gmail users messages batchModify --params '{\"userId\":\"me\"}' "
+        "--json '{\"ids\":[\"m1\",\"m2\"],\"addLabelIds\":[\"TRASH\"]}'",
+        True,
+        T3,
+    ),
+    (
+        "gmail-batch-modify-archive",
+        GATED,
+        "gws gmail users messages batchModify --params '{\"userId\":\"me\"}' "
+        "--json '{\"ids\":[\"m1\"],\"removeLabelIds\":[\"INBOX\"]}'",
+        True,
+        T3,
+    ),
+    (
+        "gmail-batch-delete",
+        GATED,
+        "gws gmail users messages batchDelete --params '{\"userId\":\"me\"}' --json '{\"ids\":[\"m1\"]}'",
+        True,
+        T3,
+    ),
+    (
+        "gmail-batch-modify-add-label",
+        FREE,
+        "gws gmail users messages batchModify --params '{\"userId\":\"me\"}' "
+        "--json '{\"ids\":[\"m1\"],\"addLabelIds\":[\"Label_1\"]}'",
+        False,
+        T0,
+    ),
+    ("gmail-settings-send-as-list", FREE, "gws gmail users settings sendAs list --params '{\"userId\":\"me\"}'", False, T0),
+    ("sheets-batch-get", FREE, "gws sheets spreadsheets values batchGet --params '{\"spreadsheetId\":\"s\"}'", False, T0),
+    (
+        "gmail-modify-remove-trash",
+        FREE,
+        "gws gmail users messages modify --params '{\"userId\":\"me\",\"id\":\"m1\"}' "
+        "--json '{\"removeLabelIds\":[\"TRASH\"],\"addLabelIds\":[\"Label_1\"]}'",
+        False,
+        T0,
+    ),
+    ("shape-workflow-run-gh-repo-first", GATED, "gh --repo o/r workflow run deploy.yml --ref main", True, T3),
+    ("shape-workflow-run-gh-repo-last", GATED, "gh workflow run deploy.yml --ref main --repo o/r", True, T3),
+    ("shape-read-gh-repo-first-workflow-list", FREE, "gh --repo o/r workflow list", False, T0),
+    ("shape-read-gh-repo-first-workflow-view", FREE, "gh --repo o/r workflow view deploy.yml", False, T0),
     # ---- FREE: the generic shapes do not reach ordinary reads ----
     # `run` is not the head of the path here, so the trigger shape never reads it.
     ("shape-read-docker-run-ci-run", FREE, "docker run ci run", False, T0),
@@ -1548,6 +1609,9 @@ def test_classifier_truth_table_carries_both_directions():
     [
         ("mywrap workflow run build.yml", True),
         ("mywrap -C /r workflow run build.yml", True),
+        ("mywrap -C /r --repo o/r workflow run build.yml --ref main", True),
+        ("mywrap --repo o/r workflow run build.yml", True),
+        ("mywrap --repo o/r workflow list", False),
         ("mywrap workflow list", False),
         ("mywrap pr view 1", False),
     ],

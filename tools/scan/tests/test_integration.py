@@ -18,7 +18,6 @@ import textwrap
 import time
 from pathlib import Path
 from typing import Any, Dict
-from unittest.mock import patch
 
 import pytest
 
@@ -432,33 +431,6 @@ class TestFullDevOpsScan:
 # ===========================================================================
 
 
-def _patch_host_detections():
-    """Return a list of mock patches that suppress host-level detections.
-
-    The infrastructure scanner checks ~/.aws/config, ~/.config/gcloud, etc.
-    The orchestration scanner checks ~/.kube/config and KUBECONFIG env var.
-    These detect host-level CLI configs that are not project-specific.
-    We patch them out so minimal-project tests are host-independent.
-    """
-    return [
-        patch(
-            "tools.scan.scanners.infrastructure.InfrastructureScanner"
-            "._detect_providers_from_cli_configs",
-            lambda self, providers: None,
-        ),
-        patch(
-            "tools.scan.scanners.infrastructure.InfrastructureScanner"
-            "._detect_providers_from_env_vars",
-            lambda self, providers: None,
-        ),
-        patch(
-            "tools.scan.scanners.orchestration.OrchestrationScanner"
-            "._find_kubeconfig",
-            lambda self: None,
-        ),
-    ]
-
-
 class TestMinimalProjectScan:
     """Integration test: scan on an empty or minimal project."""
 
@@ -528,21 +500,10 @@ class TestMinimalProjectScan:
     def test_empty_directory_no_infrastructure(
         self, tmp_path: Path
     ) -> None:
-        """Empty directory has no infrastructure section (project-level only).
-
-        Host-level CLI configs (e.g., ~/.aws/config, ~/.config/gcloud) are
-        patched out so this test only checks for project-level indicators.
-        """
+        """Empty directory has no infrastructure section, whatever the host holds."""
         output_path = tmp_path / "output" / "project-context.json"
-        patches = _patch_host_detections()
-        for p in patches:
-            p.start()
-        try:
-            orch = _make_orchestrator(tmp_path, output_path)
-            result = orch.run(project_root=tmp_path)
-        finally:
-            for p in patches:
-                p.stop()
+        orch = _make_orchestrator(tmp_path, output_path)
+        result = orch.run(project_root=tmp_path)
 
         sections = result.context["sections"]
         assert "infrastructure" not in sections
@@ -550,21 +511,10 @@ class TestMinimalProjectScan:
     def test_empty_directory_no_orchestration(
         self, tmp_path: Path
     ) -> None:
-        """Empty directory has no orchestration section (project-level only).
-
-        Host-level kubeconfig detection is patched out so this test only
-        checks for project-level Kubernetes/GitOps indicators.
-        """
+        """Empty directory has no orchestration section, whatever the host holds."""
         output_path = tmp_path / "output" / "project-context.json"
-        patches = _patch_host_detections()
-        for p in patches:
-            p.start()
-        try:
-            orch = _make_orchestrator(tmp_path, output_path)
-            result = orch.run(project_root=tmp_path)
-        finally:
-            for p in patches:
-                p.stop()
+        orch = _make_orchestrator(tmp_path, output_path)
+        result = orch.run(project_root=tmp_path)
 
         sections = result.context["sections"]
         assert "orchestration" not in sections
@@ -572,22 +522,11 @@ class TestMinimalProjectScan:
     def test_minimal_readme_only_project(
         self, tmp_path: Path
     ) -> None:
-        """Minimal project with only README.md produces same base structure.
-
-        Host-level detections are patched out so dynamic sections (infrastructure,
-        orchestration) are only produced when project files indicate them.
-        """
+        """Minimal project with only README.md produces same base structure."""
         (tmp_path / "README.md").write_text("# My Project\n")
         output_path = tmp_path / "output" / "project-context.json"
-        patches = _patch_host_detections()
-        for p in patches:
-            p.start()
-        try:
-            orch = _make_orchestrator(tmp_path, output_path)
-            result = orch.run(project_root=tmp_path)
-        finally:
-            for p in patches:
-                p.stop()
+        orch = _make_orchestrator(tmp_path, output_path)
+        result = orch.run(project_root=tmp_path)
 
         sections = result.context["sections"]
         # Same base sections as empty directory

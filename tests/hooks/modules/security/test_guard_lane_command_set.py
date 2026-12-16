@@ -43,11 +43,11 @@ LANES = {
 PHRASES = {
     "--what": "Run the guarded command.",
     "--question": "Run it?",
-    "--does": "Runs the guarded command.",
-    "--impact": "The command's effect lands.",
+    "--rationale": "The task needs the guarded command.",
     "--rollback": "Undo it by hand.",
     "--verification": "Read the target back.",
     "--shared-state": "No shared state.",
+    "--if-fails": "Nothing else ran.",
 }
 
 
@@ -111,11 +111,17 @@ def _request_as_spelled(denial: str) -> str:
     line = next(text for text in denial.splitlines() if "gaia approvals request-set" in text)
     words = shlex.split(line[line.index("gaia approvals request-set"):])[2:]
     words = [PHRASES[words[i - 1]] if word.startswith("<") else word for i, word in enumerate(words)]
+    from unittest.mock import patch
+
+    from gaia import agent_identity
+
+    named, words = agent_identity.split_caller(words)
+    assert named == [HARNESS_ID]
     parser = argparse.ArgumentParser()
     approvals.register(parser.add_subparsers(dest="group"))
     args = parser.parse_args(["approvals", *words, "--json"])
     out = io.StringIO()
-    with redirect_stdout(out):
+    with redirect_stdout(out), patch.object(agent_identity, "_bound_caller", named[0]):
         code = approvals.cmd_request_set(args)
     assert code == 0, out.getvalue()
     return json.loads(out.getvalue().strip().splitlines()[-1])["approval_id"]

@@ -47,7 +47,7 @@ reclaims entries named by a closed contract id, and `prueba-firmas` is not one.
    the user has answered it: withdrawing it to move on erases the very
    answer the check exists to observe.
 5. Resume every answered requester in one fan-out. Approving runs nothing:
-   the grant matches only for the session and agent that requested it
+   the grant matches only for the turn that requested it, once
    (`gaia/store/writer.py::reserve_plan_command`), and Outcome becomes
    `executed` only when that requester retries the sealed command and its
    host reports the call (`gaia/approvals/core.py::close_call`). An approved
@@ -66,7 +66,7 @@ reclaims entries named by a closed contract id, and `prueba-firmas` is not one.
    under any other Outcome, is a failure to report, not a pass -- whatever
    the listing shows. Report which part did not match.
 7. Clean everything, only now that every question is answered. Withdraw each
-   still-pending signature with `gaia approvals reject <approval_id>`, then
+   still-pending signature with `gaia approvals reject <approval_id> --caller main`, then
    give a specialist one last task: `rm` of each exact path left with the
    run's prefix. That `rm` signs: scratch removal runs free only inside the
    remover's own entry, one named by its `agent_id`
@@ -111,7 +111,7 @@ ran, `<p>nota-5.txt` unchanged.
 
 **Check 6 -- Another folder.** File `otra/<p>nota-6.txt`. Task: inside
 `<folder>/otra`, rename it to `<p>nota-6-ok.txt` using relative names. User:
-Details, then Approve. Expected: Details ends with `[ CWD: <folder>/otra ]`;
+Details, then Approve. Expected: Details names `Folder: <folder>/otra` under the step;
 it runs as `cd <folder>/otra && <command>`, sealed with `--cwd`; State
 `approved`, Outcome `executed`.
 
@@ -130,21 +130,18 @@ the same result, still undecided. Both hosts heartbeat their main sessions
 (`_is_orphaned` in `gaia/approvals/reading.py`).
 
 **Check 9 -- How it looks.** File `<p>nota-9.txt`. Task: rename it to
-`<p>nota-9-ok.txt`. User: confirms the question, headed `Signature 1/1` on
-Claude Code and `Firma 1/1` on OpenCode, reads on Claude Code
-`Signature 1/1: <agent> requests 1 command` as its first line (the desktop
-app hides the header), then `1. <exact command>`, then
-`What it does: <title>`, each on its own line with a blank line before and after
-the numbered commands, and on OpenCode one line
-`[ GAIA-SECURITY ] [ AGENT-REQUEST ] [ <agent> ] [ COMMAND ] [ <exact command> ]`,
-with Approve / Reject / Details; then Details, headed `Details 1/1` on Claude
-Code and `Detalle 1/1` on OpenCode, adds
-what the command does, its impact, verification, shared state and rollback
-(`Does:`/`Impact:`/.../`Undo:` lines on Claude Code, one
-`[ GAIA-SECURITY ] [ DETAILS ] ...` line with English labels on OpenCode),
-the requester's phrases verbatim, no validity or ID; then
-Reject. Expected: the user, who asked for this live check, judges that both
-look right; State `rejected`, no Outcome line.
+`<p>nota-9-ok.txt`. User: confirms the Claude Code question, headed
+`Signature 1/1`, reads `Approval request · <agent> · 1 command`, a blank
+line, `Detail: <the requester's text>`, a blank line, and `What will happen:`
+with one computed line such as `⚠ Moves 1 path to <p>nota-9-ok.txt  (Gaia
+cannot undo it)`, and no command bytes; that the Approve option's preview shows
+that effect line above the command byte for byte as an inline code span, the
+Details option's preview shows `Why:`, `What it touches:`, `If it fails
+midway:`, `How to undo:`, `How to check:` and `Reference: P-xxxxxxxx` (the
+short id `gaia approvals show` prints), and the Reject option's preview says
+`Nothing runs.`; then Reject. Expected: the user, who asked for this live check, judges that the
+question and its Details look right; State `rejected`, no Outcome line.
+OpenCode's question is checked under brief `gaia-on-opencode-2`.
 
 Report per check: the answer given, State and Outcome from `gaia approvals
 show`, the folder listing, pass or fail.

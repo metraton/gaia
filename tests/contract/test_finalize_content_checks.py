@@ -102,10 +102,13 @@ def _row(contract_id: str) -> tuple:
 
 
 def _brief_id(name: str = "brief-content-checks") -> int:
-    from gaia.briefs.store import get_brief, upsert_brief
+    from gaia.briefs.store import add_ac, get_brief, upsert_brief
 
     upsert_brief("me", name, {"title": "t", "objective": "o"})
-    return get_brief("me", name)["id"]
+    brief = get_brief("me", name)
+    if not any(ac["ac_id"] == "AC-1" for ac in brief["acceptance_criteria"]):
+        add_ac("me", name, "AC-1", description="the suite passes")
+    return brief["id"]
 
 
 def _evidence_id(brief_id: int | None = None, task_id: str | None = None) -> int:
@@ -134,6 +137,29 @@ def test_a_command_verification_naming_a_recorded_command_finalizes(cli, capsys)
 
     assert code == 0
     assert _row(contract_id)[1]["content_checks"] == {"skipped": []}
+
+
+def test_a_verification_command_quoted_otherwise_than_its_run_finalizes(cli, capsys):
+    agent, contract_id = _turn()
+    _bash(agent, "gaia memory search 'plan change' --workspace me", stdout="3 rows")
+
+    code, _ = _finalize(
+        cli, contract_id, _draft(agent, _command_check('gaia memory search "plan change"  --workspace me')), capsys,
+    )
+
+    assert code == 0
+
+
+@pytest.mark.parametrize("claimed", ['echo "a|b"', "python3 -m pytest tests/other -q"])
+def test_a_verification_command_the_turn_did_not_run_is_refused_naming_what_it_ran(cli, capsys, claimed):
+    agent, contract_id = _turn()
+    _bash(agent, "echo a|b", stdout="b")
+    _bash(agent, PYTEST, stdout="5 passed")
+
+    code, out = _finalize(cli, contract_id, _draft(agent, _command_check(claimed)), capsys)
+
+    assert code == 1 and "is not a command this turn ran" in out["errors"][0]
+    assert "'echo a | b'" in out["errors"][0] and f"'{PYTEST}'" in out["errors"][0]
 
 
 @pytest.mark.parametrize("vtype", ["shell", "pytest", "test", "tests", "cmd", "none"])

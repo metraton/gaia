@@ -1,0 +1,13 @@
+{
+ "task": 1321,
+ "truth_rows": [
+  "floor-cli-caller-unnamed-write"
+ ],
+ "tightened_rules": {
+  "floor.cli-caller": "Intended, decided by the orchestrator 2026-12-14: a past gaia write that names no caller (or another turn's) is denied by design; the rule fires only on a literal gaia write whose --caller is missing or is not the payload's turn."
+ },
+ "reviews": {
+  "lsof +D /home/jorge/.gaia/scratch -Fn": "Not from this change: the caller guard only ever denies, so it cannot turn SIGNED into FREE; the old side signs because the replay keeps its old checkout under ~/.gaia/scratch, the path this line names."
+ },
+ "justification": "Task 1321 (plan 104, plan changes #218 and #220): a gaia CLI write Gaia reads names its caller with --caller, and the hook denies one that names none or another turn (floor.cli-caller). Gaia reads a literal call on the line and a Python script's literal process argv, through the classifier's AST reader; a line that calls no gaia keeps the verdict it had before the rule. New row floor-cli-caller-unnamed-write is FREE -> BLOCKED by design, and the five gaia write rows that run as subagent atruthtable01 name --caller atruthtable01 and keep their verdicts. Every history command newly denied under floor.cli-caller is the declared class; a newly asking command under any other rule is a regression. A review keys on a history command's exact text, so it cannot be independent of the paths that text names: the one above holds for any worktree whose replay writes under ~/.gaia/scratch, the default."
+}

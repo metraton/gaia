@@ -58,6 +58,15 @@ def signing_guard(
         return GuardSignature("sqlite-reach", guidance=sqlite_guidance)
     if redirected_into_sender(scope) or remote_copy_destination(scope):
         return GuardSignature("egress")
+    # Function-local: cli_caller_guard imports modules.tools, which imports this module.
+    from .cli_caller_guard import runs_unread_script
+
+    unread = runs_unread_script(scope, cwd) if is_subagent else None
+    if unread:
+        return GuardSignature("unread-script", rule="unknown.dynamic-span", guidance=(
+            f"`{unread[:160]}` runs a file Gaia cannot read, so a gaia write it makes is not judged "
+            f"by the caller rule; name in --does what it runs, or run the readable parts directly."
+        ))
     comment_push = comment_push or comment_push_verdict(command, cwd)
     if not comment_push.allowed:
         return GuardSignature("comment-limit", rule="sign.lands", guidance=comment_push.reason or "")

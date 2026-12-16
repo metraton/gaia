@@ -48,10 +48,13 @@ def _cmd_snapshot(args) -> int:
     """Handle `gaia session snapshot`: print one session's ledger as it stands now, writing nothing."""
     import json
 
-    from gaia.session_ledger import ledger_for_start, render_resume_point
+    from gaia.session_ledger import ledger_for_start, render_list, render_resume_point
     from gaia.session_snapshot import read_resume_point
 
     ledger = ledger_for_start(args.session_id, "snapshot")
+    if args.list:
+        print(json.dumps(ledger.get(args.list) or [], indent=2) if args.json else render_list(ledger, args.list))
+        return 0
     note = read_resume_point(args.session_id)
     if args.json:
         print(json.dumps({**ledger, "note": note}, indent=2))
@@ -95,10 +98,11 @@ def register(subparsers):
             "  preferences. Writes nothing: no telemetry, no database change.\n"
             "  Notices only a real session start produces (a database upgrade\n"
             "  it just ran) are not shown.\n\n"
-            "snapshot: print one session's ledger as it stands now -- open\n"
-            "  contracts, pending signatures, memory written, worktrees opened,\n"
-            "  compactions and its own hand note: what a compaction delivers as\n"
-            "  ## Resume point. Writes nothing.\n\n"
+            "snapshot: print one session's ledger as it stands now -- projects\n"
+            "  opened or dispatched to, open contracts, pending signatures,\n"
+            "  memory written, worktrees opened, compactions and its own hand\n"
+            "  note: what a compaction delivers as ## Resume point. --list\n"
+            "  prints one of its lists whole. Writes nothing.\n\n"
             "resume-point set: replace the session's resume point (one small file\n"
             "  under the Gaia data directory; older ones are pruned)."
         ),
@@ -124,6 +128,10 @@ def register(subparsers):
     )
     snapshot_p.add_argument("--session-id", required=True, help="Session whose snapshot to print")
     snapshot_p.add_argument("--json", action="store_true", help="Emit JSON output")
+    snapshot_p.add_argument(
+        "--list", default=None, choices=("projects", "in_flight", "pending", "written", "changed", "branches"),
+        help="Print only this list, every item and no cap: what a `(+N) listed by` line of the Resume point points at",
+    )
     snapshot_p.set_defaults(func=_cmd_snapshot)
 
     resume_p = actions.add_parser("resume-point", help="Record where a session resumes after compaction")

@@ -1,10 +1,10 @@
 """The one renderer of a signature's surface, in each host's layout.
 
 Gaia composes every line a user reads; the requester only seals short phrases
-(title, question, and per item what it does and its impact, plus the rollback)
 and a host only shows the result. Claude Code asks one question per signature
-(:func:`render_signatures`), in English: who asks, its commands numbered one per
-line, and what the set does, with real line breaks. OpenCode, whose question shows no line
+(:func:`render_signatures`): the requester's Detail and the effects computed
+from the sealed verdicts, with the bytes, the explanation and "Nothing runs."
+in the option previews. OpenCode, whose question shows no line
 break, asks one one-line question per command (:func:`render_batch`) in
 the machine format: bracketed fields under a ``[ GAIA-SECURITY ]`` prefix.
 Either way a Details re-ask replaces each question with its Details text. Phrase
@@ -18,10 +18,9 @@ from __future__ import annotations
 import re
 import shlex
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
-from gaia.approvals.core import SealError, _ensure_hooks_importable, is_signed
+from gaia.approvals.core import SealError, ensure_hooks_importable, is_signed
 
 TITLE_MAX = 120
 QUESTION_MAX = 60
@@ -32,7 +31,9 @@ HEADER_MAX = 12
 #: ``Signature N/M``: Claude Code's schema describes 12 header characters but does not enforce it.
 SIGNATURE_HEADER_MAX = 13
 BATCH_MAX = 4
+SIGNATURE_COMMANDS_MAX = 10
 OPTION_WORDS_MAX = 10
+REJECT_PREVIEW = "Nothing runs."
 
 #: The earlier surface's headers, still recognised on a question a model copied, and OpenCode's options.
 HEADER = "Aprobación"
@@ -46,7 +47,7 @@ OPTIONS = (
 SIGNATURE_OPTIONS = (
     ("Approve", "Authorizes exactly this command"),
     ("Reject", "Rejects the signature; nothing runs"),
-    ("Details", "What it does, impact, verification and how to undo it"),
+    ("Details", "Why, what it touches, how to undo and check it"),
 )
 #: The core decision each option label stands for (``core.DECISION_OPTIONS``).
 OPTION_KEYS = {label: label.lower() for label, _ in OPTIONS}
@@ -56,9 +57,13 @@ _PREFIX = "[ GAIA-SECURITY ]"
 #: The prefix however a model spaced it, unspaced included: the user reads any spacing as Gaia's.
 _TYPED_PREFIX = re.compile(r"\[\s*GAIA-SECURITY\s*\]")
 #: The opening of Claude Code's question, however a model worded the count, the earlier Spanish one included.
-_TYPED_REQUEST = re.compile(r"(?i)\b(pide\s+\S+\s+(comandos?|archivos?)|requests\s+\S+\s+(commands?|files?))\b")
-_SIGNATURE_HEADER = re.compile(r"(Signature|Details|Firma|Aprob\.|Detalle)( [A-Z] ?| )\d+/\d+")
-_GIT_IN_FOLDER = re.compile(r"git -C (/[\w./@+,=%-]*) (.+)", re.S)
+_TYPED_REQUEST = re.compile(
+    r"(?i)\b(pide\s+\S+\s+(comandos?|archivos?)|requests\s+\S+\s+(commands?|files?)|approval\s+request\s*·)"
+)
+_SIGNATURE_HEADER = re.compile(
+    r"(?i)(Signature|Details|Approval|Firma|Aprob\.|Aprobaci[oó]n|Detalles?)( [A-Z] ?| )\d+/\d+"
+)
+_SIGNATURE_LABELS = (("approve", "reject", "details"), ("aprobar", "rechazar", "detalles"))
 _RELATIVE_START = re.compile(r"\.{1,2}(/|$)")
 _FILE_NAME = re.compile(r"[\w-]\.[A-Za-z][A-Za-z0-9]{0,7}$")
 _NO_AGENT = "agente sin identificar"
@@ -112,16 +117,22 @@ def _check_line(name: str, value: Optional[str], limit: int) -> None:
         )
 
 
+def command_cap(opencode: bool) -> int:
+    """Signed commands per signature: OpenCode asks each as a question, Claude Code lists them in one."""
+    return BATCH_MAX if opencode else SIGNATURE_COMMANDS_MAX
+
+
 def check_phrases(
-    *, title: str, question: Optional[str], items: Sequence[Mapping[str, Any]]
+    *, title: str, question: Optional[str], items: Sequence[Mapping[str, Any]],
+    command_cap: int = BATCH_MAX,
 ) -> None:
     """Reject a request whose phrases or command count would not fit the surface as written."""
     asked = [item for item in items if is_signed(item)]
-    if len(asked) > BATCH_MAX:
+    if len(asked) > command_cap:
         raise SurfaceLimitError(
-            f"a signature covers at most {BATCH_MAX} commands, one question each, "
+            f"a signature covers at most {command_cap} commands on this host, "
             f"and this request carries {len(asked)}; split it into signatures of "
-            f"up to {BATCH_MAX} commands and request each one"
+            f"up to {command_cap} commands and request each one"
         )
     _check_line("title (what)", title, TITLE_MAX)
     _check_line("question", question, QUESTION_MAX)
@@ -151,7 +162,7 @@ def _items(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     items = payload.get("items")
     if isinstance(items, list) and items:
         return items
-    _ensure_hooks_importable()
+    ensure_hooks_importable()
     from adapters.consent_presentation import payload_commands
 
     return [{"command": command} for command in payload_commands(payload)]
@@ -174,24 +185,6 @@ def _target(item: Mapping[str, Any]) -> str:
 
 def _agent(payload: Mapping[str, Any], absent: str = _NO_AGENT) -> str:
     return (payload.get("requested_by") or {}).get("agent_id") or absent
-
-
-def _home_relative(folder: str) -> str:
-    home = str(Path.home())
-    if home != "/" and (folder == home or folder.startswith(home + "/")):
-        return "~" + folder[len(home):]
-    return folder
-
-
-def _lifted_folder(items: Sequence[Mapping[str, Any]]) -> Optional[str]:
-    """The plain absolute folder every step names as ``git -C <folder>``, so lifting it is exactly reversible; else ``None``."""
-    folders = set()
-    for item in items:
-        match = _GIT_IN_FOLDER.fullmatch(str(item.get("command") or ""))
-        if "command" not in item or match is None:
-            return None
-        folders.add(match.group(1))
-    return folders.pop() if len(folders) == 1 else None
 
 
 def _folder(payload: Mapping[str, Any], item: Mapping[str, Any]) -> Optional[str]:
@@ -248,9 +241,6 @@ def shown_folders(payload: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(folder for folder in folders if folder))
 
 
-SCRIPT_GRANT_NOTE = "signing it lets later unchanged runs of this script go free"
-
-
 def _allowed_exit(item: Mapping[str, Any]) -> list[str]:
     """The ``ALLOWED EXIT`` field of a command that declared non-zero exits it may end with, else none."""
     codes = item.get("expect_exit") or []
@@ -267,7 +257,6 @@ def _steps_text(payload: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]) 
         " ".join([
             f"[ {'COMMAND' if is_signed(step) else 'UNSIGNED STEP'} ] [ {_target(step)} ]",
             *(_allowed_exit(step) if is_signed(step) else []),
-            *([f"[ {SCRIPT_GRANT_NOTE.upper()} ]"] if step.get("script_grant") else []),
         ])
         for step in steps
     )
@@ -369,91 +358,120 @@ def _details_text(payload: Mapping[str, Any], item: Mapping[str, Any]) -> str:
     return " ".join([_PREFIX, *fields])
 
 
-def _signed_noun(items: Sequence[Mapping[str, Any]]) -> tuple[int, str]:
-    """How many items a request signs and their noun, ``command(s)`` or ``file(s)``, agreeing with that count."""
-    signed = [item for item in items if is_signed(item)]
-    noun = "command" if any("command" in item for item in signed) else "file"
-    return len(signed), f"{noun}{'' if len(signed) == 1 else 's'}"
-
-
-def _request_opening(
-    title: str, payload: Mapping[str, Any], items: Sequence[Mapping[str, Any]], folder: Optional[str] = None,
-) -> str:
-    """``<title>: <agent> requests <k> command(s)[ in <folder>]``, the title being the header the desktop app does not show."""
-    count, noun = _signed_noun(items)
-    where = f" in {_home_relative(folder)}" if folder else ""
-    return f"{title}: {_agent(payload, _ABSENT['agent'])} requests {count} {noun}{where}"
+def _counted_items(items: Sequence[Mapping[str, Any]]) -> tuple[int, str]:
+    noun = "command" if any("command" in item for item in items) else "file"
+    return len(items), f"{noun}{'' if len(items) == 1 else 's'}"
 
 
 def _approve_description(items: Sequence[Mapping[str, Any]]) -> str:
     """The Approve option of Claude Code's question, naming what one signature authorizes."""
-    count, noun = _signed_noun(items)
+    count, noun = _counted_items(items)
     return f"Authorizes exactly {'this' if count == 1 else f'these {count}'} {noun}"
 
 
-def _numbered_step(position: int, item: Mapping[str, Any], folder: Optional[str] = None) -> str:
-    codes = item.get("expect_exit") or []
-    notes = [] if is_signed(item) else ["unsigned step"]
-    if codes and is_signed(item):
-        notes.append(f"allowed exit: {','.join(str(code) for code in codes)}")
-    if item.get("script_grant"):
-        notes.append(SCRIPT_GRANT_NOTE)
-    shown = _target(item)
-    if folder:
-        shown = "git " + _target({"command": _GIT_IN_FOLDER.fullmatch(item["command"]).group(2)})
-    return f"{position}. {shown}" + (f" ({'; '.join(notes)})" if notes else "")
+def _request_text(payload: Mapping[str, Any], items: Sequence[Mapping[str, Any]]) -> str:
+    """Claude Code's first screen: who asks, the requester's Detail and the effects Gaia computed, no command bytes."""
+    from gaia.approvals.effects import effect_lines
+
+    count, noun = _counted_items(items)
+    return "\n".join([
+        f"Approval request · {_agent(payload, _ABSENT['agent'])} · {count} {noun}",
+        "",
+        f"Detail: {_one_line(payload.get('what') or _ABSENT['does'])}",
+        "",
+        "What will happen:",
+        *effect_lines(items),
+    ])
 
 
-def _what_line(payload: Mapping[str, Any], items: Sequence[Mapping[str, Any]]) -> str:
-    plural = len([item for item in items if is_signed(item)]) > 1
-    lead = "What they do" if plural else "What it does"
-    return f"{lead}: {_one_line(payload.get('what') or _ABSENT['does'])}"
+def _if_it_fails(payload: Mapping[str, Any], items: Sequence[Mapping[str, Any]]) -> str:
+    """The requester's account of a failure midway; without one, what Gaia itself does when a step of a set fails."""
+    declared = payload.get("on_failure")
+    if declared:
+        return _one_line(declared)
+    if len(items) > 1:
+        return ("not declared. Gaia stops the set at the failed command: "
+                "the ones before it stay done, the ones after it do not run")
+    return "not declared; do not assume a failure leaves nothing behind"
 
 
-def _request_text(payload: Mapping[str, Any], items: Sequence[Mapping[str, Any]], title: str) -> str:
-    """Claude Code's question: its title and who asks, every step numbered on its own line, and what the set does."""
-    folder = _lifted_folder(items)
-    steps = [_numbered_step(position, item, folder) for position, item in enumerate(items, start=1)]
-    return "\n".join([_request_opening(title, payload, items, folder), "", *steps, "", _what_line(payload, items)])
+def details_body(
+    payload: Mapping[str, Any], items: Sequence[Mapping[str, Any]], approval_id: str,
+) -> str:
+    """The Details option's preview: the set explained, one field per paragraph, then the short id ``gaia approvals show`` prints."""
+    from gaia.approvals.display import short_id
 
-
-def _request_details_text(payload: Mapping[str, Any], items: Sequence[Mapping[str, Any]], title: str) -> str:
-    """Claude Code's Details re-ask: each full command with what it does and its impact, then the set's verification, shared state and rollback."""
-    lines = [_request_opening(title, payload, items), ""]
-    for position, item in enumerate(items, start=1):
-        lines.append(_numbered_step(position, item))
-        lines.append(f"   Does: {_one_line(item.get('does') or _ABSENT['does'])}")
-        lines.append(f"   Impact: {_one_line(item.get('impact') or _ABSENT['impact'])}")
-        folder = _details_folder(payload, item)
-        if folder:
-            lines.append(f"   Folder: {_one_line(folder)}")
+    rationale = payload.get("rationale")
+    why = rationale if rationale and rationale != payload.get("what") else "not declared"
+    fields = [
+        ("Why", _one_line(why)),
+        ("What it touches", _one_line(payload.get("shared_state") or _ABSENT["shared_state"])),
+        ("If it fails midway", _if_it_fails(payload, items)),
+        ("How to undo", _one_line(payload.get("rollback_hint") or _ABSENT["rollback_hint"])),
+        ("How to check", _one_line(payload.get("verification") or _ABSENT["verification"])),
+    ]
+    folders = shown_folders(payload)
+    if folders:
+        fields.append(("Runs in", ", ".join(_one_line(folder) for folder in folders)))
+    for item in items:
         captured = _captured_work(item.get("command"))
         if captured:
-            lines.append(f"   Captured: {_one_line(captured)}")
-    lines += [
-        "",
-        _what_line(payload, items),
-        *(
-            f"{label}: {_one_line(payload.get(key) or _ABSENT[key])}"
-            for label, key in (
-                ("Verification", "verification"),
-                ("Shared state", "shared_state"),
-                ("Undo", "rollback_hint"),
-            )
-        ),
-    ]
-    return "\n".join(lines)
+            fields.append(("Captured before removal", _one_line(captured)))
+    fields.append(("Reference", short_id(approval_id)))
+    return "\n\n".join(f"{label}: {value}" for label, value in fields)
+
+
+def approve_preview(items: Sequence[Mapping[str, Any]]) -> str:
+    """The Approve option's preview: each step's effect line, then its exact bytes, one step after another."""
+    from gaia.approvals.effects import effect_line
+
+    return "\n\n".join(
+        f"Step {position}: {effect_line(item)}\n\n{_exact_bytes(item)}"
+        for position, item in enumerate(items, start=1)
+    )
+
+
+def _exact_bytes(item: Mapping[str, Any]) -> str:
+    command = str(item.get("command") or item.get("path") or "")
+    return _code_span(command) if _fits_a_span(command) else _fenced(command)
+
+
+def _fenced(text: str) -> str:
+    """``text`` in a markdown code fence longer than any backtick run inside it, so the preview shows it literally."""
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}\n{text}\n{fence}"
+
+
+def _code_span(text: str) -> str:
+    """``text`` as a markdown code span: literal like a fence, but wrapped where a fence scrolls."""
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    ticks = "`" * (longest + 1)
+    stripped_edge = text[0] == "`" or text[-1] == "`" or (text[0] == " " and text[-1] == " ")
+    pad = " " if stripped_edge else ""
+    return f"{ticks}{pad}{text}{pad}{ticks}"
+
+
+def _fits_a_span(text: str) -> bool:
+    """Whether a code span shows ``text`` exactly: markdown turns a span's line break into a space."""
+    return bool(text.strip()) and "\n" not in text and "\r" not in text
 
 
 def _question(
     text: str, header: str, approve: Optional[str] = None,
     *, options: Sequence[tuple[str, str]] = OPTIONS, header_max: int = HEADER_MAX,
+    previews: Optional[Mapping[str, str]] = None,
 ) -> dict:
+    previews = previews or {}
     question = {
         "question": text,
         "header": header,
         "options": [
-            {"label": label, "description": approve if label == "Approve" and approve else description}
+            {
+                "label": label,
+                "description": approve if label == "Approve" and approve else description,
+                **({"preview": previews[label]} if previews.get(label) else {}),
+            }
             for label, description in options
         ],
         "multiSelect": False,
@@ -540,17 +558,21 @@ def render_signature(
     asked = [item for item in items if is_signed(item)]
     if not asked:
         raise SurfaceLimitError(f"approval {approval_id} seals nothing to present")
-    if len(asked) > BATCH_MAX:
+    if len(asked) > SIGNATURE_COMMANDS_MAX:
         raise SurfaceLimitError(
             f"approval {approval_id} seals {len(asked)} commands; a signature is "
-            f"asked with at most {BATCH_MAX}"
+            f"asked with at most {SIGNATURE_COMMANDS_MAX}"
         )
     header = signature_header(position, total)
     details_header = signature_header(position, total, details=True)
-    text = _request_text(payload, items, header)
-    details = _request_details_text(payload, items, details_header)
+    text = _request_text(payload, items)
+    body = details_body(payload, items, approval_id)
+    details = f"{text}\n\n{body}"
     approve = _approve_description(items)
-    english = {"options": SIGNATURE_OPTIONS, "header_max": SIGNATURE_HEADER_MAX}
+    english = {
+        "options": SIGNATURE_OPTIONS, "header_max": SIGNATURE_HEADER_MAX,
+        "previews": {"Approve": approve_preview(items), "Reject": REJECT_PREVIEW, "Details": body},
+    }
     return Surface(
         approval_id=approval_id,
         text=text,
@@ -604,14 +626,18 @@ def is_signature_question(question: Mapping[str, Any]) -> bool:
 def looks_like_signature(question: Mapping[str, Any]) -> bool:
     """Whether a question reads as a signature to the user, however it was typed.
 
-    Wider than :func:`is_signature_question`: a model's copy carries a translated
-    header, other option descriptions or only the heading, and the user reads
-    it as Gaia's signature all the same.
+    Wider than :func:`is_signature_question`: a model's copy recases or translates
+    the counted header or the option triple, or types the ``[ GAIA-SECURITY ]``
+    marker. A header that only names approval (``Aprobadores``) does not count.
     """
-    header = str(question.get("header") or "")
+    labels = tuple(
+        str(option.get("label") or "").strip().casefold()
+        for option in question.get("options") or ()
+        if isinstance(option, Mapping)
+    )
     return (
         is_signature_question(question)
-        or re.match(r"(?i)(aprob|approv|firma|signature)", header) is not None
+        or labels in _SIGNATURE_LABELS
         or _TYPED_PREFIX.match(str(question.get("question") or "")) is not None
     )
 

@@ -214,6 +214,41 @@ def test_cli_append_json_output(seeded, capsys):
     assert payload["action"] == "appended"
 
 
+def test_cli_append_restates_the_description_and_history_keeps_the_old_one(seeded, capsys):
+    con = sqlite3.connect(str(seeded))
+    con.execute("UPDATE memory SET description='old title' WHERE name='atom_running'")
+    con.commit()
+    con.close()
+    parser, _ = _build_parser()
+    args = parser.parse_args([
+        "memory", "append", "atom_running", "--body=now settled",
+        "--description=new title", "--workspace=me", "--json",
+    ])
+    assert args.func(args) == 0
+    assert json.loads(capsys.readouterr().out)["description_restated"] is True
+    con = sqlite3.connect(str(seeded))
+    try:
+        assert con.execute("SELECT description FROM memory WHERE name='atom_running'").fetchone()[0] == "new title"
+        assert "old title" in [r[0] for r in con.execute(
+            "SELECT before_description FROM memory_history WHERE name='atom_running'")]
+    finally:
+        con.close()
+    assert _body(seeded, "atom_running") == "first line\n\nnow settled"
+
+
+@pytest.mark.parametrize("status, warned", [("graduated", True), ("closed", True), ("open", False)])
+def test_cli_append_warns_when_the_thread_is_not_open(seeded, capsys, status, warned):
+    con = sqlite3.connect(str(seeded))
+    con.execute("UPDATE memory SET class='thread', status=? WHERE name='atom_running'", (status,))
+    con.commit()
+    con.close()
+    parser, _ = _build_parser()
+    args = parser.parse_args(["memory", "append", "atom_running", "--body=late", "--workspace=me"])
+    assert args.func(args) == 0
+    err = capsys.readouterr().err
+    assert (f"'atom_running' is {status}" in err) is warned
+
+
 # ---------------------------------------------------------------------------
 # SECURITY PIN: append is non-mutative (T0), edit/delete stay T3
 # ---------------------------------------------------------------------------

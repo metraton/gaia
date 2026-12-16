@@ -105,7 +105,7 @@ await plugin.event({ event: {
 } })
 await plugin["tool.execute.before"](
   { sessionID: rootSessionID, callID: dispatchCallID, tool: "task" },
-  { args: { subagent_type: "gaia-system" } },
+  { args: { subagent_type: "gaia-system", prompt: "project=none" } },
 )
 await plugin.event({ event: {
   type: "message.part.updated",

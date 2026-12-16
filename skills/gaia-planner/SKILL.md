@@ -178,15 +178,18 @@ it protects.
 
    ```bash
    gaia plan change propose <name> <change_id> --summary="<what changes>" \
-     --affects="<order>:<why>" [--affects=...]
+     --affects="<order>:<why>" [--affects="<order>/<gate_id>[,<gate_id>]:<why>"]
    ```
 
    After the orchestrator approves, `gaia plan change apply <name> <change_id>
    --content-file=- <<'PLAN'`, with the new body under the same quoted heredoc
-   and the same one-command rule as step 6, saves the new version and marks stale only the tasks
-   you proposed. Verified tasks outside the proposal stay frozen, so propose
-   exactly what the change reaches -- not less to look cheap, not more to be
-   safe.
+   and the same one-command rule as step 6, saves the new version and marks stale
+   only the verdicts you proposed: every gate of a task named alone, only the
+   named gates of a task named `<order>/<gate_id>`. Verified tasks and gates
+   outside the proposal stay frozen, so propose exactly what the change reaches
+   -- not less to look cheap, not more to be safe. A proposal that is wrong is
+   not re-proposed in place: the orchestrator withdraws it
+   (`gaia plan change withdraw <name> <change_id> --reason=...`) and requests again.
 
 9. **Return the plan** with the audit surface: feasibility findings, the
    decisions, assumptions, risks, ordering rationale, the third-party

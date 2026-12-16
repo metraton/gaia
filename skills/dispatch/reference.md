@@ -5,14 +5,16 @@ principles say why; this file says how it is spelled today.
 
 ## Goal tokens (principle 1)
 
-A hook extracts five literal tokens from the dispatch prompt --
-`project=`, `task_id=`, `plan_id=`, `parent_handoff_id=` and `ceiling=`
+A hook extracts six literal tokens from the dispatch prompt --
+`project=`, `task_id=`, `plan_id=`, `parent_handoff_id=`, `ceiling=` and
+`host_native=`
 (`hooks/modules/agents/dispatch_binding.py::extract_dispatch_binding`); prose
 around them is not parsed.
 
 | Token | Effect |
 |---|---|
-| `project=<name>` | The born row's `dispatch_project`, resolved from the token first and the cwd only as fallback. It is what renders `project:` and the project's declared `workflow:` line in `# Your Contract`. On every goal. |
+| `project=<name>` | The born row's `dispatch_project`. It is what renders `project:` and the project's declared `workflow:` line in `# Your Contract`. Required on every dispatch to a seeded agent, as a name or as `project=none`: a goal with neither, or with a name the store does not hold, is refused before the row is born (`hooks/adapters/tool_policy.py::ToolPolicy._dispatch_refusal`), and the denial lists the known names. A store that holds no project judges no name. The cwd decides only where no token is asked: a host-native agent and an OpenCode `task_id` resume. |
+| `host_native=message` \| `host_native=m365` | Declares why a dispatch goes to `general-purpose`, `Explore` or `Plan`; without one of the two the dispatch is refused and the denial names the seeded route (`hooks/modules/agents/dispatch_binding.py::host_native_refusal`). `message`: the returned message is the whole deliverable. `m365`: a Microsoft 365 connector read, kept until `gaia-operator`'s route to the connector is proven live. `claude-code-guide` is not asked. |
 | `task_id=<tasks.id>` | Binds the turn to a plan task: its gates render as `acceptance:` and the turn cannot self-`COMPLETE`. The id is `tasks.id`, not the plan position; `gaia task show <brief> <order>` prints both. |
 | `plan_id=<N>` | Stamps the born row's `plan_id`. Like `task_id=` and `parent_handoff_id=`, it marks the dispatch as task execution rather than a free investigation or memory turn; it does not bind a task's gates, which `task_id=` alone does. |
 | `parent_handoff_id=<N>` | Required on a verifier dispatch: `N` is the producer's contract row id. A dispatch without it runs with no binding to what it verifies. |

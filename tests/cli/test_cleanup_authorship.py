@@ -16,7 +16,11 @@ if str(_BIN_DIR) not in sys.path:
     sys.path.insert(0, str(_BIN_DIR))
 
 from cli import _manifest  # noqa: E402
-from cli.cleanup import _remove_claude_md, _remove_settings_json  # noqa: E402
+from cli.cleanup import (  # noqa: E402
+    _remove_claude_md,
+    _remove_settings_json,
+    _strip_gaia_hooks,
+)
 
 USER_CLAUDE_MD = b"# My project\n\nHand-written notes.\n"
 USER_SETTINGS = b'{\n  "model": "opus",\n  "env": {"FOO": "bar"}\n}\n'
@@ -110,6 +114,21 @@ class TestCleanupAuthorship(unittest.TestCase):
         _cleanup(self.ws)
 
         self.assertEqual((self.claude / "settings.json").read_bytes(), mixed)
+    def test_uninstall_removes_hooks_rooted_in_node_modules_and_keeps_the_users(self):
+        root = f"{self.ws.as_posix()}/node_modules/@jaguilar87/gaia/hooks"
+        user_hook = {"type": "command", "command": "/usr/local/bin/my-audit.sh"}
+        hooks = {"PreToolUse": [
+            {"matcher": "Bash", "hooks": [
+                {"type": "command", "command": f"python3 {root}/pre_tool_use.py"},
+                user_hook,
+            ]},
+        ], "SessionStart": [{"hooks": [
+            {"type": "command", "command": f"python3 {root}/session_start.py"},
+        ]}]}
+
+        self.assertTrue(_strip_gaia_hooks(hooks, self.ws))
+
+        self.assertEqual(hooks, {"PreToolUse": [{"matcher": "Bash", "hooks": [user_hook]}]})
 
 
 if __name__ == "__main__":

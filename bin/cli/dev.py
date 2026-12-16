@@ -520,11 +520,9 @@ def rewrite_workspace_dep_spec(workspace: Path, tarball: Path) -> dict[str, Any]
 def record_dev_build(version: str | None) -> str | None:
     """Advance the local dev-build counter for *version* and return its label.
 
-    The counter is keyed by base version and advanced only when the hooks
-    tree's content digest changed since the last recorded build, so a repack
-    whose packaged bytes are identical does not inflate it -- see
-    `gaia.dev_builds` for why that is the right identity. The digest is taken
-    from THIS source tree's `hooks/`, which is exactly what was just packed.
+    The counter is keyed by base version and advanced only when the build's
+    content digest (hooks with mods, skills, gaia/ of THIS source tree) changed
+    since the last recorded build, so an identical repack does not inflate it.
 
     Returns a label like `5.3.0 (dev.7, build fb27693c)`, or None when there is
     nothing to report (no version, unavailable module, unwritable sidecar).
@@ -535,9 +533,9 @@ def record_dev_build(version: str | None) -> str | None:
         return None
     try:
         from gaia.dev_builds import format_label, record_build  # noqa: PLC0415
-        from gaia.hooks_build import hooks_content_hash  # noqa: PLC0415
+        from gaia.hooks_build import build_content_hash  # noqa: PLC0415
 
-        record = record_build(version, hooks_content_hash(_PACKAGE_ROOT / "hooks"))
+        record = record_build(version, build_content_hash(_PACKAGE_ROOT))
         return format_label(version, record) if record else None
     except Exception:
         return None
@@ -747,6 +745,10 @@ def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
             "  checkout can be saved as a normal local dependency; any other\n"
             "  unknown entry is refused. Package-manager and wiring failures may\n"
             "  leave partial changes; no transactional rollback is claimed.\n"
+            "  This is the npm and opencode channels. The plugin channel runs no\n"
+            "  `gaia install` and migrates nothing: the plugin's next session start\n"
+            "  applies a structure-only chain and names the `gaia migrate apply\n"
+            "  --consent-chain` command for one that reaches existing rows.\n"
             "\n"
             "There is no source-linking mode: the consumer workspace, its\n"
             "`.claude/`, and every global alias only ever depend on a packed\n"

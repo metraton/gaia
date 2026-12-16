@@ -553,7 +553,7 @@ def _workspace_row(con, workspace: str) -> Optional[dict]:
 def _upsert_identity_payload(con, workspace: str, existing: Optional[dict], payload: dict) -> list:
     """Move project-owned entries into ``project_context``; keep reserved and unowned ones in the workspace row.
 
-    Returns the non-reserved slugs no project owns.
+    Text read from a project's row stays there. Returns the non-reserved slugs no project owns.
     """
     from gaia.store.project_context import write_section
 
@@ -563,6 +563,8 @@ def _upsert_identity_payload(con, workspace: str, existing: Optional[dict], payl
     kept: dict = {}
     unowned = []
     for slug, entry in payload.items():
+        if not isinstance(entry, dict) and slug in (existing or {}) and slug not in (held or {}):
+            continue
         owner = None if slug.startswith("_") else _entry_owner(con, workspace, slug, entry)
         if owner is None:
             kept[slug] = entry

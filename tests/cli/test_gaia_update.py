@@ -119,6 +119,20 @@ class TestCheckSymlinks(unittest.TestCase):
             # Missing symlinks should be reported as "would fix"
             self.assertIn("agents", result["fixed"])
 
+    def test_dry_run_reports_an_unstamped_copy_of_an_older_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            claude_dir = Path(tmp) / ".claude"
+            (claude_dir / "hooks").mkdir(parents=True)
+            (claude_dir / "hooks" / "pre_tool_use.py").write_text("old")
+            pkg_root = Path(tmp) / "pkg"
+            (pkg_root / "hooks").mkdir(parents=True)
+            (pkg_root / "hooks" / "pre_tool_use.py").write_text("new")
+            (pkg_root / "hooks" / "subagent_stop.py").write_text("new")
+            result = _check_symlinks(claude_dir, pkg_root, dry_run=True)
+            self.assertEqual(result["status"], "fixed")
+            self.assertEqual(result["fixed"], ["hooks (unstamped older copy)"])
+            self.assertEqual((claude_dir / "hooks" / "pre_tool_use.py").read_text(), "old")
+
     def test_creates_symlinks(self):
         with tempfile.TemporaryDirectory() as tmp:
             claude_dir = Path(tmp) / ".claude"
