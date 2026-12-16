@@ -587,7 +587,7 @@ def request_command_set(
     commands = [item.get("command") for item in items]
     try:
         cwds = [item.get("cwd") for item in items]
-        validated = validate_request_set(commands, cwds=cwds if all(cwds) else None)
+        validated = validate_request_set(commands, cwds=cwds if all(cwds) else None, turn=turn)
     except CommandSetValidationError as exc:
         raise SealError(str(exc)) from exc
     sealed_items = [

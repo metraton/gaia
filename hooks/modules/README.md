@@ -56,7 +56,7 @@ modules/
 │   ├── subagent_memory_write_guard.py # Refuses `gaia memory` writes from subagents
 │   ├── memory_skill_guard.py # Refuses the main session's memory writes until Skill('memory') is loaded
 │   ├── subagent_resume_point_guard.py # Classifies `gaia session` per verb; refuses a subagent's session writes
-│   ├── cli_caller_guard.py # Refuses a `gaia` write whose `--caller` is missing or not the payload's turn (`main` for the main session)
+│   ├── cli_caller_guard.py # Refuses a `gaia` write whose `--caller` is missing or not the payload's turn (`main` for the main session); `request-set` refuses a missing one before sealing (`unnamed_write_refusal`)
 │   ├── verifier_scratch_guard.py # Confines the verifier's Write to its own scratch entry
 │   ├── protected_path_guard.py # Refuses Bash writes into the .claude/ hooks/settings tree (categorical); a change in an installed Gaia root signs
 │   ├── shell_write_guard.py # Refuses a shell-authored file write into a git working tree (categorical); a shell write under /etc, /usr or /boot signs

@@ -398,10 +398,8 @@ def _is_python(label: str, text: str, execution: str) -> bool:
     return PYTHON_PROGRAM.fullmatch(os.path.basename(name)) is not None
 
 
-def check_scripts(command: str, agent_id: str, cwd: Optional[str] = None) -> Tuple[bool, Optional[str]]:
-    """Under a subagent's *agent_id*, judge every gaia call in the shell and Python scripts *command* runs as :func:`check` judges one; other code's strings are data."""
-    if not agent_id:
-        return True, None
+def _script_calls(command: str, cwd: Optional[str]) -> Iterator[Tuple[str, str, List[str]]]:
+    """Yield ``(script, program word, arguments)`` of each gaia call in the shell and Python scripts *command* runs; other code's strings are data."""
     for label, text, python in _script_texts(command or "", cwd)[0]:
         directory = os.path.dirname(label) if os.path.isabs(label) else cwd
         if _is_shell_text(label, text):
@@ -412,10 +410,29 @@ def check_scripts(command: str, agent_id: str, cwd: Optional[str] = None) -> Tup
         else:
             continue
         for program, words in calls:
-            reason = _judge(program, words, agent_id)
-            if reason:
-                return False, f"{label} runs `gaia {shlex.join(words)[:160]}`. {reason}"
+            yield label, program, words
+
+
+def check_scripts(command: str, agent_id: str, cwd: Optional[str] = None) -> Tuple[bool, Optional[str]]:
+    """Under a subagent's *agent_id*, judge every gaia call in the scripts *command* runs as :func:`check` judges one."""
+    if not agent_id:
+        return True, None
+    for label, program, words in _script_calls(command, cwd):
+        reason = _judge(program, words, agent_id)
+        if reason:
+            return False, f"{label} runs `gaia {shlex.join(words)[:160]}`. {reason}"
     return True, None
+
+
+def unnamed_write_refusal(command: str, turn: str, cwd: Optional[str] = None) -> Optional[str]:
+    """The refusal :func:`check` and :func:`check_scripts` give *command* run by *turn* (``""`` for the main session) for a gaia write naming no caller, else None."""
+    for program, words in _gaia_calls(command, cwd):
+        if not split_caller(words)[0] and (reason := _judge(program, words, turn)):
+            return reason
+    for label, program, words in _script_calls(command, cwd) if turn else ():
+        if not split_caller(words)[0] and (reason := _judge(program, words, turn)):
+            return f"{label} runs `gaia {shlex.join(words)[:160]}`. {reason}"
+    return None
 
 
 def runs_unread_script(command: str, cwd: Optional[str]) -> Optional[str]:

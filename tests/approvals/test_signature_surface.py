@@ -29,7 +29,7 @@ WORKTREE_GAIA = (
     __file__.rsplit("/tests/", 1)[0] + "/bin/gaia"
 )
 D12_COMMAND = (
-    f"python3 {WORKTREE_GAIA} dev --workspace /home/user/ws/me --ref bbc2f09 --host all"
+    f"python3 {WORKTREE_GAIA} dev --workspace /home/user/ws/me --ref bbc2f09 --host all --caller main"
 )
 D12_TITLE = "Reinstalar Gaia en tu espacio de trabajo y actualizar su base de datos."
 D12_QUESTION = "¿Reinstalo Gaia?"

@@ -5,9 +5,9 @@ The runtime accepts an ordered sequence of steps, each a single program or a
 pipeline whose highest stage decides its tier, holding at least one exact T3
 command; a step that does not classify T3 is kept as an unsigned step of the
 same sequence. Chains, protected paths, interactive programs, unquoted
-parentheses, and permanently blocked commands are rejected before an approval
-row can be minted: a request the runtime could only refuse after the user
-signed is refused here instead.
+parentheses, permanently blocked commands and gaia writes naming no caller
+are rejected before an approval row can be minted: a request the runtime
+could only refuse after the user signed is refused here instead.
 
 A signature covers what a signed step executes, not only its bytes: each file
 the step runs or reads is sealed by content or by stat identity
@@ -378,19 +378,22 @@ def requester_scratch_owner() -> str:
 
 def validate_request_set(
     commands: list[str], *, cwd: str | None = None, cwds: list[str] | None = None,
-    scratch_owner: str | None = None,
+    scratch_owner: str | None = None, turn: str | None = None,
 ) -> list[dict]:
     """Validate and normalize a plan-first set without minting or consuming grants.
 
     ``cwds`` gives each command the directory it will run in, so a relative
     script is read where it will execute; ``cwd`` applies one to all.
-    ``scratch_owner`` defaults to :func:`requester_scratch_owner`.
+    ``scratch_owner`` defaults to :func:`requester_scratch_owner`. ``turn`` is
+    the turn that will run the set, the main session when empty or ``main``.
     """
     if not isinstance(commands, list) or len(commands) < 1:
         raise CommandSetValidationError("COMMAND_SET requires at least one command")
 
     _hooks_importable()
+    from gaia.agent_identity import MAIN_SESSION_CALLER
     from modules.security.blocked_commands import is_blocked_command
+    from modules.security.cli_caller_guard import unnamed_write_refusal
     from modules.security.flag_classifiers import (
         OUTCOME_BLOCKED,
         OUTCOME_MUTATIVE,
@@ -403,6 +406,7 @@ def validate_request_set(
 
     if scratch_owner is None:
         scratch_owner = requester_scratch_owner()
+    runner = "" if turn in (None, MAIN_SESSION_CALLER) else turn.strip()
     normalized: list[dict] = []
     for index, raw in enumerate(commands):
         if not isinstance(raw, str) or not raw or raw != raw.strip():
@@ -445,6 +449,9 @@ def validate_request_set(
             raise CommandSetValidationError(
                 f"command[{index}] is refused at run time by {floor.rule}: {floor.reason.splitlines()[0]}"
             )
+        unnamed = unnamed_write_refusal(raw, runner, stage_cwd)
+        if unnamed is not None:
+            raise CommandSetValidationError(f"command[{index}] is refused at run time by floor.cli-caller: {unnamed}")
         composition = _require_executable_pipeline(index, raw) if len(stages) > 1 else ""
 
         for body in bodies:
