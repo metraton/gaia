@@ -219,7 +219,7 @@ class TestHooksJson:
         assert not failures, "hook commands that did not start their hook:\n" + "\n".join(failures)
 
     def test_hooks_json_has_all_required_events(self):
-        """hooks.json must have all 12 required hook event types.
+        """hooks.json must have all 13 required hook event types.
 
         hooks.json is the single source of truth for GAIA hooks
         (auto-discovered via the .claude/hooks symlink). SessionEnd
@@ -230,7 +230,7 @@ class TestHooksJson:
         hooks_events = set(hooks_data["hooks"].keys())
 
         required_events = {
-            "PreToolUse", "PostToolUse", "PostToolUseFailure", "SubagentStop",
+            "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionDenied", "SubagentStop",
             "SessionStart", "SessionEnd", "UserPromptSubmit", "Stop",
             "TaskCompleted", "SubagentStart", "PostCompact",
             "PreCompact",

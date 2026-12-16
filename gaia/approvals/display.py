@@ -250,6 +250,7 @@ def print_approval_detail(
             this_hash = ev.get("this_hash") or "-"
             hash_preview = this_hash[:12] if len(this_hash) >= 12 else this_hash
             lines.append(f"  {str(idx):<4}  {etype:<12}  {ev_created:<22}  {hash_preview}")
+            lines.extend(_refused_call_lines(ev))
     else:
         lines.append("")
         lines.append("  No events in chain.")
@@ -257,6 +258,31 @@ def print_approval_detail(
     lines.append("")
     lines.append(f"  Full id     : {approval_id}")
     print("\n".join(lines))
+
+
+def _refused_call_lines(event: Dict[str, Any]) -> List[str]:
+    """The refused call an execution-denial event records: its call and item, the check that refused it, the host's reason."""
+    from gaia.approvals.store import EXECUTION_DENIAL_KIND
+
+    try:
+        metadata = json.loads(event.get("metadata_json") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if not isinstance(metadata, dict) or metadata.get("kind") != EXECUTION_DENIAL_KIND:
+        return []
+    item = "" if metadata.get("index") is None else f", item [{metadata['index']}]"
+    lines = [f"        {metadata.get('reason_code') or '-'}: call {metadata.get('call_id') or '-'}{item}"]
+    refusal = metadata.get("refusal")
+    if isinstance(refusal, dict):
+        operands = ", ".join(
+            f"{key}={json.dumps(value, sort_keys=True) if isinstance(value, dict) else value}"
+            for key, value in refusal.items() if key != "check"
+        )
+        lines.append(f"        refused by {refusal.get('check')}" + (f": {operands}" if operands else ""))
+    if metadata.get("detail"):
+        reason = mask_clear_secrets(str(metadata["detail"])).replace("\n", " ")
+        lines.append(f"        host reason: {reason}")
+    return lines
 
 
 def print_events_table(events: List[Dict[str, Any]]) -> None:

@@ -79,9 +79,11 @@ Orchestrator dispatches agent (Task/Agent tool call)
 Tool executes
         |
 [post_tool_use.py] <- fires on PostToolUse for: Bash|PowerShell|Monitor, Task, AskUserQuestion, Skill,
-        |                 and on PostToolUseFailure for: Bash|PowerShell|Monitor
+        |                 and on PostToolUseFailure and PermissionDenied for: Bash|PowerShell|Monitor
         |  Audits result, logs to the data home's logs/ (~/.gaia/logs, or GAIA_DATA_DIR); a signed call closes on its own
-        |        terminal event (success or failure), matched by tool_use_id
+        |        terminal event (success or failure), matched by tool_use_id; a call auto mode refused
+        |        (PermissionDenied) never ran, so its set item or single grant is released at once and
+        |        the host's reason is recorded on the approval
         |  Every gaia CLI call appends a `cli.invoked` harness event (verb, flag names, agent, role, session,
         |        outcome, exit code; never argument values); a call PreToolUse denied is recorded there instead,
         |        since no terminal event follows it. Every skill load appends `skill.loaded`
@@ -150,7 +152,7 @@ hooks/
 ├── launch.sh              # Launcher every registered command runs through; exports GAIA_STORE_ENTRY_POINT, then picks the first Python 3 of python3, python, py -3
 ├── user_prompt_submit.py  # Sparse notices + heartbeat refresh
 ├── pre_tool_use.py        # Security gate + context injection (PreToolUse)
-├── post_tool_use.py       # Audit logging (PostToolUse, PostToolUseFailure)
+├── post_tool_use.py       # Audit logging (PostToolUse, PostToolUseFailure, PermissionDenied)
 ├── subagent_stop.py       # Contract validation + approval cleanup + memory (SubagentStop)
 ├── subagent_start.py      # Subagent start — additional context injection
 ├── session_start.py       # SessionStart entry; points CLAUDE_ENV_FILE's TMPDIR at the session's tmp folder, and runs manifest and registry work in modules/session/session_lifecycle.py

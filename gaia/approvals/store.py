@@ -555,9 +555,10 @@ def record_execution_denial(
     command_fingerprint: Optional[str] = None,
     agent_id: Optional[str] = None,
     detail: Optional[str] = None,
+    refusal: Optional[dict] = None,
     db_path: Optional[Path] = None,
 ) -> None:
-    """Append one refused execution to an approval's chain, changing no state.
+    """Append one refused execution to an approval's chain, changing no state; ``refusal`` is the check that refused it with its operands.
 
     The event type is NOOP because the user's consent still stands: FAILED marks
     an execution that ran and failed, and settle_plan_command(success=False)
@@ -585,6 +586,8 @@ def record_execution_denial(
         }
         if detail:
             metadata["detail"] = detail
+        if refusal:
+            metadata["refusal"] = refusal
         con = _open_db(db_path)
         try:
             if _execution_denial_recorded(con, approval_id, call_id or ""):

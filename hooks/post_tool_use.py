@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 def _handle_post_tool_use(event) -> None:
-    """Process a tool call's terminal event: PostToolUse or PostToolUseFailure.
+    """Process a tool call's terminal event: PostToolUse, PostToolUseFailure or PermissionDenied.
 
     Delegates all business logic to the adapter.
 

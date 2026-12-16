@@ -235,6 +235,7 @@ def _get_entry_point(event_name: str, entries: list[str]) -> str:
         "PreToolUse": "hooks/pre_tool_use.py",
         "PostToolUse": "hooks/post_tool_use.py",
         "PostToolUseFailure": "hooks/post_tool_use.py",
+        "PermissionDenied": "hooks/post_tool_use.py",
         "Stop": "hooks/stop_hook.py",
         "UserPromptSubmit": "hooks/user_prompt_submit.py",
         "SubagentStart": "hooks/subagent_start.py",

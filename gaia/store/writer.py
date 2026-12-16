@@ -8382,15 +8382,69 @@ def _reservation_refusal(
         if cwd is not None and item.get("cwd") != cwd:
             return {"check": "directory", "final": False, "sealed": item.get("cwd"), "call": cwd}
         if not _sealed_item_binds(grant, session_id, agent_id, turn):
-            return {"check": "requester", "final": False}
+            return {
+                "check": "requester", "final": False,
+                "sealed": {key: grant.get(key) for key in ("session_id", "agent_id", "requested_turn")},
+                "call": {"session_id": session_id, "agent_id": agent_id, "requested_turn": turn},
+            }
     if tool_use_id is None:
         return None
     if tool_use_id in _json.loads(grant.get("reserved_tool_use_ids_json") or "[]"):
         return {"check": "call_reused", "final": True, "tool_use_id": tool_use_id}
     held_by = grant.get("reservation_tool_use_id")
     if held_by and _reservation_is_live(grant, now_iso):
-        return {"check": "held", "final": True, "tool_use_id": held_by, "since": grant.get("reservation_at")}
+        since = grant.get("reservation_at")
+        return {
+            "check": "held", "final": True, "tool_use_id": held_by, "since": since,
+            "age_seconds": _seconds_between(since, now_iso),
+        }
     return None
+
+
+def _seconds_between(earlier: str | None, later: str) -> int | None:
+    from datetime import datetime
+
+    try:
+        start, end = (datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ") for stamp in (earlier, later))
+    except (TypeError, ValueError):
+        return None
+    return int((end - start).total_seconds())
+
+
+def plan_item_refusal(
+    approval_id: str,
+    index: int,
+    *,
+    cwd: str,
+    session_id: str,
+    agent_id: str | None,
+    turn: str | None,
+    tool_use_id: str,
+    db_path: Path | None = None,
+) -> dict:
+    """The check, with its operands, that keeps this call from reserving item ``index`` of ``approval_id``; ``none`` when nothing does."""
+    con = _connect(db_path)
+    try:
+        row = con.execute(
+            f"{_PLAN_GRANTS_WITH_TURN} AND g.approval_id = ?", (approval_id,),
+        ).fetchone()
+    finally:
+        con.close()
+    now_iso = _now_iso()
+    if row is None or not plan_grant_is_live(dict(row), now_iso):
+        return {"check": "grant_not_pending"}
+    grant = dict(row)
+    next_index = int(grant.get("next_index") or 0)
+    if index != next_index:
+        return {"check": "order", "index": index, "next_index": next_index}
+    items = _json.loads(grant["command_set_json"])
+    refusal = _reservation_refusal(
+        items[index], grant, cwd=cwd, session_id=session_id, agent_id=agent_id, turn=turn,
+        tool_use_id=tool_use_id, now_iso=now_iso,
+    )
+    if refusal is None:
+        return {"check": "none"}
+    return {key: value for key, value in refusal.items() if key != "final"}
 
 
 def reserve_plan_command(

@@ -32,6 +32,7 @@
         {"matcher": "Skill"}
       ],
       "PostToolUseFailure": [{"matcher": "Bash|PowerShell|Monitor"}],
+      "PermissionDenied": [{"matcher": "Bash|PowerShell|Monitor"}],
       "SubagentStop": [{"matcher": "*"}],
       "SessionStart": [{"matcher": "startup|resume|clear|compact|fork"}],
       "SessionEnd": [{}],
