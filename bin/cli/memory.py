@@ -3450,7 +3450,7 @@ def _searched_when_empty(found: list, workspace: str, table: str) -> dict:
         return {}
     try:
         from gaia.store.workspace_retire import workspace_scope
-        from gaia.store.writer import USER_WORKSPACE, _connect
+        from gaia.store.writer import HOST_WORKSPACE, USER_WORKSPACE, _connect
 
         con = _connect()
         try:
@@ -3459,6 +3459,8 @@ def _searched_when_empty(found: list, workspace: str, table: str) -> dict:
             ).fetchone():
                 return {}
             read = [*workspace_scope(con, workspace), USER_WORKSPACE]
+            if table == "memory":
+                read.append(HOST_WORKSPACE)
             live = " AND deleted_at IS NULL" if table == "memory" else ""
             others = con.execute(
                 f"SELECT workspace, COUNT(*) FROM {table} "
@@ -3488,6 +3490,18 @@ def _print_searched(note: dict, noun: str) -> None:
         print(f"{head}. Other workspaces holding {noun}: {others}; repeat with --workspace <w>.")
     else:
         print(f"{head}; no other workspace holds {noun}.")
+
+
+def _hit_marks(hit: dict, workspace: str) -> str:
+    """What a curated hit's line owes beyond its name: Gaia's own workspace when the row is one of its rows, and each successor of a superseded hit."""
+    from gaia.store.writer import HOST_WORKSPACE
+
+    marks = [f"from {HOST_WORKSPACE}"] if hit["workspace"] == HOST_WORKSPACE != workspace else []
+    for successor in hit["superseded_by"]:
+        retired = (f", {successor['retired']}: nothing it superseded is revived"
+                   if successor["retired"] else "")
+        marks.append(f"superseded by {successor['name']}{retired}")
+    return f"  [{'; '.join(marks)}]" if marks else ""
 
 
 def _cmd_search_scoped(args) -> int:
@@ -3552,11 +3566,15 @@ def _cmd_search_scoped(args) -> int:
         return _err(f"gaia.store.writer not importable: {exc}", as_json)
 
     curated = search_memory_curated(
-        workspace, query, limit=limit, with_user_scope=True,
+        workspace, query, limit=limit, with_user_scope=True, with_host_scope=True,
         type=getattr(args, "type", None), class_=getattr(args, "cls", None),
         match_all=getattr(args, "all", False),
         include_superseded=getattr(args, "include_superseded", False),
     )
+    from gaia.store.reader import memory_successors
+    for hit in curated:
+        hit["superseded_by"] = (
+            memory_successors(hit["workspace"], hit["name"]) if hit["superseded_by"] else [])
 
     if scope == "memory":
         note = _searched_when_empty(curated, workspace, "memory")
@@ -3568,7 +3586,7 @@ def _cmd_search_scoped(args) -> int:
                 print("No curated matches.")
             else:
                 for r in curated:
-                    print(f"[{r['rank']:.4f}] {r['name']}  ({r['type']})")
+                    print(f"[{r['rank']:.4f}] {r['name']}  ({r['type']}){_hit_marks(r, workspace)}")
                     if r.get("description"):
                         print(f"   {r['description']}")
                     if r.get("snippet"):
@@ -3599,7 +3617,7 @@ def _cmd_search_scoped(args) -> int:
             print(f"  [{r['rank']:.4f}] {r['title'] or r['id']}")
         print(f"Curated ({len(curated)}):")
         for r in curated:
-            print(f"  [{r['rank']:.4f}] {r['name']}  ({r['type']})")
+            print(f"  [{r['rank']:.4f}] {r['name']}  ({r['type']}){_hit_marks(r, workspace)}")
         _print_searched(note, "curated rows")
     _print_memory_pointer(as_json)
     return 0
@@ -3667,9 +3685,14 @@ def register(subparsers):
             "English stopwords are dropped from a multi-word query; a query "
             "with FTS5 syntax "
             "(quotes, parentheses, *, ^, AND, OR, NOT, NEAR) is passed as "
-            "written. Reads ONE workspace, plus the user's rows: --workspace, "
-            "else GAIA_DISPATCH_WORKSPACE or GAIA_WORKSPACE, else the declared "
-            "workspace holding the current folder. A search that matches "
+            "written. Reads ONE workspace, plus the user's rows and Gaia's own "
+            "(_gaia_host: its lessons and defects, marked 'from _gaia_host'): "
+            "--workspace, else GAIA_DISPATCH_WORKSPACE or GAIA_WORKSPACE, else "
+            "the declared workspace holding the current folder. A hit another "
+            "row supersedes (shown only with --include-superseded) names its "
+            "successor, and says when that successor is retired: a retired "
+            "successor revives nothing it superseded. Each --json hit carries "
+            "workspace and superseded_by [{name, workspace, retired}]. A search that matches "
             "nothing in a workspace "
             "holding no registered project names that workspace and the others "
             "holding rows (the `searched` key under --json); in a project's "
@@ -3700,7 +3723,10 @@ def register(subparsers):
     )
     search_p.add_argument(
         "--include-superseded", action="store_true", default=False,
-        help="Also search curated rows a newer row supersedes. bool. Default: hidden.",
+        help=(
+            "Also search curated rows a newer row supersedes, each marked with "
+            "its successor. bool. Default: hidden."
+        ),
     )
     search_p.add_argument(
         "--limit", type=int, default=10, metavar="N",

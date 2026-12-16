@@ -4105,15 +4105,22 @@ def search_memory_curated(
     class_: str | None = None,
     match_all: bool = False,
     include_superseded: bool = False,
+    with_host_scope: bool = False,
     db_path: Path | None = None,
 ) -> list[dict]:
-    """Curated rows matching ``query`` (any plain word, most words first; every word with ``match_all``), superseded ones only when asked; FTS5 syntax SQLite rejects is searched as plain words, and an empty query matches nothing."""
+    """Curated rows matching ``query`` (any plain word, most words first; every word with ``match_all``), superseded ones only when asked; FTS5 syntax SQLite rejects is searched as plain words, and an empty query matches nothing.
+
+    ``with_user_scope`` and ``with_host_scope`` add the user's rows and Gaia's own
+    (:data:`HOST_WORKSPACE`) to ``workspace``'s. Each hit names its
+    ``workspace`` and ``superseded_by`` (comma-joined successors, or None).
+    """
     if not (query or "").strip():
         return []
     args = (workspace, query)
     kwargs = dict(
         limit=limit, with_user_scope=with_user_scope, type=type, class_=class_,
-        match_all=match_all, include_superseded=include_superseded, db_path=db_path,
+        match_all=match_all, include_superseded=include_superseded,
+        with_host_scope=with_host_scope, db_path=db_path,
     )
     try:
         return _search_memory_curated(*args, **kwargs)
@@ -4134,6 +4141,7 @@ def _search_memory_curated(
     match_all: bool,
     include_superseded: bool,
     db_path: Path | None,
+    with_host_scope: bool = False,
     literal: bool = False,
 ) -> list[dict]:
     """One FTS5 attempt of :func:`search_memory_curated`; ``literal`` quotes every word even when the query reads as FTS5 syntax."""
@@ -4146,7 +4154,9 @@ def _search_memory_curated(
     workspaces = [workspace]
     if with_user_scope and workspace != USER_WORKSPACE:
         workspaces.append(USER_WORKSPACE)
-    from gaia.store.reader import not_superseded
+    if with_host_scope and workspace != HOST_WORKSPACE:
+        workspaces.append(HOST_WORKSPACE)
+    from gaia.store.reader import not_superseded, superseded_by
 
     filters = "" if include_superseded else f" AND {not_superseded('m')}"
     params: list = [*ranked_terms, fts_q, *workspaces]
@@ -4158,9 +4168,10 @@ def _search_memory_curated(
     try:
         rows = con.execute(
             f"""
-            SELECT m.name, m.type, m.class, m.description,
+            SELECT m.name, m.type, m.class, m.description, m.workspace,
                    snippet(memory_fts, -1, '[', ']', '...', 16) AS snippet,
                    bm25(memory_fts) AS rank,
+                   {superseded_by('m')} AS superseded_by,
                    {hits_sql} AS hits
             FROM memory_fts
             JOIN memory m ON m.rowid = memory_fts.rowid
@@ -4180,6 +4191,8 @@ def _search_memory_curated(
                 "description": r["description"],
                 "snippet": r["snippet"],
                 "rank": r["rank"],
+                "workspace": r["workspace"],
+                "superseded_by": r["superseded_by"],
             }
             for r in rows
         ]
