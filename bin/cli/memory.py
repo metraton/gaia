@@ -2625,6 +2625,7 @@ def _cmd_curated_show(args) -> int:
         from gaia.store.writer import get_memory, record_memory_access
         from gaia.store.reader import (
             get_memory_class_status, memory_links_for, memory_history_for,
+            memory_successors,
         )
     except ImportError as exc:
         return _err(f"gaia.store not importable: {exc}", as_json)
@@ -2645,6 +2646,7 @@ def _cmd_curated_show(args) -> int:
     cs = get_memory_class_status(workspace, name)
     row["class"] = cs["class"]
     row["status"] = cs["status"]
+    row["superseded_by"] = memory_successors(workspace, name)
 
     links_payload = None
     if want_links:
@@ -2675,6 +2677,11 @@ def _cmd_curated_show(args) -> int:
     if row.get("description"):
         print(f"# {row['description']}")
     print(f"# class: {row.get('class')}  status: {row.get('status')}")
+    for successor in row["superseded_by"]:
+        retired = (f" ({successor['retired']}; nothing it superseded is revived)"
+                   if successor["retired"] else "")
+        print(f"# superseded by: {successor['name']}{retired} -- "
+              f"`gaia memory story {name}` shows the chain and its current value")
     print(f"# kind: {row.get('kind')}  owner: {row.get('owner_level')}")
     print(f"# updated_at: {row.get('updated_at')}")
     if row.get("measured_at") or row.get("method"):
@@ -3746,6 +3753,9 @@ def register(subparsers):
             "the same response. In TEXT mode --links/--history REPLACE the "
             "body (cheap projections instead of the full row); in --json "
             "they are ADDITIVE, enriching the payload alongside body. "
+            "A superseded row names its successor in every mode (a "
+            "'# superseded by:' line; superseded_by [{name, workspace, "
+            "retired}] in --json), and a decision its backing. "
             "Compose with 'gaia memory get-relevant --initiative <key>' to "
             "sweep the row's whole initiative once its own pointer names one."
         ),

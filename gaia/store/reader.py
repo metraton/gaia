@@ -2064,6 +2064,107 @@ def _fuse_timeline(node_set: set, history: list[dict], edges: list[dict]) -> lis
     return [ev for _k, ev in keyed]
 
 
+def _retired(row: dict | None) -> str | None:
+    """``"deleted"`` for a tombstoned or vanished row, ``"archived"`` for a class=log one, else None."""
+    if row is None or row.get("deleted_at"):
+        return "deleted"
+    return "archived" if row.get("class") == "log" else None
+
+
+def memory_successors(workspace: str, name: str, *, db_path: Path | None = None) -> list[dict]:
+    """The rows that supersede ``(workspace, name)``, each ``{name, workspace, retired}``; ``[]`` while it stands."""
+    con = _ro_connect(db_path)
+    try:
+        rows = con.execute(
+            "SELECT sl.src_name AS name, sl.workspace AS workspace, m.deleted_at, m.class "
+            "FROM memory_links sl LEFT JOIN memory m "
+            "  ON m.workspace = sl.workspace AND m.name = sl.src_name "
+            "WHERE sl.kind = 'supersedes' AND sl.dst_name = ? "
+            "AND COALESCE(sl.dst_workspace, sl.workspace) = ? ORDER BY sl.created_at, sl.src_name",
+            (name, workspace),
+        ).fetchall()
+    finally:
+        con.close()
+    return [
+        {"name": r["name"], "workspace": r["workspace"],
+         "retired": _retired(dict(r) if r["class"] is not None else None)}
+        for r in rows
+    ]
+
+
+_CHAIN_COLUMNS = "name, workspace, description, created_at, backing, kind, class, status, deleted_at"
+
+
+def memory_supersedes_chain(workspace: str, slug: str, *, db_path: Path | None = None) -> dict:
+    """The supersedes chain through ``slug``, oldest first, with its head and current value.
+
+    Walks supersedes edges only, both ways and across owners, until the chain
+    ends. Rows are ordered so a superseded row precedes its successor, ties by
+    ``created_at`` (NULL, an unknown age, first). The head is the row nothing
+    supersedes, the newest of several. Every change is a new row, so a retired
+    head revives nothing it superseded: ``current`` names the head only while
+    it is live, and ``newest_live`` names the row a restoring write supersedes.
+    """
+    start = (workspace, slug)
+    nodes, edges, frontier = {start}, set(), [start]
+    con = _ro_connect(db_path)
+    try:
+        while frontier:
+            ws, name = frontier.pop()
+            for r in [*_links_from(con, ws, [name]), *_links_into(con, ws, [name])]:
+                if r["kind"] != "supersedes":
+                    continue
+                src = (r["src_workspace"], r["src_name"])
+                dst = (r["dst_workspace"], r["dst_name"])
+                edges.add((src, dst))
+                for end in (src, dst):
+                    if end not in nodes:
+                        nodes.add(end)
+                        frontier.append(end)
+        found = {}
+        for ws, name in nodes:
+            row = con.execute(
+                f"SELECT {_CHAIN_COLUMNS} FROM memory WHERE workspace = ? AND name = ?", (ws, name),
+            ).fetchone()
+            found[(ws, name)] = dict(row) if row else None
+    finally:
+        con.close()
+
+    def age(key):
+        created = (found[key] or {}).get("created_at")
+        return (created is not None, created or "", key[1])
+
+    waiting = {key: sum(1 for src, _ in edges if src == key) for key in nodes}
+    ordered: list = []
+    while waiting:
+        ready = sorted((k for k, n in waiting.items() if n == 0), key=age) or sorted(waiting, key=age)
+        key = ready[0]
+        ordered.append(key)
+        del waiting[key]
+        for src, dst in edges:
+            if dst == key and src in waiting:
+                waiting[src] -= 1
+    superseded = {dst for _, dst in edges}
+    head = [k for k in ordered if k not in superseded][-1]
+    items = []
+    for key in ordered:
+        row = found[key]
+        items.append({
+            "name": key[1], "workspace": key[0], "present": row is not None,
+            **{c: (row or {}).get(c) for c in ("description", "created_at", "backing", "kind", "class", "status")},
+            "retired": _retired(row), "head": key == head,
+        })
+    live = [i for i in items if i["retired"] != "deleted"]
+    head_item = next(i for i in items if i["head"])
+    return {
+        "head": head_item["name"],
+        "head_workspace": head_item["workspace"],
+        "current": None if head_item["retired"] else head_item["name"],
+        "newest_live": live[-1]["name"] if live else None,
+        "items": items,
+    }
+
+
 def build_memory_story(
     workspace: str,
     slug: str,
@@ -2136,5 +2237,7 @@ __all__ = [
     "memory_history_for",
     "memory_lineage",
     "memory_final_states",
+    "memory_successors",
+    "memory_supersedes_chain",
     "build_memory_story",
 ]
