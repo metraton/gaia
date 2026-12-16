@@ -1590,9 +1590,6 @@ class BashValidator:
             )
             if granted is not None:
                 return granted
-            signed_script = _signed_script_result(signed, result, cwd)
-            if signed_script is not None:
-                return signed_script
             denied_item = _plan_grant_for_denial(signed)
             _record_plan_command_denial(
                 denied_item, "plan_command_not_reserved",
@@ -2664,27 +2661,6 @@ def _consumed_single_grant(
         allowed=True, tier=SecurityTier.T3_BLOCKED,
         reason="Grant confirmed" if grant.confirmed else "Grant active, pending confirmation",
         consumed_approval_id=approval_id,
-    )
-
-
-def _signed_script_result(command: str, verdict, cwd: str | None) -> BashValidationResult | None:
-    """Allow a run of a script whose script grant still matches its files; a destructive verdict asks every time."""
-    if verdict.rule == "sign.destroys" or verdict.category.upper() == "DESTRUCTIVE":
-        return None
-    if _categorical_refusal(command, cwd) is not None:
-        return None
-    from gaia.approvals.script_grant import signed_script_grant
-
-    try:
-        grant_id = signed_script_grant(command, cwd or os.getcwd())
-    except Exception as exc:
-        logger.warning("script grant lookup failed (asks instead): %s", exc)
-        return None
-    if grant_id is None:
-        return None
-    return BashValidationResult(
-        allowed=True, tier=SecurityTier.T3_BLOCKED,
-        reason=f"Script signed under {grant_id}, unchanged since it was signed",
     )
 
 

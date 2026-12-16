@@ -9362,55 +9362,6 @@ def insert_semantic_grant(
             connection.close()
 
 
-def insert_script_grant(
-    approval_id: str,
-    seal: dict,
-    *,
-    agent_id: str | None = None,
-    session_id: str | None = None,
-    db_path: Path | None = None,
-    con: sqlite3.Connection | None = None,
-) -> dict:
-    """Record a SCOPE_SCRIPT grant signed through ``approval_id``: no window, live until revoked, matched by find_script_grant."""
-    import hashlib
-
-    grant_id = "P-" + hashlib.sha256(f"{approval_id}:{seal['entry']}".encode()).hexdigest()[:32]
-    connection = con if con is not None else _connect(db_path)
-    try:
-        connection.execute(
-            "INSERT OR IGNORE INTO approval_grants (approval_id, agent_id, session_id, command_set_json, scope, "
-            "created_at, expires_at, status, consumed_indexes_json, multi_use, confirmed, source) "
-            "VALUES (?, ?, ?, ?, 'SCOPE_SCRIPT', ?, NULL, 'PENDING', '[]', 1, 1, 'script')",
-            (grant_id, agent_id, session_id, _json.dumps({**seal, "signed_by": approval_id}), _now_iso()),
-        )
-        if con is None:
-            connection.commit()
-        return {"status": "applied", "approval_id": grant_id}
-    except Exception as exc:
-        return {"status": "error", "reason": str(exc)}
-    finally:
-        if con is None:
-            connection.close()
-
-
-def find_script_grant(seal: dict, *, db_path: Path | None = None) -> str | None:
-    """The id of a live SCOPE_SCRIPT grant whose prefix, entry and file seals equal ``seal``'s, else None."""
-    wanted = (seal["prefix"], seal["entry"], seal["files"])
-    con = _connect(db_path)
-    try:
-        rows = con.execute(
-            "SELECT approval_id, command_set_json FROM approval_grants "
-            "WHERE scope='SCOPE_SCRIPT' AND status='PENDING' ORDER BY created_at DESC"
-        ).fetchall()
-    finally:
-        con.close()
-    for approval_id, stored in rows:
-        grant = _json.loads(stored or "{}")
-        if (grant.get("prefix"), grant.get("entry"), grant.get("files")) == wanted:
-            return approval_id
-    return None
-
-
 def check_db_semantic_grant(
     command: str,
     session_id: str | None = None,

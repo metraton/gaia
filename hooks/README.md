@@ -50,7 +50,7 @@ Orchestrator dispatches agent (Task/Agent tool call)
         |        gaia_db_write, subagent_memory_write, memory_skill, subagent_resume_point,
         |        contract_ownership, protected_path, shell_write (system paths sign), sensitive_read;
         |        then the signing lanes (signing_guards.py; a push over the comment limit signs);
-        |        a run of a script the user signed, unchanged, runs free (gaia/approvals/script_grant.py);
+        |        a signed script runs only as its set item: once, for the requesting turn;
         |        then unwrap -> decompose -> classify (blocked_commands, cloud_pipe_validator,
         |        mutative_verbs with the closed verb lexicon and the depth-1 execution scan)
         |        -> composition -> aggregate, where privilege_guard (sudo/su/doas) and
