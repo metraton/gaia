@@ -1,10 +1,4 @@
-"""A decision names what concluded it, and every reader of the row sees it.
-
-`gaia memory add --backing` stores the commit, artifact, fact row or contract
-conclusion a decision rests on; `show`, `list --json` and `story` print it. A
-decision written without one is still written, with a `decision_unbacked`
-warning.
-"""
+"""A decision names what concluded it, and every reader of the row sees it."""
 
 from __future__ import annotations
 

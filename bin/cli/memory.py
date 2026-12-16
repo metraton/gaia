@@ -3493,7 +3493,6 @@ def _print_searched(note: dict, noun: str) -> None:
 
 
 def _hit_marks(hit: dict, workspace: str) -> str:
-    """What a curated hit's line owes beyond its name: Gaia's own workspace when the row is one of its rows, and each successor of a superseded hit."""
     from gaia.store.writer import HOST_WORKSPACE
 
     marks = [f"from {HOST_WORKSPACE}"] if hit["workspace"] == HOST_WORKSPACE != workspace else []

@@ -196,11 +196,7 @@ def _branches(con, session_id: str, since: str) -> list[dict[str, Any]]:
 
 
 def _plan_tasks(con, session_id: str, since: str) -> list[dict[str, Any]]:
-    """The plan tasks this session's turns executed, with their plan and brief, latest first.
-
-    A brief or plan the orchestrator only edited is not attributable to a
-    session: ``cli.invoked`` records the verb, never its operand.
-    """
+    """Only tasks a turn ran: a brief or plan the orchestrator edited is unattributable, since ``cli.invoked`` keeps no operand."""
     rows = con.execute(
         "SELECT b.workspace, b.name, p.id, p.status, t.id, t.order_num, t.goal, t.status "
         "FROM agent_contract_handoffs h JOIN tasks t ON t.id = h.plan_task_id "
@@ -213,7 +209,6 @@ def _plan_tasks(con, session_id: str, since: str) -> list[dict[str, Any]]:
 
 
 def _proposal_title(payload: str) -> str:
-    """The words a proposal is known by: the first description, title or slug its payload holds."""
     try:
         found = [json.loads(payload)]
     except (TypeError, ValueError):
@@ -231,7 +226,6 @@ def _proposal_title(payload: str) -> str:
 
 
 def _proposals(con, session_id: str, since: str) -> list[dict[str, Any]]:
-    """Proposals this session's turns made that still await the orchestrator's decision, newest first."""
     rows = con.execute(
         "SELECT pr.id, pr.kind, pr.payload, COALESCE(h.contract_id, h.agent_id) FROM proposals pr "
         "JOIN agent_contract_handoffs h ON h.id = pr.handoff_id "

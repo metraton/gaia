@@ -1,10 +1,4 @@
-"""`gaia memory search` reads Gaia's own rows and says which hits are superseded.
-
-A lesson or defect owned by Gaia lands in _gaia_host whatever workspace wrote
-it, so a search from a project's workspace must read that workspace too. With
---include-superseded, a hit another row supersedes names its successor, and a
-retired successor is named as such: retiring it revives nothing.
-"""
+"""`gaia memory search` reads Gaia's own rows and says which hits are superseded."""
 
 from __future__ import annotations
 

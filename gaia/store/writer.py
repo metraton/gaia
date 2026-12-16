@@ -2690,8 +2690,7 @@ def upsert_memory(
 
     ``measured_at`` / ``method`` -- when and how the row's fact was measured.
     Coalesce-or-omit like ``audience``: ``None`` never clears a stamp already
-    stored. ``backing`` -- what concluded a decision (a commit, an artifact, a
-    fact row, a conclusion) -- follows the same rule.
+    stored.
     """
     _assert_dispatch_can_write_memory()
 
@@ -3792,10 +3791,6 @@ def _insert_checkpoint_row(
 ) -> dict:
     """Insert one new memory row on the CALLER's connection (no BEGIN/COMMIT here).
 
-    The row carries a kind and an owner as ``upsert_memory`` writes them: the
-    given ``kind`` or ``memory_placement.default_kind``, the owner derived from
-    the placement, refused when the matrix does not allow the pair.
-
     Semantic validation runs first, INSIDE the caller's open transaction, so a
     bad row aborts the whole checkpoint via the caller's rollback. Combines the
     body/type/slug rules of ``upsert_memory`` with the class/status write of
@@ -4030,7 +4025,7 @@ def close_session_memory(
                     "action": link_action,
                 })
 
-            # (4) supersedes edges, once every new row exists, refused as add refuses them
+            # (4) supersedes edges, once every new row exists
             written = {r["name"]: r for r in (anchor, *threads)}
             for row in (resumen, *pendientes):
                 old = row.get("supersedes")
@@ -4121,12 +4116,7 @@ def search_memory_curated(
     with_host_scope: bool = False,
     db_path: Path | None = None,
 ) -> list[dict]:
-    """Curated rows matching ``query`` (any plain word, most words first; every word with ``match_all``), superseded ones only when asked; FTS5 syntax SQLite rejects is searched as plain words, and an empty query matches nothing.
-
-    ``with_user_scope`` and ``with_host_scope`` add the user's rows and Gaia's own
-    (:data:`HOST_WORKSPACE`) to ``workspace``'s. Each hit names its
-    ``workspace`` and ``superseded_by`` (comma-joined successors, or None).
-    """
+    """Curated rows matching ``query`` (any plain word, most words first; every word with ``match_all``), superseded ones only when asked; FTS5 syntax SQLite rejects is searched as plain words, and an empty query matches nothing."""
     if not (query or "").strip():
         return []
     args = (workspace, query)

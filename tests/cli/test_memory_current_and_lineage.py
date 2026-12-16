@@ -1,13 +1,4 @@
-"""One read gives the current value of a supersedes chain and how it got there.
-
-Every change is a new row, so red, then blue, then red again is three rows.
-`gaia memory story <any row of the chain>` opens with the head (the row nothing
-supersedes), its description and backing, then the chain oldest first with each
-row's created date and description, the head marked; `show` of a superseded
-row names its successor without --links. A retired head revives nothing it
-superseded: the read says there is no current value and which row a restoring
-write supersedes.
-"""
+"""One read gives the current value of a supersedes chain and how it got there."""
 
 from __future__ import annotations
 

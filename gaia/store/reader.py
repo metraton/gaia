@@ -2065,7 +2065,6 @@ def _fuse_timeline(node_set: set, history: list[dict], edges: list[dict]) -> lis
 
 
 def _retired(row: dict | None) -> str | None:
-    """``"deleted"`` for a tombstoned or vanished row, ``"archived"`` for a class=log one, else None."""
     if row is None or row.get("deleted_at"):
         return "deleted"
     return "archived" if row.get("class") == "log" else None
@@ -2096,15 +2095,7 @@ _CHAIN_COLUMNS = "name, workspace, description, created_at, backing, kind, class
 
 
 def memory_supersedes_chain(workspace: str, slug: str, *, db_path: Path | None = None) -> dict:
-    """The supersedes chain through ``slug``, oldest first, with its head and current value.
-
-    Walks supersedes edges only, both ways and across owners, until the chain
-    ends. Rows are ordered so a superseded row precedes its successor, ties by
-    ``created_at`` (NULL, an unknown age, first). The head is the row nothing
-    supersedes, the newest of several. Every change is a new row, so a retired
-    head revives nothing it superseded: ``current`` names the head only while
-    it is live, and ``newest_live`` names the row a restoring write supersedes.
-    """
+    """The supersedes chain through ``slug``, oldest first; a retired head revives nothing, so ``current`` is then None."""
     start = (workspace, slug)
     nodes, edges, frontier = {start}, set(), [start]
     con = _ro_connect(db_path)

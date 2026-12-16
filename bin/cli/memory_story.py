@@ -42,7 +42,6 @@ def _err(msg: str, as_json: bool) -> int:
 
 
 def _render_chain(chain: dict) -> list[str]:
-    """The current value of the supersedes chain, then the chain oldest first with the head marked."""
     head = next(i for i in chain["items"] if i["head"])
     if chain["current"]:
         lines = [f"  Current: {head['name']}"]

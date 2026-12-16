@@ -216,10 +216,6 @@ def test_no_warning_when_pendings_present(tmp_db):
     assert res["warnings"] == []
 
 
-# ---------------------------------------------------------------------------
-# 4b. every row carries its kind and owner; supersedes is refused as add refuses it
-# ---------------------------------------------------------------------------
-
 def _placements(db_path: Path) -> dict:
     con = sqlite3.connect(str(db_path))
     try:
