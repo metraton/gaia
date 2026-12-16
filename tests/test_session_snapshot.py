@@ -311,8 +311,9 @@ def test_session_snapshot_verb_prints_the_ledger_of_the_requested_session(db):
     assert [a["id"] for a in json.loads(as_json.stdout)["pending"]] == ["P-a"]
     assert as_text.stdout.startswith(f"## Session ledger\nsession={SESSION_A} compactions=0\n")
     assert "## Resume point" not in as_text.stdout and note.strip() in as_text.stdout
-    for foreign in ("bbbbbbbbbbbbbbbbb", "P-b", "brief-a", "Pending proposals"):
+    for foreign in ("bbbbbbbbbbbbbbbbb", "P-b", "Pending proposals"):
         assert foreign not in as_text.stdout
+    assert "plan_tasks: me/brief-a " in as_text.stdout
 
 
 def test_resume_point_verb_writes_what_the_ledger_reads_and_refuses_another_sessions_note(db):
