@@ -117,6 +117,17 @@
         ]
       }
     ],
+    "PermissionDenied": [
+      {
+        "matcher": "Bash|PowerShell|Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/launch.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/post_tool_use.py\""
+          }
+        ]
+      }
+    ],
     "SubagentStop": [
       {
         "matcher": "*",

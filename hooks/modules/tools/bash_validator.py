@@ -483,8 +483,9 @@ def _record_plan_command_denial(
     session_id: str,
     tool_use_id: str,
     agent_type: str,
+    refusal: Optional[dict] = None,
 ) -> None:
-    """Leave a durable denial on the approval a refused command belongs to.
+    """Leave a durable denial, with the *refusal* check that decided it, on the approval a refused command belongs to.
 
     Never raises and changes no grant state: the caller has already decided the
     denial. A command belonging to no live plan-first grant has no approval row
@@ -504,9 +505,28 @@ def _record_plan_command_denial(
             index=match["index"],
             command_fingerprint=match["fingerprint"],
             agent_id=agent_type,
+            refusal=refusal,
         )
     except Exception:
         return
+
+
+def _plan_item_refusal(
+    match: Optional[dict], *, cwd: Optional[str], session_id: str, agent_type: str, turn: str, tool_use_id: str,
+) -> Optional[dict]:
+    """The check that kept this call from reserving the signed item *match* names, judged as match_command judged it, else None."""
+    if match is None:
+        return None
+    try:
+        from gaia.approvals.core import event_turn
+        from gaia.store.writer import plan_item_refusal
+
+        return plan_item_refusal(
+            match["approval_id"], match["index"], cwd=cwd or os.getcwd(), session_id=session_id,
+            agent_id=agent_type or None, turn=event_turn(turn), tool_use_id=tool_use_id,
+        )
+    except Exception:
+        return None
 
 
 def _uncorrelated_set_denial(pending_set: dict, *, session_id: str, tool_use_id: str) -> str:
@@ -1573,10 +1593,15 @@ class BashValidator:
             signed_script = _signed_script_result(signed, result, cwd)
             if signed_script is not None:
                 return signed_script
+            denied_item = _plan_grant_for_denial(signed)
             _record_plan_command_denial(
-                _plan_grant_for_denial(signed), "plan_command_not_reserved",
+                denied_item, "plan_command_not_reserved",
                 session_id=session_id, tool_use_id=tool_use_id,
                 agent_type=agent_type,
+                refusal=_plan_item_refusal(
+                    denied_item, cwd=cwd, session_id=session_id, agent_type=agent_type, turn=turn,
+                    tool_use_id=tool_use_id,
+                ),
             )
             return decide_t3_outcome(
                 signed,

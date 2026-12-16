@@ -488,7 +488,12 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         exit_code = 0
         ran = True
 
-        if raw.get("hook_event_name") == HookEventType.POST_TOOL_USE_FAILURE.value:
+        if raw.get("hook_event_name") == HookEventType.PERMISSION_DENIED.value:
+            # Auto mode refused the call before it ran; no PostToolUseFailure follows.
+            output = str(raw.get("reason") or "")
+            failed = True
+            ran = False
+        elif raw.get("hook_event_name") == HookEventType.POST_TOOL_USE_FAILURE.value:
             # A failed call has no tool_response; its outcome is the top-level
             # ``error`` ("Exit code 3" for a Bash exit).
             output = str(raw.get("error") or "")

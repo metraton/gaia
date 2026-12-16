@@ -82,7 +82,8 @@ CAPABILITIES: Tuple[Capability, ...] = (
     Capability(
         name="post-tool audit",
         claude_code=_registrations("PostToolUse", "Bash", "PowerShell", "Monitor")
-        | _registrations("PostToolUseFailure", "Bash", "PowerShell", "Monitor"),
+        | _registrations("PostToolUseFailure", "Bash", "PowerShell", "Monitor")
+        | _registrations("PermissionDenied", "Bash", "PowerShell", "Monitor"),
         opencode_event="tool.execute.after",
     ),
     Capability(

@@ -43,6 +43,7 @@ class HookEventType(enum.Enum):
     SESSION_END = "SessionEnd"
     INSTRUCTIONS_LOADED = "InstructionsLoaded"
     POST_TOOL_USE_FAILURE = "PostToolUseFailure"
+    PERMISSION_DENIED = "PermissionDenied"
 
     NOTIFICATION = "Notification"
 
