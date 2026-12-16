@@ -119,9 +119,11 @@ shows up. `gaia memory stats` counts the same set. The score says the pair
 shares wording, never that it disagrees. For each pair, read both bodies:
 
 - If they are duplicates, merge and supersede (see Deduplication).
-- If they contradict, write or pick the row that stands and link it
-  `--kind=supersedes` to the one it replaces; the newer one usually wins,
-  but ask the user before contradicting a `decision_*` row.
+- If they contradict and backing settles which holds, write the row that
+  stands with `add --supersedes=<old> --backing=<what concluded it>` and
+  report it, a `decision_*` row included. Only a genuine and important
+  conflict between two backed readings reaches the user, and only at session
+  close.
 - If they only share vocabulary, leave both.
 
 The detector does not look for a preference that clashes with a system
