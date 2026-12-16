@@ -813,6 +813,18 @@ def build_resume_section(source: str, session_id: str) -> str:
         return ""
 
 
+def build_after_compaction_line(source: str) -> str:
+    """The one line a birth after a compaction adds about its summary's two sections; "" for any other start."""
+    if source != "compact":
+        return ""
+    from ..context.compact_context_builder import BACKED_SECTION, UNCONCLUDED_SECTION
+
+    return (
+        f'After this compaction: store in silence each line under your summary\'s "{BACKED_SECTION}", '
+        f'and leave its "{UNCONCLUDED_SECTION}" section as it is.'
+    )
+
+
 def _joined(*blocks: str) -> str:
     return "\n\n".join(b for b in blocks if b)
 
@@ -837,7 +849,7 @@ def build_session_context(
         prefix = [heading, *(a for a in (*alarms, build_schema_direction_block()) if a)]
         environment = build_environment_section(session_id)
         due = build_due_section(_read_workspace_identity() or current())
-        resume = build_resume_section(source, session_id)
+        resume = _joined(build_resume_section(source, session_id), build_after_compaction_line(source))
         user, kept = render_user_sections(rows), rows
         roster = projects_renderer()
 

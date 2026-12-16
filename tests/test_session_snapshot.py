@@ -349,6 +349,22 @@ def test_session_start_compact_renders_the_ledger_once_with_this_sessions_work(d
         assert foreign not in context
 
 
+def test_only_a_compact_start_says_to_store_the_backed_changes_and_leave_the_unconcluded_ones(db, tmp_path):
+    from gaia.session_ledger import write_ledger
+    from modules.context.compact_context_builder import BACKED_SECTION, UNCONCLUDED_SECTION
+
+    write_ledger(SESSION_A)
+    compact, resumed = (_claude_start_context(source, tmp_path) for source in ("compact", "resume"))
+    lines = [line for line in compact.splitlines() if line.startswith("After this compaction:")]
+
+    assert len(lines) == 1
+    assert f'store in silence each line under your summary\'s "{BACKED_SECTION}"' in lines[0]
+    assert f'leave its "{UNCONCLUDED_SECTION}" section as it is' in lines[0]
+    assert "?" not in lines[0]
+    assert compact.index("## Resume point") < compact.index(lines[0]) < compact.index("## Environment")
+    assert "After this compaction:" not in resumed
+
+
 def test_session_preview_is_a_startup_birth_with_no_resume_point(db):
     named = _gaia("session", "preview", "--session-id", SESSION_A)
 
