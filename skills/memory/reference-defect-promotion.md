@@ -121,7 +121,8 @@ gaia memory add \
   --initiative=gaia_system \
   --workspace="<ws>" \
   --description="<one-line symptom>" \
-  --body-file=-
+  --body-file=- \
+  --caller main
 ```
 
 Read back with `gaia memory show <slug> --json` (single row) or

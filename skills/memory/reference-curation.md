@@ -21,14 +21,17 @@ each curate operation.
 
 ```bash
 # Mark a thread to carry into the next session
-gaia memory reclassify thread_handoff --class=thread --status=carry_forward
+gaia memory reclassify thread_handoff --class=thread --status=carry_forward --caller main
 
 # Promote a graduated thread into a stable anchor
-gaia memory reclassify thread_promoted --class=anchor --status=null
+gaia memory reclassify thread_promoted --class=anchor --status=null --caller main
 
 # Just close a thread
-gaia memory reclassify thread_old --status=closed
+gaia memory reclassify thread_old --status=closed --caller main
 ```
+
+Every write here names its caller: `--caller main` from the orchestrator, the
+turn id from a specialist.
 
 When `class` moves away from `thread` without `--status`, the writer
 auto-clears `status` so the row remains consistent. Use
@@ -41,14 +44,14 @@ audit trail.
 
 ```bash
 # Two anchors that inform each other
-gaia memory link atom_node_20 anchor_routing --kind=relates_to
+gaia memory link atom_node_20 anchor_routing --kind=relates_to --caller main
 
 # Retire an obsolete decision without losing the history: NEW first, OLD second
-gaia memory link decision_new decision_old --kind=supersedes
+gaia memory link decision_new decision_old --kind=supersedes --caller main
 
 # Drop a link that turned out wrong -- a specialist runs it through the signed
 # (T3) flow; the orchestrator lane refuses `--delete`
-gaia memory link a b --kind=relates_to --delete
+gaia memory link a b --kind=relates_to --delete --caller <your turn id>
 ```
 
 Removing an edge is withheld from the orchestrator like `--replace` and
@@ -161,10 +164,10 @@ names.
 **Grow a log or a live thread -- `append` (non-mutative):**
 
 ```bash
-gaia memory append <slug> --body="One more finding: ..."
+gaia memory append <slug> --body="One more finding: ..." --caller main
 
 # Markdown-rich or multi-line text uses an explicit body file:
-gaia memory append <slug> --body-file="$HOME/.gaia/scratch/<contract_id>.md"
+gaia memory append <slug> --body-file="$HOME/.gaia/scratch/<contract_id>.md" --caller main
 ```
 
 `append` concatenates onto the current body (separator `\n\n`) and never
@@ -176,8 +179,8 @@ changed is not appended to: it is a new row that supersedes the old one.
 **A changed agreement -- a new row that supersedes:**
 
 ```bash
-gaia memory add --name=<new_slug> --type=<type> --kind=<kind> --project=<p> --body-file="$HOME/.gaia/scratch/<contract_id>.md"
-gaia memory link <new_slug> <old_slug> --kind=supersedes
+gaia memory add --name=<new_slug> --type=<type> --kind=<kind> --project=<p> --body-file="$HOME/.gaia/scratch/<contract_id>.md" --caller main
+gaia memory link <new_slug> <old_slug> --kind=supersedes --caller main
 ```
 
 Memory is append-only: nobody edits a row to record that an agreement
@@ -189,7 +192,7 @@ precedence, and the old one stays where it was true.
 **Correct an error -- `add --replace` (T3):**
 
 ```bash
-gaia memory add --name=<slug> --type=<type> --kind=<kind> --project=<p> --body-file="$HOME/.gaia/scratch/<contract_id>.md" --replace
+gaia memory add --name=<slug> --type=<type> --kind=<kind> --project=<p> --body-file="$HOME/.gaia/scratch/<contract_id>.md" --replace --caller <your turn id>
 ```
 
 The one in-place rewrite left, for a row that is wrong rather than
@@ -203,7 +206,7 @@ It also corrects `--project`/`--project-ref`. Use
 
 ```bash
 gaia memory checkpoint --file "$HOME/.gaia/scratch/<contract_id>.json" \
-  --project=<project> --workspace=<ws>
+  --project=<project> --workspace=<ws> --caller main
 ```
 
 `checkpoint` writes a confirmed milestone as ONE transaction: the

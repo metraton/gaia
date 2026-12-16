@@ -106,8 +106,6 @@ as exactly `cd <sealed directory> && <sealed command>`, with the directory and
 the command byte for byte as sealed. It is the only compound Gaia accepts; any
 other directory, command or chain is refused.
 
-Example -- the request:
-
 The request, like every gaia write, names its caller: `--caller` and the turn
 id your kernel's CLI block gives (`main` from the main session). A request
 from a dispatched shell that names none is refused before anything is sealed
@@ -115,32 +113,39 @@ from a dispatched shell that names none is refused before anything is sealed
 signature. A sealed command that is itself a gaia write names the same caller,
 or it fails after the user signs it.
 
-Example -- the request, from the turn `a1b2c3d4e5f60718`:
+Example -- the request, from the turn `a1b2c3d4e5f60718`, a two-step set whose
+first step is not T3:
 
 ```
 gaia approvals request-set \
-  --command 'python3 <worktree>/bin/gaia dev --workspace <dev-install-folder> --ref bbc2f09 --channel npm --caller a1b2c3d4e5f60718' \
-  --what 'Reinstall Gaia in your workspace and upgrade its database.' \
-  --question 'Reinstall Gaia?' \
-  --does 'gaia dev: installs the new version of main in your workspace.' \
-  --impact 'Upgrades your database; that change is not undone.' \
-  --verification 'gaia doctor shows the new version.' \
-  --shared-state 'No: only your local workspace.' \
-  --rollback 'Reinstall the previous version; the database stays upgraded.' \
+  --command 'mkdir /home/me/.claude/projects/gaia-sign-probe-206' \
+  --command 'rm -r /home/me/.claude/projects/gaia-sign-probe-206' \
+  --what 'Create an empty test folder in your Claude projects folder, then delete it, to prove signed commands run unchanged.' \
+  --question 'Run the signing test?' \
+  --does 'Creates an empty folder.' \
+  --does 'Deletes that folder.' \
+  --impact 'Adds one empty folder; nothing else changes.' \
+  --impact 'Removes the folder the first step made; it cannot be undone.' \
+  --verification 'The folder is gone afterwards.' \
+  --shared-state 'No: only your Claude projects folder.' \
+  --rollback 'Nothing to undo: the second command already removes the only thing the first one creates.' \
   --caller a1b2c3d4e5f60718
 ```
 
--- and what the user then sees in Claude Code, built by Gaia. The question's
-first line carries its title and short id, because the desktop app does not
-show the question's header; the verdict line carries what the classifier
-sealed, and the step, over 100 characters, is summarised:
+-- and what the user then sees in Claude Code, built by Gaia. This is a real
+question of that shape (P-c034ff61). The first line carries its title and
+short id, because the desktop app does not show the question's header, and
+counts only the signed step; each verdict line carries what the classifier
+sealed, or says the step is unsigned:
 
 ```
-Signature 1/1 · P-3f9c2a1b: gaia-system requests 1 command
-Requester says: Reinstall Gaia in your workspace and upgrade its database.
+Signature 1/1 · P-c034ff61: gaia-system requests 1 command
+Requester says: Create an empty test folder in your Claude projects folder, then delete it, to prove signed commands run unchanged.
 
-1. <verb>: <effect in words> · undoable: no · target: <target>
-   python3 · 6 operands · first: <worktree>/bin/gaia · last: a1b2c3d4e5f60718
+1. unsigned step: runs inside the set, asks no signature
+   mkdir /home/me/.claude/projects/gaia-sign-probe-206
+2. rm: destroys data · undoable: no · target: none
+   rm -r /home/me/.claude/projects/gaia-sign-probe-206
 
 Exact bytes: the Approve preview, and Details.
 ```
@@ -151,16 +156,19 @@ command in a fenced block; `gaia/approvals/surface.py::exact_preview`) /
 Reject / Details. Details asks again:
 
 ```
-Details 1/1 · P-3f9c2a1b: gaia-system requests 1 command
-Requester says: Reinstall Gaia in your workspace and upgrade its database.
+Details 1/1 · P-c034ff61: gaia-system requests 1 command
+Requester says: Create an empty test folder in your Claude projects folder, then delete it, to prove signed commands run unchanged.
 
-1. python3 <worktree>/bin/gaia dev --workspace <dev-install-folder> --ref bbc2f09 --channel npm --caller a1b2c3d4e5f60718
-   Requester says it does: gaia dev: installs the new version of main in your workspace.
-   Requester says its impact: Upgrades your database; that change is not undone.
+1. mkdir /home/me/.claude/projects/gaia-sign-probe-206 (unsigned step)
+   Requester says it does: Creates an empty folder.
+   Requester says its impact: Adds one empty folder; nothing else changes.
+2. rm -r /home/me/.claude/projects/gaia-sign-probe-206
+   Requester says it does: Deletes that folder.
+   Requester says its impact: Removes the folder the first step made; it cannot be undone.
 
-Requester's verification: gaia doctor shows the new version.
-Requester's shared state: No: only your local workspace.
-Requester's undo: Reinstall the previous version; the database stays upgraded.
+Requester's verification: The folder is gone afterwards.
+Requester's shared state: No: only your Claude projects folder.
+Requester's undo: Nothing to undo: the second command already removes the only thing the first one creates.
 ```
 
 For a `git worktree remove --force`, Details adds a `Captured:` line naming

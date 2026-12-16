@@ -72,7 +72,7 @@ STATED = [
     ("skills/gaia-patterns/reference.md", "PermissionDenied"),
 ]
 
-#: The docs that teach signing and the caller; every other skill is read by the no-claim test only.
+#: The docs that teach signing and the caller; every doc is read by the caller and no-claim tests.
 TEACHING = [
     SKILLS.format(name) for name in (
         "security-tiers", "command-execution", "subagent-request-approval", "orchestrator-present-approval",
@@ -122,7 +122,7 @@ def _unnamed_writes(relative: str) -> list[str]:
     return found
 
 
-@pytest.mark.parametrize("relative", TEACHING)
+@pytest.mark.parametrize("relative", ALL_DOCS)
 def test_every_gaia_write_a_doc_prints_names_its_caller(relative):
     assert not _unnamed_writes(relative), f"{relative} prints gaia writes with no {CALLER_FLAG}"
 

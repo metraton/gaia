@@ -223,8 +223,11 @@ CLI; everything else on his machine is his installation's:
 ```bash
 gaia memory add --name=user_tool_<binary> --type=user --kind=tool \
   --binary=<binary> [--replaces=<cli>] \
-  --description='<how to invoke it, when>' --body='<what it is and why>'
+  --description='<how to invoke it, when>' --body='<what it is and why>' --caller main
 ```
+
+Every memory write names its caller: `--caller main` from the orchestrator, and
+the turn id of `gaia-operator` when it persists a row the orchestrator decided.
 
 The binary must be on PATH when the row is written, and one live row describes
 each binary. Environment shows the line while the binary is detected.

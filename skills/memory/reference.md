@@ -64,7 +64,7 @@ explicit, resolvable scope.
 
   ```bash
   gaia memory add --name=project_x_status --type=project \
-    --project=x --workspace=me --body="..."
+    --project=x --workspace=me --body="..." --caller main
   ```
 
 - `--project-ref=<identity>` anchors directly to a known identity string

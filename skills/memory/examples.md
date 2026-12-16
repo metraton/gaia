@@ -32,10 +32,10 @@ not edited: a new row states what holds now, and the link retires the old one.
 
 ```bash
 gaia memory add --name=user_pref_weekly_summary --type=user --kind=preference \
-  --description="Reports: send the summary weekly, on Monday." --body="..."
-gaia memory link user_pref_weekly_summary user_pref_daily_summary --kind=supersedes
+  --description="Reports: send the summary weekly, on Monday." --body="..." --caller main
+gaia memory link user_pref_weekly_summary user_pref_daily_summary --kind=supersedes --caller main
 # -> user_pref_weekly_summary supersedes user_pref_daily_summary
-gaia memory reclassify user_pref_daily_summary --class=log
+gaia memory reclassify user_pref_daily_summary --class=log --caller main
 ```
 
 The daily row leaves every injection and both stay visible in
@@ -55,7 +55,7 @@ written on the user:
 gaia memory add --name=user_tool_ghx --type=user --kind=tool \
   --binary=ghx --replaces=gh \
   --description="ghx -C <tree> pr create --repo <owner/repo> --head <branch>" \
-  --body="Pins the GitHub account per command instead of switching it..."
+  --body="Pins the GitHub account per command instead of switching it..." --caller main
 ```
 
 Every session and every specialist now sees
