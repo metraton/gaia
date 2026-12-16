@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A compaction carries what was not concluded, and closing the session resolves it.** Before, the summary was asked to keep conversation-only facts under a label nothing read afterwards, and the `memory` skill had the orchestrator ask before superseding a decision you had stated. Now every compaction's summary ends with two sections: `## Backed changes not yet stored`, each line with the fact, code, artifact or conclusion that backs it, and `## Unconcluded`, copied whole from one compaction to the next. The session start after a compaction tells the orchestrator to store the first in silence and leave the second as it is, and a compaction asks you nothing. When you close the session (`session-reflection`), each unconcluded matter that now has a fact is stored, the rest reach you as a short list, the briefs, plans, tasks and specialist proposals the session touched are reconciled, and the reflection fits one screen. A change with backing supersedes the stored row with no question, as a new row; only a genuine and important conflict is asked, at close. A session that ends with no close loses its unconcluded list. The summary instructions no longer say the resume point carries the active plan and task, which the session ledger never held.
+
 ## [5.9.0] - 2026-12-16
 
 ### Added
