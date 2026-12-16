@@ -116,6 +116,7 @@ def test_valid_payload_writes_anchor_threads_and_links(tmp_db):
     res = close_session_memory(
         "me",
         _payload([_pending("project_pending_a"), _pending("project_pending_b")]),
+        initiative="demo",
     )
     assert res["status"] == "applied"
     assert res["anchor"]["name"] == _RECORD
@@ -161,8 +162,8 @@ def test_invalid_second_pending_rolls_back_everything(tmp_db):
         _pending("project_pending_ok"),
         _pending("atom_bad"),
     ])
-    with pytest.raises(ValueError):
-        close_session_memory("me", payload)
+    with pytest.raises(ValueError, match="atom_bad"):
+        close_session_memory("me", payload, initiative="demo")
 
     # Nothing durable: not the anchor, not the first (valid) thread, no link.
     assert _memory_rows(tmp_db) == []
@@ -176,12 +177,12 @@ def test_invalid_second_pending_rolls_back_everything(tmp_db):
 def test_rerun_is_refused_and_writes_nothing(tmp_db):
     from gaia.store.writer import close_session_memory, MemoryNameExistsError
     payload = _payload([_pending("project_pending_a")])
-    first = close_session_memory("me", payload)
+    first = close_session_memory("me", payload, initiative="demo")
     assert first["anchor"]["action"] == "inserted"
     assert first["links"][0]["action"] == "inserted"
 
     with pytest.raises(MemoryNameExistsError):
-        close_session_memory("me", payload)
+        close_session_memory("me", payload, initiative="demo")
 
     assert len(_memory_rows(tmp_db)) == 2  # anchor + one thread
     assert len(_link_rows(tmp_db)) == 1
@@ -210,8 +211,61 @@ def test_no_warning_when_pendings_present(tmp_db):
         "me",
         _payload([_pending("project_pending_a")],
                  record_body="Done, TODO handled by the thread below."),
+        initiative="demo",
     )
     assert res["warnings"] == []
+
+
+# ---------------------------------------------------------------------------
+# 4b. every row carries its kind and owner; supersedes is refused as add refuses it
+# ---------------------------------------------------------------------------
+
+def _placements(db_path: Path) -> dict:
+    con = sqlite3.connect(str(db_path))
+    try:
+        return {r[0]: (r[1], r[2]) for r in con.execute("SELECT name, kind, owner_level FROM memory")}
+    finally:
+        con.close()
+
+
+def test_checkpoint_rows_carry_kind_and_owner(tmp_db):
+    from gaia.store.writer import close_session_memory
+    payload = _payload([_pending("project_pending_a"), {**_pending("project_pending_b"), "kind": "pending"}])
+    res = close_session_memory("me", payload, initiative="demo")
+
+    assert _placements(tmp_db) == {
+        _RECORD: ("fact", "group"),
+        "project_pending_a": ("pending", "group"),
+        "project_pending_b": ("pending", "group"),
+    }
+    assert (res["anchor"]["kind"], res["anchor"]["owner_level"]) == ("fact", "group")
+
+
+def test_checkpoint_refuses_a_kind_its_owner_cannot_hold(tmp_db):
+    from gaia.store.writer import close_session_memory
+    with pytest.raises(ValueError, match="a workspace owns facts, preferences and decisions"):
+        close_session_memory("me", _payload([_pending("project_pending_a")]))
+    assert _memory_rows(tmp_db) == []
+
+
+def test_checkpoint_supersedes_runs_the_refusal_add_runs(tmp_db):
+    from gaia.store.writer import close_session_memory
+    close_session_memory("me", _payload([_pending("project_pending_old")]), initiative="demo")
+
+    across_kinds = {**_payload([]), "resumen": {**_payload([])["resumen"], "name": "project_session_next",
+                                                "supersedes": "project_pending_old"}}
+    with pytest.raises(ValueError, match="a row supersedes only a row of its own owner and kind"):
+        close_session_memory("me", across_kinds, initiative="demo")
+
+    same_kind = _payload([{**_pending("project_pending_new"), "supersedes": "project_pending_old"}])
+    same_kind["resumen"]["name"] = "project_session_third"
+    close_session_memory("me", same_kind, initiative="demo")
+    assert ("project_pending_new", "project_pending_old", "supersedes") in _link_rows(tmp_db)
+
+    absent = _payload([{**_pending("project_pending_orphan"), "supersedes": "project_pending_nowhere"}])
+    absent["resumen"]["name"] = "project_session_fourth"
+    with pytest.raises(ValueError, match="is not a row in workspace"):
+        close_session_memory("me", absent, initiative="demo")
 
 
 # ---------------------------------------------------------------------------

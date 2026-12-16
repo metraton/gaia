@@ -3788,8 +3788,13 @@ def _insert_checkpoint_row(
     initiative: str | None = None,
     origin_session_id: str | None,
     now: str,
+    kind: str | None = None,
 ) -> dict:
     """Insert one new memory row on the CALLER's connection (no BEGIN/COMMIT here).
+
+    The row carries a kind and an owner as ``upsert_memory`` writes them: the
+    given ``kind`` or ``memory_placement.default_kind``, the owner derived from
+    the placement, refused when the matrix does not allow the pair.
 
     Semantic validation runs first, INSIDE the caller's open transaction, so a
     bad row aborts the whole checkpoint via the caller's rollback. Combines the
@@ -3818,20 +3823,29 @@ def _insert_checkpoint_row(
         initiative = initiative_from_project_ref(project_ref)
     workspace = resolve_memory_workspace(workspace, mem_type, initiative, project_ref)
 
+    from gaia.store.memory_placement import default_kind, derive_owner_level, placement_refusal
+
+    kind = kind or default_kind(mem_type, description, class_)
+    owner_level = derive_owner_level(mem_type, initiative, project_ref, con)
+    refusal = placement_refusal(owner_level, kind)
+    if refusal:
+        raise ValueError(f"cannot write {name!r} as {kind} owned by {owner_level}: {refusal}")
     _refuse_existing_name(con, workspace, name, replace=False)
     con.execute(
         """
         INSERT INTO memory (workspace, name, type, description, body,
                             project_ref, initiative, origin_session_id,
-                            updated_at, class, status, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            updated_at, class, status, created_at, kind, owner_level)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (workspace, name, mem_type, description, body,
-         project_ref, initiative, origin_session_id, now, class_, status, now),
+         project_ref, initiative, origin_session_id, now, class_, status, now, kind, owner_level),
     )
     return {
         "name": name,
         "action": "inserted",
+        "kind": kind,
+        "owner_level": owner_level,
         "class": class_,
         "memory_status": status,
         # The workspace actually written -- may differ from the caller's
@@ -3992,7 +4006,7 @@ def close_session_memory(
                 class_="anchor", status=None,
                 project_ref=project_ref, initiative=initiative,
                 origin_session_id=origin_session_id,
-                now=now,
+                now=now, kind=resumen.get("kind"),
             )
 
             threads: list[dict] = []
@@ -4004,7 +4018,7 @@ def close_session_memory(
                     description=p.get("description"), body=p["body"],
                     class_="thread", status="carry_forward",
                     project_ref=project_ref, initiative=initiative,
-                    origin_session_id=origin_session_id, now=now,
+                    origin_session_id=origin_session_id, now=now, kind=p.get("kind"),
                 ))
                 link_action = _insert_checkpoint_link(
                     con, effective_workspace, p["name"], record_name, "derived_from", now,
@@ -4016,20 +4030,19 @@ def close_session_memory(
                     "action": link_action,
                 })
 
-            # (4) supersedes edges, once every new row exists
+            # (4) supersedes edges, once every new row exists, refused as add refuses them
+            written = {r["name"]: r for r in (anchor, *threads)}
             for row in (resumen, *pendientes):
                 old = row.get("supersedes")
                 if old is None:
                     continue
-                if con.execute(
-                    "SELECT 1 FROM memory WHERE workspace = ? AND name = ? "
-                    "AND deleted_at IS NULL",
-                    (effective_workspace, old),
-                ).fetchone() is None:
-                    raise ValueError(
-                        f"{row['name']!r} supersedes {old!r}, which is no live "
-                        f"row of workspace {effective_workspace!r}"
-                    )
+                new = written[row["name"]]
+                refusal = _supersedes_target_refusal(
+                    con, effective_workspace, row["name"], (effective_workspace, old),
+                    (new["owner_level"], new["kind"]),
+                )
+                if refusal:
+                    raise ValueError(f"{row['name']!r} cannot supersede {old!r}: {refusal}")
                 links.append({
                     "src_name": row["name"],
                     "dst_name": old,
