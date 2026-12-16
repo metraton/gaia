@@ -78,11 +78,10 @@ preference, decision or lesson is born `anchor`, and a pending or a defect is
 born `thread` with `status=open`, on its owner's worklist; a row meant only for
 audit takes `--class=log`, and the write then says no index lists it.
 
-Both tables are what `gaia map memory` and `gaia memory add --help` print, and
-both render from `gaia/store/memory_placement.py::KINDS_BY_OWNER` and
-`gaia/store/memory_placement.py::KIND_MEANING`; where this page and the CLI
-differ, the CLI is right and this page is the drift. `--type` is still the
-CLI's row family, which a curated slug's prefix must match (`atom_`,
+Both tables render from `gaia/store/memory_placement.py::KINDS_BY_OWNER` and
+`gaia/store/memory_placement.py::KIND_MEANING` into `gaia map memory` and `gaia
+memory add --help`; where they differ from this page, the CLI is right. `--type`
+is the CLI's row family, which a curated slug's prefix must match (`atom_`,
 `decision_`, `negative_`); the kind is what a reader decides on.
 
 For Gaia itself, choose from how the fact was produced, not from the current
@@ -120,18 +119,13 @@ simple"), in at most 120 characters; nothing needed to obey it lives outside the
 title, and `memory add` refuses a longer one or two sentences. Its body holds only
 why it exists, where it came from, the date and the row it replaced. A
 preference that sets the form of one surface names it with `--surface`
-(`conversation`, `sent`, `document`, the three of `human-register`); a
-conversation one travels beside every prompt and is never cut from the birth
-block, and an existing row gains one with `gaia memory reclassify <slug>
---surface=<s>`. At most four conversation preferences travel with every prompt,
-and the write that would mark a fifth is refused, naming the four: unmark one with
-`--surface=null` or retire it. The user keeps at most 25 live preferences (anchor,
-not superseded, not expired); the 26th is refused with the oldest listed, to merge
-into one rule with a `supersedes` link or retire. A changed rule is written at the
-cap with `add --supersedes=<old>`, which counts the row without the one it
-replaces. A tool's title is how to invoke it, at most 80 characters. The
-why, the origin, the date and the examples go in the body, opened with
-`gaia memory show <slug>`.
+(`conversation`, `sent`, `document`, the three of `human-register`). The user
+keeps at most four conversation preferences and 25 live ones; a changed rule at
+a cap is written with `add --supersedes=<old>`. What each cap refuses and how a
+row gains or drops a surface are in `reference.md` ("Preference surfaces and
+caps"). A tool's title is how to invoke it, at most 80 characters. The why, the
+origin, the date and the examples go in the body, opened with `gaia memory show
+<slug>`.
 
 ## Other home first
 
@@ -141,11 +135,10 @@ Environment block already carries is no difference, so it gets no row. Work in
 flight belongs in a brief, plan, or task; domain state in project context or the
 owning system; raw execution detail in events, episodes, or the transcript.
 
-Do not copy a fact into memory merely because it matters. A second source of
-truth becomes stale; a durable reference to the canonical object is enough.
-That reference is soft: the row names the brief, plan or task in its text, and
-nothing links the two. No reader walks such a link, so it would cost a write
-and add nothing; the name in the text is what a later search finds.
+Do not copy a fact into memory merely because it matters: a second source of
+truth goes stale. Name the canonical brief, plan or task in the row's text;
+nothing links the two, since no reader would walk the link, and the name is
+what a later search finds.
 
 What remains for memory is placed by whose difference it is, which also decides
 who will ever read it. Three questions, asked in order:
@@ -217,25 +210,16 @@ missing standard that step 1 routes. The first yes wins:
 5. **Raw history:** nothing to save.
 
 **Something I built for him** -- a script, a wrapper, a launcher -- is a
-`tool`, owned by the user whichever project it serves. Gaia ships one tool, its
-CLI; everything else on his machine is his installation's:
-
-```bash
-gaia memory add --name=user_tool_<binary> --type=user --kind=tool \
-  --binary=<binary> [--replaces=<cli>] \
-  --description='<how to invoke it, when>' --body='<what it is and why>' --caller main
-```
+`tool`, owned by the user whichever project it serves; Gaia ships one tool, its
+CLI. Its row is `--kind=tool --binary=<name>`, with `--replaces=<cli>` when the
+hooks must judge it as that CLI; the write form, the PATH rule and what
+`--replaces` does are in `reference.md` ("Tool rows"). The decision that led to
+building it stays a decision, linked `derived_from`. Written as a fact or a
+preference instead, the tool never reaches Environment and the hooks never
+learn what it wraps.
 
 Every memory write names its caller: `--caller main` from the orchestrator, and
 the turn id of `gaia-operator` when it persists a row the orchestrator decided.
-
-The binary must be on PATH when the row is written, and one live row describes
-each binary. Environment shows the line while the binary is detected.
-`--replaces=<cli>` makes the hooks judge the binary as that CLI, so it meets
-every gate the CLI meets; it is refused for a CLI the classifier does not
-model. The decision that led to building it stays a decision, linked
-`derived_from`. Written as a fact or a preference instead, the tool never
-reaches Environment and the hooks never learn what it wraps.
 
 Split a mixed item: the decision goes to its anchor, the work to its brief. Ask
 only when two live projects could own it or when a new brief or issue would be
@@ -304,30 +288,25 @@ created; a preference would bend a harness default, which is his to agree to;
 and, at session close, a conflict of rule 5. Retiring a brief and the signed
 verbs of step 5 are his too, as a call and a signature.
 
-Both summary sections are asked for by
-`hooks/modules/context/compact_context_builder.py::build_summary_instructions`,
-and the line after a compaction is
-`hooks/modules/session/session_manifest.py::build_after_compaction_line`.
 A session that ends with no close loses its unconcluded list, because the
-summary is the only place it lives; that loss is accepted.
+summary is the only place it lives; that loss is accepted. Where the two
+sections and the line after a compaction come from is `session-reflection`
+("Compacting").
 
 ## Process
 
 1. **Know what a session is born with, then sweep what you are about to
    touch.** A session opens with `## User memory`, `## Due`, `## Environment`
-   (its tool lines included) and `## Workspaces I manage`, each project beside
-   its live-pending count. A dispatched specialist gets its scope's preferences
-   (`# Scope preferences`), one line counting the scope's facts, lessons and
-   notes (`# Scope memory`) and one Environment block, so a machine fact needs
-   no row. Project memory bodies never load at birth: a count is a signal to
-   ask, not the corpus. A fact, lesson or decision a dispatched turn needs
-   travels as a reference in its goal. It arrives when that project is worked on: before
-   writing into an initiative, or whenever the question is what it still owes,
-   read its whole live-pending set with
-   `gaia memory get-relevant --initiative=<key>`, uncapped and with bodies, and
-   its standing notes with `--sections anchor` added. A reader who only sees the
-   counts can add rows and never retire one. For a project the user names, the
-   memory index on its `gaia context project` card is the first memory read;
+   and `## Workspaces I manage`, each project beside its live-pending count; a
+   specialist gets what *Who reads what* lists, so a machine fact needs no row
+   and a fact, lesson or decision it needs travels as a reference in its goal.
+   Project memory bodies never load at birth: a count is a signal to ask, not
+   the corpus. Before writing into an initiative, or whenever the question is
+   what it still owes, read its whole live-pending set with `gaia memory
+   get-relevant --initiative=<key>`, uncapped and with bodies, and its standing
+   notes with `--sections anchor` added; a reader who only sees the counts can
+   add rows and never retire one. For a project the user names, the memory
+   index on its `gaia context project` card is the first memory read, and
    bodies open when the request is about what it owes or decided.
    `gaia session preview` shows the birth block without recording anything.
 2. **Search before writing; do not read silence as absence.** Find the
@@ -335,26 +314,16 @@ summary is the only place it lives; that loss is accepted.
    instead of strengthening knowledge. An empty result answers "no row matches
    this phrasing", never "this initiative owes nothing": a pending is worded as
    the problem looked when it opened, not as what just resolved it, so step 1's
-   sweep is what finds it. An empty
-   `gaia memory get-relevant --initiative` is the complete answer for that
-   project: it reads every workspace by the canonical project key
-   (`gaia/store/reader.py::pending_threads_by_project`). Without `--workspace`, a
-   slug verb also reaches a project's row stored under another workspace
-   (`bin/cli/memory.py::_workspace_holding`, refusing with `ambiguous_slug`
-   when two other workspaces hold it); a named `--workspace` is never swapped
-   for another, and `delete` never makes that jump -- it refuses with
-   `workspace_not_named` and names the `--workspace` to sign. A search reads
-   the caller's workspace plus the user's rows in `_gaia_user`, and nothing
-   else (`gaia/store/writer.py::_search_memory_curated`): owner-gaia lessons
-   and defects live in `_gaia_host` and no search from a project workspace
-   returns them, so they are searched with `--workspace _gaia_host` or swept
-   with `get-relevant --initiative=gaia_system`. An empty search or a missing
-   row without a project is a scoping hypothesis — confirm with the right
-   `--workspace` before trusting it. Before writing a user preference, search
-   across owners -- his rows and the scope's decisions -- and link a match
-   with `relates_to` instead of copying it. A preference he restates is a
-   delivery failure first: read the existing row's kind, owner, class and
-   `last_injected_at`, and correct where it sits before adding a new row.
+   sweep is what finds it; an empty sweep is complete from any workspace. A
+   search reads only the caller's workspace and the user's rows, so owner-gaia
+   rows are searched with `--workspace _gaia_host` or swept with
+   `get-relevant --initiative=gaia_system`, and an empty search or a missing
+   row is a scoping hypothesis to confirm with the right `--workspace` (`reference.md`, "Where a
+   read reaches"). Before writing a user preference, search across owners --
+   his rows and the scope's decisions -- and link a match with `relates_to`
+   instead of copying it. A preference he restates is a delivery failure
+   first: read the existing row's kind, owner, class and `last_injected_at`,
+   and correct where it sits before adding a new row.
 3. **Choose the kind and the owner.** Run *Other home first* and *Where it
    goes*, check the pair against the matrix, and continue only for genuinely
    curated value.
@@ -363,26 +332,21 @@ summary is the only place it lives; that loss is accepted.
    body carries the difference, why it holds, where it came from and when -- a
    measured fact says when and how it was measured, or it is an opinion.
    Context Gaia already has is not repeated in it. Knowledge changes by a new
-   row that supersedes the old one, the arrow pointing from the new row to the
-   old, which then leaves every injection; `add --supersedes=<old>` writes the
-   row and the link in one command, the form that works at a cap. **Supersedes stays within one owner
-   and one kind:** a more specific owner already overrides a broader one when
-   it is read, and a kind that changes is linked `graduated_to` or
-   `derived_from`. Rewriting the old row in place erases the change itself, so
-   memory is append-only: there is no `edit`, an `add` over an existing name is
-   refused, and `add --replace` (signed) is only for correcting an error. Only
-   a log or a live thread grows by `append`; that is this skill's rule, not
-   the CLI's, which appends to an anchor with no warning
-   (`bin/cli/memory.py::_cmd_append`). A chain of changes reads whole only as
-   `gaia memory story <slug> --json`, whose `final_states` carry each row's
-   title (`bin/cli/memory_story.py::_cmd_story`): `show` names a successor
-   only with `--links`, `show --history` holds nothing for a chain because a
-   new row leaves no history, `search` leaves superseded rows out and returns
-   them unmarked under `--include-superseded`, and `list --include-superseded`
-   names each row's successor. The CLI refuses a kind its owner
-   cannot hold, `--until` on anything but a preference, a tool whose binary is
-   not on PATH, and a supersedes across owners or kinds; it cannot judge
-   whether the row deserved to exist.
+   row that supersedes the old one, the arrow from the new row to the old,
+   which then leaves every injection; `add --supersedes=<old>` writes both in
+   one command. **Supersedes stays within one owner and one kind:** a more
+   specific owner already overrides a broader one when it is read, and a kind
+   that changes is linked `graduated_to` or `derived_from`. Memory is
+   append-only, because a rewrite erases the change itself: there is no
+   `edit`, an `add` over an existing name is refused, and `add --replace`
+   (signed) only corrects an error. Only a log or a live thread grows by
+   `append`, this skill's rule and not the CLI's, which appends to an anchor
+   with no warning (`bin/cli/memory.py::_cmd_append`). A chain of changes
+   reads whole only as `gaia memory story <slug> --json`
+   (`reference-curation.md`, "Reading a chain of changes"). The CLI refuses a
+   kind its owner cannot hold, `--until` on anything but a preference, a tool
+   whose binary is not on PATH, and a supersedes across owners or kinds; it
+   cannot judge whether the row deserved to exist.
 5. **Curate against the exception boundary, then report.** Curation is
    delegated: the orchestrator adjudicates and executes directly, inside the
    boundary below, and reports what changed afterward — it does not show a
@@ -428,25 +392,21 @@ and does not close it has moved that thread's cost onto every session after it.
 
 ## Curating in bulk, and a row under the wrong owner
 
-Closing, graduating and linking many rows is one call per verb, not one per
-row: `reclassify --from-file` and `link --from-file`, each line reported and a
-refused one never stopping the rest. A row whose claim is right and whose
-owner is wrong is moved, never copied: `gaia memory move <slug> --to <owner
-spec>` keeps one row with its slug, body, links and history. The line formats
-and what each form refuses are in `reference.md` ("Batch reclassify and link",
-"Moving a row to its owner"). Curation reads rows to place them, not to use
-them: `gaia memory show --no-count` opens a body without counting the read.
+Many closures or links are one call per verb (`reclassify --from-file`, `link
+--from-file`), a refused line never stopping the rest. A row whose claim is
+right and whose owner is wrong is moved, never copied: `gaia memory move <slug>
+--to <owner spec>` keeps its slug, body, links and history (`reference.md`,
+"Batch reclassify and link", "Moving a row to its owner"). Curation reads to
+place, not to use: `gaia memory show --no-count` does not count the read.
 
 ## A signal mid-session
 
-A `~ user memory changed:` or `~ project memory changed:` block beside a user
-prompt (`gaia/signals.py::render_line`) means another session, or the user,
-changed curated memory since the orchestrator last looked. It is
-shown once, a pointer and not a task. It is attended to only when it concerns
-the user's preferences or a project this session is working on: `gaia signals`
-lists the rows with the command that opens each, and they are read before
-relying on what was remembered. Otherwise it is ignored and not mentioned, and
-relayed to a subagent only when it changes that subagent's goal.
+A `~ user memory changed:` or `~ project memory changed:` block beside a prompt
+(`gaia/signals.py::render_line`) says another session, or the user, changed
+curated memory; shown once, it is a pointer and not a task. When it concerns
+his preferences or a project this session works on, `gaia signals` lists the
+rows and they are read before relying on what was remembered; otherwise it is
+ignored, unmentioned, and relayed to a subagent only when it changes its goal.
 
 ## Curating inconsistencies
 
@@ -481,11 +441,8 @@ Curation looks for two kinds of inconsistency, and the CLI resolves neither.
   they never write curated memory directly. They can read `gaia memory add
   --help` and `gaia map memory`, so a proposed row arrives with its kind and
   owner already chosen. A proposal becomes memory only when the orchestrator
-  accepts it: `gaia contract proposals accept <id>`, or `--contract-id
-  <contract>` for every pending one of a contract, writes a create, applies an
-  append, reclassify or link to the row it names, and opens a recurring gap as
-  a pending thread of its project; `dismiss` drops it with a reason
-  (`bin/cli/contract_proposals.py::_accept_one`).
+  accepts it with `gaia contract proposals accept`, or drops it with
+  `dismiss` and a reason (`reference-curation.md`, "Accepting a proposal").
 - The runtime enforces the writer boundary, the kind-per-owner matrix and the
   supersedes rule. The skill supplies curation judgment; it does not duplicate
   enforcement details.
@@ -503,13 +460,10 @@ Curation looks for two kinds of inconsistency, and the CLI resolves neither.
   model -- kinds, owners, precedence, delivery, supersession, `until` -- and
   `gaia memory add --help` carries the kind list and the owner matrix for one
   write; every write warns on the form and closes with a pointer back here.
-- `reference.md` contains the write path (scope, kinds and owners, tool rows,
-  warnings) and retrieval; three siblings hold the rest, loaded by subject:
-  `reference-curation.md` (lifecycle, links, checkpoint payloads, history
-  coverage, graph), `reference-defect-promotion.md` (the gaia defect shape)
-  and `reference-access-telemetry.md` (the read counters).
-- `examples.md` contains worked create, change, tool, bug-as-rule and
-  checkpoint cases.
+- `reference.md` holds the write path, preference caps, tool rows and what each
+  read reaches; `reference-curation.md` lifecycle, links, proposals, chains and
+  checkpoint; `reference-defect-promotion.md` the gaia defect shape;
+  `reference-access-telemetry.md` the read counters; `examples.md` worked cases.
 
 ## Anti-patterns
 

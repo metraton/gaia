@@ -237,6 +237,20 @@ is the mechanism `session-reflection` uses when a closing arc passes the
 milestone test -- one command instead of an `add` per row plus a `link` per
 thread. An ordinary session close does not require a checkpoint.
 
+**Accepting a proposal.** `gaia contract proposals accept <id>`, or
+`--contract-id <contract>` for every pending one of a contract, writes a
+create, applies an append, reclassify or link to the row it names, and opens a
+recurring gap as a pending thread of its project; `dismiss` drops it with a
+reason (`bin/cli/contract_proposals.py::_accept_one`).
+
+**Reading a chain of changes.** A chain reads whole only as `gaia memory
+story <slug> --json`, whose `final_states` carry each row's title
+(`bin/cli/memory_story.py::_cmd_story`). The other reads each show a part:
+`show` names a successor only with `--links`; `show --history` holds nothing
+for a chain, because a new row leaves no history; `search` leaves superseded
+rows out and returns them unmarked under `--include-superseded`; and `list
+--include-superseded` names each row's successor.
+
 **Ordinary updates are audited.** Any UPDATE to `name`, `body`, `description`,
 `type`, `class`, `status`, `workspace`, `project_ref`, `initiative`, or
 `deleted_at` fires `trg_memory_history`, which archives the tracked before/after
