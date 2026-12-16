@@ -139,12 +139,12 @@ When the user names one, run the whole sequence; the sequence is the intention.
 
 The fast loop needs neither a merge nor a publish. The PR's code lives in its worktree and is tried in a dev install folder (`<dev-install-folder>`); the folder that runs the published version is never a `gaia dev` target, because `gaia dev` replaces what it serves and that folder must keep proving the published route.
 
-Every `gaia` write in this skill names its caller: `--caller <your turn id>` from a subagent (the id your kernel's CLI block gives), `--caller main` from the main session.
+Every `gaia` write in this skill names its caller: `--caller YOUR_TURN_ID` from a subagent (write the id your kernel's CLI block gives in place of `YOUR_TURN_ID`; angle brackets would read as a redirect to the validator), `--caller main` from the main session.
 
 ```
-python3 <pr-worktree>/bin/gaia dev --channel <npm|plugin|opencode> --workspace <dev-install-folder> --caller <your turn id>
+python3 <pr-worktree>/bin/gaia dev --channel <npm|plugin|opencode> --workspace <dev-install-folder> --caller YOUR_TURN_ID
 # or, from the installed CLI:
-gaia dev --from-worktree <pr-worktree> --channel <channel> --workspace <dev-install-folder> --caller <your turn id>
+gaia dev --from-worktree <pr-worktree> --channel <channel> --workspace <dev-install-folder> --caller YOUR_TURN_ID
 ```
 
 `gaia dev` (`bin/cli/dev.py`) packs the source tree (`_pack_helpers.pack_tarball`) and serves the tarball, never the checkout:
@@ -166,7 +166,7 @@ The channel is required and there is no `all`. `npm` and `plugin` refuse each ot
 The confidence gate before a version is cut. It runs locally with no registry (its only network use is gate 4's read-only lookup of the CI verdict), runs the gates CI runs, and exercises the plugin and OpenCode surfaces nothing else validates. One command runs all seven gates, always, and reports a complete PASS/FAIL/SKIP picture:
 
 ```
-gaia release check --gh <wrapper> --caller <your turn id>     # --functional: opt-in live plugin probe; --local-suite: force npm test in gate 4
+gaia release check --gh <wrapper> --caller YOUR_TURN_ID     # --functional: opt-in live plugin probe; --local-suite: force npm test in gate 4
 ```
 
 **It is T3; request consent before running it.** It is local but not free: gates 2 and 3 pack the tarball, whose `prepack` rewrites the plugin root manifests including `hooks/hooks.json`, so it is anchored mutative in `COMMAND_PATH_MUTATIVE_UPGRADES` (`hooks/modules/security/mutative_verbs.py`). Request it with the other release commands rather than meeting the block mid-runbook.
@@ -201,8 +201,8 @@ A FAIL on gate 1 is a subset of CI failing, and a FAIL or SKIP on gate 3 means t
 Anything merged after the RC means a new RC. When the RC commit is absent locally (a squash merge, a deleted branch), the gate fetches it by its tag without writing a ref.
 
 ```
-gaia release publish <version> --gh <wrapper> --caller <your turn id>
-python3 <worktree>/bin/gaia release publish <version> --gh <wrapper> --caller <your turn id>
+gaia release publish <version> --gh <wrapper> --caller YOUR_TURN_ID
+python3 <worktree>/bin/gaia release publish <version> --gh <wrapper> --caller YOUR_TURN_ID
 ```
 
 Add `--dry-run` to preview: it names the push target and the gh account. The second form runs the release from a Gaia-managed worktree's own code; `release check`/`publish` resolve their repository from the `bin/gaia` they run from.

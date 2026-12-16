@@ -6,14 +6,14 @@ Detailed runbooks, diagnostic guide, release checklist, and schema-migration pro
 
 Install the working tree into a real install folder so a live Claude Code picks it up.
 
-Every `gaia` write below names its caller: `--caller <your turn id>` from a subagent, `--caller main` from the main session.
+Every `gaia` write below names its caller: `--caller YOUR_TURN_ID` from a subagent (your kernel's turn id in its place), `--caller main` from the main session.
 
 **Primary path -- one command per channel, from the PR's worktree:**
 ```
-python3 <pr-worktree>/bin/gaia dev --channel npm --workspace <dev-install-folder> --caller <your turn id>       # then restart Claude Code
-python3 <pr-worktree>/bin/gaia dev --channel plugin --workspace <dev-install-folder> --caller <your turn id>    # then /reload-plugins
-python3 <pr-worktree>/bin/gaia dev --channel opencode --workspace <dev-install-folder> --caller <your turn id>  # then restart OpenCode
-gaia dev --from-worktree <pr-worktree> --ref <full-sha> --channel npm --workspace <dev-install-folder> --caller <your turn id>
+python3 <pr-worktree>/bin/gaia dev --channel npm --workspace <dev-install-folder> --caller YOUR_TURN_ID       # then restart Claude Code
+python3 <pr-worktree>/bin/gaia dev --channel plugin --workspace <dev-install-folder> --caller YOUR_TURN_ID    # then /reload-plugins
+python3 <pr-worktree>/bin/gaia dev --channel opencode --workspace <dev-install-folder> --caller YOUR_TURN_ID  # then restart OpenCode
+gaia dev --from-worktree <pr-worktree> --ref <full-sha> --channel npm --workspace <dev-install-folder> --caller YOUR_TURN_ID
 gaia doctor --workspace <dev-install-folder>    # Install provenance: one line per channel, source commit + commits behind
 ```
 `gaia dev` (`bin/cli/dev.py`) is what the manual sequence below collapses into. It runs `npm pack` (via the shared `_pack_helpers.pack_tarball` primitive) against the chosen source tree and serves that tarball through the channel. `npm` installs it into the install folder's `node_modules` (npm or pnpm, auto-detected from lockfile/workspace markers) and runs the freshly-installed copy's own `gaia install` for that channel; `opencode` does the same and wires OpenCode; `plugin` extracts it into a stable per-install-folder directory that is the local marketplace `gaia-dev`, installs `gaia@gaia-dev` at local scope and disables `gaia@gaia-marketplace` in that install folder (two enabled copies would register every `gaia:*` skill and every hook twice). The channel is required and there is no `all`: without `--channel` the command fails listing the three. `npm` and `plugin` refuse each other in one install folder, naming the channel found and the command that removes it; `opencode` joins either. There is no source-linking mode: the install folder, its `.claude/`, and every global alias only ever depend on the packed tarball. The folder that runs the published version (`<released-install-folder>`) is never a `gaia dev` target. Other flags: `--host` (alias of `--channel`), `--pack-dest <dir>`, `--quiet`, `--verbose` -- see `gaia dev --help`.
@@ -78,8 +78,8 @@ No registry; the only network use is gate 4's read-only GitHub API lookup of the
 
 **Primary path -- one command, all seven gates, always run:**
 ```
-gaia release check --caller <your turn id>                # add --functional for the opt-in live plugin probe
-gaia release check --quiet --caller <your turn id>        # suppress per-gate progress, only print the summary
+gaia release check --caller YOUR_TURN_ID                # add --functional for the opt-in live plugin probe
+gaia release check --quiet --caller YOUR_TURN_ID        # suppress per-gate progress, only print the summary
 ```
 `gaia release check` (`bin/cli/release.py`) first runs publish's node-deps step (see "Node deps" under the Layer 3 runbook); a failure there is the only result. Then it runs, in order, every gate below and reports a complete PASS/FAIL/SKIP picture -- it never stops at the first red light, so a single run tells you exactly which one broke. Gates 1-4 are each a subprocess call to the existing script (never reimplemented); gate 5 is an in-process read-only inspection via the shared `cli/_converge` inspector, gate 6 (`opencode:surface`) an in-process inspection of gate 2's tarball, and gate 7 (`install:smoke`) the session smoke set on that tarball laid out as every channel. The raw forms below are what gates 1-4 wrap, useful when diagnosing which one failed.
 
@@ -108,11 +108,11 @@ npm run gaia:plugin-dryrun                   # pack -> temp extract -> headless 
 
 For an optional live functional probe (needs Claude auth/tokens -- opt-in, never implicit):
 ```
-gaia release check --functional --caller <your turn id>              # or: npm run gaia:plugin-dryrun -- --functional
+gaia release check --functional --caller YOUR_TURN_ID              # or: npm run gaia:plugin-dryrun -- --functional
 ```
 To exercise the packed plugin in a live Claude Code before any tag exists, serve it through the dev channel instead of a marketplace:
 ```
-python3 <pr-worktree>/bin/gaia dev --channel plugin --workspace <dev-install-folder> --caller <your turn id>
+python3 <pr-worktree>/bin/gaia dev --channel plugin --workspace <dev-install-folder> --caller YOUR_TURN_ID
 # inside CC, in that install folder:
 /reload-plugins
 # then, from a terminal:
@@ -133,7 +133,7 @@ python3 tools/gaia_simulator/cli.py "<test prompt>"   # optional routing check
 
 **7 -- install smoke (`install:smoke`):**
 ```
-gaia release smoke --tarball <tgz> --caller <your turn id>          # gate 7 alone; no --tarball packs this tree
+gaia release smoke --tarball <tgz> --caller YOUR_TURN_ID          # gate 7 alone; no --tarball packs this tree
 ```
 `bin/cli/_install_smoke.py::smoke` lays the tarball out in a throwaway home as the marketplace plugin cache, a workspace's `node_modules`, the npm global prefix and a dev-plugin entry, and runs the session smoke set through each copy's own hooks, as orchestrator and as subagent. CI's Windows job runs it on Windows.
 
@@ -145,10 +145,10 @@ The expansion of the "release" intention in `SKILL.md`. The orchestrator runs th
 
 **Primary path -- one command runs items 2-8 below (item 9 fires automatically as a consequence of item 8), stopping at the first failure:**
 ```
-gaia release publish [version] --gh <wrapper> --caller <your turn id>               # version: bare semver, or patch/minor/major (default: patch)
-gaia release publish --dry-run [version] --gh <wrapper> --caller <your turn id>     # preview the eight-step sequence, mutate nothing
-gaia release publish --local-suite [version] --gh <wrapper> --caller <your turn id> # run npm test in step 4 even when CI already passed HEAD
-gaia release publish [version] --gh <wrapper> --branch NAME --caller <your turn id> # push to origin's NAME instead of the derived target
+gaia release publish [version] --gh <wrapper> --caller YOUR_TURN_ID               # version: bare semver, or patch/minor/major (default: patch)
+gaia release publish --dry-run [version] --gh <wrapper> --caller YOUR_TURN_ID     # preview the eight-step sequence, mutate nothing
+gaia release publish --local-suite [version] --gh <wrapper> --caller YOUR_TURN_ID # run npm test in step 4 even when CI already passed HEAD
+gaia release publish [version] --gh <wrapper> --branch NAME --caller YOUR_TURN_ID # push to origin's NAME instead of the derived target
 ```
 `gaia release publish` (`bin/cli/release.py`) runs node deps -> `release:prepare` -> sandbox install -> tests (CI verdict or local suite) -> `git commit` -> `git tag` -> `git push --atomic origin HEAD:refs/heads/<branch> refs/tags/v<version>` -> `<gh> release create`, in that order, STOPPING at the first failure (unlike `release check`'s always-run-all-gates design -- these steps are causally dependent). The first six steps are local and un-gated; the last two are Tier 3 and the hook layer will require your approval before they run -- that is expected, not retried around. It never runs npm's own registry-publish command directly: that command runs only inside `.github/workflows/publish.yml`, which publishes through npm trusted publishing (OIDC) with no npm token. `--dry-run` prints the resolved version, the push target, the account the `--gh` program runs as, and all eight planned commands (with the two Tier-3 ones flagged, and step 4 shown as "CI verdict or local suite"); the only subprocesses it runs are the read-only lookups that name the target (`git rev-parse`, `git ls-remote`) and the account (`<gh> api user`). Every gh call runs through `--gh` with the repository as cwd -- see SKILL.md, "The GitHub account is resolved per process".
 
