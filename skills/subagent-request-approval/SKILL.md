@@ -117,8 +117,10 @@ The request, like every gaia write, names its caller: `--caller` and the turn
 id your kernel's CLI block gives (`main` from the main session). A request
 from a dispatched shell that names none is refused before anything is sealed
 (`bin/cli/approvals.py::_requesting_turn`), because no turn could spend its
-signature. A sealed command that is itself a gaia write names the same caller,
-or it fails after the user signs it.
+signature. A sealed command that is itself a gaia write names the same caller:
+one that names none is refused at request time, with the `--caller` form to
+run (`hooks/modules/security/cli_caller_guard.py::unnamed_write_refusal`), and
+one that names another turn fails after the user signs it.
 
 Example -- the request, from the turn `a1b2c3d4e5f60718` for a user who writes
 in Spanish, a two-step set whose first step is not T3:
