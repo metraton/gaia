@@ -33,6 +33,17 @@ def _make_pkg_tree(root: Path, version: str) -> Path:
     return root / "bin" / "gaia"
 
 
+def _make_ledger_db(path: Path, version: int, minimum: int) -> None:
+    con = sqlite3.connect(str(path))
+    con.execute(
+        "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, "
+        "applied_at TEXT NOT NULL, description TEXT, min_code_version INTEGER)"
+    )
+    con.execute("INSERT INTO schema_version VALUES (?, 't', 't', ?)", (version, minimum))
+    con.commit()
+    con.close()
+
+
 def _make_schema_db(path: Path, version: int | None) -> None:
     """Build a DB with a schema_version table stamped at *version* (None = table
     present but empty; use -1 sentinel to omit the table entirely)."""
@@ -220,6 +231,26 @@ class TestInspectDbSchema(unittest.TestCase):
             _make_schema_db(db, 40)
             r = _converge.inspect_db_schema(37, db)
         self.assertEqual(r["state"], _converge.STATE_STALE)
+        self.assertEqual(r["direction"], _converge.DIR_REVERSE)
+
+    def test_newer_store_that_admits_this_code_is_not_reverse(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "gaia.db"
+            _make_ledger_db(db, 40, minimum=36)
+            r = _converge.inspect_db_schema(37, db)
+            report = _converge.converge_report(
+                Path(tmp), origin_version=None, expected_version=37,
+                db_path=db, npm_global_bin=None,
+            )
+        self.assertEqual(r["direction"], _converge.DIR_AHEAD_COMPATIBLE)
+        self.assertEqual(r["state"], _converge.STATE_ALIGNED)
+        self.assertFalse(report["reverse_direction"])
+
+    def test_newer_store_whose_minimum_is_above_this_code_is_reverse(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "gaia.db"
+            _make_ledger_db(db, 40, minimum=38)
+            r = _converge.inspect_db_schema(37, db)
         self.assertEqual(r["direction"], _converge.DIR_REVERSE)
 
     def test_unknown_when_no_schema_table(self):

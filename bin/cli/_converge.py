@@ -61,6 +61,7 @@ STATE_UNKNOWN = "unknown"
 DIR_ALIGNED = "aligned"
 DIR_FORWARD = "forward"   # code ahead of DB -> forward migration pending
 DIR_REVERSE = "reverse"   # code behind DB -> the finalize-breaking drift
+DIR_AHEAD_COMPATIBLE = "ahead-compatible"
 DIR_ABSENT = "absent"
 
 _NPM_PACKAGE = "@jaguilar87/gaia"
@@ -231,6 +232,17 @@ def inspect_global_npm(npm_global_bin: "Path | None", origin_version: "str | Non
     )
 
 
+def _ledger_minimum(cur: sqlite3.Cursor) -> "int | None":
+    """min_code_version of the newest seal, read as scripts/bootstrap_database.py::_ledger_minimum reads it."""
+    try:
+        row = cur.execute(
+            "SELECT min_code_version FROM schema_version ORDER BY version DESC LIMIT 1"
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return row[0] if row else None
+
+
 def inspect_db_schema(expected_version: int, db_path: Path) -> dict:
     """Classify the DB schema surface AND the migration direction.
 
@@ -239,10 +251,11 @@ def inspect_db_schema(expected_version: int, db_path: Path) -> dict:
     ALIGNED  (DIR_ALIGNED)  -- live == expected.
     STALE    (DIR_FORWARD)  -- live < expected: code ahead, forward migration
                                pending (safe -- bootstrap migrates forward).
-    STALE    (DIR_REVERSE)  -- live > expected: code BEHIND the DB. The
-                               bootstrap direction guard refuses it unless the
-                               ledger's minimum code version admits this code,
-                               which this function does not read.
+    ALIGNED  (DIR_AHEAD_COMPATIBLE) -- live > expected, and the newest seal's
+                               min_code_version admits this code: bootstrap
+                               applies nothing and this code keeps writing.
+    STALE    (DIR_REVERSE)  -- live > expected and no minimum admits this code:
+                               the bootstrap direction guard refuses it.
 
     The `direction` key carries the DIR_* verdict; state is STALE for both
     forward and reverse (both diverge from the origin), so a caller that only
@@ -266,6 +279,7 @@ def inspect_db_schema(expected_version: int, db_path: Path) -> dict:
             )
         cur.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version")
         live = cur.fetchone()[0]
+        minimum = _ledger_minimum(cur)
     except sqlite3.Error as exc:
         return _surface(SURFACE_DB_SCHEMA, STATE_UNKNOWN, f"could not read schema_version: {exc}", direction=DIR_ABSENT)
     finally:
@@ -281,6 +295,13 @@ def inspect_db_schema(expected_version: int, db_path: Path) -> dict:
             SURFACE_DB_SCHEMA, STATE_STALE,
             f"schema v{live} < code expects v{expected_version} (forward migration pending)",
             direction=DIR_FORWARD, live=live,
+        )
+    if minimum is not None and minimum <= expected_version:
+        return _surface(
+            SURFACE_DB_SCHEMA, STATE_ALIGNED,
+            f"schema v{live} > code expects v{expected_version}, accepts code from "
+            f"v{minimum} (this code keeps writing)",
+            direction=DIR_AHEAD_COMPATIBLE, live=live, min_code_version=minimum,
         )
     return _surface(
         SURFACE_DB_SCHEMA, STATE_STALE,

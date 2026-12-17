@@ -545,8 +545,8 @@ def gate_convergence(repo_root: Path, *, workspace: Path | None = None) -> dict[
     version in this repo's `package.json`.
 
     FAILs only on reverse-direction schema drift (the live `~/.gaia/gaia.db`
-    is newer than EXPECTED_SCHEMA_VERSION), which bootstrap would refuse to
-    install over. Stale or absent surfaces are reported without failing, and an
+    is newer than EXPECTED_SCHEMA_VERSION and its min_code_version does not
+    admit this code), which bootstrap would refuse to install over. Stale or absent surfaces are reported without failing, and an
     inspection error is a SKIP. Read-only.
     """
     t0 = _now_ms()
