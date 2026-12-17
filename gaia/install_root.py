@@ -90,6 +90,34 @@ def installed_root(start: Path | None = None, *, database: Path | None = None) -
     return here
 
 
+def _host_user_dirs() -> list[tuple[str, Path]]:
+    """Where Claude Code, OpenCode and Codex keep their user-wide configuration."""
+    home = Path.home()
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+    return [("Claude Code", Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude")),
+            ("OpenCode", config / "opencode"),
+            ("Codex", Path(os.environ.get("CODEX_HOME") or home / ".codex"))]
+
+
+def machine_wide_target(path: Path) -> str | None:
+    """Why *path* cannot be a Gaia install folder, or None when it can.
+
+    Gaia is registered per folder: an install in the home folder, above it, or
+    inside a host's user configuration would load Gaia in every folder.
+    """
+    here = path.expanduser().resolve()
+    home = Path.home().resolve()
+    if here == home or here in home.parents:
+        return (f"{here} is the home folder or above it, so every folder of the machine would load Gaia; "
+                "install in the folder you work in instead")
+    for host, directory in _host_user_dirs():
+        directory = directory.expanduser().resolve()
+        if here == directory or directory in here.parents:
+            return (f"{here} is inside {host}'s user configuration ({directory}), which reaches every folder; "
+                    "install in the folder you work in instead")
+    return None
+
+
 def workspace_status(root: Path, *, database: Path | None = None) -> dict:
     """Report whether *root* lies inside a declared workspace; never registers one.
 

@@ -1514,8 +1514,15 @@ def install_channels(args: argparse.Namespace, channels: Sequence[str], *, comma
     """
     from modules.core.filelock import LockTimeout, exclusive_file_lock  # type: ignore
 
+    from gaia.install_root import machine_wide_target  # noqa: PLC0415
+
     workspace = _install_workspace(args)
     exempt = getattr(args, "skip_workspace", False) or getattr(args, "postinstall", False)
+    refused = None if getattr(args, "skip_workspace", False) else machine_wide_target(workspace)
+    if refused:
+        print(f"{command}: refused, {refused}; nothing changed. Next: {command} --workspace <that folder>",
+              file=sys.stderr)
+        return 1
     if not exempt and not workspace.is_dir():
         print(f"{command}: refused, workspace folder {workspace} does not exist; nothing changed. "
               f"Next: {command} --workspace <an existing folder>", file=sys.stderr)

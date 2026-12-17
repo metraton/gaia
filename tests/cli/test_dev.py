@@ -102,10 +102,12 @@ class TestSimpleDevPolicy:
 
     @pytest.mark.parametrize("host", ["claude_code", "opencode"])
     def test_explicit_host_and_workspace_fallback(self, tmp_path, monkeypatch, host):
-        monkeypatch.chdir(tmp_path)
+        cwd = tmp_path / "ws"
+        cwd.mkdir()
+        monkeypatch.chdir(cwd)
         monkeypatch.delenv("INIT_CWD", raising=False)
         for use_init in (False, True):
-            target = tmp_path
+            target = cwd
             if use_init:
                 target = tmp_path / "init"
                 target.mkdir()

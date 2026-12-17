@@ -67,6 +67,7 @@ from cli import install as install_mod  # type: ignore  # noqa: E402
 from cli._pack_helpers import _is_source_checkout  # type: ignore  # noqa: E402
 from cli.install import _report_step  # type: ignore  # noqa: E402
 from gaia import install_provenance
+from gaia.install_root import machine_wide_target
 
 _NPM_PACKAGE_NAME = "@jaguilar87/gaia"
 
@@ -868,6 +869,10 @@ def cmd_dev(args: argparse.Namespace) -> int:
         else Path(os.environ.get("INIT_CWD", os.getcwd())).resolve()
     )
 
+    refused = machine_wide_target(workspace)
+    if refused:
+        print(f"gaia dev: refused, {refused}", file=sys.stderr)
+        return 1
     if not workspace.is_dir():
         print(f"gaia dev: workspace {workspace} is not an existing directory", file=sys.stderr)
         return 1
