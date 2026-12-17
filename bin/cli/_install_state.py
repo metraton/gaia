@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import ntpath
 import os
-import posixpath
 import re
 import shutil
 import subprocess
@@ -39,7 +37,7 @@ class Machine:
     plugins_dir: Path
     opencode_global: Path
     npm_prefix: "Path | None"
-    path_gaia: "Path | None"
+    launcher: "Path | None"
     plugin_root: "Path | None"
     windows: bool
     db_path: "Path | None" = None
@@ -48,6 +46,7 @@ class Machine:
     def current(cls, workspace: Path, user_settings: Path, plugins_dir: Path) -> "Machine":
         """This machine, with ``CLAUDE_CODE_PLUGIN_CACHE_DIR`` moving the plugins root when set."""
         from cli.install import _npm_config_prefix_posix  # noqa: PLC0415
+        from gaia.path_launcher import machine_launchers  # noqa: PLC0415
         from gaia.paths.resolver import db_path  # noqa: PLC0415
 
         windows = sys.platform == "win32"
@@ -56,14 +55,14 @@ class Machine:
             prefix = Path(os.environ["APPDATA"]) / "npm"
         config_home = os.environ.get("XDG_CONFIG_HOME", "").strip()
         plugin_root = os.environ.get("CLAUDE_PLUGIN_ROOT", "").strip()
-        which = shutil.which("gaia")
+        launchers = machine_launchers(windows=windows)
         return cls(
             workspace=Path(workspace),
             user_settings=Path(user_settings),
             plugins_dir=claude_plugins_dir(plugins_dir),
             opencode_global=(Path(config_home) if config_home else Path.home() / ".config") / "opencode",
             npm_prefix=prefix,
-            path_gaia=Path(which) if which else None,
+            launcher=launchers[0]["path"] if launchers else None,
             plugin_root=Path(plugin_root) if plugin_root else None,
             windows=windows,
             db_path=db_path(),
@@ -523,20 +522,23 @@ def _opencode_findings(entry: dict, findings: list) -> None:
 
 
 def _launcher(m: Machine, plugins: list, findings: list) -> "dict | None":
-    if m.path_gaia is None:
+    if m.launcher is None:
         return None
     from cli._converge import launcher_package  # noqa: PLC0415
+    from gaia.path_launcher import machine_launchers  # noqa: PLC0415
 
-    package = launcher_package(m.path_gaia)
+    package = launcher_package(m.launcher)
     version = _version(package)
     kind = _origin_kind(m, package) if package else "unknown"
+    files = [str(f["path"]) for f in machine_launchers(m.launcher.with_suffix(""), windows=m.windows)]
     channel = {"channel": "launcher", "declared": None, "registered": None, "installed": None, "kind": kind,
-               "running": {"version": version, "path": str(m.path_gaia), "root": str(package) if package else None,
-                           "origin": f"`gaia` on PATH runs {package or 'a package Gaia cannot identify'}"}}
+               "running": {"version": version, "path": str(m.launcher), "root": str(package) if package else None,
+                           "files": files or [str(m.launcher)],
+                           "origin": f"the machine-wide launcher runs {package or 'a package Gaia cannot identify'}"}}
     if kind == "plugin-cache":
         recorded = any(same_path(i["path"], package, windows=m.windows) for i in _recorded_installs(plugins))
         if not recorded or (Path(package) / ".orphaned_at").exists():
-            _finding(findings, "error", "launcher", f"`gaia` on PATH ({m.path_gaia}) runs {package}, a plugin-cache "
+            _finding(findings, "error", "launcher", f"the launcher {m.launcher} runs {package}, a plugin-cache "
                      "folder Claude Code no longer records as installed (stale)")
     return channel
 
@@ -783,22 +785,6 @@ def _npm_steps(report: dict, channel, target: str, steps: list, windows: bool) -
                  "Claude Code wiring, so read the result with `gaia doctor --channels` instead")
 
 
-def _launcher_step(report: dict, launcher: dict, target: str, steps: list) -> None:
-    running = launcher["running"]
-    gap = f"`gaia` on PATH runs {running['version']}"
-    if launcher["kind"] != "plugin-cache":
-        _step(steps, "launcher", "command", gap, command="gaia install --path", cwd=report["workspace"],
-              migrates=True, detail="run it with the gaia of the new copy, from the workspace")
-        return
-    ws = report["workspace"]
-    paths = ntpath if report.get("windows", False) else posixpath
-    gaia = paths.join(paths.dirname(running["root"]), target, "bin", "gaia")
-    command = (f'python "{gaia}" install --path --workspace "{ws}"' if paths is ntpath
-               else f"python3 {_arg(gaia)} install --path --workspace {_arg(ws)}")
-    _step(steps, "launcher", "command", f"{gap} from the plugin folder {running['root']}", command=command,
-          migrates=True, detail=f"the {target} plugin copy points the launcher at itself")
-
-
 def plan(report: dict, target: str) -> dict:
     """The gaps between *report*'s machine and *target*, each with the host command or edit that closes it, every step that migrates the store after the steps that upgrade a copy; runs nothing."""
     target = target[1:] if target.startswith("v") else target
@@ -842,8 +828,14 @@ def plan(report: dict, target: str) -> dict:
             _step(steps, "opencode", "edit", f"OpenCode loads Gaia from {entry['origin']}", file=entry["config"],
                   detail=f'remove "{entry["entry"]}" from plugin; the workspace npm copy is the one OpenCode loads')
     launcher = by_kind.get("launcher")
-    if launcher and launcher["running"]["version"] != target and launcher["kind"] != "npm-global":
-        _launcher_step(report, launcher, target, steps)
+    if launcher:
+        from gaia.path_launcher import removal_command  # noqa: PLC0415
+
+        running = launcher["running"]
+        _step(steps, "launcher", "command", "out of rule, Gaia is registered per folder: a machine-wide `gaia` "
+              f"launcher runs {running['version'] or 'a copy that is gone'}",
+              command=removal_command(running.get("files") or [running["path"]], windows=windows),
+              detail="each folder's sessions run that folder's own CLI")
     migrating = [s for s in steps if s["migrates"]]
     steps = [s for s in steps if not s["migrates"]]
     store = by_kind.get("store")

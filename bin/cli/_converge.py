@@ -27,8 +27,7 @@ The 5 surfaces:
 
 The WRITE half (the actual reconcile) lives in the install actors, not here:
 dev's pack/install/wire, npm itself for surface 4 (`npm install -g`/`npm
-link` writes the global shim; Gaia never rewrites it -- `install._warn_launcher_shadowed`
-only detects when it wins PATH precedence over Gaia's own launcher), and
+link` writes the global shim; Gaia never rewrites it), and
 `scripts/bootstrap_database.py`'s forward migration + direction guard
 (surface 5). Keeping inspection here -- pure, read-only, dependency-light --
 lets `gaia dev` and `gaia release` share ONE classification of "where does

@@ -428,15 +428,8 @@ install_package() {
 # settings.local.json (merge_local_permissions / merge_local_hooks in
 # _install_helpers.py) and leaves the fixture's user keys, which the
 # settings-preservation check reads.
-#
-# The sandbox passes --no-path: the PATH launcher (~/.local/bin/gaia) is
-# machine-global, and a throwaway sandbox must not become the gaia the user's
-# shells run.
 wire_workspace() {
   local install_args=(--channel npm --workspace "${WORKSPACE}")
-  if [[ "${TARGET}" == "sandbox" ]]; then
-    install_args+=(--no-path)
-  fi
   echo "[install] wiring workspace: gaia install ${install_args[*]}"
   gaia install "${install_args[@]}"
 }

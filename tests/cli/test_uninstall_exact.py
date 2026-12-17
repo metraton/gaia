@@ -47,9 +47,7 @@ def env(tmp_path, monkeypatch):
     with patch.object(install, "_run_bootstrap", return_value={"rc": 0, "detail": ""}), \
          patch.object(install, "_seed_contract_permissions", return_value={"action": "noop", "details": ""}), \
          patch.object(install, "_seed_surface_routing", return_value={"action": "noop", "details": ""}), \
-         patch.object(install, "_workspace_status", return_value={"action": "noop", "details": ""}), \
-         patch.object(install, "_warn_launcher_shadowed", return_value=None), \
-         patch.object(install, "_warn_launcher_dir_absent", return_value=None):
+         patch.object(install, "_workspace_status", return_value={"action": "noop", "details": ""}):
         yield argparse.Namespace(
             home=home, workspace=workspace, db=db, snapshots=data_dir / "snapshots", tmp=tmp_path,
         )
@@ -89,7 +87,7 @@ def _npm_workspace(workspace: Path) -> None:
 def _install(env, **overrides) -> None:
     args = argparse.Namespace(
         postinstall=False, quiet=True, verbose=False, db_path=None, workspace=str(env.workspace),
-        skip_workspace=False, path=True, no_path=False, strict_wiring=False,
+        skip_workspace=False, strict_wiring=False,
     )
     for key, value in overrides.items():
         setattr(args, key, value)
@@ -129,8 +127,12 @@ def _dev_pack_cache(workspace: Path) -> Path:
     return attempt.parent
 
 
-def _launcher(env) -> Path:
-    return env.home / ".local" / "bin" / "gaia"
+def _launcher(env, runs: Path) -> Path:
+    """The ~/.local/bin/gaia symlink an earlier `gaia install --path` left, running *runs*."""
+    launcher = env.home / ".local" / "bin" / "gaia"
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    launcher.symlink_to(runs)
+    return launcher
 
 
 def _wire(env) -> Path:
@@ -146,9 +148,7 @@ def test_uninstall_takes_back_gaia_and_keeps_the_user(env):
     elsewhere = env.tmp / "released-worktree-hooks"
     claude_hooks.unlink()
     claude_hooks.symlink_to(elsewhere)
-    launcher = _launcher(env)
-    launcher.unlink()
-    launcher.symlink_to(env.tmp / "gone" / "bin" / "gaia")
+    launcher = _launcher(env, env.tmp / "gone" / "bin" / "gaia")
     db_before = hashlib.sha256(env.db.read_bytes()).hexdigest()
     (env.workspace / ".claude" / ".hooks_state").mkdir()
     (env.workspace / ".claude" / ".hooks_state" / "pending.json").write_text("{}")
@@ -202,19 +202,28 @@ def test_dry_run_reports_what_the_real_run_does(env):
         assert dry[key] and sorted(map(json.dumps, dry[key])) == sorted(map(json.dumps, real[key])), key
 
 
-def test_launcher_now_pointing_at_another_live_install_is_kept_and_reported(env):
+def test_a_launcher_running_another_folders_copy_is_kept_and_named_with_its_removal(env):
     _wire(env)
-    other = env.tmp / "other-install" / "bin" / "gaia"
-    other.parent.mkdir(parents=True)
-    other.write_text("#!/usr/bin/env python3\n")
-    launcher = _launcher(env)
-    launcher.unlink()
-    launcher.symlink_to(other)
+    other = env.tmp / "other-install"
+    _write_json(other / "package.json", {"name": _GAIA, "version": "5.9.0"})
+    (other / "bin").mkdir()
+    (other / "bin" / "gaia").write_text("#!/usr/bin/env python3\n")
+    launcher = _launcher(env, other / "bin" / "gaia")
 
     result = _uninstall(env)
 
-    assert launcher.is_symlink() and os.readlink(launcher) == str(other)
-    assert str(launcher) in {k["path"] for k in result["kept"]}
+    assert launcher.is_symlink() and os.readlink(launcher) == str(other / "bin" / "gaia")
+    kept = {k["path"]: k["reason"] for k in result["kept"]}
+    assert f"rm {launcher}" in kept[str(launcher)]
+
+
+def test_a_launcher_running_this_folders_copy_is_removed(env):
+    _wire(env)
+    launcher = _launcher(env, env.workspace / "node_modules" / _GAIA / "bin" / "gaia")
+
+    _uninstall(env)
+
+    assert not os.path.lexists(launcher)
 
 
 def test_uninstall_run_by_npm_leaves_the_package_to_npm(env):

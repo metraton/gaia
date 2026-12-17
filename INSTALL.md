@@ -20,7 +20,7 @@ Gaia reaches an install folder through **three channels**, the same three [READM
 
 - **Database.** It backs up the database to `backups/` beside it and checks the copy: `integrity_check` must pass and every table must hold the same row count. It prints the backup's path, then applies the pending migrations in one transaction, including the ones that rewrite existing rows. No consent command is needed. If the backup does not check out, nothing is migrated. If a migration fails, the transaction rolls back and the database stays exactly as it was. A database newer than the package is refused and left untouched. When another install on the machine already migrated `gaia.db` past this one, every session of the older install opens with one line saying it is behind the database, whether it still writes or refuses every write, and the update command for its channel.
 - **Old data.** Files 5.x kept under `.claude/logs`, `.claude/events`, `.claude/memory` and `.claude/session` move into the Gaia data dir. A file that already exists there with different content stays where it is, and so does its folder. The 5.x JSON grants under `.claude/cache/approvals/` are deleted; other files in that folder are kept.
-- **Old launcher.** A `~/.local/bin/gaia` wrapper that a 5.x install wrote for this folder becomes the current launcher link. A file there that Gaia did not write is left alone.
+- **Old launcher.** Install writes no `~/.local/bin/gaia` launcher and leaves one an earlier install wrote where it is: `gaia doctor` names it under "Stale launcher" with the command that removes it, and `gaia uninstall` removes it when it runs this folder's copy. A file there that Gaia did not write is never touched.
 
 Your shell profile is never edited, and only one install runs at a time (`install.lock` beside the database). Running `gaia install` again changes nothing. `gaia migrate apply` on its own still asks for `--consent-chain` before a migration that rewrites existing rows.
 
@@ -33,10 +33,9 @@ From the folder you install in, install the package, then wire that folder with 
 ```bash
 npm install @jaguilar87/gaia@<version> --save-exact   # or: pnpm add @jaguilar87/gaia@<version> --save-exact
 npx gaia install --channel npm    # or: pnpm exec gaia install --channel npm
-                                  #   add --path to also write the gaia launcher to ~/.local/bin
 ```
 
-`<version>` is the exact release, such as `5.8.0`; `--save-exact` keeps `package.json` on it instead of a range. With `--path`, a bare `gaia` works from any terminal afterwards; the examples below write `npx gaia` because that form works either way.
+`<version>` is the exact release, such as `5.8.0`; `--save-exact` keeps `package.json` on it instead of a range. Gaia puts no `gaia` on your terminal's `PATH`: a session in this folder puts its own `bin/gaia` first on the `PATH` of the commands it runs, and from a terminal the folder's copy is `npx gaia`, the form the examples below write.
 
 **There is no `postinstall` hook.** The install is deliberately non-invasive (npm and pnpm both handle it identically — pnpm ignores lifecycle scripts by default, so relying on `postinstall` would have been fragile). Two things bootstrap on demand instead:
 
@@ -186,7 +185,7 @@ Example: Install + scan in a project with GitOps and Terraform
 The options each command accepts are the ones its `--help` prints; the ones this guide uses:
 
 ```
-gaia install [--channel {npm,opencode}] [--path] [--workspace W]
+gaia install [--channel {npm,opencode}] [--workspace W]
                                  # bootstrap DB + wire the install folder (no postinstall)
 gaia update                      # re-wires the recorded channels after a package upgrade
 gaia workspace declare NAME PATH # declare a workspace rooted at PATH
@@ -456,7 +455,7 @@ npm uninstall @jaguilar87/gaia        # or: pnpm remove @jaguilar87/gaia
 
 Without `--channel`, `gaia uninstall` takes back every channel the manifest records. `--channel npm|plugin|opencode` takes back one and leaves the others recorded: OpenCode owns `opencode.json` and `.opencode/`, npm or the plugin the rest of the manifest, and the package copy under `node_modules` stays while a remaining channel runs from it. A channel the manifest does not record fails, naming the recorded ones, and changes nothing.
 
-`gaia uninstall` reverts `.claude/gaia-manifest.json`: every file, link and settings key `gaia install` wrote returns to its prior state (`opencode.json` and the `--path` launcher included), files Gaia did not create are never removed, and a gzip snapshot of the database goes to `~/.gaia/snapshots/` unless `--no-backup`. An OpenCode-only folder has no `.claude/` to detect, hence `--workspace`. Do not delete `.claude/` by hand: it also holds your own settings and anything else you or other tools put there.
+`gaia uninstall` reverts `.claude/gaia-manifest.json`: every file, link and settings key `gaia install` wrote returns to its prior state (`opencode.json` included, and a `~/.local/bin/gaia` launcher an earlier install wrote for this folder's copy), files Gaia did not create are never removed, and a gzip snapshot of the database goes to `~/.gaia/snapshots/` unless `--no-backup`. An OpenCode-only folder has no `.claude/` to detect, hence `--workspace`. Do not delete `.claude/` by hand: it also holds your own settings and anything else you or other tools put there.
 
 It also removes what the package manager and `gaia dev` left, which the manifest cannot record: the Gaia package under `node_modules` and its `.bin` shim, Gaia's line in `package.json` and `package-lock.json` (your other dependencies stay), the tarballs `gaia dev` cached for the install folder, and hook scratch state. After `gaia dev --channel plugin`, this run and `gaia uninstall --channel plugin` also take back that channel's setup: `gaia@gaia-dev` and the `gaia-dev` marketplace are removed from local scope through the `claude` CLI, `gaia@gaia-dev` leaves `.claude/settings.local.json`, and the build extracted under Gaia's cache (`dev-plugin/<workspace>`) is deleted. Without the `claude` CLI, the two commands to run are listed as left in place and the build stays, so the marketplace never points at a deleted folder. `gaia@gaia-marketplace` gets back the entry it had before `gaia dev` disabled it only when `gaia dev` recorded that entry (a `gaia dev` older than this release did not) and the entry is still the `false` it wrote; otherwise it is left as it is and listed as left in place with the command that enables it, `claude plugin enable gaia@gaia-marketplace --scope local`. A `gaia@gaia-dev` entry with neither the build nor that record is yours and stays. What it cannot fix itself is listed as left in place, with the reason: a `pnpm-lock.yaml` or `yarn.lock` is regenerated by its own package manager, and `.claude/logs` is history you may want. Once it has run, the `npm uninstall` line above finds nothing left to remove. `--dry-run` lists exactly what the real run does.
 

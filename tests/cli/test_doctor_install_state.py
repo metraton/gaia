@@ -106,7 +106,7 @@ class Box:
         return state.Machine(
             workspace=self.ws, user_settings=self.home / ".claude" / "settings.json",
             plugins_dir=self.plugins, opencode_global=self.home / ".config" / "opencode",
-            npm_prefix=None, path_gaia=None, plugin_root=None, windows=False, db_path=self.home / ".gaia" / "gaia.db")
+            npm_prefix=None, launcher=None, plugin_root=None, windows=False, db_path=self.home / ".gaia" / "gaia.db")
 
 
 def _errors(report: dict) -> "list[str]":
@@ -292,7 +292,7 @@ def test_the_store_is_one_more_row_and_a_copy_it_refuses_is_a_split(tmp_path):
     assert (verdicts["plugin gaia@gaia-marketplace"], verdicts["npm-local"]) == ("migrates", "writes-ahead")
 
 
-def test_a_launcher_on_an_older_plugin_cache_folder_is_moved_by_the_new_copy(tmp_path):
+def test_a_launcher_on_an_older_plugin_cache_folder_is_removed_not_moved(tmp_path):
     box = Box(tmp_path)
     ref = {**GITHUB, "ref": "v5.8.0"}
     box.declare(ref)
@@ -303,22 +303,35 @@ def test_a_launcher_on_an_older_plugin_cache_folder_is_moved_by_the_new_copy(tmp
     link.parent.mkdir(parents=True)
     link.symlink_to(_write(old / "bin" / "gaia", "#!/usr/bin/env python3\n"))
 
-    report = state.read(dataclasses.replace(box.machine(), path_gaia=link), store_plan=box.store_plan)
+    report = state.read(dataclasses.replace(box.machine(), launcher=link), store_plan=box.store_plan)
     plan = state.plan(report, "5.8.0")
 
     assert any(str(old) in e and "stale" in e for e in _errors(report))
-    new_gaia = box.plugins / "cache" / MKT / "gaia" / "5.8.0" / "bin" / "gaia"
-    assert f"python3 {new_gaia} install --path --workspace {box.ws}" in _commands(plan)
+    assert f"rm {link}" in _commands(plan)
+    assert not any("--path" in command for command in _commands(plan))
 
 
-def test_the_launcher_step_on_windows_runs_the_extensionless_gaia_through_python():
+def test_a_launcher_at_the_target_version_is_still_out_of_rule_and_removed(tmp_path):
+    box = Box(tmp_path)
+    current = _package(tmp_path / "npm-global" / "lib" / "node_modules" / "@jaguilar87" / "gaia", "5.8.0")
+    link = box.home / ".local" / "bin" / "gaia"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(_write(current / "bin" / "gaia", "#!/usr/bin/env python3\n"))
+
+    report = state.read(dataclasses.replace(box.machine(), launcher=link), store_plan=box.store_plan)
+
+    assert f"rm {link}" in _commands(state.plan(report, "5.8.0"))
+
+
+def test_the_launcher_step_on_windows_removes_each_launcher_file():
     cache = "C:\\Users\\j\\.claude\\plugins\\cache\\gaia-marketplace\\gaia\\"
     report = {"workspace": "C:\\Users\\j\\ws", "windows": True, "errors": 1, "channels": [
         {"channel": "launcher", "kind": "plugin-cache",
-         "running": {"version": "5.8.0-rc.3", "root": cache + "5.8.0-rc.3"}}]}
+         "running": {"version": "5.8.0-rc.3", "path": "C:\\Users\\j\\.local\\bin\\gaia.cmd",
+                     "root": cache + "5.8.0-rc.3"}}]}
 
     assert _commands(state.plan(report, "5.8.0")) == [
-        f'python "{cache}5.8.0\\bin\\gaia" install --path --workspace "C:\\Users\\j\\ws"']
+        "Remove-Item -LiteralPath 'C:\\Users\\j\\.local\\bin\\gaia.cmd'"]
 
 
 def test_a_report_with_an_error_no_step_closes_never_reads_as_nothing_to_change(tmp_path):

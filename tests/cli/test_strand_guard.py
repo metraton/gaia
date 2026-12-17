@@ -60,7 +60,7 @@ def _machine(tmp: Path, *, plugin: "str | None" = None, npm_local: "str | None" 
     _write(plugins / "installed_plugins.json", {"version": 2, "plugins": installed})
     return state.Machine(workspace=ws, user_settings=home / ".claude" / "settings.json", plugins_dir=plugins,
                          opencode_global=home / ".config" / "opencode", npm_prefix=home / "npm-global",
-                         path_gaia=None, plugin_root=None, windows=False, db_path=home / ".gaia" / "gaia.db")
+                         launcher=None, plugin_root=None, windows=False, db_path=home / ".gaia" / "gaia.db")
 
 
 def test_the_plan_report_carries_the_minimum_code_version_after_a_breaking_chain(tmp_path, monkeypatch):

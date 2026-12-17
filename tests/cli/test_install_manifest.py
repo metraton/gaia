@@ -57,7 +57,7 @@ def _install_args(workspace: Path, **overrides) -> argparse.Namespace:
     ns = argparse.Namespace(
         postinstall=False, quiet=True, verbose=False, db_path=None,
         workspace=str(workspace), host="claude_code", skip_workspace=False,
-        path=False, no_path=False, strict_wiring=False,
+        strict_wiring=False,
     )
     for key, value in overrides.items():
         setattr(ns, key, value)
@@ -125,19 +125,16 @@ def test_a_install_without_opt_in_writes_nothing_outside_and_records_every_write
     assert top_level <= set(entries), top_level - set(entries)
 
 
-def test_b_launcher_opt_in_is_recorded_and_reverted(env, stubbed_db):
+def test_b_a_launcher_an_earlier_install_left_is_taken_back_by_uninstall(env, stubbed_db):
+    launcher = env.home / ".local" / "bin" / "gaia"
+    launcher.parent.mkdir(parents=True)
     home_before = _tree(env.home)
 
-    # The PATH-shadow advisory asks npm for its prefix, and npm logs into
-    # ~/.npm on its own; that probe is not a Gaia write, so it is held out.
-    with patch.object(install, "_warn_launcher_shadowed", return_value=None), \
-         patch.object(install, "_warn_launcher_dir_absent", return_value=None):
-        assert _run_install(env.workspace, path=True) == 0
-
-    launcher = env.home / ".local" / "bin" / "gaia"
-    assert launcher.is_symlink()
+    assert _run_install(env.workspace) == 0
+    assert _tree(env.home) == home_before
+    launcher.symlink_to(env.home.parent / "gone" / "bin" / "gaia")
     paths = {e["path"] for e in _manifest.load(env.workspace)["entries"]}
-    assert str(launcher) in paths
+    assert str(launcher) not in paths
     _run_uninstall(env)
     assert _tree(env.home) == home_before
 
