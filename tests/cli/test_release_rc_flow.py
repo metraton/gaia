@@ -132,6 +132,120 @@ def test_rc_names_the_next_candidate(tmp_path, current, tagged, expected):
     assert release.resolve_publish_version(tmp_path, "rc") == (expected, None)
 
 
+_FAKE_PREPARE = (
+    "import fs from 'fs';\n"
+    "const pkg = JSON.parse(fs.readFileSync('package.json'));\n"
+    "pkg.version = process.argv[2];\n"
+    "fs.writeFileSync('package.json', JSON.stringify(pkg));\n"
+)
+
+
+@pytest.fixture
+def release_branch(tmp_path, _isolate_gaia_data_dir):
+    """origin holds main at 5.7.1 and release/5.7.2 at 5.7.2-rc.1; the checkout sits on its own branch at the RC."""
+    origin, work = tmp_path / "origin.git", tmp_path / "work"
+    subprocess.run(["git", "init", "--bare", str(origin)], check=True, capture_output=True)
+    subprocess.run(["git", "init", str(work)], check=True, capture_output=True)
+    _git(work, "config", "user.name", "t")
+    _git(work, "config", "user.email", "t@t.invalid")
+    (work / "scripts").mkdir()
+    (work / "scripts" / "release-prepare.mjs").write_text(_FAKE_PREPARE)
+    (work / "package.json").write_text(json.dumps({"name": "@jaguilar87/gaia", "version": "5.7.1"}))
+    _git(work, "add", ".")
+    _git(work, "commit", "-m", "5.7.1")
+    _git(work, "remote", "add", "origin", str(origin))
+    _git(work, "push", "origin", "HEAD:refs/heads/main")
+    _git(work, "checkout", "-b", "wt/stable")
+    (work / "package.json").write_text(json.dumps({"name": "@jaguilar87/gaia", "version": "5.7.2-rc.1"}))
+    _git(work, "commit", "-am", "rc")
+    _git(work, "push", "origin", "HEAD:refs/heads/release/5.7.2")
+    return work
+
+
+def _origin_version(repo: Path, branch: str) -> str:
+    return json.loads(_git(repo.parent / "origin.git", "show", f"{branch}:package.json"))["version"]
+
+
+def test_set_stable_moves_the_release_branch_to_its_stable_and_leaves_main(release_branch):
+    main_before = _git(release_branch.parent / "origin.git", "rev-parse", "main")
+
+    results = release.run_release_set_stable(release_branch)
+
+    assert [r["status"] for r in results] == ["PASS"] * len(results), results
+    assert _origin_version(release_branch, "release/5.7.2") == "5.7.2"
+    assert _git(release_branch.parent / "origin.git", "rev-parse", "main") == main_before
+
+
+@pytest.mark.parametrize(("version", "branch", "expected"), [
+    ("5.7.3", None, "5.7.3"),
+    (None, "main", "release/5.7.2"),
+])
+def test_set_stable_refuses_another_version_or_main(release_branch, version, branch, expected):
+    main_before = _git(release_branch.parent / "origin.git", "rev-parse", "main")
+
+    results = release.run_release_set_stable(release_branch, version, branch=branch)
+
+    assert len(results) == 1 and results[0]["status"] == "FAIL" and expected in results[0]["detail"]
+    assert _origin_version(release_branch, "release/5.7.2") == "5.7.2-rc.1"
+    assert _git(release_branch.parent / "origin.git", "rev-parse", "main") == main_before
+
+
+def test_set_stable_refuses_a_branch_not_at_a_candidate(release_branch):
+    (release_branch / "package.json").write_text(json.dumps({"name": "@jaguilar87/gaia", "version": "5.7.2"}))
+    _git(release_branch, "commit", "-am", "already stable")
+
+    results = release.run_release_set_stable(release_branch)
+
+    assert results[0]["status"] == "FAIL" and "not an x.y.z-rc.N candidate" in results[0]["detail"]
+
+
+def _merged_to_main(release_branch: Path) -> Path:
+    assert release.run_release_set_stable(release_branch)[-1]["status"] == "PASS"
+    _git(release_branch, "push", "origin", "HEAD:refs/heads/main")
+    return release_branch
+
+
+def test_a_stable_publishes_from_main_tip_when_main_declares_it(release_branch):
+    assert release._check_stable_at_main_tip(_merged_to_main(release_branch), "5.7.2") is None
+
+
+def test_a_stable_is_refused_when_main_declares_another_version(release_branch):
+    error = release._check_stable_at_main_tip(_merged_to_main(release_branch), "5.7.3")
+    assert "package.json declares 5.7.2" in error and "set-stable" in error
+
+
+def test_a_stable_is_refused_when_head_is_not_main_tip(release_branch):
+    repo = _merged_to_main(release_branch)
+    _git(repo, "commit", "--allow-empty", "-m", "unpushed")
+    assert "is not origin/main's tip" in release._check_stable_at_main_tip(repo, "5.7.2")
+
+
+def test_a_stable_pushes_only_its_tag_at_main_tip(release_branch):
+    repo = _merged_to_main(release_branch)
+    origin = repo.parent / "origin.git"
+    main_before = _git(origin, "rev-parse", "main")
+    _git(repo, "tag", "-a", "v5.7.2", "-m", "Release v5.7.2")
+
+    result = release.step_git_push(repo, "5.7.2", None)
+
+    assert result["status"] == "PASS", result
+    assert _git(origin, "rev-parse", "main") == main_before == _git(origin, "rev-parse", "v5.7.2^{commit}")
+
+
+def test_a_stable_publish_neither_bumps_nor_commits(monkeypatch):
+    calls = []
+    monkeypatch.setattr(release, "preflight_publish", lambda *a, **k: {"status": "PASS", "push_branch": "main"})
+    for name in ("step_node_deps", "step_release_prepare", "step_sandbox_install", "gate_tests",
+                 "step_git_commit", "step_git_tag", "step_git_push", "step_gh_release_create"):
+        monkeypatch.setattr(release, name, lambda *a, _n=name, **k: calls.append((_n, a[2:])) or {"status": "PASS"})
+
+    release.run_release_publish(Path("/nonexistent"), "5.7.2")
+
+    assert [n for n, _ in calls] == ["step_node_deps", "step_sandbox_install", "gate_tests", "step_git_tag",
+                                     "step_git_push", "step_gh_release_create"]
+    assert ("step_git_push", (None,)) in calls
+
+
 def test_a_stable_folds_its_own_section_and_its_candidates_into_one(tmp_path):
     changelog = (
         "# Changelog\n\n## [Unreleased]\n\n## [5.7.2-rc.1] - 2026-11-07\n\n"

@@ -1,6 +1,6 @@
 """
-gaia release -- release-flow CLI group: `gaia release check` and
-`gaia release publish`.
+gaia release -- release-flow CLI group: `gaia release check`, `publish`,
+`smoke` and `set-stable`.
 
 `gaia release check [--functional]` runs the gaia-release skill's Layer 2
 runbook as ONE local/offline command. It first installs the locked Node
@@ -63,8 +63,10 @@ actionably rather than mid-sequence: it verifies the account the `--gh`
 program runs as has push/admin on metraton/gaia, that tag `v<version>` does
 not already exist (local or remote), that pytest-xdist is importable (`npm
 test` uses `-n auto`), and that the origin branch the push targets can be
-fast-forwarded to HEAD -- `main` for a stable. If any precondition fails, NO
-step runs. Then it runs, strictly
+fast-forwarded to HEAD -- for a stable, HEAD must be `main`'s tip already
+declaring it (`set-stable` moved the release branch there before its PR
+merged), steps 2 and 5 are skipped and step 7 pushes only the tag. If any
+precondition fails, NO step runs. Then it runs, strictly
 in order and stopping at the first failure (these steps are causally
 dependent, unlike `check`'s always-run-all-gates design):
 
@@ -127,6 +129,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -1068,16 +1071,15 @@ def step_git_tag(repo_root: Path, version: str, *, timeout: int = 30) -> dict[st
     }
 
 
-def _push_command(version: str, branch: str) -> list[str]:
-    return [
-        "git", "push", "--atomic", _PUSH_REMOTE,
-        f"HEAD:refs/heads/{branch}", f"refs/tags/v{version}",
-    ]
+def _push_command(version: str | None, branch: str | None) -> list[str]:
+    refs = [f"HEAD:refs/heads/{branch}"] if branch else []
+    refs += [f"refs/tags/v{version}"] if version else []
+    return ["git", "push", *(["--atomic"] if len(refs) > 1 else []), _PUSH_REMOTE, *refs]
 
 
-def step_git_push(repo_root: Path, version: str, branch: str, *, timeout: int = 180) -> dict[str, Any]:
+def step_git_push(repo_root: Path, version: str | None, branch: str | None, *, timeout: int = 180) -> dict[str, Any]:
     """Step 7: push the release commit to origin's *branch* and tag
-    ``v<version>`` with it, both or neither. TIER 3 -- mutates the remote.
+    ``v<version>`` with it, both or neither; a stable names no branch and pushes only its tag. TIER 3.
 
     The refspec names the remote branch, so the local branch may be called
     anything (a Gaia worktree always sits on its own). It carries no `+` and no
@@ -1285,6 +1287,41 @@ def _check_release_branch(version: str, push_branch: str | None) -> str | None:
     )
 
 
+def _declared_versions_at_head(repo_root: Path, *, timeout: int) -> dict[str, str]:
+    versions = {}
+    for path in ("package.json", ".claude-plugin/plugin.json", "pyproject.toml"):
+        text = _git_out(repo_root, ["show", f"HEAD:{path}"], timeout=timeout)
+        if text is None:
+            continue
+        data = tomllib.loads(text)["project"] if path.endswith(".toml") else json.loads(text)
+        versions[path] = data["version"]
+    return versions
+
+
+def _check_stable_at_main_tip(repo_root: Path, version: str, *, timeout: int = 30) -> str | None:
+    """Why stable *version* cannot be tagged on HEAD -- HEAD is not origin/main's tip, or does not declare it -- or None."""
+    if _is_prerelease(version):
+        return None
+    problems = [
+        f"{path} declares {declared}, not {version}"
+        for path, declared in _declared_versions_at_head(repo_root, timeout=timeout).items()
+        if declared != version
+    ]
+    if problems:
+        return (
+            f"{'; '.join(problems)}: run `gaia release set-stable {version}` on release/{version}, "
+            f"let its CI pass and merge its PR into main, then publish from main's tip."
+        )
+    head = _git_out(repo_root, ["rev-parse", "HEAD"], timeout=timeout)
+    tip = (_git_out(repo_root, ["ls-remote", _PUSH_REMOTE, "refs/heads/main"], timeout=timeout) or "").split("\t", 1)[0]
+    if not head or head != tip:
+        return (
+            f"HEAD {(head or 'unknown')[:12]} is not {_PUSH_REMOTE}/main's tip {tip[:12] or 'unknown'}: "
+            f"a stable is tagged on what main holds and never pushes main. Check out {_PUSH_REMOTE}/main and re-run."
+        )
+    return None
+
+
 def _xdist_available() -> bool:
     """Whether pytest-xdist is importable (the `xdist` module). pyproject.toml's
     pytest `addopts` carry `-n auto`, which cannot start without it."""
@@ -1324,7 +1361,8 @@ def preflight_publish(
       3. pytest-xdist is importable (`npm test` uses `-n auto`);
       4. the push target resolves and HEAD fast-forwards it;
       5. a stable version pushes to ``main``, a pre-release to any other branch;
-      6. a stable version is promoted from a published, live-smoked RC.
+      6. a stable version is promoted from a published, live-smoked RC;
+      7. a stable version is what HEAD declares, and HEAD is origin/main's tip.
     """
     t0 = _now_ms()
     name = "preconditions"
@@ -1338,6 +1376,7 @@ def preflight_publish(
             branch_error or _check_push_fast_forward(repo_root, push_branch, timeout=timeout),
             _check_release_branch(version, push_branch),
             _check_promoted_from_rc(repo_root, version, timeout=timeout),
+            _check_stable_at_main_tip(repo_root, version, timeout=timeout),
         )
         if p
     ]
@@ -1384,16 +1423,30 @@ def run_release_publish(
         return [preflight]
     push_branch = preflight.get("push_branch")
 
-    steps = (
-        lambda: step_node_deps(repo_root),
-        lambda: step_release_prepare(repo_root, version),
-        lambda: step_sandbox_install(repo_root),
-        lambda: gate_tests(repo_root, local_suite=local_suite, allowed_changes=_VERSION_SOURCES, gh=gh),
-        lambda: step_git_commit(repo_root, version),
-        lambda: step_git_tag(repo_root, version),
-        lambda: step_git_push(repo_root, version, push_branch),
-        lambda: step_gh_release_create(repo_root, version, gh=gh),
-    )
+    if _is_prerelease(version):
+        steps = (
+            lambda: step_node_deps(repo_root),
+            lambda: step_release_prepare(repo_root, version),
+            lambda: step_sandbox_install(repo_root),
+            lambda: gate_tests(repo_root, local_suite=local_suite, allowed_changes=_VERSION_SOURCES, gh=gh),
+            lambda: step_git_commit(repo_root, version),
+            lambda: step_git_tag(repo_root, version),
+            lambda: step_git_push(repo_root, version, push_branch),
+            lambda: step_gh_release_create(repo_root, version, gh=gh),
+        )
+    else:
+        steps = (
+            lambda: step_node_deps(repo_root),
+            lambda: step_sandbox_install(repo_root),
+            lambda: gate_tests(repo_root, local_suite=local_suite, gh=gh),
+            lambda: step_git_tag(repo_root, version),
+            lambda: step_git_push(repo_root, version, None),
+            lambda: step_gh_release_create(repo_root, version, gh=gh),
+        )
+    return _run_until_failure(steps)
+
+
+def _run_until_failure(steps) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for step in steps:
         result = step()
@@ -1401,6 +1454,59 @@ def run_release_publish(
         if result["status"] == "FAIL":
             break
     return results
+
+
+def preflight_set_stable(
+    repo_root: Path, version: str | None = None, *, branch: str | None = None, timeout: int = 30
+) -> dict[str, Any]:
+    """Read-only gate of `set-stable`: HEAD's package.json declares an x.y.z-rc.N of *version*, and the push target is release/x.y.z."""
+    t0 = _now_ms()
+    try:
+        current = json.loads((repo_root / "package.json").read_text())["version"]
+    except (OSError, json.JSONDecodeError, KeyError) as exc:
+        current = f"nothing readable ({exc})"
+    candidate = re.fullmatch(r"(\d+\.\d+\.\d+)-rc\.\d+", current)
+    stable = candidate.group(1) if candidate else None
+    problems = []
+    if not stable:
+        problems.append(
+            f"package.json declares {current}, not an x.y.z-rc.N candidate: set-stable moves a release "
+            f"branch from its candidate to the stable it promotes"
+        )
+    elif version and version != stable:
+        problems.append(f"the branch holds candidates of {stable}, not {version}; name {stable} or none")
+    push_branch, branch_error = resolve_push_branch(repo_root, branch, timeout=timeout)
+    expected = f"release/{stable or '<x.y.z>'}"
+    if branch_error:
+        problems.append(branch_error)
+    elif push_branch != expected:
+        problems.append(
+            f"set-stable pushes only to {expected}, not {push_branch}: main receives the stable "
+            f"through the release PR, never from this command"
+        )
+    elif stable:
+        problems.append(_check_push_fast_forward(repo_root, push_branch, timeout=timeout))
+    problems = [p for p in problems if p]
+    status = "FAIL" if problems else "PASS"
+    detail = "\n".join(f"  - {p}" for p in problems) or f"{current} on {_PUSH_REMOTE}/{push_branch} becomes {stable}"
+    return {"name": "preconditions", "status": status, "detail": detail, "duration_ms": _now_ms() - t0,
+            "stable": stable, "push_branch": push_branch}
+
+
+def run_release_set_stable(
+    repo_root: Path, version: str | None = None, *, branch: str | None = None
+) -> list[dict[str, Any]]:
+    """Move origin's release/x.y.z from x.y.z-rc.N to x.y.z -- bump, commit, push that branch only -- so its PR may reach main."""
+    preflight = preflight_set_stable(repo_root, version, branch=branch)
+    if preflight["status"] != "PASS":
+        return [preflight]
+    stable, push_branch = preflight["stable"], preflight["push_branch"]
+    return [preflight] + _run_until_failure((
+        lambda: step_node_deps(repo_root),
+        lambda: step_release_prepare(repo_root, stable),
+        lambda: step_git_commit(repo_root, stable),
+        lambda: step_git_push(repo_root, None, push_branch),
+    ))
 
 
 def build_publish_plan(
@@ -1423,10 +1529,11 @@ def build_publish_plan(
             "cmd": f"green CI verdict for HEAD ({_CI_VERDICT_HELPER} --gh {gh}), else npm test",
             "tier": "read-only, else local",
         }
+    prerelease = _is_prerelease(version)
     release_cmd = [gh, "release", "create", tag, "--title", tag, "--generate-notes"]
-    if _is_prerelease(version):
+    if prerelease:
         release_cmd.append("--prerelease")
-    return [
+    plan = [
         {
             "name": "node deps",
             "cmd": f"{' '.join(_NODE_DEPS_INSTALL)}, unless node_modules holds every declared dependency",
@@ -1449,9 +1556,16 @@ def build_publish_plan(
             "tier": "local-safe",
         },
         {"name": "git tag", "cmd": f"git tag -a {tag} -m 'Release {tag}'", "tier": "local-safe"},
-        {"name": "git push", "cmd": " ".join(_push_command(version, push_branch or "<branch>")), "tier": "T3"},
+        {
+            "name": "git push",
+            "cmd": " ".join(_push_command(version, (push_branch or "<branch>") if prerelease else None)),
+            "tier": "T3",
+        },
         {"name": "gh release create", "cmd": " ".join(release_cmd), "tier": "T3"},
     ]
+    if prerelease:
+        return plan
+    return [step for step in plan if step["name"] not in ("release:prepare", "git commit")]
 
 
 
@@ -1699,6 +1813,10 @@ def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
             "that RC must have passed `gaia release smoke --live` on this machine after\n"
             "being installed through the marketplace plugin and npm, and HEAD must hold\n"
             "the RC's tree (version sources aside). The preconditions gate refuses otherwise.\n"
+            "\n"
+            "A stable publishes from main's tip, which must already declare <version>\n"
+            "(`gaia release set-stable` on the release branch, CI green, PR merged): it\n"
+            "skips steps 2 and 5, tags HEAD and pushes only the tag -- never main.\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -1739,6 +1857,30 @@ def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
         help="Suppress step-by-step progress output; only print the final summary",
     )
     p_publish.set_defaults(func=cmd_release_publish)
+
+    p_stable = sub.add_parser(
+        "set-stable",
+        help="Move a release branch from x.y.z-rc.N to the stable x.y.z before its PR merges into main",
+        description=(
+            "The step between the last RC and the stable publish. HEAD's package.json must\n"
+            "declare x.y.z-rc.N and the push target must be origin's release/x.y.z (never\n"
+            "main). Then: node deps, release:prepare x.y.z (bumps every version source and\n"
+            "folds the CHANGELOG), git commit, and a fast-forward push of HEAD to\n"
+            "release/x.y.z with no tag. Next: CI green, merge the PR into main, then\n"
+            "`gaia release publish x.y.z` from main's tip.\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p_stable.add_argument(
+        "version", nargs="?", default=None,
+        help="The stable x.y.z; refused unless the branch holds candidates of it (default: read from package.json)",
+    )
+    p_stable.add_argument(
+        "--branch", default=None, metavar="NAME",
+        help="origin release branch to push (default: resolved as publish resolves it; must be release/x.y.z)",
+    )
+    p_stable.add_argument("--quiet", action="store_true", default=False, help="Only print the final summary")
+    p_stable.set_defaults(func=cmd_release_set_stable)
 
     return p
 
@@ -1840,6 +1982,17 @@ def cmd_release_publish(args: argparse.Namespace) -> int:
     return 1 if any(r["status"] == "FAIL" for r in results) else 0
 
 
+def cmd_release_set_stable(args: argparse.Namespace) -> int:
+    """Execute `gaia release set-stable [version]`."""
+    root, src_err = resolve_source_root()
+    if src_err:
+        print(f"gaia release set-stable: {src_err}", file=sys.stderr)
+        return 1
+    results = run_release_set_stable(root, getattr(args, "version", None), branch=getattr(args, "branch", None))
+    _report(results, quiet=bool(getattr(args, "quiet", False)), title="gaia release set-stable -- the release branch's stable")
+    return 1 if any(r["status"] == "FAIL" for r in results) else 0
+
+
 def cmd_release(args: argparse.Namespace) -> int:
     """Top-level dispatcher for 'gaia release'.
 
@@ -1862,6 +2015,7 @@ def _release_default(args: argparse.Namespace) -> int:
     print("                                                       -- the install smoke set; --live records an RC's pass")
     print("  publish [version] [--dry-run] [--local-suite] [--gh PROGRAM] [--branch NAME]")
     print("                                                       -- trigger the Layer 3 release pipeline")
+    print("  set-stable [version] [--branch NAME]                 -- move release/x.y.z from its RC to the stable")
     print("")
     print("Run 'gaia release --help' for more information.")
     return 0
