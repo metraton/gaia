@@ -168,8 +168,9 @@ def missing_channel_message(choices: Sequence[str]) -> str:
     lines = ["name a channel with --channel; there is no default:"]
     lines += [f"  {name:<9} {CHANNEL_SUMMARIES[name]}" for name in choices]
     if "plugin" not in choices:
-        lines.append("The Claude Code plugin is installed by Claude Code: claude plugin install "
-                     "gaia@gaia-marketplace, or gaia dev --channel plugin for a source build.")
+        lines.append("The Claude Code plugin is installed by Claude Code, from the install folder: "
+                     "claude plugin install gaia@gaia-marketplace --scope local, "
+                     "or gaia dev --channel plugin for a source build.")
     return "\n".join(lines)
 
 

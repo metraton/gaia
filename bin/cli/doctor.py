@@ -556,7 +556,7 @@ def _hook_fix(project_root: Path, channels: dict) -> str:
         return f"`gaia install --workspace {ws}`"
     return (
         f"`gaia install --workspace {ws}` from the Gaia you run, or "
-        f"`claude plugin install gaia@gaia-marketplace` to use the plugin"
+        f"`claude plugin install gaia@gaia-marketplace --scope local` from {ws} to use the plugin"
     )
 
 

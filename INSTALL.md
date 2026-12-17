@@ -47,15 +47,14 @@ After install, `npx gaia doctor` verifies the result. If a bootstrap or wire-up 
 
 ### Surface 2: Claude Code plugin
 
-Claude Code consumes the plugin from GitHub: the marketplace is the `metraton/gaia` repository and its `gaia` entry has `source: "."`, so the plugin is the code of whatever branch or tag you add the marketplace from (`metraton/gaia#v<version>` for a release; the default branch when no ref is given). Add the marketplace (`gaia-marketplace`) and install the single plugin:
+Claude Code consumes the plugin from GitHub: the marketplace is the `metraton/gaia` repository and its `gaia` entry has `source: "."`, so the plugin is the code of whatever branch or tag you add the marketplace from (`metraton/gaia#v<version>` for a release; the default branch when no ref is given). From the folder you install in, add the marketplace (`gaia-marketplace`) and install the single plugin:
 
 ```bash
-# Add the marketplace
-/plugin marketplace add metraton/gaia
-
-# Install the unified plugin (from a terminal: claude plugin install gaia@gaia-marketplace)
-/plugin install gaia@gaia-marketplace
+claude plugin marketplace add metraton/gaia --scope local
+claude plugin install gaia@gaia-marketplace --scope local
 ```
+
+Both commands need `--scope local`: Claude Code's default scope is your user, which would register Gaia in every folder of the machine. Local scope records the marketplace and the plugin in the folder's `.claude/settings.local.json`.
 
 The marketplace route loads the agents, skills and hooks, and it does write into the install folder (it declares no workspace): the plugin's first session merges Gaia's permission set (the `permissions` allow list; it writes no ask or deny rule, and removes the deny rules releases up to 5.5 wrote while keeping yours), the hidden `attribution` setting and, when the file does not set it, `autoCompactEnabled: true` into `.claude/settings.local.json` (`setup_project_permissions` in `hooks/modules/core/plugin_setup.py`), links `.claude/hooks`, then asks for `/reload-plugins` or a restart. Its sessions record those writes in `.claude/gaia-manifest.json`, the same manifest `gaia install` keeps, so `gaia uninstall` reverts them (see Uninstallation). What the plugin does **not** do is put the `gaia` CLI on your terminal's `PATH` (the orchestrator runs the plugin's own `bin/gaia`) or create the other `.claude/` links and `opencode.json`: those come from Surfaces 1 and 3. The hooks run as `sh "${CLAUDE_PLUGIN_ROOT}/hooks/launch.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/<entrypoint>.py"`; the launcher uses the first of `python3`, `python` or `py -3` that is Python 3, so a Python >= 3.12 under any of those names must be on `PATH` on this route too.
 
@@ -337,8 +336,8 @@ When diagnose finds no automatic route, the database is left as it was. Keep the
 Moving from an older release, take it out cleanly and install the new one fresh. Your memory, briefs and plans live in the database and carry over.
 
 1. Keep a verified copy of the database: `gaia migrate backup` prints where it wrote it (`backup written and verified (...): <path>`). A Gaia older than this command has none: its next `gaia install` writes the `pre-migrate` backup in step 4 instead.
-2. In each folder Gaia is wired into, run `gaia uninstall`. Then remove the old package with `npm uninstall -g @jaguilar87/gaia` (or `npm uninstall @jaguilar87/gaia` in the folder where you installed it). On the plugin, run `claude plugin uninstall gaia@gaia-marketplace` instead.
-3. Install the new version, exactly: `npm install -g @jaguilar87/gaia@<version>`, or `claude plugin install gaia@gaia-marketplace` on the plugin with the marketplace pinned to `v<version>`.
+2. In each folder Gaia is wired into, run `gaia uninstall`. Then remove the old package with `npm uninstall -g @jaguilar87/gaia` (or `npm uninstall @jaguilar87/gaia` in the folder where you installed it). On the plugin, run `claude plugin uninstall gaia@gaia-marketplace --scope local` from the folder instead.
+3. Install the new version, exactly: `npm install -g @jaguilar87/gaia@<version>`, or `claude plugin install gaia@gaia-marketplace --scope local` from the folder on the plugin with the marketplace pinned to `v<version>`.
 4. In each folder, run `gaia install`. It backs up the database, checks the backup, updates the database to the new version and prints where the backup is (`backup written and verified: <path>`).
 
 To go back, put the backup back while the new version is still installed: `gaia migrate restore --from <backup>` checks it with `integrity_check` and keeps the database it replaces as a verified `pre-restore` backup. Then install the old version exactly (`npm install -g @jaguilar87/gaia@<old version>`) and run `gaia install` in the folder. Never copy `gaia.db` by hand: live sessions hold it open, and `restore` copies under the database's lock.

@@ -113,12 +113,14 @@ Gaia reaches your host through one of three channels. The folder you install in 
 
 `gaia install` and `gaia dev` take the channel with `--channel`; there is no default and no `all`. The package channel and the plugin exclude each other in one Claude Code install folder, since each registers Gaia's hooks: `gaia install --channel npm` refuses while the folder's settings enable a `gaia@...` plugin and names `claude plugin uninstall <plugin> --scope <scope>`, and `gaia dev --channel plugin` refuses while the package's hooks are registered in `.claude/settings.local.json` and names `gaia uninstall --workspace <folder>`, with `--channel npm` when OpenCode is recorded beside it (`channel_conflict` in [`bin/cli/install.py`](./bin/cli/install.py)). OpenCode joins either and is removed on its own with `gaia uninstall --channel opencode`; npm and the plugin share `.claude/`, so uninstalling either takes back the Claude Code entries. `gaia update` re-wires the channels `gaia install` recorded in `.claude/gaia-manifest.json`. `gaia doctor` names the channel it finds.
 
-**Plugin.** In Claude Code:
+**Plugin.** From the folder you install in:
 
+```bash
+claude plugin marketplace add metraton/gaia --scope local
+claude plugin install gaia@gaia-marketplace --scope local
 ```
-/plugin marketplace add metraton/gaia
-/plugin install gaia@gaia-marketplace      # terminal: claude plugin install gaia@gaia-marketplace
-```
+
+`--scope local` is required: without it Claude Code registers the marketplace and the plugin for your user, and Gaia then loads in every folder you open.
 
 That is the whole install, and it does not put `gaia` on your terminal's `PATH`. The first session merges Gaia's permission set into `.claude/settings.local.json`, and asks for `/reload-plugins` (or a restart); when the folder lies outside every declared workspace, the session says so and names the command that declares one. Auto-update is off for third-party marketplaces; see "Taking a new version" below.
 
