@@ -15,7 +15,7 @@ for _p in (_REPO_ROOT, _REPO_ROOT / "hooks", _REPO_ROOT / "bin"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from cli import _dev_plugin, doctor, install  # noqa: E402
+from cli import _dev_plugin, _install_state, doctor, install  # noqa: E402
 from modules.core import paths, plugin_setup  # noqa: E402
 
 _NPM_PACKAGE = "@jaguilar87/gaia"
@@ -74,3 +74,28 @@ def test_no_writer_touches_project_or_user_settings(machine, user_files):
     assert local["agent"] == "gaia-orchestrator"
     assert "Bash(*)" in local["permissions"]["allow"]
     assert local["attribution"] == plugin_setup.HIDDEN_ATTRIBUTION
+
+
+def test_doctor_target_moves_a_project_scope_plugin_into_the_folders_local_scope(tmp_path):
+    key, ws = "gaia@gaia-marketplace", str(tmp_path)
+    project_settings = str(tmp_path / ".claude" / "settings.json")
+    source = {"source": "github", "repo": "metraton/gaia", "ref": "v5.9.0"}
+    channel = {
+        "key": key, "marketplace": "gaia-marketplace", "directory": False,
+        "declared": {"scope": "project", "file": project_settings, "source": source},
+        "registered": {"source": source, "location": str(tmp_path / "clone")},
+        "installed": [{"scope": "project", "project": ws, "serves_workspace": True, "version": "5.9.0",
+                       "exists": True, "orphaned": False}],
+        "enabled": {"value": True, "scope": "project", "file": project_settings},
+        "user_enabled": None, "user_declared": None,
+    }
+    steps: list = []
+
+    _install_state._plugin_steps(channel, "5.9.1", "v5.9.1", ws, steps)
+
+    commands = [step["command"] for step in steps if step["command"]]
+    writes = [c for c in commands if c.split()[2] in ("add", "install", "enable", "update")]
+    assert writes and all(c.endswith("--scope local") for c in writes), commands
+    assert f"claude plugin uninstall {key} --scope project" in commands
+    assert f"claude plugin disable {key} --scope project" in commands
+    assert any(step["kind"] == "edit" and step["file"] == project_settings for step in steps)

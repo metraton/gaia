@@ -724,33 +724,34 @@ def _step(steps: list, channel: str, kind: str, gap: str, *, command=None, cwd=N
 
 
 def _plugin_steps(channel: dict, target: str, ref: str, ws: str, steps: list) -> None:
-    """The steps that bring *channel* to *target*; a user-scope declaration or install is moved into *ws*, never upgraded in place."""
+    """The steps that bring *channel* to *target*; a user- or project-scope declaration, install or enable is moved into *ws*'s local scope, never upgraded in place."""
     key, decl, registered = channel["key"], channel["declared"], channel["registered"]
     source = (decl or registered or {}).get("source")
     if not isinstance(source, dict):
         return
     out_of_rule = "out of rule, Gaia is registered per folder"
-    if decl and decl["scope"] == "user":
-        _step(steps, "plugin", "edit", f"{out_of_rule}: {channel['marketplace']} is declared in user settings",
+    moved = bool(decl) and decl["scope"] != "local"
+    if moved:
+        _step(steps, "plugin", "edit",
+              f"{out_of_rule}: {channel['marketplace']} is declared in {decl['scope']} settings",
               file=decl["file"], detail=f'remove extraKnownMarketplaces["{channel["marketplace"]}"]; the add '
                                         "below declares it in the folder instead")
-        decl = None
     elif decl and source.get("ref") != ref:
         _step(steps, "plugin", "edit", f"{key} is declared at {source.get('ref') or 'no ref'}, not {ref}",
               file=decl["file"],
               detail=f'set extraKnownMarketplaces["{channel["marketplace"]}"].source.ref to "{ref}" and keep every '
                      "other field as written; the add below must match the declaration exactly")
     pinned = dict(source, ref=ref)
-    if channel.get("user_declared") or not registered or _source_key(registered["source"]) != _source_key(pinned):
-        scope = decl["scope"] if decl else "local"
+    if (moved or channel.get("user_declared") or not registered
+            or _source_key(registered["source"]) != _source_key(pinned)):
         _step(steps, "plugin", "command",
               f"{key} is registered as {describe_source(registered and registered['source'])}",
-              command=f"claude plugin marketplace add {_arg(spelled_source(source, ref))} --scope {scope}", cwd=ws,
+              command=f"claude plugin marketplace add {_arg(spelled_source(source, ref))} --scope local", cwd=ws,
               detail="spelled as declared: a source typed in another form is refused or leaves the marketplace ignored")
     for install in channel["installed"]:
-        if install["scope"] == "user":
-            _step(steps, "plugin", "command", f"{out_of_rule}: {key} is installed at user scope",
-                  command=f"claude plugin uninstall {key} --scope user", cwd=ws)
+        if install["scope"] == "user" or (install["scope"] == "project" and install["serves_workspace"]):
+            _step(steps, "plugin", "command", f"{out_of_rule}: {key} is installed at {install['scope']} scope",
+                  command=f"claude plugin uninstall {key} --scope {install['scope']}", cwd=ws)
             _step(steps, "plugin", "command", f"{key} is not installed in {ws}",
                   command=f"claude plugin install {key} --scope local", cwd=ws)
             continue
@@ -765,6 +766,12 @@ def _plugin_steps(channel: dict, target: str, ref: str, ws: str, steps: list) ->
         if channel["enabled"]["scope"] == "user":
             _step(steps, "plugin", "command", f"{key} is not enabled in {ws}",
                   command=f"claude plugin enable {key} --scope local", cwd=ws)
+    enabled = channel["enabled"]
+    if enabled and enabled["value"] and enabled["scope"] == "project":
+        _step(steps, "plugin", "command", f"{out_of_rule}: {key} is enabled in project settings ({enabled['file']})",
+              command=f"claude plugin disable {key} --scope project", cwd=ws)
+        _step(steps, "plugin", "command", f"{key} is not enabled in {ws}",
+              command=f"claude plugin enable {key} --scope local", cwd=ws)
 
 
 def _npm_steps(report: dict, channel, target: str, steps: list, windows: bool) -> None:
