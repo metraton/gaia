@@ -100,11 +100,7 @@ def _host_user_dirs() -> list[tuple[str, Path]]:
 
 
 def machine_wide_target(path: Path) -> str | None:
-    """Why *path* cannot be a Gaia install folder, or None when it can.
-
-    Gaia is registered per folder: an install in the home folder, above it, or
-    inside a host's user configuration would load Gaia in every folder.
-    """
+    """Why *path* cannot be a Gaia install folder, since Gaia would load in every folder from it; None when it can."""
     here = path.expanduser().resolve()
     home = Path.home().resolve()
     if here == home or here in home.parents:

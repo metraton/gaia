@@ -625,10 +625,7 @@ def _plan_report(db_path: str) -> dict:
 
 
 def machine_wide(channels: list, workspace: str) -> "list[dict]":
-    """Every Gaia registration in *channels* that reaches every folder of the machine, each with the ``move`` that puts it in *workspace* instead.
-
-    Gaia is registered per folder: a host opened outside an install folder loads nothing of it.
-    """
+    """Every Gaia registration in *channels* that reaches every folder of the machine, each with the ``move`` that puts it in *workspace* instead."""
     found = []
     for channel in channels:
         kind = channel["channel"]

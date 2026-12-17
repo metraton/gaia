@@ -1,8 +1,4 @@
-"""Every install command Gaia prints or documents registers Gaia in one folder, never machine-wide.
-
-Claude Code defaults `claude plugin install` and `marketplace add` to user scope, and
-`npm install -g` serves every folder; Gaia is registered per folder only.
-"""
+"""Every install command Gaia prints or documents registers Gaia in one folder, never machine-wide."""
 
 import re
 import sys

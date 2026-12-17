@@ -770,10 +770,7 @@ def _refresh_path_launcher() -> None:
 
 
 def run_first_time_setup() -> str | None:
-    """Ensure the registry, permissions and hooks exist and the PATH launcher runs this plugin; a reload message if settings were written.
-
-    A session whose folder could only be machine-wide (the home folder, above it, or a host's user configuration) writes nothing.
-    """
+    """Ensure the registry, permissions and hooks exist and the PATH launcher runs this plugin; a reload message if settings were written; nothing from a machine-wide folder."""
     from gaia.install_root import machine_wide_target
 
     if machine_wide_target(Path.cwd()):
