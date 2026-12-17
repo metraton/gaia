@@ -39,9 +39,11 @@ Gaia ships as a single plugin named `gaia` (`scripts/build-plugin.py` has `VALID
 
 | Channel | Artifact | Where an RC comes from | Where a stable comes from |
 |---------|----------|------------------------|---------------------------|
-| Package (Claude Code) | `@jaguilar87/gaia` on npm | `gaia release publish x.y.z-rc.N --branch release/x.y.z` -> the `rc` dist-tag | `gaia release publish x.y.z --branch main` -> the `latest` dist-tag |
+| Package (Claude Code) | `@jaguilar87/gaia` on npm | `release publish x.y.z-rc.N --branch release/x.y.z` -> the `rc` dist-tag | `release publish x.y.z --branch main` -> the `latest` dist-tag |
 | Claude Code plugin | the git tree at a ref | tag `vx.y.z-rc.N` on the release branch | tag `vx.y.z` on `main` |
 | OpenCode | the same npm tarball | as the package | as the package |
+
+Codex and OpenCode 2 arrive in 6.0 (brief `gaia-on-codex`); they are not channels of 5.9.x.
 
 **Why a pre-release never reaches `main`.** The marketplace entry carries no ref, so `main` is what every plugin user who pins nothing receives; 5.7.2-rc.1 reached all of them that way. Three things keep it off `main`:
 
@@ -186,8 +188,10 @@ The channel is required and there is no `all`. `npm` and `plugin` refuse each ot
 The confidence gate before a version is cut. It runs locally with no registry (its only network use is gate 4's read-only lookup of the CI verdict), runs the gates CI runs, and exercises the plugin and OpenCode surfaces nothing else validates. One command runs all seven gates, always, and reports a complete PASS/FAIL/SKIP picture:
 
 ```
-gaia release check --gh <wrapper> --caller YOUR_TURN_ID     # --functional: opt-in live plugin probe; --local-suite: force npm test in gate 4
+python3 <release-worktree>/bin/gaia release check --gh ghx --caller YOUR_TURN_ID     # --functional: opt-in live plugin probe; --local-suite: force npm test in gate 4
 ```
+
+`release check` and `release publish` run only from a source checkout's `bin/gaia` (`bin/cli/release.py::resolve_source_root`); the CLI a session injects is an installed copy, and the bare `gaia release ...` exits "no Gaia source checkout found". `ghx` is the wrapper that maps the origin owner to its account (see "The GitHub account is resolved per process"); without `--gh` the release runs bare `gh`.
 
 **It is T3; request consent before running it.** It is local but not free: gates 2 and 3 pack the tarball, whose `prepack` rewrites the plugin root manifests including `hooks/hooks.json`, so it is anchored mutative in `COMMAND_PATH_MUTATIVE_UPGRADES` (`hooks/modules/security/mutative_verbs.py`). Request it with the other release commands rather than meeting the block mid-runbook.
 
@@ -207,10 +211,10 @@ A FAIL on gate 1 is a subset of CI failing, and a FAIL or SKIP on gate 3 means t
 
 **A stable is promoted only from an RC published to the rc channel, installed on this machine the way users install it, and passed the smoke set live.** 5.7.0 went from a dev install to stable; every check ran on the dev-plugin path, and the published build locked the orchestrator out of its own CLI. The sequence for every version:
 
-1. **Publish the RC from a release branch.** Fixes reach `release/x.y.z` through pull requests, and CI runs on each pull request and on each merge: a release-branch push carries its own commit in the concurrency group, so no merge's run is cancelled by the next. From a worktree on the branch's tip, `gaia release publish rc --branch release/x.y.z --gh <wrapper>` (the next `-rc.N`; an explicit `x.y.z-rc.N` works too) runs gate 7 on the bumped tarball, pushes the bump commit and the tag, and `gh release create --prerelease` starts `publish.yml`, which publishes under `rc`.
-2. **Install it on this machine** with "Installing a version on a machine" above (`gaia doctor --target x.y.z-rc.N`), on every channel present, never with `gaia dev`.
-3. **Pass the smoke set live.** `gaia release smoke --live --version x.y.z-rc.N --workspace <install-folder>` (`gaia-verify` mode smoke) records the pass in `release-smoke/<rc>.json` under this machine's state directory. Then open a session in the install folder and run the set as orchestrator and through one dispatch that closes its contract; the per-prompt preferences line must show.
-4. **Promote.** Merge the release branch into a worktree on `main` locally (`git merge --no-ff release/x.y.z`), then `gaia release publish x.y.z --branch main --gh <wrapper>` from it, so the merge and the stable bump reach `main` in one push and `main` never serves the RC's version.
+1. **Publish the RC from a release branch.** Changes reach `release/x.y.z` as commits from worktrees cut from its tip, and the release PR is the only route into `main`. CI runs on each push to the branch, and each push keeps its own run. From a worktree on the branch's tip, `python3 <release-worktree>/bin/gaia release publish rc --branch release/x.y.z --gh ghx --caller YOUR_TURN_ID` runs gate 7 on the bumped tarball, pushes the bump commit and the tag, and `gh release create --prerelease` starts `publish.yml`, which publishes under `rc`. `rc` takes the next `-rc.N`, and on a stable `package.json` the next patch's `-rc.1` (`bin/cli/release.py::_next_rc`); the first RC of a minor or major is named, `x.y.0-rc.1`.
+2. **Install it on this machine** with "Installing a version on a machine" above (`gaia doctor --target x.y.z-rc.N`), never with `gaia dev`, in two folders: the plugin in one and npm in the other, since the two refuse each other in one folder.
+3. **Pass the smoke set live.** `python3 <release-worktree>/bin/gaia release smoke --live --version x.y.z-rc.N --workspace <npm-folder> --caller YOUR_TURN_ID` (`gaia-verify` mode smoke) drives the marketplace cache and that folder's npm copy, both required (`bin/cli/release.py::live_channels`), and records the pass in `release-smoke/<rc>.json` under this machine's state directory. Then open a session in each folder and run the set as orchestrator and through one dispatch that closes its contract; the per-prompt preferences line must show.
+4. **Promote through the PR.** Merge the release PR into `main` (the user's signature). Then, from a worktree at `main`'s tip, `python3 <main-worktree>/bin/gaia release publish x.y.z --branch main --gh ghx --caller YOUR_TURN_ID`. The preconditions gate below needs `main` to hold the RC's tree with only version sources changed, so nothing else may reach `main` between the merge and the publish. Until the publish lands, `main` declares the RC's version, which `No pre-release on main` fails on the PR and plugin users who pin nothing receive.
 
 **What a stable still needs that CI cannot give it: the live smoke record.** CI never installs Claude Code, so only a machine that installed the RC through the published channels can produce `release-smoke/<rc>.json`. The preconditions gate (`bin/cli/release.py::_check_promoted_from_rc`) refuses a stable unless:
 
@@ -221,11 +225,10 @@ A FAIL on gate 1 is a subset of CI failing, and a FAIL or SKIP on gate 3 means t
 Anything merged after the RC means a new RC. When the RC commit is absent locally (a squash merge, a deleted branch), the gate fetches it by its tag without writing a ref.
 
 ```
-gaia release publish <version> --gh <wrapper> --caller YOUR_TURN_ID
-python3 <worktree>/bin/gaia release publish <version> --gh <wrapper> --caller YOUR_TURN_ID
+python3 <release-worktree>/bin/gaia release publish <version> --branch <branch> --gh ghx --caller YOUR_TURN_ID
 ```
 
-Add `--dry-run` to preview: it names the push target and the gh account. The second form runs the release from a Gaia-managed worktree's own code; `release check`/`publish` resolve their repository from the `bin/gaia` they run from.
+Add `--dry-run` to preview: it names the push target and the gh account. `release check`/`publish` resolve their repository from the `bin/gaia` they run from.
 
 `gaia release publish` (`bin/cli/release.py::run_release_publish`) runs steps 1-8 in one process, stopping at the first failure: the one signature on `gaia release publish` itself covers the push (7) and `gh release create` (8), which run in-process with no second approval, because tagging an untested tree or pushing before the tag exists is harmful. `[version]` is a bare semver or `patch`/`minor`/`major` (default `patch`). It never runs npm's publish itself: `publish.yml` publishes through npm trusted publishing (OIDC) with no npm token.
 
