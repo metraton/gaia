@@ -25,6 +25,9 @@ Each line is `{t, kind, ...}`; `kind` names the source as in `../v2/README.md`. 
 form_probe_plugin.ts            the form probe: three plugin-created forms in sequence (pick, text, cancel), each awaited up to 5 min
 run1-form-headless-cancel.jsonl the form probe under opencode run --standalone: the run client cancels every form it cannot answer
 run2-form-desktop.jsonl         the form probe in the server OpenCode Desktop 2.6.1 started (pid 204659, port 40773): forms answered and cancelled by a person
+run3-shell.jsonl                re-run of ../v2 run1 (../v2/probe_plugin.ts, only its log path changed): two concurrent shell calls, env, both deny routes
+run4-birth-system-once.jsonl    re-run of ../v2 run10: a system part pushed once, seen on turn 1, gone on turn 2
+run5-birth-synth.jsonl          re-run of the session.synthetic session of ../v2 run5: lands once, kept on turn 2
 ```
 
 What each recording shows:
@@ -34,6 +37,7 @@ What each recording shows:
 | Can a plugin create a form? | run1, run2 | `ctx.session.form.create` returns the form at once (it does not wait for the answer) and the host emits `form.created`. |
 | What happens to a form under `opencode run`? | run1 | The run client cancels it within 40 ms ("Cancelled a request for input this run cannot answer"); `form.cancelled` carries only `{id, sessionID}`. |
 | Does a plugin form work in Desktop? | run2 | It renders, stays open after the model's turn ends, and a pick (`{pick: "alpha"}`), a typed text (`{text: "alpha"}`) and a person's cancel reach the plugin as `form.replied` / `form.cancelled`. A cancel does not say who cancelled; only its delay and the absence of `session.execution.interrupted` tell a person from the run client. |
+| Do the 2.5.1 answers hold on 2.6.1? | run3, run4, run5 | Yes for these three: the re-runs show the same hook kinds and host payload keys as `../v2` run1, run10 and run5. `shell.create.before` carries `{command, cwd, timeout, shell, env}` and no call id; an `AsyncLocalStorage` entered in the wrapped `shell` execute names the right call under two concurrent calls; `env` set there reaches the command. Throwing in `execute.before` denies with no `execute.after`; throwing in the wrapped execute denies with `execute.after` status `error`. A system part pushed once is answered on turn 1 (`OKAPI-77`) and gone on turn 2 (`NONE`); a prompt-hook `session.synthetic` is answered on both turns (`ZEBRA-41`). |
 
 ## Conventions
 
