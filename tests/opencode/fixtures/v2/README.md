@@ -24,16 +24,17 @@ Each line is `{t, kind, ...}`. `kind` names the source: `tool.execute.before|aft
 ## What's here
 
 ```
-probe_plugin.ts                 the probe as it ran (its log path is the measuring machine's)
+probe_plugin.ts                 the probe as it ran for run10 onward; run1-run9 ran the version in this file's first commit (its log path is the measuring machine's)
 run1-shell.jsonl                two concurrent shell calls, env set in create.before, both deny routes
 run2-subagent-objcreate.jsonl   negative control: a subagent context rebuilt with Object.create fails "Schema validation failed"
 run3-subagent.jsonl             subagent dispatch: progress, background result, child session, idle hold
-run4-birth-system.jsonl         a system part pushed in the context hook on turn 1, absent on turn 2
-run5-birth-variants.jsonl       system part visible on turn 1; session.synthetic in the prompt hook, kept on turn 2
+run4-birth-system.jsonl         superseded by run10: logs the context before the push and records no reply
+run5-birth-variants.jsonl       session.synthetic in the prompt hook, kept on turn 2 (its system-part session is superseded by run10)
 run6-form-reply.jsonl           question tool -> form.created -> form.reply -> form.replied
 run7-form-cancel.jsonl          question tool -> form.created -> form.cancel -> form.cancelled
 run8-plugins-key.json           the `plugins` config key with a bare package name and with a name@file: spec
 run9-child-birth.jsonl          session.synthetic in a child session's prompt hook
+run10-birth-system-once.jsonl   a system part pushed once: seen on turn 1, gone on turn 2 in the same mode, both replies recorded
 ```
 
 What each recording shows:
@@ -45,7 +46,7 @@ What each recording shows:
 | Does throwing deny a call? | run1 | Yes, in `execute.before` (no `execute.after` fires) and in the wrapped execute (`execute.after` fires with `status: "error"`). Neither command ran. |
 | What do forms send? | run6, run7 | `form.created {form}` with `custom: true` even for fixed options; `form.replied {id, sessionID, answer}`; `form.cancelled {id, sessionID}`. |
 | Does `experimental.idle` hold a child? | run3, run9 | A `session.synthetic` admitted from a child's idle hook runs another round; the parent only sees the result after it. |
-| Where does birth context enter once? | run4, run5, run9 | A system part is rebuilt per request and gone on the next turn. `session.synthetic` from the prompt hook lands once, before the user message, and stays in the history. |
+| Where does birth context enter once? | run10, run5, run9 | A system part pushed on turn 1 only is answered (`OKAPI-77`) and absent from turn 2's system in the same mode (`NONE`): the host rebuilds it per request. `session.synthetic` from the prompt hook lands once, before the user message, and stays in the history. |
 | Does `plugins` accept a package name? | run8 | A bare name is an npm registry spec (a 404 when unpublished; the workspace `node_modules` is not read). `name@file:/abs/dir` loads. |
 
 ## Conventions
