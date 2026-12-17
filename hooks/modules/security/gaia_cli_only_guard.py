@@ -1188,7 +1188,7 @@ _FLAG_GRAMMAR: Dict[Tuple[str, ...], _FlagGrammar] = {
     ("open",): _flags("", "--line --json"),
     ("map",): _flags(""),
     ("paths",): _flags(""),
-    ("plan", "change", "approve"): _flags("--workspace", "--json"),
+    ("plan", "change", "approve"): _flags("--workspace", "--rewrites-failed-gate --json"),
     ("plan", "change", "list"): _flags("--workspace", "--json"),
     ("plan", "change", "request"): _flags("--reason --workspace", "--json"),
     ("plan", "change", "withdraw"): _flags("--reason --workspace", "--json"),

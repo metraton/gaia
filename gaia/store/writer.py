@@ -5138,11 +5138,27 @@ def propose_plan_change(
             "status": "proposed", "affected_tasks": [entry[0] for entry in affected]}
 
 
+def _failed_gates_in_change(con: sqlite3.Connection, change_id: int) -> list[int]:
+    failed = []
+    for row in con.execute(
+        "SELECT task_id FROM plan_change_tasks WHERE change_id = ?", (change_id,)
+    ).fetchall():
+        scope = _change_gates(con, change_id, row["task_id"])
+        failed += [
+            g["id"] for g in con.execute(
+                "SELECT id FROM task_gates WHERE task_id = ? AND status = 'fail'",
+                (row["task_id"],),
+            )
+            if not scope or g["id"] in scope
+        ]
+    return sorted(failed)
+
+
 def approve_plan_change(
     workspace: str, brief_name: str, change_id: int, *,
-    db_path: Path | None = None,
+    rewrites_failed_gate: bool = False, db_path: Path | None = None,
 ) -> dict:
-    """The orchestrator accepts the planner's proposal as it stands."""
+    """The orchestrator accepts the proposal; one reaching a failed gate needs the signed ``rewrites_failed_gate``."""
     from gaia.state.permissions import _assert_dispatch_can_advance_state
     _assert_dispatch_can_advance_state("plans")
 
@@ -5150,6 +5166,15 @@ def approve_plan_change(
     try:
         plan = _plan_row(con, workspace, brief_name)
         _change_row(con, plan["id"], change_id, "proposed")
+        failed = _failed_gates_in_change(con, change_id)
+        if failed and not rewrites_failed_gate:
+            raise ValueError(
+                f"plan change #{change_id} rewrites gate(s) "
+                f"{', '.join(map(str, failed))}, whose latest verdict is fail; "
+                f"relaxing a failed check is the user's decision. Ask them, then "
+                f"run 'gaia plan change approve {brief_name} {change_id} "
+                f"--rewrites-failed-gate', which asks for their signature"
+            )
         con.execute(
             "UPDATE plan_changes SET status = 'approved', approved_at = ? "
             "WHERE id = ?",

@@ -1174,6 +1174,15 @@ COMMAND_PATH_MUTATIVE_UPGRADES: Dict[str, Tuple[MutativeAnchor, ...]] = _validat
         MutativeAnchor(path=("memory", "link"), flags=frozenset({"--delete"})),
         # A declaration changes what the hooks conclude about a command.
         MutativeAnchor(path=("memory", "declare")),
+        # The CLI approves a change over a failed gate only with this flag.
+        MutativeAnchor(
+            path=("plan", "change", "approve"),
+            flags=frozenset({"--rewrites-failed-gate"}),
+            guidance=(
+                "The change rewrites a gate whose latest verdict is fail; "
+                "whether to relax that check is the user's decision."
+            ),
+        ),
     ),
     "gcloud": (
         # `set-password` sits three tokens below the gcloud root, beyond the

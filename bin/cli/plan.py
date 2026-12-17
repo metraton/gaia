@@ -14,7 +14,7 @@ Subcommands:
     gaia plan history <brief-name> [--content]
     gaia plan change request <brief-name> --reason=...
     gaia plan change propose <brief-name> <id> --summary=... [--affects=N[/G,G]:WHY ...]
-    gaia plan change approve|apply <brief-name> <id> [--content-file=PATH]
+    gaia plan change approve|apply <brief-name> <id> [--rewrites-failed-gate|--content-file=PATH]
     gaia plan change withdraw <brief-name> <id> --reason=...
     gaia plan change list <brief-name>
 """
@@ -412,7 +412,8 @@ def _cmd_change(args) -> int:
         call = lambda ws: writer.propose_plan_change(
             ws, brief, args.change_id, args.summary, affected)
     elif action == "approve":
-        call = lambda ws: writer.approve_plan_change(ws, brief, args.change_id)
+        call = lambda ws: writer.approve_plan_change(
+            ws, brief, args.change_id, rewrites_failed_gate=args.rewrites_failed_gate)
     elif action == "withdraw":
         call = lambda ws: writer.withdraw_plan_change(ws, brief, args.change_id, args.reason)
     elif action == "apply":
@@ -618,7 +619,9 @@ def register(subparsers) -> None:
         description=(
             "The orchestrator requests a change with its justification; the "
             "planner proposes which tasks it affects and why, naming the gates "
-            "of a task when only those change; the orchestrator approves; the "
+            "of a task when only those change; the orchestrator approves, and a "
+            "change that reaches a gate whose latest verdict is fail is approved "
+            "only with --rewrites-failed-gate, on the user's signature; the "
             "planner applies it as a new plan version, which marks stale only "
             "the verdicts of the named gates, or of every gate of an affected "
             "task named without gates. One change is open per plan: an open "
@@ -655,6 +658,10 @@ def register(subparsers) -> None:
     c_approve = c_actions.add_parser("approve", help="Approve the proposal (orchestrator)")
     c_approve.add_argument("brief_name", help="Parent brief slug.")
     c_approve.add_argument("change_id", type=int, help="Plan change id.")
+    c_approve.add_argument(
+        "--rewrites-failed-gate", dest="rewrites_failed_gate", action="store_true",
+        help="Required when the change reaches a gate whose latest verdict is fail; "
+             "relaxing it is the user's decision, so this form asks for their signature.")
     _common(c_approve)
     c_apply = c_actions.add_parser("apply", help="Apply an approved change (planner)")
     c_apply.add_argument("brief_name", help="Parent brief slug.")

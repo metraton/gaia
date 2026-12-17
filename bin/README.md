@@ -94,7 +94,7 @@ bin/
     ├── now.py                 # gaia now        — local time, UTC offset and zone; opens no database
     ├── open.py                # gaia open       — resolve one KIND:SCOPE/ID#FIELD reference to anything Gaia stores, read-only
     ├── paths.py               # gaia paths      — report the resolved storage paths and create the ~/.gaia layout
-    ├── plan.py                # gaia plan       — manage plans (one per brief, DB-canonical)
+    ├── plan.py                # gaia plan       — manage plans (one per brief, DB-canonical); change approve over a failed gate takes --rewrites-failed-gate, signed
     ├── project.py             # gaia project    — move a project, its briefs and its profile into another declared workspace
     ├── query.py               # gaia query      — cross-surface read-only query (memory, episodes, harness_events)
     ├── release.py             # gaia release    — check (Layer 2 local gate) | publish (Layer 3 trigger sequence)
