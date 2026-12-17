@@ -238,6 +238,10 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         return 1
     except Exception as exc:  # noqa: BLE001
         result["cleanup_error"] = str(exc)
+    if not dry_run and "manifest" in result and not result["manifest"].get("remaining"):
+        from gaia import install_folders  # noqa: PLC0415
+
+        result["install_folder_forgotten"] = install_folders.forget(workspace)
 
     # A failed backup never blocks the cleanup; the snapshot rotates old
     # snapshots and never touches the source DB.

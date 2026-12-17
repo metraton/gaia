@@ -140,6 +140,41 @@ def test_accept_stranding_is_off_by_default_and_lets_the_update_migrate(tmp_path
     assert "refused" not in capsys.readouterr().err
 
 
+def _with_other_folder(tmp_path: Path) -> "tuple[state.Machine, Path]":
+    other = tmp_path / "other"
+    _package(other / "node_modules" / "@jaguilar87" / "gaia", "5.7.0", 67)
+    _write(other / "package.json", {"dependencies": {"@jaguilar87/gaia": "5.7.0"}})
+    machine = _machine(tmp_path)
+    return state.Machine(**{**vars(machine), "npm_prefix": None, "install_folders": (machine.workspace, other)}), other
+
+
+def test_a_copy_in_another_recorded_folder_stops_the_update(tmp_path, monkeypatch, capsys):
+    machine, other = _with_other_folder(tmp_path)
+    db = _write(tmp_path / "data" / "gaia.db", "a v67 store")
+    ran = _isolate(monkeypatch, machine)
+    version = install._install_helpers._read_plugin_version(install._PACKAGE_ROOT)
+
+    code = install.install_channels(_args(machine, db), ("npm",), command="gaia update")
+
+    refusal = capsys.readouterr().err
+    assert (code, ran) == (1, [])
+    assert f"npm-local in {other} 5.7.0" in refusal
+    assert f"gaia doctor --target {version} --workspace {other}" in refusal
+
+
+def test_doctor_target_sends_another_folder_to_its_own_plan_before_the_migrating_step(tmp_path):
+    machine, other = _with_other_folder(tmp_path)
+    _package(machine.workspace / "node_modules" / "@jaguilar87" / "gaia", "5.7.0", 67)
+    _write(machine.workspace / "package.json", {"dependencies": {"@jaguilar87/gaia": "5.7.0"}})
+
+    steps = state.plan(state.read(machine, store_plan=_behind), "5.8.0")["steps"]
+
+    commands = [step["command"] for step in steps]
+    first = next(i for i, step in enumerate(steps) if step["migrates"])
+    assert commands.index(f"gaia doctor --target 5.8.0 --workspace {other}") < first
+    assert steps[first]["stranded"] == []
+
+
 def test_doctor_target_upgrades_every_older_copy_before_the_step_that_migrates(tmp_path):
     machine = _machine(tmp_path, plugin="5.7.0", npm_local="5.7.0")
     report = state.read(machine, store_plan=_behind)

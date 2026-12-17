@@ -977,6 +977,13 @@ def _install_channels(args: argparse.Namespace, channels: Sequence[str], *, comm
                   f"Next: {command} --workspace <an existing folder>", file=sys.stderr)
         return 1 if strict_wiring else 0
 
+    from gaia import install_folders  # noqa: PLC0415
+
+    try:
+        install_folders.record(workspace)
+    except OSError as exc:
+        _report_step(name="install folder", result={"action": "error", "details": str(exc)}, quiet=quiet,
+                     verbose=verbose)
     baseline, baseline_source = _manifest.baseline_for(workspace)
     if baseline_source == "adopted" and not quiet:
         print("  [~] manifest: adopting an install that predates the manifest")

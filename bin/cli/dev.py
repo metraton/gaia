@@ -403,9 +403,13 @@ def _record_install_provenance(workspace: Path, captured: dict, **where: Any) ->
     """Fail visibly if successful wiring cannot be recorded; never imply rollback.
 
     *where* is the channel and, on the plugin channel, the plugin directory.
+    The folder is recorded as an install folder too, whatever the channel.
     """
+    from gaia import install_folders  # noqa: PLC0415
+
     try:
         install_provenance.record_install(workspace, captured, **where)
+        install_folders.record(workspace)
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"gaia dev: provenance failed after wiring: {exc}; consumer may have changed, no rollback performed", file=sys.stderr)
         return False

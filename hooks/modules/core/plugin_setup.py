@@ -758,14 +758,17 @@ def _sync_workspace_hooks() -> bool:
 
 def run_first_time_setup() -> str | None:
     """Ensure the registry, permissions and hooks exist; a reload message if settings were written; nothing when the folder written to would be machine-wide."""
+    from gaia import install_folders
     from gaia.install_root import InsideManagedWorktree, MachineWideFolder, installed_root
 
     try:
-        installed_root()
+        install_folders.record(installed_root())
     except MachineWideFolder:
         return None
     except InsideManagedWorktree:
         pass
+    except OSError as exc:
+        logger.warning("Install folder not recorded: %s", exc)
     with recorded_in_manifest():
         ensure_plugin_registry()
         reload_needed = setup_project_permissions()

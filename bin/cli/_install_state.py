@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 PACKAGE = "@jaguilar87/gaia"
@@ -41,11 +41,13 @@ class Machine:
     plugin_root: "Path | None"
     windows: bool
     db_path: "Path | None" = None
+    install_folders: "tuple[Path, ...]" = ()
 
     @classmethod
     def current(cls, workspace: Path, user_settings: Path, plugins_dir: Path) -> "Machine":
         """This machine, with ``CLAUDE_CODE_PLUGIN_CACHE_DIR`` moving the plugins root when set."""
         from cli.install import _npm_config_prefix_posix  # noqa: PLC0415
+        from gaia.install_folders import folders  # noqa: PLC0415
         from gaia.path_launcher import machine_launchers  # noqa: PLC0415
         from gaia.paths.resolver import db_path  # noqa: PLC0415
 
@@ -66,6 +68,7 @@ class Machine:
             plugin_root=Path(plugin_root) if plugin_root else None,
             windows=windows,
             db_path=db_path(),
+            install_folders=tuple(folders()),
         )
 
 
@@ -588,7 +591,24 @@ def _store_verdict(m: Machine, label, version, root, expects, ledger, minimum, f
     return "refused"
 
 
-def _store(m: Machine, live: list, findings: list, store_plan) -> "dict | None":
+def _other_folders_live(m: Machine, live: list) -> "list[tuple[str, str, str, str | None, Path]]":
+    """The copies every other recorded install folder runs, as ``_live_versions`` entries plus that folder; a root already in *live* is skipped."""
+    roots = {root for *_, root in live}
+    found = []
+    for folder in m.install_folders:
+        if same_path(folder, m.workspace, windows=m.windows):
+            continue
+        other, ignored = replace(m, workspace=Path(folder), plugin_root=None), []
+        plugins = _plugin_channels(other, ignored)
+        channels = [c for c in (*plugins, _npm_local(other, ignored), _opencode(other, plugins, ignored)) if c]
+        for label, version, where, root in _live_versions(channels):
+            if root and root not in roots:
+                roots.add(root)
+                found.append((f"{label} in {folder}", version, where, root, Path(folder)))
+    return found
+
+
+def _store(m: Machine, live: list, findings: list, store_plan, others: list = ()) -> "dict | None":
     if m.db_path is None:
         return None
     try:
@@ -599,14 +619,14 @@ def _store(m: Machine, live: list, findings: list, store_plan) -> "dict | None":
     ledger, minimum = report.get("ledger") or 0, report.get("min_code_version")
     fresh = report.get("direction") == "fresh"
     copies, seen = [], set()
-    for label, version, _where, root in live:
+    for label, version, _where, root, folder in [(*entry, None) for entry in live] + list(others):
         expects = _schema_expected(root) if root else None
         if expects is None or (root, label) in seen:
             continue
         seen.add((root, label))
         verdict = "creates" if fresh else _store_verdict(m, label, version, root, expects, ledger, minimum, findings)
         copies.append({"label": label, "version": version, "root": root, "expects": expects, "verdict": verdict,
-                       "kind": _origin_kind(m, root)})
+                       "kind": _origin_kind(m, root), "folder": str(folder) if folder else None})
     if report.get("direction") == "missing-migrations":
         _finding(findings, "warning", "store", f"this doctor's build lacks migrations {', '.join(report['missing'])} "
                  f"for {m.db_path}")
@@ -693,7 +713,7 @@ def read(m: Machine, store_plan=None) -> dict:
     if len(versions) > 1:
         _finding(findings, "error", "machine", f"Gaia runs {len(versions)} versions on this machine: "
                  + "; ".join(f"{label} {version} ({where})" for label, version, where, _ in live))
-    store = _store(m, live, findings, store_plan or _plan_report)
+    store = _store(m, live, findings, store_plan or _plan_report, _other_folders_live(m, live))
     if store:
         channels.append(store)
     errors = sum(1 for f in findings if f["severity"] == "error")
@@ -713,12 +733,17 @@ _UPGRADED_BY = {"plugin-cache": "plugin", "npm-local": "npm-local", "npm-global"
 
 
 def stranded_copies(report: dict) -> "list[dict]":
-    """The copies in *report* that write the store today and could not once its pending chain applies, each with the schema it ``needs`` and the plan ``channel`` that upgrades it; reads *report* alone."""
+    """The copies in *report* that write the store today and could not once its pending chain applies, each with the schema it ``needs`` and the plan ``channel`` that upgrades it; reads *report* alone.
+
+    A copy another install folder runs is upgraded from that folder, so its ``channel`` names the folder and no step of this folder's plan matches it.
+    """
     store = next((c for c in report["channels"] if c["channel"] == "store"), None)
     after = store.get("min_code_version_after") if store else None
     if after is None or store["direction"] != "behind":
         return []
-    return [{**copy, "needs": after, "channel": _UPGRADED_BY.get(copy.get("kind"), copy["label"].split(" ", 1)[0])}
+    return [{**copy, "needs": after,
+             "channel": f"folder {copy['folder']}" if copy.get("folder")
+             else _UPGRADED_BY.get(copy.get("kind"), copy["label"].split(" ", 1)[0])}
             for copy in store["copies"] if copy["verdict"] != "refused" and copy["expects"] < after]
 
 
@@ -867,6 +892,10 @@ def plan(report: dict, target: str) -> dict:
               detail="run it with the gaia of the new copy once installed: it shows the chain the data goes through, "
                      "whether apply needs --consent-chain, and the backups on hand")
     stranded = stranded_copies(report)
+    for folder in sorted({copy["folder"] for copy in stranded if copy.get("folder")}):
+        _step(steps, f"folder {folder}", "check", f"{folder} runs a copy the store's chain would leave unable to write",
+              command=f"gaia doctor --target {target} --workspace {_arg(folder)}", cwd=folder,
+              detail="run with that folder's own CLI, and take its steps before any step here migrates the store")
     for step in migrating:
         steps.append(step)
         upgraded = {s["channel"] for s in steps}
