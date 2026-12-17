@@ -5,7 +5,7 @@ shipped ARTIFACT) must leave a destination's install surfaces converged on the
 command's origin. There is NO `--from` flag: the COMMAND is the origin, so this
 module never guesses a source -- the caller passes an `origin` descriptor.
 
-This module owns the READ half of the convergence routine: it inspects the 5
+This module owns the READ half of the convergence routine: it inspects the 4
 install surfaces of a destination workspace and classifies each into one of the
 3 idempotency cases --
 
@@ -18,18 +18,16 @@ plus a 4th UNKNOWN degrade when a surface cannot be inspected (never a false
 ALIGNED). The DB surface additionally carries a schema-DIRECTION verdict
 (forward / reverse / aligned) mirroring the bootstrap direction guard.
 
-The 5 surfaces:
+The 4 surfaces (a global npm copy is out of rule, so `gaia doctor --channels`
+names it as one to move, not a surface to converge):
   1. PATH `gaia` (bare, unqualified invocation)
   2. hooks wired into `.claude/settings.local.json`
   3. workspace `node_modules/@jaguilar87/gaia`
-  4. global npm install (`~/.npm-global` / npm prefix)
-  5. DB schema (`~/.gaia/gaia.db` schema_version vs the code's EXPECTED)
+  4. DB schema (`~/.gaia/gaia.db` schema_version vs the code's EXPECTED)
 
 The WRITE half (the actual reconcile) lives in the install actors, not here:
-dev's pack/install/wire, npm itself for surface 4 (`npm install -g`/`npm
-link` writes the global shim; Gaia never rewrites it), and
-`scripts/bootstrap_database.py`'s forward migration + direction guard
-(surface 5). Keeping inspection here -- pure, read-only, dependency-light --
+dev's pack/install/wire and `scripts/bootstrap_database.py`'s forward
+migration + direction guard (surface 4). Keeping inspection here -- pure, read-only, dependency-light --
 lets `gaia dev` and `gaia release` share ONE classification of "where does
 the destination stand relative to the origin?" without duplicating it.
 `gaia doctor` reuses only `launcher_package` and `_package_version`.
@@ -48,7 +46,6 @@ from pathlib import Path
 SURFACE_PATH_GAIA = "path_gaia"
 SURFACE_HOOKS_SETTINGS = "hooks_settings"
 SURFACE_WORKSPACE_NODE_MODULES = "workspace_node_modules"
-SURFACE_GLOBAL_NPM = "global_npm"
 SURFACE_DB_SCHEMA = "db_schema"
 
 # Idempotency states (the 3 cases + a degrade).
@@ -197,41 +194,6 @@ def inspect_workspace_node_modules(workspace: Path, origin_version: "str | None"
     )
 
 
-def inspect_global_npm(npm_global_bin: "Path | None", origin_version: "str | None") -> dict:
-    """Classify the global npm `gaia` surface against the origin.
-
-    *npm_global_bin* is the directory where npm writes the global `gaia` shim
-    (install._npm_global_prefix()); passing it in keeps this pure/testable.
-
-    ABSENT  -- no global bin dir, or no `gaia` shim in it.
-    UNKNOWN -- a global `gaia` exists but its version cannot be read.
-    ALIGNED -- global version == origin_version (or origin unknown).
-    STALE   -- global version differs from the origin.
-    """
-    if npm_global_bin is None:
-        return _surface(SURFACE_GLOBAL_NPM, STATE_ABSENT, "npm global bin dir not resolved")
-    shims = [Path(npm_global_bin) / name for name in ("gaia", "gaia.cmd")]
-    shim = next((s for s in shims if s.exists() or s.is_symlink()), None)
-    if shim is None:
-        return _surface(SURFACE_GLOBAL_NPM, STATE_ABSENT, "no global `gaia` shim in npm bin")
-    try:
-        resolved = shim.resolve(strict=True)
-    except OSError:
-        return _surface(SURFACE_GLOBAL_NPM, STATE_UNKNOWN, "global `gaia` shim does not resolve")
-    version = _package_version(launcher_package(shim))
-    if version is None:
-        return _surface(SURFACE_GLOBAL_NPM, STATE_UNKNOWN, f"global gaia at {resolved} (version unknown)")
-    if origin_version is None or version == origin_version:
-        return _surface(
-            SURFACE_GLOBAL_NPM, STATE_ALIGNED,
-            f"global gaia v{version}", version=version,
-        )
-    return _surface(
-        SURFACE_GLOBAL_NPM, STATE_STALE,
-        f"global gaia v{version} != origin v{origin_version}", version=version,
-    )
-
-
 def _ledger_minimum(cur: sqlite3.Cursor) -> "int | None":
     try:
         row = cur.execute(
@@ -313,10 +275,9 @@ def converge_report(
     origin_version: "str | None",
     expected_version: int,
     db_path: Path,
-    npm_global_bin: "Path | None",
     plugin_channel: bool = False,
 ) -> dict:
-    """Inspect all 5 surfaces of *workspace* against the origin and aggregate.
+    """Inspect all 4 surfaces of *workspace* against the origin and aggregate.
 
     Returns ``{"surfaces": [<per-surface dict>...], "converged": bool,
     "reverse_direction": bool}`` where:
@@ -325,14 +286,13 @@ def converge_report(
       * ``reverse_direction`` is True iff the DB surface is the refuse-reverse
         case, so a caller can hard-stop before an install that would be refused.
 
-    Pure/read-only: every external dependency (PATH, npm bin, DB path) is passed
+    Pure/read-only: every external dependency (PATH, DB path) is passed
     in or resolved read-only, so the aggregate is deterministic and testable.
     """
     surfaces = [
         inspect_path_gaia(origin_version),
         inspect_hooks_settings(workspace, plugin_channel),
         inspect_workspace_node_modules(workspace, origin_version),
-        inspect_global_npm(npm_global_bin, origin_version),
         inspect_db_schema(expected_version, db_path),
     ]
     reverse = any(
@@ -345,8 +305,7 @@ def converge_report(
     return {"surfaces": surfaces, "converged": converged, "reverse_direction": reverse}
 
 
-# The caller resolves expected_version (cli.doctor) and npm_global_bin
-# (cli.install) and injects them, so this module imports neither and stays a leaf.
+# The caller resolves expected_version (cli.doctor) and injects it, so this module stays a leaf.
 
 def default_db_path() -> Path:
     """The gaia.db path both callers inspect: ``$GAIA_DB`` or ``~/.gaia/gaia.db``; ``GAIA_DATA_DIR`` is not read."""
@@ -358,14 +317,14 @@ def default_db_path() -> Path:
 def format_convergence_report(report: dict, origin_version: "str | None") -> list[str]:
     """Render a `converge_report` result into display lines (pure -- no I/O).
 
-    The shared human-facing rendering of the 5-surface convergence: a header
+    The shared human-facing rendering of the 4-surface convergence: a header
     naming the verdict + origin, one line per surface, and -- when the DB is the
     refuse-reverse case -- the reverse-direction warning. Returned as lines so a
     caller can print them (dev), fold them into a gate `detail` (release), or
     assert on them (tests) without this module owning the sink.
     """
     verdict = "CONVERGED" if report.get("converged") else "SKEW"
-    lines = [f"\n  convergence ({verdict}) -- 5 surfaces vs origin v{origin_version or '?'}:"]
+    lines = [f"\n  convergence ({verdict}) -- 4 surfaces vs origin v{origin_version or '?'}:"]
     for s in report.get("surfaces", []):
         lines.append(f"    [{s['state']:<7}] {s['surface']:<22} {s['detail']}")
     if report.get("reverse_direction"):
@@ -382,12 +341,11 @@ def run_convergence_report(
     origin_version: "str | None",
     expected_version: int,
     db_path: Path,
-    npm_global_bin: "Path | None",
     plugin_channel: bool = False,
     quiet: bool = False,
     emit=print,
 ) -> dict:
-    """Inspect *workspace*'s 5 surfaces vs the origin, report, and never raise.
+    """Inspect *workspace*'s 4 surfaces vs the origin, report, and never raise.
 
     The shared driver `gaia dev` calls after its reconcile (origin = the local
     SOURCE) and `gaia release` calls as a pre-release gate (origin = the release
@@ -404,7 +362,6 @@ def run_convergence_report(
             origin_version=origin_version,
             expected_version=expected_version,
             db_path=db_path,
-            npm_global_bin=npm_global_bin,
             plugin_channel=plugin_channel,
         )
     except Exception as exc:

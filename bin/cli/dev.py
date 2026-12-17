@@ -555,15 +555,15 @@ def record_dev_build(version: str | None) -> str | None:
 
 
 def _print_convergence_report(workspace: Path, origin_version: str | None, quiet: bool) -> dict:
-    """Inspect + report the 5 install surfaces of *workspace* vs this origin.
+    """Inspect + report the install surfaces of *workspace* vs this origin.
 
     A thin `gaia dev` adapter over the shared convergence driver (see
     `cli/_converge.run_convergence_report`): it resolves the dev-side origin
-    inputs -- `EXPECTED_SCHEMA_VERSION` (code's schema expectation), the DB path,
-    and the global-npm bin dir -- then hands off to the SAME inspect+format+
-    degrade path `gaia release` uses, so the convergence classification is
-    written once, not duplicated between the two commands. Best-effort and
-    read-only: never raises, prints only when not quiet, returns the raw report.
+    inputs -- `EXPECTED_SCHEMA_VERSION` (code's schema expectation) and the DB
+    path -- then hands off to the SAME inspect+format+degrade path `gaia
+    release` uses, so the convergence classification is written once, not
+    duplicated between the two commands. Best-effort and read-only: never
+    raises, prints only when not quiet, returns the raw report.
     """
     from cli.doctor import EXPECTED_SCHEMA_VERSION, _active_channels  # noqa: PLC0415
 
@@ -572,7 +572,6 @@ def _print_convergence_report(workspace: Path, origin_version: str | None, quiet
         origin_version=origin_version,
         expected_version=EXPECTED_SCHEMA_VERSION,
         db_path=_converge.default_db_path(),
-        npm_global_bin=install_mod._npm_global_prefix(),
         plugin_channel=_active_channels(Path(workspace))["plugin"],
         quiet=quiet,
     )

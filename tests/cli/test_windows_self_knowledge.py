@@ -50,12 +50,6 @@ def test_npm_cmd_shim_on_path_resolves_to_the_installed_package(tmp_path, monkey
     assert surface["version"] == PACKAGE_VERSION
 
 
-def test_global_npm_finds_the_windows_cmd_shim(tmp_path):
-    surface = _converge.inspect_global_npm(_npm_prefix(tmp_path), PACKAGE_VERSION)
-
-    assert surface["state"] == _converge.STATE_ALIGNED, surface
-
-
 def test_windows_npm_prefix_honours_the_configured_prefix(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData" / "Roaming"))

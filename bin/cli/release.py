@@ -559,14 +559,12 @@ def gate_convergence(repo_root: Path, *, workspace: Path | None = None) -> dict[
         origin_version = None
 
     from cli.doctor import EXPECTED_SCHEMA_VERSION, _active_channels  # noqa: PLC0415
-    from cli import install as install_mod  # noqa: PLC0415
 
     report = _converge.run_convergence_report(
         ws,
         origin_version=origin_version,
         expected_version=EXPECTED_SCHEMA_VERSION,
         db_path=_converge.default_db_path(),
-        npm_global_bin=install_mod._npm_global_prefix(),
         plugin_channel=_active_channels(Path(ws))["plugin"],
         quiet=True,
     )
@@ -638,14 +636,8 @@ def gate_install_smoke(pack: dict[str, Any]) -> dict[str, Any]:
 
 
 def live_channels(version: str, workspace: Path | None) -> list[_install_smoke.Channel]:
-    """The installs of *version* on this machine: the marketplace plugin cache, npm global, and *workspace*'s node_modules."""
-    from cli import install as install_mod  # noqa: PLC0415
-
+    """The installs of *version* on this machine: the marketplace plugin cache, shared by every plugin folder, and the npm copy in *workspace*."""
     found = [("marketplace", _install_state.claude_plugins_dir() / "cache" / "gaia-marketplace" / "gaia" / version, None)]
-    shim_dir = install_mod._npm_global_prefix()
-    if shim_dir is not None:
-        modules = shim_dir / "node_modules" if os.name == "nt" else shim_dir.parent / "lib" / "node_modules"
-        found.append(("npm-global", modules / "@jaguilar87" / "gaia", shim_dir))
     if workspace is not None:
         modules = workspace / "node_modules"
         found.append(("npm-local", modules / "@jaguilar87" / "gaia", modules / ".bin"))
@@ -676,12 +668,13 @@ def run_live_smoke(version: str, workspace: Path | None) -> dict[str, Any]:
     name = "install:smoke (live)"
     channels = live_channels(version, workspace)
     names = [channel.name for channel in channels]
-    missing = [need for need in ("marketplace", "npm") if not any(n.startswith(need) for n in names)]
+    missing = [need for need in ("marketplace", "npm-local") if need not in names]
     if missing:
         detail = (
-            f"{version} is not installed through {' and '.join(missing)} on this machine (found: "
-            f"{', '.join(names) or 'none'}). Install it as users do, with the steps "
-            f"`gaia doctor --target {version}` names for this machine, and re-run."
+            f"{version} is not installed through {' and '.join(missing)} (found: {', '.join(names) or 'none'}). "
+            "The plugin and npm refuse each other in one folder, so install it in two folders as users do, "
+            f"with the steps `gaia doctor --target {version}` names in each, and re-run with "
+            "--workspace <the folder that installed it with npm>."
         )
         return {"name": name, "status": "FAIL", "detail": detail, "duration_ms": _now_ms() - t0}
     problems, passed = _install_smoke.smoke_installed(channels, version)
@@ -853,8 +846,8 @@ def _check_promoted_from_rc(repo_root: Path, version: str, *, timeout: int = 30)
     if not live_smoke_record(candidate).is_file():
         return (
             f"RC {candidate} has no passed live smoke on this machine: install it through the "
-            f"marketplace and npm as users do, then run `gaia release smoke --live --version {candidate} "
-            f"--workspace <folder>`."
+            f"marketplace in one folder and npm in another as users do, then run `gaia release smoke --live "
+            f"--version {candidate} --workspace <the npm folder>`."
         )
     changed = _git_out(repo_root, ["diff", "--name-only", commit, "HEAD"], timeout=timeout)
     if changed is None:
@@ -1596,8 +1589,8 @@ def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
             "                                    missing (opencode/plugin.ts, ./bridge.py,\n"
             "                                    ../bin/gaia, an agent {file:...}, a skill link)\n"
             "  7. install:smoke               -- gate 2's tarball laid out as every install\n"
-            "                                    channel (marketplace cache, npm local and\n"
-            "                                    global with their launchers, dev-plugin); each\n"
+            "                                    channel (marketplace cache, npm in the folder\n"
+            "                                    with its node_modules/.bin, dev-plugin); each\n"
             "                                    copy's own hooks must let the orchestrator and\n"
             "                                    a subagent run --version, now, doctor, memory\n"
             "                                    show, approvals question and contract finalize\n"
@@ -1643,8 +1636,8 @@ def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
             "gate 7 does.\n"
             "\n"
             "With --live --version <rc>: run the same set on the copies of <rc> installed on\n"
-            "this machine through the marketplace plugin and npm (global, or --workspace's\n"
-            "node_modules), and record the pass. A stable is promoted only from an RC that\n"
+            "this machine: the marketplace plugin (installed in one folder) and npm in\n"
+            "--workspace (a second folder: the two refuse each other in one), and record the pass. A stable is promoted only from an RC that\n"
             "was published to the rc channel, installed that way, and passed here.\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,

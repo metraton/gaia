@@ -41,19 +41,33 @@ def _record(version: str) -> None:
     record.write_text("{}")
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX npm layout: <prefix>/lib/node_modules and <prefix>/bin")
-def test_the_live_smoke_finds_the_npm_global_copy_under_the_prefix(tmp_path, monkeypatch):
-    prefix = tmp_path / "npm-global"
-    package = prefix / "lib" / "node_modules" / "@jaguilar87" / "gaia"
-    package.mkdir(parents=True)
-    (package / "package.json").write_text(json.dumps({"version": "5.8.0-rc.2"}))
-    monkeypatch.setenv("NPM_CONFIG_PREFIX", str(prefix))
-    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+def _installed(root: Path, version: str) -> Path:
+    root.mkdir(parents=True)
+    (root / "package.json").write_text(json.dumps({"version": version}))
+    return root.resolve()
 
-    channels = release.live_channels("5.8.0-rc.2", None)
 
-    assert [(c.name, c.root, c.path_dir) for c in channels] == [
-        ("npm-global", package.resolve(), prefix / "bin")]
+def test_the_live_smoke_takes_the_plugin_cache_and_the_npm_folder_and_ignores_a_global_copy(tmp_path, monkeypatch):
+    version = "5.8.0-rc.2"
+    plugins = tmp_path / "home" / ".claude" / "plugins"
+    marketplace = _installed(plugins / "cache" / "gaia-marketplace" / "gaia" / version, version)
+    npm_folder = tmp_path / "npm-folder"
+    local = _installed(npm_folder / "node_modules" / "@jaguilar87" / "gaia", version)
+    _installed(tmp_path / "npm-global" / "lib" / "node_modules" / "@jaguilar87" / "gaia", version)
+    monkeypatch.setenv("NPM_CONFIG_PREFIX", str(tmp_path / "npm-global"))
+    monkeypatch.setenv("CLAUDE_CODE_PLUGIN_CACHE_DIR", str(plugins))
+
+    channels = release.live_channels(version, npm_folder)
+
+    assert [(c.name, c.root) for c in channels] == [("marketplace", marketplace), ("npm-local", local)]
+
+
+def test_the_live_smoke_without_the_npm_folder_names_workspace(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_PLUGIN_CACHE_DIR", str(tmp_path / "plugins"))
+
+    result = release.run_live_smoke("5.8.0-rc.2", None)
+
+    assert result["status"] == "FAIL" and "--workspace <the folder that installed it with npm>" in result["detail"]
 
 
 def test_a_stable_without_an_rc_tag_is_refused(repo):
