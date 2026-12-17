@@ -33,7 +33,7 @@ run6-depth2-idle.jsonl          root -> subagent -> subagent, a synthetic from e
 run7-depth2-step.jsonl          the same tree, a message pushed from each child's first experimental.step
 run8-depth2-join.jsonl          the same tree under OPENCODE_FLAGS=subagent_join, no hold
 run9-compaction.jsonl           a manual compaction from ctx.session.compact, then a turn on the summary
-run10-plugins-key.json          which plugins entries load in a serve shaped like Desktop's, workspace and global config
+run10-plugins-key.json          which plugins entries load: workspace config in the server Desktop started (run dc00ce23, pid 269195, port 45025), workspace and global config in a stand-in serve
 ```
 
 What each recording shows:
@@ -49,8 +49,8 @@ What each recording shows:
 | Does `experimental.idle` hold a child? | run6 | Yes, as on 2.5.1: a `session.synthetic` from a child's idle hook runs one more round before the parent is told, at depth 1 and 2. |
 | Does `experimental.step` hold a child? | run7 | No. It fires before each step (`{sessionID, first, messages}`, `first: true` at the start of an execution), never after the last text. A message pushed there is published as `session.synthetic` and answered in that same execution. |
 | What does a compaction emit? | run9 | `session.compaction.started {sessionID, reason, inputID}`, the `compaction` hook (`{sessionID, model, system, messages, options, agent, tools}`), `session.compaction.delta` events, `session.compaction.ended {sessionID, reason, model, credentialID, text, tokens, cost}`; the next turn's context starts from the summary. |
-| Which `plugins` entries load? | run10 | An absolute directory under `plugins` or the V1 key `plugin`, in the workspace or the global config, and `name@file:<dir>`. A bare package name goes to the npm registry (the workspace `node_modules` is not read), and a file path is rejected ("configured plugin path must be a directory"). |
-| Can `opencode run --server` drive a serve? | run10 | Yes, with the server's password in `OPENCODE_PASSWORD`; the session runs in the CLI's cwd. Without it the run fails with "requires a password". |
+| Which `plugins` entries load? | run10 | In the server Desktop started (`desktop`): an absolute directory under `plugins` or the V1 key `plugin` in the workspace config, and `name@file:<dir>`. A bare package name goes to the npm registry (the workspace `node_modules` is not read), and a file path is rejected ("configured plugin path must be a directory"). The global config case is measured only on the stand-in serve (`stand_in`), where it loads; Desktop's server reads `~/.config/opencode` as its global config folder. |
+| Can `opencode run --server` drive a serve? | run10 | Yes, on the stand-in, with the server's password in `OPENCODE_PASSWORD`; the session runs in the CLI's cwd. Without it the run fails with "requires a password", on the stand-in and on Desktop's server (port 45025). |
 
 ## Conventions
 

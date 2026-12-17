@@ -1,54 +1,108 @@
 {
   "opencode": "2.6.1",
   "measured": "2026-12-17",
-  "how": "a serve shaped like Desktop's sidecar (opencode --log-level warn serve --hostname 127.0.0.1 --port <n>; Desktop binds 0.0.0.0), driven by OPENCODE_PASSWORD=<printed password> opencode run --server http://127.0.0.1:<n> from each workspace; the session directory is the CLI's cwd",
   "package": {
     "package.json": {"name": "@jaguilar87/gaia-name-probe", "version": "0.0.1", "type": "module", "main": "index.ts"},
     "index.ts": "export default { id: \"gaia-dir-probe\", setup(ctx) { /* appends {kind: setup, version, directory, pid, argv, module} to a log */ } }"
   },
-  "cases": [
-    {
-      "config": "<ws>/opencode.json {\"plugins\": [\"<scratch>/plug-dir-probe\"]}",
-      "setup_ran": true,
-      "setup_log": "2026-12-17T16:18:48.641Z version=2.6.1 directory=<scratch>/ws-plug-dir pid=248823 module=file://<scratch>/plug-dir-probe/index.ts",
-      "log": []
+  "desktop": {
+    "how": "the serve OpenCode Desktop 2.6.1 started itself, a session in each probe workspace in turn; each setup line records the server's pid and argv, and the server's own log (<home>/.local/share/opencode/log/opencode.log) records what it refused",
+    "server": {
+      "run": "dc00ce23",
+      "pid": 269195,
+      "port": 45025,
+      "start": "opencode.log:133444 timestamp=2026-12-17T16:26:17.341Z level=INFO run=dc00ce23 message=\"cli starting\" version=2.6.1 channel=latest local=false args=\"[\\\"--log-level\\\",\\\"warn\\\",\\\"serve\\\",\\\"--hostname\\\",\\\"0.0.0.0\\\",\\\"--port\\\",\\\"45025\\\"]\" role=cli"
     },
-    {
-      "config": "<ws>/opencode.json {\"plugin\": [\"<scratch>/plug-dir-probe\"]} (the V1 key)",
-      "setup_ran": true,
-      "setup_log": "2026-12-17T16:19:00.740Z version=2.6.1 directory=<scratch>/ws-plug-v1dir pid=248823",
-      "log": []
+    "global_config": {
+      "measured": false,
+      "why": "measuring it in this server means writing a plugins entry into the user's own global config; the case is measured only on the stand-in serve below",
+      "log": "opencode.log:133445 timestamp=2026-12-17T16:26:17.754Z level=ERROR run=dc00ce23 message=\"watcher backend not supported\" directory=<home>/.config/opencode platform=linux http.span=48 role=server -- this server reads <home>/.config/opencode as its global config folder"
     },
-    {
-      "config": "<ws>/opencode.json {\"plugins\": [\"@jaguilar87/gaia-name-probe@file:<scratch>/plug-dir-probe\"]}",
-      "setup_ran": true,
-      "setup_log": "2026-12-17T16:19:08.363Z version=2.6.1 directory=<scratch>/ws-plug-namefile pid=248823",
+    "cases": [
+      {
+        "config": "<ws>/opencode.json {\"plugins\": [\"<scratch>/plug-dir-probe\"]}",
+        "setup_ran": true,
+        "setup_log": "2026-12-17T16:28:02.414Z version=2.6.1 directory=<scratch>/ws-plug-dir pid=269195 argv=[--log-level warn serve --hostname 0.0.0.0 --port 45025] module=file://<scratch>/plug-dir-probe/index.ts",
+        "log": []
+      },
+      {
+        "config": "<ws>/opencode.json {\"plugin\": [\"<scratch>/plug-dir-probe\"]} (the V1 key)",
+        "setup_ran": true,
+        "setup_log": "2026-12-17T16:29:00.398Z version=2.6.1 directory=<scratch>/ws-plug-v1dir pid=269195 argv=[--log-level warn serve --hostname 0.0.0.0 --port 45025] module=file://<scratch>/plug-dir-probe/index.ts",
+        "log": []
+      },
+      {
+        "config": "<ws>/opencode.json {\"plugins\": [\"@jaguilar87/gaia-name-probe\"]}",
+        "package_location": "<ws>/node_modules/@jaguilar87/gaia-name-probe",
+        "setup_ran": false,
+        "log": [
+          "opencode.log:133474 timestamp=2026-12-17T16:30:09.253Z level=WARN run=dc00ce23 message=\"failed to load plugin\" target=@jaguilar87/gaia-name-probe ref=err_c99b9371 cause=\"Cause([Fail(NpmInstallFailedError: Failed to install @jaguilar87/gaia-name-probe: 404 Not Found - GET https://registry.npmjs.org/@jaguilar87%2fgaia-name-probe - Not found (cause: $_: 404 Not Found - GET https://registry.npmjs.org/@jaguilar87%2fgaia-name-probe - Not found))])\" http.span=730 role=server",
+          "opencode.log:133475 timestamp=2026-12-17T16:30:09.255Z level=WARN run=dc00ce23 message=\"failed to check plugin update\" target=@jaguilar87/gaia-name-probe cause=\"Cause([Fail(NpmInstallFailedError: Failed to install <home>/.cache/opencode/npm/@jaguilar87/gaia-name-probe@latest: Package is not installed: @jaguilar87/gaia-name-probe (cause: Error: Package is not installed: @jaguilar87/gaia-name-probe))])\" http.span=732 role=server"
+        ]
+      },
+      {
+        "config": "<ws>/opencode.json {\"plugins\": [\"@jaguilar87/gaia-name-probe@file:<scratch>/plug-dir-probe\"]}",
+        "setup_ran": true,
+        "setup_log": "2026-12-17T16:30:40.959Z version=2.6.1 directory=<scratch>/ws-plug-namefile pid=269195 argv=[--log-level warn serve --hostname 0.0.0.0 --port 45025] module=file://<scratch>/plug-dir-probe/index.ts",
+        "log": [
+          "opencode.log:133481 timestamp=2026-12-17T16:30:41.116Z level=WARN run=dc00ce23 message=\"failed to check plugin update\" target=@jaguilar87/gaia-name-probe@file:<scratch>/plug-dir-probe cause=\"Cause([Fail(NpmInstallFailedError: Failed to install <home>/.cache/opencode/npm/@jaguilar87/gaia-name-probe@file:<scratch>/plug-dir-probe: Package checks only support registry and Git package specs (cause: Error: Package checks only support registry and Git package specs))])\" http.span=530 role=server"
+        ]
+      },
+      {
+        "config": "<ws>/opencode.json {\"plugin\": [\"<ws>/node_modules/@jaguilar87/gaia/opencode/plugin.ts\"]} -- the file path Gaia registers today, read by an earlier server Desktop 2.6.1 started for /home/jorge/ws (run eaf70143, port 40773; start at opencode.log:132371)",
+        "setup_ran": false,
+        "log": [
+          "opencode.log:132378 timestamp=2026-12-17T15:53:34.878Z level=WARN run=eaf70143 message=\"configured plugin path must be a directory\" target=/home/jorge/ws/node_modules/@jaguilar87/gaia/opencode/plugin.ts http.span=258 role=server"
+        ]
+      }
+    ],
+    "server_password": {
+      "run": "opencode run --server http://127.0.0.1:45025 without OPENCODE_PASSWORD, against the server above",
       "log": [
-        "level=WARN message=\"failed to check plugin update\" target=@jaguilar87/gaia-name-probe@file:<scratch>/plug-dir-probe cause=\"Cause([Fail(NpmInstallFailedError: Failed to install <home>/.cache/opencode/npm/@jaguilar87/gaia-name-probe@file:<scratch>/plug-dir-probe: Package checks only support registry and Git package specs (cause: Error: Package checks only support registry and Git package specs))])\""
-      ]
-    },
-    {
-      "config": "<ws>/opencode.json {\"plugins\": [\"@jaguilar87/gaia-name-probe\"]}",
-      "package_location": "<ws>/node_modules/@jaguilar87/gaia-name-probe",
-      "setup_ran": false,
-      "log": [
-        "level=WARN message=\"failed to load plugin\" target=@jaguilar87/gaia-name-probe ref=err_76f5626e cause=\"Cause([Fail(NpmInstallFailedError: Failed to install @jaguilar87/gaia-name-probe: 404 Not Found - GET https://registry.npmjs.org/@jaguilar87%2fgaia-name-probe - Not found (cause: $_: 404 Not Found - GET https://registry.npmjs.org/@jaguilar87%2fgaia-name-probe - Not found))])\"",
-        "level=WARN message=\"failed to check plugin update\" target=@jaguilar87/gaia-name-probe cause=\"Cause([Fail(NpmInstallFailedError: Failed to install <home>/.cache/opencode/npm/@jaguilar87/gaia-name-probe@latest: Package is not installed: @jaguilar87/gaia-name-probe (cause: Error: Package is not installed: @jaguilar87/gaia-name-probe))])\""
-      ]
-    },
-    {
-      "config": "global $XDG_CONFIG_HOME/opencode/opencode.json {\"plugins\": [\"<scratch>/plug-dir-probe\"]} (an isolated XDG_CONFIG_HOME); the workspace has no opencode.json",
-      "setup_ran": true,
-      "setup_log": "2026-12-17T16:19:50.947Z version=2.6.1 directory=<scratch>/ws-plug-global pid=254852",
-      "log": []
-    },
-    {
-      "config": "<ws>/opencode.json {\"plugin\": [\"<ws>/node_modules/@jaguilar87/gaia/opencode/plugin.ts\"]} -- the file path Gaia registers today, read by the server Desktop 2.6.1 started for /home/jorge/ws",
-      "setup_ran": false,
-      "log": [
-        "level=WARN run=eaf70143 message=\"configured plugin path must be a directory\" target=/home/jorge/ws/node_modules/@jaguilar87/gaia/opencode/plugin.ts"
+        "opencode.log:133482 timestamp=2026-12-17T16:31:14.382Z level=INFO run=704b6606 message=\"cli starting\" version=2.6.1 channel=latest local=false args=\"[\\\"run\\\",\\\"--server\\\",\\\"http://127.0.0.1:45025\\\",\\\"--format\\\",\\\"json\\\",\\\"--title\\\",\\\"probe-desktop-nopass\\\",\\\"Reply with the single word PONG.\\\"]\" role=cli",
+        "opencode.log:133483 timestamp=2026-12-17T16:31:14.397Z level=ERROR run=704b6606 message=\"run could not resolve its server\" cause=\"Error: Server at http://127.0.0.1:45025 requires a password; set OPENCODE_PASSWORD (cause: UnauthorizedError: Authentication required)\" role=cli"
       ]
     }
-  ],
-  "server_password": "opencode run --server without OPENCODE_PASSWORD fails: Server at http://127.0.0.1:<n> requires a password; set OPENCODE_PASSWORD. serve takes the password from its environment or prints a random one at start."
+  },
+  "stand_in": {
+    "how": "not Desktop's server: a serve shaped like Desktop's sidecar (opencode --log-level warn serve --hostname 127.0.0.1 --port <n>; Desktop binds 0.0.0.0), driven by OPENCODE_PASSWORD=<printed password> opencode run --server http://127.0.0.1:<n> from each workspace; the session directory is the CLI's cwd",
+    "cases": [
+      {
+        "config": "<ws>/opencode.json {\"plugins\": [\"<scratch>/plug-dir-probe\"]}",
+        "setup_ran": true,
+        "setup_log": "2026-12-17T16:18:48.641Z version=2.6.1 directory=<scratch>/ws-plug-dir pid=248823 module=file://<scratch>/plug-dir-probe/index.ts",
+        "log": []
+      },
+      {
+        "config": "<ws>/opencode.json {\"plugin\": [\"<scratch>/plug-dir-probe\"]} (the V1 key)",
+        "setup_ran": true,
+        "setup_log": "2026-12-17T16:19:00.740Z version=2.6.1 directory=<scratch>/ws-plug-v1dir pid=248823",
+        "log": []
+      },
+      {
+        "config": "<ws>/opencode.json {\"plugins\": [\"@jaguilar87/gaia-name-probe@file:<scratch>/plug-dir-probe\"]}",
+        "setup_ran": true,
+        "setup_log": "2026-12-17T16:19:08.363Z version=2.6.1 directory=<scratch>/ws-plug-namefile pid=248823",
+        "log": [
+          "level=WARN message=\"failed to check plugin update\" target=@jaguilar87/gaia-name-probe@file:<scratch>/plug-dir-probe cause=\"Cause([Fail(NpmInstallFailedError: Failed to install <home>/.cache/opencode/npm/@jaguilar87/gaia-name-probe@file:<scratch>/plug-dir-probe: Package checks only support registry and Git package specs (cause: Error: Package checks only support registry and Git package specs))])\""
+        ]
+      },
+      {
+        "config": "<ws>/opencode.json {\"plugins\": [\"@jaguilar87/gaia-name-probe\"]}",
+        "package_location": "<ws>/node_modules/@jaguilar87/gaia-name-probe",
+        "setup_ran": false,
+        "log": [
+          "level=WARN message=\"failed to load plugin\" target=@jaguilar87/gaia-name-probe ref=err_76f5626e cause=\"Cause([Fail(NpmInstallFailedError: Failed to install @jaguilar87/gaia-name-probe: 404 Not Found - GET https://registry.npmjs.org/@jaguilar87%2fgaia-name-probe - Not found (cause: $_: 404 Not Found - GET https://registry.npmjs.org/@jaguilar87%2fgaia-name-probe - Not found))])\"",
+          "level=WARN message=\"failed to check plugin update\" target=@jaguilar87/gaia-name-probe cause=\"Cause([Fail(NpmInstallFailedError: Failed to install <home>/.cache/opencode/npm/@jaguilar87/gaia-name-probe@latest: Package is not installed: @jaguilar87/gaia-name-probe (cause: Error: Package is not installed: @jaguilar87/gaia-name-probe))])\""
+        ]
+      },
+      {
+        "config": "global $XDG_CONFIG_HOME/opencode/opencode.json {\"plugins\": [\"<scratch>/plug-dir-probe\"]} (an isolated XDG_CONFIG_HOME); the workspace has no opencode.json",
+        "setup_ran": true,
+        "setup_log": "2026-12-17T16:19:50.947Z version=2.6.1 directory=<scratch>/ws-plug-global pid=254852",
+        "log": []
+      }
+    ],
+    "server_password": "opencode run --server without OPENCODE_PASSWORD fails: Server at http://127.0.0.1:<n> requires a password; set OPENCODE_PASSWORD. serve takes the password from its environment or prints a random one at start."
+  }
 }
