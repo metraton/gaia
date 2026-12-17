@@ -94,12 +94,13 @@ def _checkpoint_args(payload_path, **overrides):
     return argparse.Namespace(**base)
 
 
-def _write_payload(tmp_path, name, *, pendientes=None):
+def _write_payload(tmp_path, name, *, pendientes=None, kind=None):
     payload_file = tmp_path / "payload.json"
     payload_file.write_text(_json.dumps({
         "resumen": {
             "name": name, "type": "project",
             "description": "test", "body": "record body",
+            **({"kind": kind} if kind else {}),
         },
         "pendientes": pendientes or [],
     }))
@@ -172,9 +173,9 @@ def test_add_host_scoped_with_project_ref_is_rejected(tmp_db, capsys):
 
 def test_checkpoint_host_scoped_lands_in_sentinel(tmp_db, tmp_path, capsys):
     payload = _write_payload(
-        tmp_path, "project_checkpoint_host_scope",
+        tmp_path, "project_checkpoint_host_scope", kind="lesson",
         pendientes=[{"name": "project_checkpoint_host_pending",
-                     "description": "d", "body": "b"}],
+                     "description": "d", "body": "b", "kind": "defect"}],
     )
     rc = memory_mod._cmd_checkpoint(_checkpoint_args(
         payload, workspace="me", initiative="gaia_system",

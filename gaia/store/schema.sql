@@ -566,6 +566,7 @@ CREATE TABLE IF NOT EXISTS plan_changes (
     applied_at    TEXT,
     withdrawn_at     TEXT,  -- v76: set when an open change is withdrawn; status keeps the state it was withdrawn from
     withdrawn_reason TEXT,  -- v76: why it was withdrawn
+    signed_failed_gates TEXT,  -- v80: comma-separated failed gates the approve was signed over (--rewrites-failed-gate); NULL = approved over none. apply refuses any other failed gate it reaches.
     FOREIGN KEY (plan_id) REFERENCES plans(id) ON DELETE CASCADE
 );
 
@@ -1033,6 +1034,7 @@ CREATE TABLE IF NOT EXISTS memory (
     replaces           TEXT,  -- v72: the CLI the hooks judge a tool as (hooks/modules/security/cli_aliases.py); only a CLI the classifier models.
     effect             TEXT,  -- v74: read | local | runs-project-code, kind=tool only; written only by the signed `gaia memory declare` (gaia/store/declarations.py).
     surface            TEXT,  -- v75: conversation | sent | document, kind=preference only: the human-register surface the preference sets the form of. NULL = none named.
+    backing            TEXT,  -- v79: what concluded a decision -- a commit, an artifact, a fact row, a contract conclusion. NULL = none named, or written before v79; never backfilled.
     PRIMARY KEY (workspace, name),
     FOREIGN KEY (workspace) REFERENCES workspaces(name) ON DELETE CASCADE
 );
@@ -2167,10 +2169,12 @@ END;
 -- min_code_version is the oldest code version that may still write to the
 -- database: each seal carries the previous value and only a migration marked
 -- `-- gaia-compat: breaking` raises it (scripts/migrations/README.md).
+-- checksum is the SHA-256 of the migration file the seal applied (v81).
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS schema_version (
     version          INTEGER PRIMARY KEY,
     applied_at       TEXT NOT NULL,
     description      TEXT,
-    min_code_version INTEGER
+    min_code_version INTEGER,
+    checksum         TEXT
 );

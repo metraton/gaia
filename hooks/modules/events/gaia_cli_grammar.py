@@ -42,7 +42,7 @@ SUBCOMMANDS = {
     'plan': 'change delete history list pause resume save set-status show',
     'plan change': 'apply approve list propose request withdraw',
     'project': 'move',
-    'release': 'check publish smoke',
+    'release': 'check publish set-stable smoke',
     'session': 'preview resume-point snapshot',
     'session resume-point': 'set',
     'task': 'add cover depend edit gate list remove reorder set-status show',
@@ -188,8 +188,8 @@ OPTIONS = {
     'evidence show': '--help --json -h',
     'history': '--agent --blocked --help --json --limit --today --workspace -a -b -h -n -t',
     'install': (
-        '--accept-stranding --channel --db-path --help --host --no-path --path --postinstall '
-        '--quiet --skip-workspace --strict-wiring --verbose --workspace -h -v'
+        '--accept-stranding --channel --db-path --help --host --no-path --postinstall --quiet '
+        '--skip-workspace --strict-wiring --verbose --workspace -h -v'
     ),
     'lint': '--help -h',
     'lint comments': '--base --head --help --json --repo -h',
@@ -199,9 +199,9 @@ OPTIONS = {
     'map': '--help -h',
     'memory': '--help --json -h',
     'memory add': (
-        '--binary --body --body-file --class --description --help --initiative --json --kind '
-        '--measured-at --method --name --project --project-ref --replace --replaces --status '
-        '--supersedes --surface --type --until --workspace -h'
+        '--backing --binary --body --body-file --class --description --help --initiative '
+        '--json --kind --measured-at --method --name --project --project-ref --replace '
+        '--replaces --status --supersedes --surface --type --until --workspace -h'
     ),
     'memory append': '--body --body-file --description --help --json --workspace -h',
     'memory checkpoint': '--file --help --initiative --json --project --project-ref --workspace -h',
@@ -261,7 +261,7 @@ OPTIONS = {
     'plan': '--help --workspace -h',
     'plan change': '--help -h',
     'plan change apply': '--content-file --help --json --workspace -h',
-    'plan change approve': '--help --json --workspace -h',
+    'plan change approve': '--help --json --rewrites-failed-gate --workspace -h',
     'plan change list': '--help --json --workspace -h',
     'plan change propose': '--affects --help --json --summary --workspace -h',
     'plan change request': '--help --json --reason --workspace -h',
@@ -283,6 +283,7 @@ OPTIONS = {
     'release': '--help -h',
     'release check': '--functional --gh --help --local-suite --quiet -h',
     'release publish': '--branch --dry-run --gh --help --local-suite --quiet -h',
+    'release set-stable': '--branch --help --quiet -h',
     'release smoke': '--help --live --quiet --tarball --version --workspace -h',
     'scan': '--dry-run --help --json --workspace -h',
     'session': '--help -h',
@@ -318,8 +319,7 @@ OPTIONS = {
     ),
     'update': (
         '--accept-stranding --channel --db-path --dry-run --help --host --json --no-path '
-        '--path --postinstall --quiet --skip-workspace --strict-wiring --verbose --workspace '
-        '-h -v'
+        '--postinstall --quiet --skip-workspace --strict-wiring --verbose --workspace -h -v'
     ),
     'usage': '--help -h',
     'usage ingest': '--help --json --projects-dir --session -h',
@@ -471,9 +471,9 @@ VALUE_OPTIONS = {
     'map': "",
     'memory': "",
     'memory add': (
-        '--binary --body --body-file --class --description --initiative --kind --measured-at '
-        '--method --name --project --project-ref --replaces --status --supersedes --surface '
-        '--type --until --workspace'
+        '--backing --binary --body --body-file --class --description --initiative --kind '
+        '--measured-at --method --name --project --project-ref --replaces --status '
+        '--supersedes --surface --type --until --workspace'
     ),
     'memory append': '--body --body-file --description --workspace',
     'memory checkpoint': '--file --initiative --project --project-ref --workspace',
@@ -543,6 +543,7 @@ VALUE_OPTIONS = {
     'release': "",
     'release check': '--gh',
     'release publish': '--branch --gh',
+    'release set-stable': '--branch',
     'release smoke': '--tarball --version --workspace',
     'scan': '--workspace',
     'session': "",

@@ -2625,6 +2625,7 @@ def upsert_memory(
     surface: str | None = None,
     supersedes: str | None = None,
     supersedes_workspace: str | None = None,
+    backing: str | None = None,
     db_path: Path | None = None,
     workspace_path: Path | None = None,
 ) -> dict:
@@ -2771,8 +2772,8 @@ def upsert_memory(
                                     project_ref, initiative, origin_session_id,
                                     updated_at, audience, created_at, class, status,
                                     measured_at, method, kind, owner_level, until,
-                                    binary, replaces, surface)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 'any'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                    binary, replaces, surface, backing)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 'any'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(workspace, name) DO UPDATE SET
                     type              = excluded.type,
                     description       = excluded.description,
@@ -2784,6 +2785,7 @@ def upsert_memory(
                     audience          = COALESCE(?, audience),
                     measured_at       = COALESCE(excluded.measured_at, measured_at),
                     method            = COALESCE(excluded.method, method),
+                    backing           = COALESCE(excluded.backing, backing),
                     kind              = excluded.kind,
                     owner_level       = excluded.owner_level,
                     until             = excluded.until,
@@ -2807,7 +2809,7 @@ def upsert_memory(
                 (workspace, name, type, description, body,
                  project_ref, initiative, origin_session_id, now, audience,
                  now, born_class, born_status, measured_at, method, kind, owner_level, until,
-                 binary, replaces, surface, audience),
+                 binary, replaces, surface, backing, audience),
             )
             if retires:
                 con.execute(
@@ -3785,6 +3787,7 @@ def _insert_checkpoint_row(
     initiative: str | None = None,
     origin_session_id: str | None,
     now: str,
+    kind: str | None = None,
 ) -> dict:
     """Insert one new memory row on the CALLER's connection (no BEGIN/COMMIT here).
 
@@ -3815,20 +3818,29 @@ def _insert_checkpoint_row(
         initiative = initiative_from_project_ref(project_ref)
     workspace = resolve_memory_workspace(workspace, mem_type, initiative, project_ref)
 
+    from gaia.store.memory_placement import default_kind, derive_owner_level, placement_refusal
+
+    kind = kind or default_kind(mem_type, description, class_)
+    owner_level = derive_owner_level(mem_type, initiative, project_ref, con)
+    refusal = placement_refusal(owner_level, kind)
+    if refusal:
+        raise ValueError(f"cannot write {name!r} as {kind} owned by {owner_level}: {refusal}")
     _refuse_existing_name(con, workspace, name, replace=False)
     con.execute(
         """
         INSERT INTO memory (workspace, name, type, description, body,
                             project_ref, initiative, origin_session_id,
-                            updated_at, class, status, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            updated_at, class, status, created_at, kind, owner_level)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (workspace, name, mem_type, description, body,
-         project_ref, initiative, origin_session_id, now, class_, status, now),
+         project_ref, initiative, origin_session_id, now, class_, status, now, kind, owner_level),
     )
     return {
         "name": name,
         "action": "inserted",
+        "kind": kind,
+        "owner_level": owner_level,
         "class": class_,
         "memory_status": status,
         # The workspace actually written -- may differ from the caller's
@@ -3989,7 +4001,7 @@ def close_session_memory(
                 class_="anchor", status=None,
                 project_ref=project_ref, initiative=initiative,
                 origin_session_id=origin_session_id,
-                now=now,
+                now=now, kind=resumen.get("kind"),
             )
 
             threads: list[dict] = []
@@ -4001,7 +4013,7 @@ def close_session_memory(
                     description=p.get("description"), body=p["body"],
                     class_="thread", status="carry_forward",
                     project_ref=project_ref, initiative=initiative,
-                    origin_session_id=origin_session_id, now=now,
+                    origin_session_id=origin_session_id, now=now, kind=p.get("kind"),
                 ))
                 link_action = _insert_checkpoint_link(
                     con, effective_workspace, p["name"], record_name, "derived_from", now,
@@ -4014,19 +4026,18 @@ def close_session_memory(
                 })
 
             # (4) supersedes edges, once every new row exists
+            written = {r["name"]: r for r in (anchor, *threads)}
             for row in (resumen, *pendientes):
                 old = row.get("supersedes")
                 if old is None:
                     continue
-                if con.execute(
-                    "SELECT 1 FROM memory WHERE workspace = ? AND name = ? "
-                    "AND deleted_at IS NULL",
-                    (effective_workspace, old),
-                ).fetchone() is None:
-                    raise ValueError(
-                        f"{row['name']!r} supersedes {old!r}, which is no live "
-                        f"row of workspace {effective_workspace!r}"
-                    )
+                new = written[row["name"]]
+                refusal = _supersedes_target_refusal(
+                    con, effective_workspace, row["name"], (effective_workspace, old),
+                    (new["owner_level"], new["kind"]),
+                )
+                if refusal:
+                    raise ValueError(f"{row['name']!r} cannot supersede {old!r}: {refusal}")
                 links.append({
                     "src_name": row["name"],
                     "dst_name": old,
@@ -4102,6 +4113,7 @@ def search_memory_curated(
     class_: str | None = None,
     match_all: bool = False,
     include_superseded: bool = False,
+    with_host_scope: bool = False,
     db_path: Path | None = None,
 ) -> list[dict]:
     """Curated rows matching ``query`` (any plain word, most words first; every word with ``match_all``), superseded ones only when asked; FTS5 syntax SQLite rejects is searched as plain words, and an empty query matches nothing."""
@@ -4110,7 +4122,8 @@ def search_memory_curated(
     args = (workspace, query)
     kwargs = dict(
         limit=limit, with_user_scope=with_user_scope, type=type, class_=class_,
-        match_all=match_all, include_superseded=include_superseded, db_path=db_path,
+        match_all=match_all, include_superseded=include_superseded,
+        with_host_scope=with_host_scope, db_path=db_path,
     )
     try:
         return _search_memory_curated(*args, **kwargs)
@@ -4131,6 +4144,7 @@ def _search_memory_curated(
     match_all: bool,
     include_superseded: bool,
     db_path: Path | None,
+    with_host_scope: bool = False,
     literal: bool = False,
 ) -> list[dict]:
     """One FTS5 attempt of :func:`search_memory_curated`; ``literal`` quotes every word even when the query reads as FTS5 syntax."""
@@ -4143,7 +4157,9 @@ def _search_memory_curated(
     workspaces = [workspace]
     if with_user_scope and workspace != USER_WORKSPACE:
         workspaces.append(USER_WORKSPACE)
-    from gaia.store.reader import not_superseded
+    if with_host_scope and workspace != HOST_WORKSPACE:
+        workspaces.append(HOST_WORKSPACE)
+    from gaia.store.reader import not_superseded, superseded_by
 
     filters = "" if include_superseded else f" AND {not_superseded('m')}"
     params: list = [*ranked_terms, fts_q, *workspaces]
@@ -4155,9 +4171,10 @@ def _search_memory_curated(
     try:
         rows = con.execute(
             f"""
-            SELECT m.name, m.type, m.class, m.description,
+            SELECT m.name, m.type, m.class, m.description, m.workspace,
                    snippet(memory_fts, -1, '[', ']', '...', 16) AS snippet,
                    bm25(memory_fts) AS rank,
+                   {superseded_by('m')} AS superseded_by,
                    {hits_sql} AS hits
             FROM memory_fts
             JOIN memory m ON m.rowid = memory_fts.rowid
@@ -4177,6 +4194,8 @@ def _search_memory_curated(
                 "description": r["description"],
                 "snippet": r["snippet"],
                 "rank": r["rank"],
+                "workspace": r["workspace"],
+                "superseded_by": r["superseded_by"],
             }
             for r in rows
         ]
@@ -4213,7 +4232,7 @@ def get_memory(
             "       initiative, origin_session_id, updated_at, deleted_at, "
             "       audience, injection_count, deliberate_count, "
             "       last_injected_at, last_deliberate_at, measured_at, method, "
-            "       kind, owner_level, until "
+            "       kind, owner_level, until, backing, created_at "
             "FROM memory WHERE workspace = ? AND name = ?"
         )
         if not include_deleted:
@@ -4336,7 +4355,7 @@ def list_memory(
             "SELECT name, type, kind, description, updated_at, audience, class, "
             "       status, injection_count, deliberate_count, "
             "       last_injected_at, last_deliberate_at, "
-            "       workspace, initiative, project_ref, owner_level, "
+            "       workspace, initiative, project_ref, owner_level, backing, "
             f"      {superseded_by()} AS superseded_by "
             "FROM memory WHERE " + " AND ".join(where) +
             " ORDER BY " + order_clause
@@ -5119,11 +5138,33 @@ def propose_plan_change(
             "status": "proposed", "affected_tasks": [entry[0] for entry in affected]}
 
 
+def _gates_reached(con: sqlite3.Connection, change_id: int, task_id: int) -> list[sqlite3.Row]:
+    """The gates a change reaches on one affected task: those it names, else all of the task's."""
+    scope = _change_gates(con, change_id, task_id)
+    return [
+        g for g in con.execute(
+            "SELECT id, status, stale_at FROM task_gates WHERE task_id = ? ORDER BY id", (task_id,)
+        )
+        if not scope or g["id"] in scope
+    ]
+
+
+def _failed_gates_reached(con: sqlite3.Connection, change_id: int) -> list[int]:
+    """Failed gates the change reaches; a stale fail counts, since only a new verdict replaces it."""
+    tasks = con.execute(
+        "SELECT task_id FROM plan_change_tasks WHERE change_id = ?", (change_id,)
+    ).fetchall()
+    return sorted(
+        g["id"] for t in tasks for g in _gates_reached(con, change_id, t["task_id"])
+        if g["status"] == "fail"
+    )
+
+
 def approve_plan_change(
     workspace: str, brief_name: str, change_id: int, *,
-    db_path: Path | None = None,
+    rewrites_failed_gate: bool = False, db_path: Path | None = None,
 ) -> dict:
-    """The orchestrator accepts the planner's proposal as it stands."""
+    """The orchestrator accepts the proposal; one reaching a failed gate needs the signed ``rewrites_failed_gate``."""
     from gaia.state.permissions import _assert_dispatch_can_advance_state
     _assert_dispatch_can_advance_state("plans")
 
@@ -5131,10 +5172,20 @@ def approve_plan_change(
     try:
         plan = _plan_row(con, workspace, brief_name)
         _change_row(con, plan["id"], change_id, "proposed")
+        failed = _failed_gates_reached(con, change_id)
+        if failed and not rewrites_failed_gate:
+            raise ValueError(
+                f"plan change #{change_id} rewrites gate(s) "
+                f"{', '.join(map(str, failed))}, whose latest verdict is fail; "
+                f"relaxing a failed check is the user's decision. Ask them, then "
+                f"run 'gaia plan change approve {brief_name} {change_id} "
+                f"--workspace {workspace} --rewrites-failed-gate', which asks for "
+                f"their signature"
+            )
         con.execute(
-            "UPDATE plan_changes SET status = 'approved', approved_at = ? "
-            "WHERE id = ?",
-            (_now_iso(), change_id),
+            "UPDATE plan_changes SET status = 'approved', approved_at = ?, "
+            "signed_failed_gates = ? WHERE id = ?",
+            (_now_iso(), ",".join(map(str, failed)) or None, change_id),
         )
         con.commit()
     finally:
@@ -5158,6 +5209,15 @@ def apply_plan_change(
     try:
         plan = _plan_row(con, workspace, brief_name)
         change = _change_row(con, plan["id"], change_id, "approved")
+        signed = (change["signed_failed_gates"] or "").split(",")
+        unsigned = [g for g in _failed_gates_reached(con, change_id) if str(g) not in signed]
+        if unsigned:
+            raise ValueError(
+                f"plan change #{change_id} reaches gate(s) {', '.join(map(str, unsigned))}, "
+                f"whose latest verdict is fail, and was not approved over them on the "
+                f"user's signature; the orchestrator withdraws it ('gaia plan change "
+                f"withdraw {brief_name} {change_id} --reason=...') and requests it again"
+            )
         version = _snapshot_plan_version(
             con, plan["id"],
             f"change #{change_id}: {change['justification']}", change_id,
@@ -5176,14 +5236,9 @@ def apply_plan_change(
         ).fetchall()
         staled = []
         for row in affected:
-            scope = _change_gates(con, change_id, row["task_id"])
             gate_ids = [
-                g["id"] for g in con.execute(
-                    "SELECT id FROM task_gates WHERE task_id = ? AND status != 'pending' "
-                    "AND stale_at IS NULL ORDER BY id",
-                    (row["task_id"],),
-                )
-                if not scope or g["id"] in scope
+                g["id"] for g in _gates_reached(con, change_id, row["task_id"])
+                if g["status"] != "pending" and g["stale_at"] is None
             ]
             for gate_id in gate_ids:
                 _mark_verdicts_stale(

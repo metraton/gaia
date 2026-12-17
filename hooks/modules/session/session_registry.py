@@ -1,7 +1,7 @@
 """
 Session Registry — track active host sessions by their session id.
 
-Provides a user-scoped JSON registry at ~/.claude/session_registry.json that
+Provides a user-scoped JSON registry at <Gaia data home>/session_registry.json that
 records which sessions are currently alive. Liveness is heartbeat-only: the
 per-prompt hook calls ``touch_session()`` to refresh
 ``last_heartbeat``; sessions whose heartbeat is stale beyond
@@ -75,9 +75,38 @@ class SessionRegistryError(Exception):
     """Raised for expected failure modes in session registry operations."""
 
 
-def _get_registry_path() -> Path:
-    """Return the path to session_registry.json under ~/.claude/."""
+_coexistence_logged = False
+
+
+def _legacy_registry_path() -> Path:
     return Path.home() / ".claude" / "session_registry.json"
+
+
+def coexisting_legacy_registry() -> Optional[Path]:
+    """The ``~/.claude`` registry an older Gaia still writes, unseen here, when it sits beside the data-home one; None otherwise."""
+    from ..core.paths import get_data_home
+
+    legacy = _legacy_registry_path()
+    return legacy if legacy.is_file() and (get_data_home() / "session_registry.json").is_file() else None
+
+
+def _get_registry_path() -> Path:
+    """The registry in Gaia's data home; a registry an older Gaia kept under ``~/.claude`` is moved there first, or logged once when both exist."""
+    global _coexistence_logged
+    from ..core.paths import get_data_home
+
+    path = get_data_home() / "session_registry.json"
+    legacy = _legacy_registry_path()
+    if not path.exists() and legacy.is_file():
+        try:
+            os.replace(legacy, path)
+        except OSError as exc:
+            logger.warning("session_registry: could not move %s to %s (%s)", legacy, path, exc)
+    elif legacy.is_file() and not _coexistence_logged:
+        _coexistence_logged = True
+        logger.warning("session_registry: %s sits beside %s; an older Gaia still running records its "
+                       "sessions there, unseen by this one", legacy, path)
+    return path
 
 
 def _load_registry() -> dict:

@@ -881,7 +881,7 @@ class TestResolveSourceRoot(unittest.TestCase):
 
 class TestBuildPublishPlan(unittest.TestCase):
     def test_plan_lists_all_eight_steps_in_order(self):
-        plan = build_publish_plan("5.0.5")
+        plan = build_publish_plan("5.0.5-rc.1")
         names = [s["name"] for s in plan]
         self.assertEqual(
             names,
@@ -889,8 +889,16 @@ class TestBuildPublishPlan(unittest.TestCase):
              "git tag", "git push", "gh release create"],
         )
 
+    def test_a_stable_plan_tags_main_tip_and_pushes_only_the_tag(self):
+        plan = build_publish_plan("5.0.5", push_branch="main")
+        self.assertEqual(
+            [s["name"] for s in plan],
+            ["node deps", "sandbox install", "CI verdict or local suite", "git tag", "git push", "gh release create"],
+        )
+        self.assertEqual(plan[4]["cmd"], "git push origin refs/tags/v5.0.5")
+
     def test_plan_marks_push_and_gh_release_as_t3(self):
-        plan = build_publish_plan("5.0.5")
+        plan = build_publish_plan("5.0.5-rc.1")
         by_name = {s["name"]: s for s in plan}
         self.assertEqual(by_name["git push"]["tier"], "T3")
         self.assertEqual(by_name["gh release create"]["tier"], "T3")
@@ -1144,7 +1152,7 @@ class TestRunReleasePublishOrchestration(unittest.TestCase):
              patch("cli.release.step_git_tag", side_effect=make_step("git tag")), \
              patch("cli.release.step_git_push", side_effect=make_step("git push")), \
              patch("cli.release.step_gh_release_create", side_effect=make_step("gh release create")):
-            results = run_release_publish(_REPO_ROOT, "5.0.5")
+            results = run_release_publish(_REPO_ROOT, "5.0.5-rc.1")
 
         self.assertEqual(
             call_order,
@@ -1179,7 +1187,7 @@ class TestRunReleasePublishOrchestration(unittest.TestCase):
              patch("cli.release.step_git_tag", side_effect=make_step("git tag")) as mock_tag, \
              patch("cli.release.step_git_push", side_effect=make_step("git push")) as mock_push, \
              patch("cli.release.step_gh_release_create", side_effect=make_step("gh release create")) as mock_gh:
-            results = run_release_publish(_REPO_ROOT, "5.0.5")
+            results = run_release_publish(_REPO_ROOT, "5.0.5-rc.1")
 
         self.assertEqual(call_order, ["node deps", "release:prepare", "sandbox install", "npm test"])
         self.assertEqual(len(results), 4)

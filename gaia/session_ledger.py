@@ -17,7 +17,8 @@ logger = logging.getLogger(__name__)
 
 RESUME_HEADER = "## Resume point"
 CARD_OPENED_EVENT = "project.card_opened"
-LIST_CAPS = {"projects": 5, "in_flight": 8, "pending": 6, "written": 5, "changed": 6, "branches": 5}
+LIST_CAPS = {"projects": 5, "in_flight": 8, "pending": 6, "written": 5, "changed": 6, "branches": 5,
+             "plan_tasks": 3, "proposals": 3}
 SNAPSHOT_LISTED = frozenset({"projects", "written"})
 TEXT_MAX_CHARS = 80
 _PLAIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -194,8 +195,49 @@ def _branches(con, session_id: str, since: str) -> list[dict[str, Any]]:
     return found
 
 
+def _plan_tasks(con, session_id: str, since: str) -> list[dict[str, Any]]:
+    """Only tasks a turn ran: a brief or plan the orchestrator edited is unattributable, since ``cli.invoked`` keeps no operand."""
+    rows = con.execute(
+        "SELECT b.workspace, b.name, p.id, p.status, t.id, t.order_num, t.goal, t.status "
+        "FROM agent_contract_handoffs h JOIN tasks t ON t.id = h.plan_task_id "
+        "JOIN plans p ON p.id = t.plan_id JOIN briefs b ON b.id = p.brief_id "
+        "WHERE h.session_id = ? GROUP BY t.id ORDER BY MAX(h.id) DESC",
+        (session_id,),
+    ).fetchall()
+    return [{"workspace": r[0], "brief": r[1], "plan_id": r[2], "plan_status": r[3], "task_id": r[4],
+             "order": r[5], "goal": r[6] or "", "task_status": r[7]} for r in rows]
+
+
+def _proposal_title(payload: str) -> str:
+    try:
+        found = [json.loads(payload)]
+    except (TypeError, ValueError):
+        return str(payload or "")
+    while found:
+        item = found.pop(0)
+        if isinstance(item, dict):
+            for key in ("description", "title", "slug", "contract"):
+                if isinstance(item.get(key), str) and item[key].strip():
+                    return item[key]
+            found.extend(item.values())
+        elif isinstance(item, list):
+            found.extend(item)
+    return ""
+
+
+def _proposals(con, session_id: str, since: str) -> list[dict[str, Any]]:
+    rows = con.execute(
+        "SELECT pr.id, pr.kind, pr.payload, COALESCE(h.contract_id, h.agent_id) FROM proposals pr "
+        "JOIN agent_contract_handoffs h ON h.id = pr.handoff_id "
+        "WHERE h.session_id = ? AND pr.status = 'pending' ORDER BY pr.id DESC",
+        (session_id,),
+    ).fetchall()
+    return [{"id": r[0], "kind": r[1], "title": _proposal_title(r[2]), "contract_id": r[3]} for r in rows]
+
+
 _SOURCES = (("in_flight", _in_flight), ("pending", _pending), ("written", _written),
-            ("changed", _changed), ("branches", _branches), ("projects", _projects))
+            ("changed", _changed), ("branches", _branches), ("projects", _projects),
+            ("plan_tasks", _plan_tasks), ("proposals", _proposals))
 
 
 def _since(previous_built_at: Optional[str]) -> str:
@@ -293,6 +335,10 @@ _LINES = {
     "written": lambda m: f'written: {m["slug"]} ref=memory:{m["workspace"]}/{m["slug"]}',
     "changed": lambda c: f'changed: {c["where"]} {change_phrase({**c, "title": _clip(c["title"])})}',
     "branches": lambda b: f'branches: {b["branch"]} at {b["commit"] or "unknown"}',
+    "plan_tasks": lambda t: (f'plan_tasks: {t["workspace"]}/{t["brief"][:40]} task {t["order"]} id={t["task_id"]} '
+                             f'"{_clip(t["goal"])}" status={t["task_status"]}'),
+    "proposals": lambda p: (f'proposals: {p["id"]} {p["kind"]} "{_clip(p["title"])}" '
+                            f'ref=contract:{p["contract_id"]}'),
 }
 
 

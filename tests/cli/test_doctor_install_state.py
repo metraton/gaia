@@ -66,7 +66,7 @@ class Box:
     def read(self) -> dict:
         return state.read(self.machine(), store_plan=self.store_plan)
 
-    def declare(self, source: dict, scope: str = "user", name: str = MKT) -> None:
+    def declare(self, source: dict, scope: str = "local", name: str = MKT) -> None:
         self.settings[scope].setdefault("extraKnownMarketplaces", {})[name] = {"source": source}
 
     def register(self, source: dict, name: str = MKT, location: "Path | None" = None) -> None:
@@ -106,7 +106,7 @@ class Box:
         return state.Machine(
             workspace=self.ws, user_settings=self.home / ".claude" / "settings.json",
             plugins_dir=self.plugins, opencode_global=self.home / ".config" / "opencode",
-            npm_prefix=None, path_gaia=None, plugin_root=None, windows=False, db_path=self.home / ".gaia" / "gaia.db")
+            npm_prefix=None, launcher=None, plugin_root=None, windows=False, db_path=self.home / ".gaia" / "gaia.db")
 
 
 def _errors(report: dict) -> "list[str]":
@@ -173,7 +173,7 @@ def test_a_declared_git_url_against_a_registered_github_ref_is_a_split_named_on_
     assert any("git https://github.com/metraton/gaia.git ref v5.8.0-rc.2" in e
                and "github metraton/gaia ref v5.8.0-rc.1" in e for e in _errors(report))
     commands = _commands(plan)
-    assert "claude plugin marketplace add https://github.com/metraton/gaia.git#v5.8.0-rc.2 --scope user" in commands
+    assert "claude plugin marketplace add https://github.com/metraton/gaia.git#v5.8.0-rc.2 --scope local" in commands
     assert not any("metraton/gaia#" in c for c in commands)
     update = next(s for s in plan["steps"] if s.get("command") == "claude plugin update gaia@gaia-marketplace --scope local")
     assert update["cwd"] == str(box.ws)
@@ -292,7 +292,7 @@ def test_the_store_is_one_more_row_and_a_copy_it_refuses_is_a_split(tmp_path):
     assert (verdicts["plugin gaia@gaia-marketplace"], verdicts["npm-local"]) == ("migrates", "writes-ahead")
 
 
-def test_a_launcher_on_an_older_plugin_cache_folder_is_moved_by_the_new_copy(tmp_path):
+def test_a_launcher_on_an_older_plugin_cache_folder_is_removed_not_moved(tmp_path):
     box = Box(tmp_path)
     ref = {**GITHUB, "ref": "v5.8.0"}
     box.declare(ref)
@@ -303,22 +303,35 @@ def test_a_launcher_on_an_older_plugin_cache_folder_is_moved_by_the_new_copy(tmp
     link.parent.mkdir(parents=True)
     link.symlink_to(_write(old / "bin" / "gaia", "#!/usr/bin/env python3\n"))
 
-    report = state.read(dataclasses.replace(box.machine(), path_gaia=link), store_plan=box.store_plan)
+    report = state.read(dataclasses.replace(box.machine(), launcher=link), store_plan=box.store_plan)
     plan = state.plan(report, "5.8.0")
 
     assert any(str(old) in e and "stale" in e for e in _errors(report))
-    new_gaia = box.plugins / "cache" / MKT / "gaia" / "5.8.0" / "bin" / "gaia"
-    assert f"python3 {new_gaia} install --path --workspace {box.ws}" in _commands(plan)
+    assert f"rm {link}" in _commands(plan)
+    assert not any("--path" in command for command in _commands(plan))
 
 
-def test_the_launcher_step_on_windows_runs_the_extensionless_gaia_through_python():
+def test_a_launcher_at_the_target_version_is_still_out_of_rule_and_removed(tmp_path):
+    box = Box(tmp_path)
+    current = _package(tmp_path / "npm-global" / "lib" / "node_modules" / "@jaguilar87" / "gaia", "5.8.0")
+    link = box.home / ".local" / "bin" / "gaia"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(_write(current / "bin" / "gaia", "#!/usr/bin/env python3\n"))
+
+    report = state.read(dataclasses.replace(box.machine(), launcher=link), store_plan=box.store_plan)
+
+    assert f"rm {link}" in _commands(state.plan(report, "5.8.0"))
+
+
+def test_the_launcher_step_on_windows_removes_each_launcher_file():
     cache = "C:\\Users\\j\\.claude\\plugins\\cache\\gaia-marketplace\\gaia\\"
     report = {"workspace": "C:\\Users\\j\\ws", "windows": True, "errors": 1, "channels": [
         {"channel": "launcher", "kind": "plugin-cache",
-         "running": {"version": "5.8.0-rc.3", "root": cache + "5.8.0-rc.3"}}]}
+         "running": {"version": "5.8.0-rc.3", "path": "C:\\Users\\j\\.local\\bin\\gaia.cmd",
+                     "root": cache + "5.8.0-rc.3"}}]}
 
     assert _commands(state.plan(report, "5.8.0")) == [
-        f'python "{cache}5.8.0\\bin\\gaia" install --path --workspace "C:\\Users\\j\\ws"']
+        "Remove-Item -LiteralPath 'C:\\Users\\j\\.local\\bin\\gaia.cmd'"]
 
 
 def test_a_report_with_an_error_no_step_closes_never_reads_as_nothing_to_change(tmp_path):
@@ -393,7 +406,91 @@ def test_doctor_target_prints_the_plan_and_runs_nothing(tmp_path, monkeypatch, c
     plan = out["plan"]
 
     assert (code, plan["target"]) == (0, "5.8.0-rc.2")
-    assert "claude plugin marketplace add metraton/gaia#v5.8.0-rc.2 --scope user" in _commands(plan)
+    assert "claude plugin marketplace add metraton/gaia#v5.8.0-rc.2 --scope local" in _commands(plan)
     edit = next(s for s in plan["steps"] if s["kind"] == "edit")
-    assert edit["file"] == str(box.home / ".claude" / "settings.json") and "v5.8.0-rc.2" in edit["detail"]
+    assert edit["file"] == str(box.ws / ".claude" / "settings.local.json") and "v5.8.0-rc.2" in edit["detail"]
     assert _snapshot(tmp_path) == before
+
+
+def test_a_plugin_registered_for_the_user_is_moved_into_the_folder_not_upgraded(tmp_path):
+    box = Box(tmp_path)
+    ref = {**GITHUB, "ref": "v5.8.0-rc.1"}
+    box.declare(ref, scope="user")
+    box.register(ref)
+    box.install_plugin("5.8.0-rc.1")
+    box.installed[f"gaia@{MKT}"][0]["scope"] = "user"
+    box.settings["user"]["enabledPlugins"] = box.settings["local"].pop("enabledPlugins")
+
+    report = box.read()
+    plan = state.plan(report, "5.8.0-rc.2")
+    commands = _commands(plan)
+
+    footprint = [f["detail"] for f in report["findings"] if f["channel"] == "footprint"]
+    assert len(footprint) == 3 and all("--scope local" in detail for detail in footprint)
+    assert not any("--scope user" in c and ("add" in c or "update" in c) for c in commands)
+    assert [c for c in commands if c.startswith("claude plugin")] == [
+        "claude plugin marketplace add metraton/gaia#v5.8.0-rc.2 --scope local",
+        f"claude plugin uninstall gaia@{MKT} --scope user",
+        f"claude plugin install gaia@{MKT} --scope local",
+        f"claude plugin disable gaia@{MKT} --scope user",
+        f"claude plugin enable gaia@{MKT} --scope local",
+    ]
+    assert all(s["cwd"] == str(box.ws) for s in plan["steps"] if (s["command"] or "").startswith("claude plugin"))
+    remove = next(s for s in plan["steps"] if s["kind"] == "edit")
+    assert remove["file"] == str(box.home / ".claude" / "settings.json") and "remove" in remove["detail"]
+
+
+def test_doctor_warns_on_gaia_registered_for_every_folder_and_names_the_move(tmp_path, monkeypatch):
+    box = Box(tmp_path)
+    ref = {**GITHUB, "ref": "v5.8.0-rc.1"}
+    box.register(ref)
+    box.install_plugin("5.8.0-rc.1")
+    monkeypatch.setattr(doctor_mod, "_install_report", lambda _root: box.read())
+    assert doctor_mod.check_machine_wide_registration(box.ws)["severity"] == "pass"
+
+    box.declare(ref, scope="user")
+    result = doctor_mod.check_machine_wide_registration(box.ws)
+
+    assert result["severity"] == "warning"
+    assert str(box.home / ".claude" / "settings.json") in result["detail"]
+    assert "--scope local" in result["fix"]
+
+
+def test_plain_doctor_flags_a_plugin_installed_and_enabled_at_project_scope_with_its_move(tmp_path):
+    box = Box(tmp_path)
+    ref = {**GITHUB, "ref": "v5.8.0-rc.1"}
+    box.register(ref)
+    box.install_plugin("5.8.0-rc.1")
+    box.installed[f"gaia@{MKT}"][0]["scope"] = "project"
+    project_settings = box.ws / ".claude" / "settings.json"
+    _write(project_settings, {"extraKnownMarketplaces": {MKT: {"source": ref}},
+                              "enabledPlugins": box.settings["local"].pop("enabledPlugins")})
+
+    footprint = [f["detail"] for f in box.read()["findings"] if f["channel"] == "footprint"]
+
+    assert len(footprint) == 3, footprint
+    assert all("--scope local" in detail for detail in footprint)
+    assert any(f"claude plugin uninstall gaia@{MKT} --scope project" in detail for detail in footprint)
+    assert any(f"claude plugin disable gaia@{MKT} --scope project" in detail for detail in footprint)
+    assert any(str(project_settings) in detail for detail in footprint)
+
+
+def test_a_global_npm_copy_and_a_global_opencode_entry_are_flagged_with_their_move(tmp_path):
+    box = Box(tmp_path)
+    prefix = tmp_path / "npm-prefix"
+    global_root = _package(prefix / "lib" / "node_modules" / "@jaguilar87" / "gaia", "5.8.0-rc.1")
+    _write(box.home / ".config" / "opencode" / "opencode.json",
+           {"plugin": [str(global_root / "opencode" / "plugin.ts")]})
+    (global_root / "opencode").mkdir(exist_ok=True)
+    (global_root / "opencode" / "plugin.ts").write_text("")
+    machine = dataclasses.replace(box.machine(), npm_prefix=prefix)
+
+    report = state.read(machine, store_plan=box.store_plan)
+    plan = state.plan(report, "5.8.0-rc.2")
+
+    assert {f["channel"] for f in report["findings"] if f["severity"] == "warning"} >= {"footprint"}
+    assert f"npm uninstall -g {state.PACKAGE}" in _commands(plan)
+    assert not any(c.startswith("npm install -g") for c in _commands(plan))
+    edit = next(s for s in plan["steps"] if s["kind"] == "edit" and s["channel"] == "opencode")
+    assert edit["file"] == str(box.home / ".config" / "opencode" / "opencode.json")
+    assert "gaia install --channel opencode" in edit["detail"]

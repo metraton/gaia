@@ -283,6 +283,107 @@ def test_an_applied_change_versions_the_plan_and_stales_only_affected_tasks(db):
     assert change["tasks"] == [{"order_num": 2, "reason": "calls the old endpoint", "gates": []}]
 
 
+def _change_status(db: Path, change_id: int) -> str:
+    from gaia.store.writer import list_plan_changes
+
+    return next(c["status"] for c in list_plan_changes(_WS, _BRIEF, db_path=db)
+                if c["id"] == change_id)
+
+
+def test_approving_a_change_over_a_failed_gate_takes_the_signed_flag(db, capsys):
+    from gaia.store.writer import propose_plan_change, request_plan_change, set_gate_status
+
+    _, gate_2 = _seed(db, tasks=2)
+    set_gate_status(_WS, _BRIEF, 2, gate_2, "fail", cause="product", db_path=db)
+    change_id = request_plan_change(_WS, _BRIEF, "accept a stand-in", db_path=db)["change_id"]
+    propose_plan_change(_WS, _BRIEF, change_id, "reword the check",
+                        [(2, f"gate {gate_2} relaxed")], db_path=db)
+
+    assert _cli("plan", ["plan", "change", "approve", _BRIEF, str(change_id)]) == 1
+    err = capsys.readouterr().err
+    assert f"gate(s) {gate_2}" in err
+    assert f"approve {_BRIEF} {change_id} --workspace {_WS} --rewrites-failed-gate" in err
+    assert _change_status(db, change_id) == "proposed"
+
+    assert _cli("plan", ["plan", "change", "approve", _BRIEF, str(change_id),
+                         "--rewrites-failed-gate"]) == 0
+    assert _change_status(db, change_id) == "approved"
+    assert _cli("plan", ["plan", "change", "apply", _BRIEF, str(change_id)]) == 0
+    assert _change_status(db, change_id) == "applied"
+
+
+def test_a_change_that_leaves_the_failed_gate_out_approves_unsigned(db):
+    from gaia.store.writer import (
+        add_gate_to_task,
+        approve_plan_change,
+        propose_plan_change,
+        request_plan_change,
+        set_gate_status,
+    )
+
+    (failed,) = _seed(db, tasks=1)
+    other = add_gate_to_task(_WS, _BRIEF, 1, "command", evidence_shape="pytest -q -k b",
+                             db_path=db)["gate_id"]
+    set_gate_status(_WS, _BRIEF, 1, failed, "fail", cause="product", db_path=db)
+    change_id = request_plan_change(_WS, _BRIEF, "tighten the other check", db_path=db)["change_id"]
+    propose_plan_change(_WS, _BRIEF, change_id, "tighten",
+                        [(1, "only the other gate", [other])], db_path=db)
+
+    approve_plan_change(_WS, _BRIEF, change_id, db_path=db)
+    assert _change_status(db, change_id) == "approved"
+
+
+def test_a_stale_fail_still_takes_the_signed_flag(db):
+    from gaia.store.writer import (
+        approve_plan_change,
+        propose_plan_change,
+        request_plan_change,
+        set_gate_status,
+        update_gate,
+    )
+
+    (gate,) = _seed(db, tasks=1)
+    set_gate_status(_WS, _BRIEF, 1, gate, "fail", cause="product", db_path=db)
+    update_gate(_WS, _BRIEF, 1, gate, evidence_shape="pytest -q -k looser", db_path=db)
+    assert _gate(db, gate)["stale_at"] is not None and _gate(db, gate)["status"] == "fail"
+    change_id = request_plan_change(_WS, _BRIEF, "loosen", db_path=db)["change_id"]
+    propose_plan_change(_WS, _BRIEF, change_id, "loosen", [(1, "relaxed")], db_path=db)
+
+    with pytest.raises(ValueError, match="--rewrites-failed-gate"):
+        approve_plan_change(_WS, _BRIEF, change_id, db_path=db)
+
+
+def test_a_gate_that_fails_after_an_unsigned_approve_stops_the_apply(db):
+    from gaia.store.writer import (
+        apply_plan_change,
+        approve_plan_change,
+        get_plan,
+        propose_plan_change,
+        request_plan_change,
+        set_gate_status,
+    )
+
+    (gate,) = _seed(db, tasks=1)
+    change_id = request_plan_change(_WS, _BRIEF, "reword", db_path=db)["change_id"]
+    propose_plan_change(_WS, _BRIEF, change_id, "reword", [(1, "reworded")], db_path=db)
+    approve_plan_change(_WS, _BRIEF, change_id, db_path=db)
+    set_gate_status(_WS, _BRIEF, 1, gate, "fail", cause="product", db_path=db)
+
+    with pytest.raises(ValueError, match=f"gate\\(s\\) {gate}.*withdraw"):
+        apply_plan_change(_WS, _BRIEF, change_id, content="looser plan", db_path=db)
+    assert _change_status(db, change_id) == "approved"
+    assert get_plan(_WS, _BRIEF, db_path=db)["content"] == "plan"
+
+
+def test_only_the_flagged_approve_asks_for_a_signature():
+    from modules.security.mutative_verbs import detect_mutative_command
+
+    assert not detect_mutative_command("gaia plan change approve my-brief 4").is_mutative
+    signed = detect_mutative_command(
+        "gaia plan change approve my-brief 4 --rewrites-failed-gate")
+    assert signed.is_mutative and "--rewrites-failed-gate" in signed.dangerous_flags
+
+
 def test_the_v57_migration_keeps_existing_plans_readable():
     migration = _REPO_ROOT / "scripts" / "migrations" / "v56_to_v57.sql"
     con = sqlite3.connect(":memory:")
@@ -326,6 +427,7 @@ def guard(monkeypatch):
     "plan change list my-brief",
     "plan change request my-brief --reason=api-moved",
     "plan change approve my-brief 4",
+    "plan change approve my-brief 4 --rewrites-failed-gate",
     "task gate reverify my-brief 1 3 --reason=flaky",
     "brief decision add my-brief --text=keep-sqlite",
 ])

@@ -5,8 +5,8 @@ Reverts the workspace's install manifest (`cli/_manifest.py`): every file,
 link and settings key install or a plugin session recorded returns to the
 state it had before Gaia -- files Gaia did not create (a CLAUDE.md, a
 settings.json, a hook script of the user's own) are never removed, and keys
-the user added since are kept. The opt-in writes outside the workspace
-(`--path` launcher, Windows setx) are reverted too. A workspace wired before
+the user added since are kept. The launcher and Windows setx an earlier
+`gaia install --path` recorded are reverted too. A workspace wired before
 manifests existed -- including a plugin workspace whose only trace is Gaia's
 permissions and attribution -- is adopted: its known Gaia footprint is
 reverted and nothing else. It runs on its own -- nothing depends on
@@ -110,8 +110,8 @@ def register(subparsers):
         description=(
             "Revert the workspace's install manifest: every file, link and\n"
             "settings key `gaia install` or a plugin session wrote returns to its\n"
-            "prior state, and the --path launcher / Windows setx it recorded are\n"
-            "taken back. Files Gaia did not create are never removed. A workspace\n"
+            "prior state, and a launcher / Windows setx an earlier --path install\n"
+            "recorded is taken back. Files Gaia did not create are never removed. A workspace\n"
             "wired before manifests existed (a plugin one included) is adopted\n"
             "and reverted the same way.\n"
             "\n"
@@ -238,6 +238,10 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         return 1
     except Exception as exc:  # noqa: BLE001
         result["cleanup_error"] = str(exc)
+    if not dry_run and "manifest" in result and not result["manifest"].get("remaining"):
+        from gaia import install_folders  # noqa: PLC0415
+
+        result["install_folder_forgotten"] = install_folders.forget(workspace)
 
     # A failed backup never blocks the cleanup; the snapshot rotates old
     # snapshots and never touches the source DB.

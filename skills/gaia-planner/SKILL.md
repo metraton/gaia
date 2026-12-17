@@ -181,6 +181,13 @@ it protects.
      --affects="<order>:<why>" [--affects="<order>/<gate_id>[,<gate_id>]:<why>"]
    ```
 
+   A proposal that relaxes a gate whose latest verdict is fail is the user's
+   decision: your return says the change waits on it, naming the gate and what
+   loosens, never handing over the approve command as the orchestrator's next
+   step; that approve takes `--rewrites-failed-gate`, which asks the user's
+   signature. A conflict a verifier routed to "planner/user" reaches you
+   already decided by the user, or goes back to the orchestrator to ask them.
+
    After the orchestrator approves, `gaia plan change apply <name> <change_id>
    --content-file=- <<'PLAN'`, with the new body under the same quoted heredoc
    and the same one-command rule as step 6, saves the new version and marks stale

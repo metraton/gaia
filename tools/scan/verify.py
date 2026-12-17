@@ -8,7 +8,7 @@ Functions:
 - run_verification: run all checks, return summary
 - check_symlinks: verify symlinks exist and are valid
 - check_claude_md: always passes; CLAUDE.md is not required
-- check_settings_json: verify valid JSON
+- check_settings_json: verify valid JSON when present; absence passes
 - check_project_context: verify exists and has sections
 - check_python: verify python3 available
 - check_hooks: verify pre_tool_use.py exists
@@ -89,22 +89,10 @@ def check_claude_md(project_root: Path) -> CheckResult:
 
 
 def check_settings_json(project_root: Path) -> CheckResult:
-    """Verify that .claude/settings.json exists and is valid JSON.
-
-    Args:
-        project_root: Project root directory.
-
-    Returns:
-        CheckResult.
-    """
+    """Verify that .claude/settings.json, when the user has one, is valid JSON; Gaia writes none."""
     path = project_root / ".claude" / "settings.json"
     if not path.is_file():
-        return CheckResult(
-            name="settings.json",
-            ok=False,
-            detail="Missing",
-            fix="Run `gaia scan`",
-        )
+        return CheckResult(name="settings.json", ok=True, detail="Absent (not required)")
 
     try:
         json.loads(path.read_text())
@@ -114,7 +102,7 @@ def check_settings_json(project_root: Path) -> CheckResult:
             name="settings.json",
             ok=False,
             detail="Invalid JSON",
-            fix="Delete and run `gaia scan`",
+            fix="Fix the JSON in .claude/settings.json, or delete the file",
         )
 
 

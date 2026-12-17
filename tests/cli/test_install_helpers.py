@@ -7,7 +7,6 @@ Each helper must be:
   3. Result-shape compliant -- returns {"action", "path", "details"} at minimum.
 
 Parity with bin/gaia-update.js:
-  configure_settings_json   <- updateSettingsJson
   merge_local_permissions   <- updateLocalPermissions
   merge_local_hooks         <- updateLocalHooks
   manage_symlinks           <- updateSymlinks
@@ -28,53 +27,6 @@ if str(_BIN_DIR) not in sys.path:
     sys.path.insert(0, str(_BIN_DIR))
 
 from cli import _install_helpers as helpers  # noqa: E402
-
-
-# ---------------------------------------------------------------------------
-# configure_settings_json
-# ---------------------------------------------------------------------------
-
-class TestConfigureSettingsJson(unittest.TestCase):
-    def test_skipped_when_no_claude_dir(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            res = helpers.configure_settings_json(Path(tmp))
-        self.assertEqual(res["action"], "skipped")
-
-    def test_creates_when_missing(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            workspace = Path(tmp)
-            (workspace / ".claude").mkdir()
-            res = helpers.configure_settings_json(workspace)
-            self.assertEqual(res["action"], "created")
-            self.assertTrue((workspace / ".claude" / "settings.json").exists())
-
-    def test_idempotent(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            workspace = Path(tmp)
-            (workspace / ".claude").mkdir()
-            helpers.configure_settings_json(workspace)
-            res2 = helpers.configure_settings_json(workspace)
-            self.assertEqual(res2["action"], "noop")
-
-    def test_dry_run_does_not_write(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            workspace = Path(tmp)
-            (workspace / ".claude").mkdir()
-            res = helpers.configure_settings_json(workspace, dry_run=True)
-            self.assertEqual(res["action"], "created")
-            self.assertFalse((workspace / ".claude" / "settings.json").exists())
-
-    def test_preserves_existing_content(self):
-        """Existing settings.json must not be overwritten -- non-invasive contract."""
-        with tempfile.TemporaryDirectory() as tmp:
-            workspace = Path(tmp)
-            (workspace / ".claude").mkdir()
-            settings = workspace / ".claude" / "settings.json"
-            user_content = '{"customField": "user-value"}\n'
-            settings.write_text(user_content)
-            res = helpers.configure_settings_json(workspace)
-            self.assertEqual(res["action"], "noop")
-            self.assertEqual(settings.read_text(), user_content)
 
 
 # ---------------------------------------------------------------------------
@@ -160,6 +112,35 @@ class TestMergeLocalPermissions(unittest.TestCase):
             self.assertEqual(res["action"], "updated")
             data = json.loads(local.read_text())
             self.assertEqual(data["permissions"]["defaultMode"], "acceptEdits")
+
+    def test_adds_auto_compact_to_already_installed_workspace(self):
+        """An install that predates the key gets autoCompactEnabled true on `gaia update`."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            (workspace / ".claude").mkdir()
+            local = workspace / ".claude" / "settings.local.json"
+            helpers.merge_local_permissions(workspace)
+            pre_change = json.loads(local.read_text())
+            del pre_change["autoCompactEnabled"]
+            local.write_text(json.dumps(pre_change))
+
+            res = helpers.merge_local_permissions(workspace)
+
+            self.assertEqual(res["action"], "updated")
+            self.assertIs(json.loads(local.read_text())["autoCompactEnabled"], True)
+
+    def test_keeps_a_local_auto_compact_false(self):
+        """A false already in the workspace file is a local choice and survives."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            (workspace / ".claude").mkdir()
+            local = workspace / ".claude" / "settings.local.json"
+            local.write_text(json.dumps({"autoCompactEnabled": False}))
+
+            res = helpers.merge_local_permissions(workspace)
+
+            self.assertNotIn("autoCompactEnabled", res["details"])
+            self.assertIs(json.loads(local.read_text())["autoCompactEnabled"], False)
 
     def test_hides_claude_attribution(self):
         """Claude Code must add no commit trailer, PR footer, or session link."""

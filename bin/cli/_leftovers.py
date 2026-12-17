@@ -64,7 +64,8 @@ def plan(workspace: Path, *, package_manager_owns_package: bool,
         return artifacts, kept
     artifacts += _dev_caches(workspace)
     hook_scratch, logs = _hook_runtime(workspace)
-    return artifacts + hook_scratch, kept + logs
+    launcher, other_copy = _machine_launcher(workspace)
+    return artifacts + hook_scratch + launcher, kept + logs + other_copy
 
 
 def apply(artifacts: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -262,6 +263,31 @@ def _dev_caches(workspace: Path) -> list[dict]:
     found = [(default_pack_dest(workspace), "the tarballs `gaia dev` packed for this workspace")]
     found += [(provenance_path(workspace, channel), "the record `gaia dev` keeps of this install") for channel in ("npm", PLUGIN_CHANNEL)]
     return [_remove(path, reason) for path, reason in found if os.path.lexists(path)]
+
+
+def _machine_launcher(workspace: Path) -> tuple[list[dict], list[dict]]:
+    """The launcher an earlier `gaia install --path` wrote, removed when it runs this folder's copy or one that is gone.
+
+    One running another folder's copy is named with its removal; one the
+    manifest records is the manifest's to revert.
+    """
+    from cli._manifest import external_paths, load  # noqa: PLC0415
+    from gaia.path_launcher import LAUNCHER, machine_launchers, removal_command  # noqa: PLC0415
+
+    recorded = {os.path.normcase(str(p)) for p in external_paths(load(workspace))}
+    here = os.path.normcase(str(workspace.resolve()))
+    removals: list[dict] = []
+    kept: list[dict] = []
+    for found in machine_launchers(LAUNCHER):
+        path, runs = found["path"], found["runs"]
+        if os.path.normcase(str(path)) in recorded:
+            continue
+        if runs is None or os.path.normcase(str(Path(runs).resolve())).startswith(here + os.sep):
+            removals.append(_remove(path, "the machine-wide `gaia` launcher an earlier install wrote for this folder's copy"))
+        else:
+            kept.append(_kept(path, f"a machine-wide `gaia` launcher running {runs}, another folder's copy; "
+                                    f"remove it with {removal_command(path)}"))
+    return removals, kept
 
 
 def _hook_runtime(workspace: Path) -> tuple[list[dict], list[dict]]:

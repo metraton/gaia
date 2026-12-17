@@ -165,7 +165,7 @@ def json_ops(before: Any, after: Any, path: tuple = ()) -> list[dict]:
             elif isinstance(value, list):
                 ops += [{"op": "mklist", "path": list(child)}, *json_ops([], value, child)]
             else:
-                ops.append({"op": "add", "path": list(child)})
+                ops.append({"op": "add", "path": list(child), "value": value})
         for key, value in before.items():
             if key not in after:
                 ops.append({"op": "remove", "path": [*path, key], "prior": value})
@@ -188,7 +188,10 @@ def _parent(doc: Any, path: list) -> Any:
 
 
 def revert_json(doc: Any, ops: list[dict]) -> Any:
-    """*doc* with *ops* undone; keys the user changed or added since are kept."""
+    """*doc* with *ops* undone; keys the user changed or added since are kept.
+
+    An ``add`` recorded before its value was (older manifests) is undone whatever the key holds now.
+    """
     doc = copy.deepcopy(doc)
     for op in reversed(ops):
         path = op["path"]
@@ -203,7 +206,8 @@ def revert_json(doc: Any, ops: list[dict]) -> Any:
             continue
         key, kind = path[-1], op["op"]
         if kind == "add":
-            parent.pop(key, None)
+            if "value" not in op or parent.get(key) == op["value"]:
+                parent.pop(key, None)
         elif kind in ("mkdict", "mklist"):
             if key in parent and not parent[key]:
                 del parent[key]

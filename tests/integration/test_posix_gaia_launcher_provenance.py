@@ -1,4 +1,4 @@
-"""POSIX installer-to-PATH coverage for Gaia package provenance."""
+"""POSIX coverage for Gaia package provenance: install writes no launcher, and the CLI a session puts on PATH is the package's own."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ for import_root in (BIN_DIR, HOOKS_DIR):
     if str(import_root) not in sys.path:
         sys.path.insert(0, str(import_root))
 
-from cli.install import _install_path_launcher, _render_launcher  # noqa: E402
+from gaia.path_launcher import machine_launchers, removal_command  # noqa: E402
 from modules.security.gaia_cli_only_guard import (  # noqa: E402
     is_trusted_gaia_binary,
 )
@@ -83,7 +83,6 @@ def _install_real_package_through_public_flow(tmp_path: Path) -> dict:
             sys.executable,
             str(declared_target),
             "install",
-            "--path",
             "--workspace",
             str(workspace),
             "--host",
@@ -103,7 +102,7 @@ def _install_real_package_through_public_flow(tmp_path: Path) -> dict:
         "package_root": package_root,
         "manifest": manifest,
         "declared_target": declared_target,
-        "launcher": home / ".local" / "bin" / "gaia",
+        "home_launcher": home / ".local" / "bin" / "gaia",
         "env": env,
         "pack_returncode": packed.returncode,
         "npm_install_returncode": installed.returncode,
@@ -123,23 +122,22 @@ def _validate_bare_gaia(path: str):
         os.environ["PATH"] = previous_path
 
 
-def test_production_launcher_preserves_installed_package_provenance(tmp_path):
+def test_install_writes_no_launcher_and_the_session_cli_keeps_package_provenance(tmp_path):
     installed = _install_real_package_through_public_flow(tmp_path)
     package_root = installed["package_root"]
     manifest = installed["manifest"]
     declared_target = installed["declared_target"]
-    launcher = installed["launcher"]
-    isolated_path = f"{launcher.parent}{os.pathsep}{os.environ['PATH']}"
+    session_bin = declared_target.parent
+    isolated_path = f"{session_bin}{os.pathsep}{os.environ['PATH']}"
 
-    assert launcher.is_symlink()
+    assert not os.path.lexists(installed["home_launcher"])
     assert manifest["name"] == "@jaguilar87/gaia"
     assert manifest["bin"]["gaia"] == "bin/gaia"
-    assert launcher.resolve() == declared_target.resolve()
     previous_path = os.environ.get("PATH", "")
     os.environ["PATH"] = isolated_path
     try:
         resolved_launcher = shutil.which("gaia")
-        assert resolved_launcher == str(launcher)
+        assert Path(resolved_launcher).resolve() == declared_target
         assert is_trusted_gaia_binary(resolved_launcher)
         verdict = BashValidator().validate(
             "gaia contract list --json",
@@ -169,7 +167,7 @@ def test_production_launcher_preserves_installed_package_provenance(tmp_path):
                 "resolved_launcher": resolved_launcher,
                 "package_identity": manifest["name"],
                 "declared_bin_gaia": str(declared_target),
-                "resolution_chain": [str(launcher), str(launcher.resolve())],
+                "resolution_chain": [resolved_launcher, str(Path(resolved_launcher).resolve())],
                 "trusted": True,
                 "validator_allowed": verdict.allowed,
                 "command_returncode": result.returncode,
@@ -188,8 +186,7 @@ def test_production_launcher_preserves_installed_package_provenance(tmp_path):
 def test_forwarding_wrapper_copy_and_earlier_path_winner_are_untrusted(tmp_path):
     installed = _install_real_package_through_public_flow(tmp_path)
     declared_target = installed["declared_target"]
-    trusted = installed["launcher"]
-    trusted_dir = trusted.parent
+    trusted_dir = declared_target.parent
 
     wrapper_dir = tmp_path / "wrapper-bin"
     wrapper_dir.mkdir()
@@ -237,52 +234,38 @@ def test_forwarding_wrapper_copy_and_earlier_path_winner_are_untrusted(tmp_path)
     )
 
 
-def test_launcher_is_idempotent_and_migrates_or_overwrites_compatibly(tmp_path):
+def test_a_launcher_an_earlier_install_left_is_found_with_the_package_it_runs(tmp_path):
     installed = _install_real_package_through_public_flow(tmp_path)
     target = installed["declared_target"]
-    launcher = tmp_path / "compat-bin" / "gaia"
-    workspace = tmp_path / "compat-workspace"
-    workspace.mkdir()
+    package_root = installed["package_root"].resolve()
+    launcher = tmp_path / "old-bin" / "gaia"
+    launcher.parent.mkdir()
 
-    first = _install_path_launcher(
-        link_path=launcher, workspace=workspace, gaia_bin=target
-    )
-    second = _install_path_launcher(
-        link_path=launcher, workspace=workspace, gaia_bin=target
-    )
-    assert (first["action"], second["action"]) == ("created", "noop")
+    launcher.symlink_to(target)
+    symlinked = machine_launchers(launcher, windows=False)
 
     launcher.unlink()
-    launcher.write_text(_render_launcher(workspace.resolve()))
-    migrated = _install_path_launcher(
-        link_path=launcher, workspace=workspace, gaia_bin=target
+    launcher.write_text(
+        "#!/bin/bash\n# gaia -- workspace-bound launcher (workspace path hardcoded at install time)\n"
+        f'exec python3 "{package_root}/bin/gaia" "$@"\n'
     )
-    assert migrated["action"] == "migrated"
-    assert launcher.resolve() == target.resolve()
+    wrapper = machine_launchers(launcher, windows=False)
 
     launcher.unlink()
     launcher.write_text("user-owned wrapper")
-    skipped = _install_path_launcher(
-        link_path=launcher, workspace=workspace, gaia_bin=target
-    )
-    assert skipped["action"] == "skipped"
-    replaced = _install_path_launcher(
-        link_path=launcher,
-        workspace=workspace,
-        gaia_bin=target,
-        overwrite=True,
-    )
-    assert replaced["action"] == "replaced"
-    assert launcher.resolve() == target.resolve()
+    user_owned = machine_launchers(launcher, windows=False)
+
+    assert [(f["path"], Path(f["runs"]).resolve()) for f in symlinked] == [(launcher, package_root)]
+    assert [(f["path"], Path(f["runs"])) for f in wrapper] == [(launcher, package_root)]
+    assert user_owned == []
+    assert removal_command(launcher, windows=False) == f"rm {launcher}"
     print(
-        "COMPATIBILITY_EVIDENCE="
+        "LEFTOVER_EVIDENCE="
         + json.dumps(
             {
-                "first": first["action"],
-                "second": second["action"],
-                "legacy_wrapper": migrated["action"],
-                "user_file_without_overwrite": skipped["action"],
-                "user_file_with_overwrite": replaced["action"],
+                "symlink_runs": str(symlinked[0]["runs"]),
+                "wrapper_runs": str(wrapper[0]["runs"]),
+                "user_owned_found": len(user_owned),
             },
             sort_keys=True,
         )

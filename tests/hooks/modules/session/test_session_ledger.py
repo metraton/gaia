@@ -258,6 +258,10 @@ def test_every_list_is_capped_with_its_remainder_and_the_birth_fits_the_budget(d
                      "ref": f"memory:me/fact_{i}"} for i in range(many)],
         "branches": [{"branch": f"feat/b{i}", "commit": "80d055095641"} for i in range(many)],
         "projects": [{"name": f"project-{i}", "workspace": "me", "card": True, "turns": i} for i in range(many)],
+        "plan_tasks": [{"workspace": "me", "brief": "b" * 60, "plan_status": "active", "task_id": i, "order": i,
+                   "goal": "g" * 300, "task_status": "pending"} for i in range(many)],
+        "proposals": [{"id": i, "kind": "memory", "title": "p" * 300, "contract_id": f"a{i:016x}.t"}
+                      for i in range(many)],
     }
     path = _ledger_path(A)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -329,3 +333,40 @@ def test_pre_compact_never_blocks_and_leaves_no_ledger_when_it_fails(db, tmp_pat
     assert read_ledger(A) is None
     logged = "".join(log.read_text(encoding="utf-8") for log in tmp_path.rglob("hooks-*.log"))
     assert "PreCompact: session ledger not written" in logged
+
+
+def test_the_ledger_carries_this_sessions_plan_tasks_and_pending_proposals(db):
+    from gaia.session_ledger import build_ledger, render_resume_point
+
+    con = sqlite3.connect(db)
+    con.execute("INSERT INTO tasks (plan_id, order_num, goal) VALUES (1, 2, 'Wire the ledger sources')")
+    for contract_id, session in (("a0000000000000a03.t", A), ("b0000000000000b03.t", B)):
+        con.execute(
+            "INSERT INTO agent_contract_handoffs (contract_id, agent_id, session_id, workspace, agent_state, "
+            "plan_task_id, raw_handoff_json) VALUES (?, ?, ?, 'me', 'COMPLETE', ?, '{}')",
+            (contract_id, contract_id.split(".")[0], session, 1 if session == A else None),
+        )
+    handoff = {cid: hid for hid, cid in con.execute("SELECT id, contract_id FROM agent_contract_handoffs")}
+    for index, (contract_id, status, title) in enumerate((
+        ("a0000000000000a03.t", "pending", "Fact: the ledger reads proposals."),
+        ("a0000000000000a03.t", "accepted", "Already decided."),
+        ("b0000000000000b03.t", "pending", "Proposal of session B."),
+    )):
+        con.execute(
+            "INSERT INTO proposals (handoff_id, item_index, kind, payload, status) VALUES (?, ?, 'memory', ?, ?)",
+            (handoff[contract_id], index, json.dumps({"operation": "create", "create": {"description": title}}),
+             status),
+        )
+    con.commit()
+    con.close()
+
+    ledger = build_ledger(A)
+    text = render_resume_point(ledger)
+
+    assert [(t["brief"], t["order"], t["goal"]) for t in ledger["plan_tasks"]] == [
+        ("brief-global", 2, "Wire the ledger sources")]
+    assert [p["title"] for p in ledger["proposals"]] == ["Fact: the ledger reads proposals."]
+    assert 'plan_tasks: me/brief-global task 2 id=1 "Wire the ledger sources" status=pending' in text
+    assert 'ref=contract:a0000000000000a03.t' in text
+    assert '"Fact: the ledger reads proposals."' in text
+    assert "Proposal of session B." not in text and "Already decided." not in text
