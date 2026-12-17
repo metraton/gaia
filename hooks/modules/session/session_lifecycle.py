@@ -229,12 +229,12 @@ def _reconcile_install() -> tuple[str, str]:
     workspace notice explains how to declare one when the installed folder lies
     outside every declared root.
     """
-    from gaia.install_root import InsideManagedWorktree, installed_root, workspace_status
+    from gaia.install_root import NoInstallFolder, installed_root, workspace_status
     from modules.core.plugin_setup import recorded_in_manifest
 
     try:
         workspace_root = installed_root()
-    except InsideManagedWorktree as exc:
+    except NoInstallFolder as exc:
         logger.info("no installed workspace: %s", exc)
         workspace_root = None
     upgrade_notice = ""

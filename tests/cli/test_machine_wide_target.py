@@ -65,3 +65,29 @@ def test_a_session_opened_in_home_writes_nothing(home, monkeypatch):
     finally:
         clear_path_cache()
     assert not (home / ".claude").exists()
+
+
+def test_a_workspace_recorded_at_home_never_draws_first_time_setup_into_claude_code_user_folder(home, monkeypatch):
+    from gaia import install_root
+
+    project = home / "ws" / "proj"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(home / "cache" / "gaia" / "5.9.1"))
+    monkeypatch.delenv("CLAUDE_PLUGIN_DATA", raising=False)
+    monkeypatch.setattr(install_root, "registered_roots", lambda database=None: {home.resolve(): "home"})
+    clear_path_cache()
+    try:
+        plugin_setup.run_first_time_setup()
+    finally:
+        clear_path_cache()
+    assert not (home / ".claude" / "settings.local.json").exists()
+    assert install_root.installed_root(project) == project.resolve()
+
+
+@pytest.mark.parametrize("start", ["", ".claude/plugins", ".config/opencode", ".codex"])
+def test_installed_root_never_yields_home_or_a_host_user_folder(home, start):
+    from gaia.install_root import MachineWideFolder, installed_root
+
+    with pytest.raises(MachineWideFolder):
+        installed_root(home / start)

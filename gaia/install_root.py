@@ -18,8 +18,16 @@ from gaia.paths import db_path, worktrees_dir
 INIT_MARKER = Path(".claude") / ".plugin-initialized"
 
 
-class InsideManagedWorktree(ValueError):
+class NoInstallFolder(ValueError):
+    """No folder Gaia may write its registration into owns the path."""
+
+
+class InsideManagedWorktree(NoInstallFolder):
     """The path lies inside a managed worktree, so no installed workspace owns it."""
+
+
+class MachineWideFolder(NoInstallFolder):
+    """The only candidate is the home folder, one above it, or a host's user configuration."""
 
 
 def registered_roots(database: Path | None = None) -> dict[Path, str]:
@@ -67,10 +75,12 @@ def installed_root(start: Path | None = None, *, database: Path | None = None) -
 
     A root recorded in the registry wins over the on-disk init marker, because a
     `.claude` seeded by an earlier cwd-anchored write carries the same marker.
-    The home directory is never a candidate: `~/.claude` is Claude Code's user
-    directory, not an install. A *start* inside a managed worktree raises
+    No folder `machine_wide_target` refuses is ever returned, recorded or marked:
+    the home folder's `.claude` is Claude Code's user directory, so writing there
+    loads Gaia in every folder. When *start* itself is such a folder this raises
+    `MachineWideFolder`; inside a managed worktree it raises
     `InsideManagedWorktree` instead of resolving to the workspace holding the
-    worktree: writing there from a disposable checkout re-points the
+    worktree, since writing there from a disposable checkout re-points the
     workspace's hooks at a tree that is later deleted.
     """
     here = (start or Path.cwd()).resolve()
@@ -78,15 +88,18 @@ def installed_root(start: Path | None = None, *, database: Path | None = None) -
     worktrees = managed_worktrees_root(here, roots)
     if worktrees is not None:
         raise InsideManagedWorktree(f"{here} is inside the managed worktrees root {worktrees}")
-    recorded = owning_root(here, roots)
+    installable = {root: name for root, name in roots.items() if not machine_wide_target(root)}
+    recorded = owning_root(here, installable)
     if recorded is not None:
         return recorded
-    home = Path.home().resolve()
     for candidate in (here, *here.parents):
-        if candidate == home:
+        if machine_wide_target(candidate):
             break
         if (candidate / INIT_MARKER).exists():
             return candidate
+    refused = machine_wide_target(here)
+    if refused:
+        raise MachineWideFolder(refused)
     return here
 
 
