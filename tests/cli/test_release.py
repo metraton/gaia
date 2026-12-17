@@ -356,10 +356,10 @@ class TestGateOpenCodeSurface(unittest.TestCase):
         self.assertEqual(res["name"], "opencode:surface")
         self.assertEqual(res["status"], "PASS", res["detail"])
 
-    def test_opencode_missing_plugin_ts_fails_naming_it(self):
-        res = self._gate(lambda package: (package / "opencode" / "plugin.ts").unlink())
+    def test_opencode_missing_entry_fails_naming_it(self):
+        res = self._gate(lambda package: (package / "opencode" / "index.ts").unlink())
         self.assertEqual(res["status"], "FAIL")
-        self.assertIn("opencode/plugin.ts", res["detail"])
+        self.assertIn("opencode/index.ts", res["detail"])
 
     def test_opencode_missing_agent_file_fails_naming_it(self):
         res = self._gate(lambda package: (package / "agents" / "developer.md").unlink())
