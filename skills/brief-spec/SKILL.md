@@ -167,7 +167,11 @@ proposes which tasks the change touches and why; review the proposal
 (`gaia plan change list <slug>`) and approve it (`gaia plan change approve`),
 or withdraw a change that will not be applied (`gaia plan change withdraw <slug>
 <id> --reason="..."`, kept as withdrawn with its reason, freeing the plan),
-taking it to the user first when it changes *what* is delivered. Verified tasks
+taking it to the user first when it changes *what* is delivered. Relaxing a
+gate whose latest verdict is fail, or settling a conflict a verifier routes to
+"planner/user", is such a change: ask the user before `gaia plan change
+request`, cite their answer in the reason, and approve with
+`--rewrites-failed-gate`, which asks for their signature. Verified tasks
 the change does not touch stay as they are, and a task already in flight
 receives the change at its next dispatch (`dispatch` principle 8). To stop
 dispatch without changing the plan, `gaia plan pause <slug> --reason="..."`,
