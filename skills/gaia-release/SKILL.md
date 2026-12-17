@@ -86,8 +86,8 @@ One database, `~/.gaia/gaia.db`, serves every Gaia folder on the machine. It is 
 
 - Every migration runs in one transaction, after a verified backup (`scripts/bootstrap_database.py::_apply_chain`, `scripts/bootstrap_database.py::_backup`).
 - Code behind the store keeps reading and writing while the store's `min_code_version` allows it, and is refused every write past that (`gaia-verify`, "The store"). A backward migration keeps older copies writing.
-- The ledger records what each migration contained, so a migration another release line numbered the same is not skipped silently.
-- Every folder that installs Gaia is recorded in `~/.gaia`, and the stranding refusal below reads every recorded folder as well as the machine-wide copies.
+- Since v81 the ledger records each migration's checksum, so a migration another release line numbered the same is refused, never skipped silently (`scripts/bootstrap_database.py::_diverged`; `gaia migrate plan` shows it as `diverged`).
+- Every folder that installs Gaia is recorded in `~/.gaia/state/install-folders` (`gaia/install_folders.py`), and the stranding refusal below reads every recorded folder as well as the machine-wide copies.
 
 Who applies which chain is one rule, the one `gaia migrate --help` prints (`bin/cli/migrate.py::MIGRATION_RULE`):
 
