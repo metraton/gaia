@@ -61,7 +61,7 @@ bin/
 └── cli/                       # Subcommand modules (one file per subcommand)
     ├── __init__.py            # Package marker; discovery lives in bin/gaia
     ├── _install_helpers.py    # Shared helpers for install/update (private, leading _)
-    ├── _legacy_cleanup.py     # What install removes of a 5.3 or 5.4 workspace: .claude runtime data, approval grant files, old launchers (private)
+    ├── _legacy_cleanup.py     # What install removes of a 5.3 or 5.4 workspace: .claude runtime data and approval grant files; a launcher an earlier install put on PATH is left for gaia doctor to name (private)
     ├── _manifest.py           # The install manifest (.claude/gaia-manifest.json): record on install, revert on uninstall, per-channel ownership (private)
     ├── _leftovers.py          # What uninstall removes or lists as left beyond the manifest: package lines, gaia dev caches (private)
     ├── _dev_plugin.py         # gaia dev --channel plugin: the local gaia-dev marketplace and its undo (private)
