@@ -13,8 +13,8 @@ Confirm that a Gaia installation works: given a machine, an install folder and a
 
 - **Declared** is what the user's files ask for: the marketplace source and ref in Claude Code's settings (`extraKnownMarketplaces`), the spec in a workspace's `package.json`, the entries in `opencode.json`.
 - **Registered** is what the host recorded from that: `known_marketplaces.json`, npm's lockfile.
-- **Installed** is the copy on disk: the plugin cache entry with its commit, `node_modules/@jaguilar87/gaia`, the npm global copy.
-- **Running** is what a session actually loaded, and the `gaia` on `PATH`.
+- **Installed** is the copy on disk: the plugin cache entry with its commit, the folder's `node_modules/@jaguilar87/gaia`. A global npm copy is out of rule, flagged with its move into the folder.
+- **Running** is what a session actually loaded, and the CLI its birth block injects. No `gaia` belongs on the machine's `PATH`; `gaia doctor` names a launcher an earlier install left.
 
 Why each word matters:
 
@@ -72,7 +72,7 @@ Validates what is already installed on this machine, whichever route installed i
 
 The route that installed it is `gaia-release`'s concern, and it decides which copy you are judging:
 
-- **Layer 1** installs the working tree with `gaia dev` into a dev install folder, never into the folder that runs a published version.
+- **Layer 1** installs the working tree with `gaia dev`. In the folder you work in, the dev plugin replaces the published one until the next release install restores it.
 - **Layer 3** installs a published RC or stable through the channels users get. It never uses `gaia dev`, because a stable is only proven on the route users take. Live mode checks both the same way; only the provenance it reports differs (a source commit for `gaia dev`, a tag commit or npm integrity for a published version).
 
 ## Mode: npm-sandbox
@@ -92,7 +92,7 @@ Validates the Claude Code plugin surface: the exact npm tarball, extracted, with
 Validates that the hooks each install channel loads let the session smoke set run free: `--version`, `now`, `doctor`, `memory show`, `approvals question`, and a subagent's `contract finalize`. Each runs by path and as a bare `gaia`, as orchestrator and as subagent (`bin/cli/_install_smoke.py::smoke`).
 
 - **On a tarball (`install:smoke`).** `gaia release smoke --tarball <tgz>` (or no flag, to pack this tree) lays the tarball out in a throwaway home as the marketplace cache, a workspace's `node_modules`, the npm global prefix and a dev-plugin entry. It is gate 7 of `gaia release check`, and `gaia release publish` runs it on the bumped tree.
-- **Live on an RC (`--live`).** Install the RC on this machine with `gaia-release`'s install flow, and confirm the install with mode live. Then `gaia release smoke --live --version x.y.z-rc.N --workspace <install-folder>` drives the copies those channels installed: the marketplace cache and npm (global, or the folder's `node_modules`), both required (`bin/cli/release.py::live_channels`). It records the pass in `release-smoke/<rc>.json` under the state directory. A stable publish is refused without that record (`bin/cli/release.py::_check_promoted_from_rc`). The record is local to the machine that ran it, so the smoke runs where the stable will be published from.
+- **Live on an RC (`--live`).** Install the RC on this machine with `gaia-release`'s install flow, and confirm the install with mode live. The plugin and npm refuse each other in one folder, so the RC goes in two: the plugin in one, npm in the other. Then `python3 <release-worktree>/bin/gaia release smoke --live --version x.y.z-rc.N --workspace <npm-folder> --caller YOUR_TURN_ID` drives the marketplace cache and that folder's `node_modules` copy, both required (`bin/cli/release.py::live_channels`). It records the pass in `release-smoke/<rc>.json` under the state directory. A stable publish is refused without that record (`bin/cli/release.py::_check_promoted_from_rc`). The record is local to the machine that ran it, so the smoke runs where the stable will be published from.
 
 ## Mode: registry
 
@@ -123,7 +123,7 @@ Every mode ends with a structured result for the contract's evidence; the person
 
 ```
 Mode:      <live | npm-sandbox | plugin | smoke | registry>
-Channels:  <plugin | npm-local | npm-global | opencode>, each at its version
+Channels:  <plugin | npm-local | opencode>, each at its version (an npm-global copy is a finding)
 Verdict:   aligned | leftovers | split (gaia doctor --channels exit 0 | 1 | 2), or n/a
 Doctor:    PASS | FAIL
 Checklist: <n/n wire-up checks passed, or n/a>
