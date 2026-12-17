@@ -115,7 +115,7 @@ def test_a_bare_gaia_in_the_session_shell_runs_this_install_cli_and_not_a_shared
 
 
 @pytest.mark.parametrize("directory, entry", [
-    (r"C:\Users\me\ws\node_modules\@jaguilar87\gaia\bin", "/c/Users/me/ws/node_modules/@jaguilar87/gaia/bin"),
+    (r"C:\Users\user\ws\node_modules\@jaguilar87\gaia\bin", "/c/Users/user/ws/node_modules/@jaguilar87/gaia/bin"),
     (r"D:\Program Files\gaia\bin", "/d/Program Files/gaia/bin"),
     (r"\\server\share\gaia\bin", "//server/share/gaia/bin"),
 ])

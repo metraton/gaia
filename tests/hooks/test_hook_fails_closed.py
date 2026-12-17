@@ -198,7 +198,9 @@ def test_install_refuses_a_windows_host_without_sh(windows_without_sh, tmp_path,
         raise AssertionError("install proceeded past the hook shell precondition")
 
     monkeypatch.setattr(install, "_run_bootstrap", _bootstrap_reached)
-    args = Namespace(workspace=str(tmp_path), db_path=str(tmp_path / "gaia.db"), quiet=True)
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    args = Namespace(workspace=str(workspace), db_path=str(tmp_path / "gaia.db"), quiet=True)
 
     assert install.install_channels(args, ("npm",)) == 1
     assert "sh" in capsys.readouterr().err
