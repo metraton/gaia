@@ -38,9 +38,9 @@ shared drift-free convergence gate:
      inspects the SAME tarball gate 2 installs, without starting OpenCode: it
      extracts it, wires it into a throwaway workspace through the wiring
      `gaia install --channel opencode` uses (`_install_helpers.configure_opencode_plugin`),
-     and FAILs naming whatever is missing -- opencode/plugin.ts, a file it
-     resolves relative to itself (./bridge.py, ../bin/gaia, an imported
-     module), an inventoried agent or `{file:...}` prompt, a skill link. The
+     and FAILs naming whatever is missing -- opencode/index.ts, a file it
+     resolves relative to itself (./bridge.py, an imported module), an
+     inventoried agent or `{file:...}` prompt, a skill link. The
      live OpenCode run stays a manual check.
 
 Gates 1-4 are each a subprocess call to the EXISTING script/binary -- this
@@ -587,9 +587,9 @@ def gate_convergence(repo_root: Path, *, workspace: Path | None = None) -> dict[
     return {"name": name, "status": "PASS", "detail": detail or "ok", "duration_ms": duration}
 
 
-# plugin.ts reaches the files beside it in two ways: `new URL(<ref>,
-# import.meta.url)` for the files it spawns (./bridge.py, ../bin/gaia), and
-# `from <ref>` for the modules it imports, which Bun resolves without an extension.
+# index.ts and the modules it imports reach the files beside them in two ways:
+# `new URL(<ref>, import.meta.url)` for the files they spawn (./bridge.py), and
+# `from <ref>` for the modules they import, which Bun resolves without an extension.
 _TS_RELATIVE_REF = re.compile(
     r"""new\s+URL\(\s*["'](\.{1,2}/[^"']+)["']\s*,\s*import\.meta\.url"""
     r"""|from\s+["'](\.{1,2}/[^"']+)["']"""
@@ -623,7 +623,7 @@ def gate_opencode_surface(pack: dict[str, Any]) -> dict[str, Any]:
             workspace.mkdir()
             problems = _opencode_surface_problems(root / "package", workspace)
 
-    detail = "\n".join(problems) or "plugin.ts, the files it resolves, agents and skills all present"
+    detail = "\n".join(problems) or "index.ts, the files it resolves, agents and skills all present"
     return {"name": name, "status": "FAIL" if problems else "PASS", "detail": detail, "duration_ms": _now_ms() - t0}
 
 
@@ -1716,8 +1716,8 @@ def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
             "                                    without starting OpenCode: wires it into a\n"
             "                                    temp workspace as `gaia install --channel\n"
             "                                    opencode` does and FAILs naming what is\n"
-            "                                    missing (opencode/plugin.ts, ./bridge.py,\n"
-            "                                    ../bin/gaia, an agent {file:...}, a skill link)\n"
+            "                                    missing (opencode/index.ts, ./bridge.py,\n"
+            "                                    an agent {file:...}, a skill link)\n"
             "  7. install:smoke               -- gate 2's tarball laid out as every install\n"
             "                                    channel (marketplace cache, npm in the folder\n"
             "                                    with its node_modules/.bin, dev-plugin); each\n"

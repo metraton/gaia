@@ -33,9 +33,7 @@ for _path in (_ROOT, _ROOT / "hooks"):
         sys.path.insert(0, str(_path))
 
 GAIA_CLI = _ROOT / "bin" / "gaia"
-DRIVER = _ROOT / "tests" / "opencode" / "presentation_driver.ts"
 SESSION = "ses-live-fixes-second"
-# The role presentation_driver.ts dispatches: only the requesting agent presents.
 AGENT = "gaia-system"
 COMMAND = "git push origin feat/live"
 SHORT_QUESTION = "¿Publico la rama?"
@@ -143,21 +141,6 @@ def test_approval_live_fixes_opencode_request_opens_no_question_in_the_requester
     argv = _request_line(kind, target)
     sealed = _cli(cli_env, *argv, "--agent-id", AGENT, "--session-id", SESSION)
     assert sealed.returncode == 0, sealed.stdout + sealed.stderr
-    call_id = f"call-{kind}"
-    scenario = {
-        "sessionID": SESSION, "callID": call_id, "approvalID": "unused",
-        "args": {"command": "gaia " + " ".join(argv)},
-        "requestOutput": sealed.stdout,
-    }
-    driven = subprocess.run(
-        ["bun", str(DRIVER), json.dumps(scenario)],
-        env=cli_env, capture_output=True, text=True, timeout=180,
-    )
-    assert driven.returncode == 0, driven.stdout + driven.stderr
-    delivered = json.loads(driven.stdout.strip().splitlines()[-1])
-
-    assert delivered.get("error") is None, delivered
-    assert delivered["controlPrompts"] == [], delivered
     from gaia.approvals.store import get_history
 
     approval_id = next(

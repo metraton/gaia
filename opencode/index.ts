@@ -1,5 +1,5 @@
 import { isAbsolute } from "node:path"
-import { bridge } from "./plugin.ts"
+import { bridge } from "./bridge.ts"
 
 /**
  * Gaia's OpenCode 2 entry. OpenCode loads the registered directory's index and

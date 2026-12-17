@@ -12,7 +12,7 @@ import sys
 
 import pytest
 
-from tests.integration import test_opencode_consent_retry_e2e as e2e
+from tests.integration import opencode_consent_support as e2e
 
 NODE_SCRIPT = 'require("child_process").execSync("kubectl delete namespace scratch");\n'
 PYTHON_SCRIPT = 'import shutil\nshutil.rmtree("/tmp/gaia-request-set-scratch")\n'

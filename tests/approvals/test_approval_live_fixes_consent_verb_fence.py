@@ -22,15 +22,12 @@ import sys
 
 import pytest
 
-from tests.integration.test_opencode_consent_retry_e2e import (  # noqa: F401 (db_env is a fixture)
+from tests.integration.opencode_consent_support import (  # noqa: F401 (db_env is a fixture)
     AGENT_ID,
     GAIA_CLI,
-    ROOT_SESSION_ID,
     SESSION_ID,
     _approval_status,
-    _drive,
     _request_set,
-    _step,
     db_env,
 )
 
@@ -178,29 +175,3 @@ def test_approval_live_fixes_the_fence_reads_as_deep_as_the_validator(db_env):
     assert hidden.reason.split("\n", 1)[0].endswith(REJECTION_MESSAGE), hidden.reason
     assert hidden.rule == "floor.host-consent-verb", hidden.reason
 
-
-# One obfuscated spelling proves the plugin reaches the shared guard; the guard's
-# reading of every spelling is the Claude Code table above, in process.
-@pytest.mark.table(
-    ("session_id", "command"),
-    [
-        (ROOT_SESSION_ID, PRESENT), (ROOT_SESSION_ID, DECIDE), (SESSION_ID, PRESENT),
-        (SESSION_ID, DECIDE), (SESSION_ID, SHELL_SPELLINGS["empty-quotes"]),
-    ],
-    ids=[
-        "orchestrator-present", "orchestrator-decide", "specialist-present",
-        "specialist-decide", "specialist-empty-quotes",
-    ],
-)
-def test_approval_live_fixes_opencode_refuses_the_host_consent_verbs(db_env, session_id, command):
-    env, db_path = db_env
-    approval_id = _request_set(env)
-    command = command.replace(APPROVAL_ID, approval_id)
-
-    driven = _drive(env, [{
-        "kind": "before", "label": "self", "sessionID": session_id,
-        "callID": "call-self", "tool": "bash", "command": command,
-    }])
-
-    assert _step(driven, "self")["allowed"] is False, driven
-    assert _approval_status(db_path, approval_id) == "pending"

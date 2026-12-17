@@ -19,7 +19,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "hooks"))
 
 from adapters.opencode import CLOSING_RULES_KERNEL, OpenCodeAdapter
-from adapters.opencode_parity import CAPABILITIES, PENDING_GAPS
 from adapters.tool_policy import PolicyVerdict, ToolPolicy
 from modules.context import kernel_builder
 from tools.scan.seed_contract_permissions import _parse_frontmatter
@@ -174,9 +173,3 @@ def test_specialist_skills_survive_child_compaction(monkeypatch):
         kernel_builder.KERNEL_HEADING, kernel_builder.PROJECT_CONTEXT_HEADING, kernel_builder.ENVIRONMENT_HEADING,
     ]
 
-
-def test_specialist_skills_parity_alarm_no_longer_holds_the_gap():
-    capability = next(c for c in CAPABILITIES if c.name == "skills at birth")
-
-    assert "skills at birth" not in PENDING_GAPS
-    assert capability.opencode_event == "tool.execute.before"

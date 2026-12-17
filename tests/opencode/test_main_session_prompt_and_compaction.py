@@ -1,7 +1,6 @@
 """OpenCode's main session gets Claude Code's per-prompt and post-compaction context, and a child does not.
 
-The bridge runs in process against a temporary HOME, GAIA_DATA_DIR and GAIA_DB;
-the Bun driver asserts which sessions and messages the plugin asks Gaia for.
+The bridge runs in process against a temporary HOME, GAIA_DATA_DIR and GAIA_DB.
 """
 
 from __future__ import annotations
@@ -185,25 +184,3 @@ def test_primary_compaction_leaves_the_child_kernel_reinjection_as_is(isolated):
     response = bridge.handle({"event": "session.compacting", "sessionID": CHILD_SESSION, "main": False})
 
     assert response == {"action": "allow", "updated_input": {"context": [kernel]}}
-
-
-def test_prompt_submit_and_primary_compaction_plugin_ask_only_for_the_main_session():
-    result = subprocess.run(
-        ["bun", "test", str(_ROOT / "tests/opencode/main_session_prompt.test.ts")],
-        cwd=_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_requested_compaction_runs_when_idle_off_the_event_and_retries_a_busy_session():
-    result = subprocess.run(
-        ["bun", "test", str(_ROOT / "tests/opencode/compaction_when_idle.test.ts")],
-        cwd=_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr

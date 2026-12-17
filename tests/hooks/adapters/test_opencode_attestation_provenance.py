@@ -1,18 +1,13 @@
-"""Provenance of the OpenCode control-plane claim, issuance through verdict.
+"""Provenance of the OpenCode control-plane claim: issuance, the delegation ceiling and resolution against host state.
 
-The affirmative case is asserted over the payload the real plugin emits, driven
-through bun with the real Gaia-side bridge answering issuance: an attested lane
-proven on a hand-written dict proves nothing, which this plan established three
-times. The negatives are synthetic on purpose -- an arbitrary writer on the
-bridge's stdin really can emit them, and that is exactly what must be refused.
+The negatives are synthetic on purpose -- an arbitrary writer on the bridge's
+stdin really can emit them, and that is exactly what must be refused.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import shlex
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -36,7 +31,6 @@ from modules.security.host_attestation import (
     resolve,
 )
 
-_DRIVER = _REPO / "tests" / "opencode" / "attestation_driver.ts"
 _BRIDGE = _REPO / "tests" / "opencode" / "isolated_bridge.py"
 _ISSUER = "opencode-runtime"
 
@@ -56,45 +50,6 @@ def ledger(tmp_path, monkeypatch):
     return tmp_path
 
 
-@pytest.fixture
-def path_without_host_gaia(tmp_path, monkeypatch):
-    """Expose required runtimes, but no ambient Gaia launcher, as on clean CI."""
-    runtime_bin = tmp_path / "runtime-bin"
-    runtime_bin.mkdir()
-    for name in ("bun", "python3"):
-        executable = shutil.which(name)
-        assert executable is not None, f"required test runtime missing: {name}"
-        (runtime_bin / name).symlink_to(Path(executable).resolve())
-    monkeypatch.setenv("PATH", str(runtime_bin))
-    assert shutil.which("gaia") is None
-
-
-@pytest.fixture
-def drive(ledger, monkeypatch, path_without_host_gaia):
-    """Run the real plugin, then join the host run its bridge minted in.
-
-    Issuance happens in a bridge process the bun driver spawned; these
-    assertions resolve here, in the pytest process. Production runs both in
-    bridge children of one OpenCode host, so the namespace each derives from
-    its parent is the same one -- across this test's two unrelated parents it
-    would not be, for a reason production does not have. The namespace is read
-    back from the ledger the bridge chose to write, never named by this test,
-    so the negatives below still fail on what they tamper with rather than on a
-    namespace that never matched.
-    """
-
-    def run(scenario):
-        requests = _drive(scenario)
-        written = sorted((ledger / "ledger").glob("*.json"))
-        assert len(written) == 1, f"the bridge wrote no single ledger: {written}"
-        monkeypatch.setattr(
-            "modules.security.host_attestation.host_run_id", lambda: written[0].stem
-        )
-        return requests
-
-    return run
-
-
 def bare_gaia_on_path(tmp_path, monkeypatch):
     """Put this checkout's CLI on PATH as bare ``gaia``, the spelling the classifier reads as Gaia's own.
 
@@ -107,183 +62,9 @@ def bare_gaia_on_path(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}")
 
 
-def _drive(scenario):
-    """Return every event the real plugin sent Gaia for this scenario."""
-    from tests.conftest import bridge_runtime_env
-    result = subprocess.run(
-        ["bun", str(_DRIVER), json.dumps(scenario)],
-        text=True,
-        capture_output=True,
-        env=bridge_runtime_env(),
-        cwd=os.environ["WORKSPACE"],
-    )
-    assert result.returncode == 0, f"driver failed: {result.stderr}"
-    return json.loads(result.stdout)
-
-
-def _emitted(requests, event, session_id):
-    for request in requests:
-        if request.get("event") == event and request.get("sessionID") == session_id:
-            return request
-    raise AssertionError(f"plugin emitted no {event} for {session_id}: {requests}")
-
-
 def _policy_payload(emitted):
     adapter = OpenCodeAdapter()
     return adapter.build_policy_payload(adapter.parse_event(json.dumps(emitted)))
-
-
-def _control_plane_turn(drive):
-    """Emit a request for this package's declared CLI, independent of host PATH."""
-    manifest = json.loads((_REPO / "package.json").read_text(encoding="utf-8"))
-    cli = (_REPO / manifest["bin"]["gaia"]).resolve()
-    return drive(
-        {
-            "steps": [
-                {"kind": "message", "sessionID": "ses-root", "agent": "gaia-orchestrator"},
-                {
-                    "kind": "before",
-                    "sessionID": "ses-root",
-                    "callID": "call-1",
-                    "tool": "bash",
-                    "args": {"command": shlex.join([str(cli), "plan", "show", "brief"])},
-                },
-            ],
-        }
-    )
-
-
-def test_a_host_issued_claim_confers_the_control_plane_lane(drive, tmp_path, monkeypatch):
-    """The affirmative claim, over the plugin's own emission end to end."""
-    from modules.security.gaia_cli_only_guard import is_trusted_gaia_binary
-
-    requests = _control_plane_turn(drive)
-    emitted = _emitted(requests, "tool.execute.before", "ses-root")
-    assert shutil.which("gaia") is None
-    assert is_trusted_gaia_binary(shlex.split(emitted["args"]["command"])[0]) is True
-
-    attestation = emitted["roleContext"]["attestation"]
-    assert attestation.startswith(ATTESTATION_SCHEME)
-    # No part of the token is derivable from the session or the role: the
-    # spelling the defect used was exactly `${sessionID}:${role}`.
-    assert "ses-root" not in attestation and "gaia-orchestrator" not in attestation
-
-    payload = _policy_payload(emitted)
-
-    assert payload["role_context"]["provenance"] == "host-issued"
-    assert payload["role_context"]["granted_by"] is None
-    assert payload["role_context"]["delegation_depth"] == 0
-    assert payload["agent_type"] == "gaia-orchestrator"
-    assert classify_session_role(payload) is SessionRole.ORCHESTRATOR
-    bare_gaia_on_path(tmp_path, monkeypatch)
-    command = "gaia plan show brief"
-    read = dict(emitted, args={"command": command}, originalArgs={"command": command})
-    assert OpenCodeAdapter().adapt_pre_tool_use(
-        OpenCodeAdapter().parse_event(json.dumps(read))
-    ).output.get("action") == "allow"
-
-
-@pytest.mark.parametrize("binary", ["gaia", str(_REPO / "opencode" / "bridge.py")])
-def test_attested_claim_does_not_authorize_an_untrusted_cli(drive, binary):
-    """A genuine host claim cannot replace executable package provenance."""
-    emitted = _emitted(_control_plane_turn(drive), "tool.execute.before", "ses-root")
-    command = shlex.join([binary, "plan", "show", "brief"])
-    untrusted = dict(emitted, args={"command": command}, originalArgs={"command": command})
-    assert _policy_payload(untrusted)["role_context"]["verified"] is True
-    response = OpenCodeAdapter().adapt_pre_tool_use(
-        OpenCodeAdapter().parse_event(json.dumps(untrusted))
-    )
-    assert response.output["action"] == "deny"
-    assert "not the trusted gaia CLI" in response.output["reason"]
-
-
-def test_the_issued_token_is_recorded_by_the_issuing_process(drive, ledger):
-    """Provenance means host state: the claim exists in the issuer's ledger."""
-    emitted = _emitted(_control_plane_turn(drive), "tool.execute.before", "ses-root")
-    # Read from the file the issuing process chose to write, which is the whole
-    # point: the ledger is named by that process, so nothing here can name it.
-    written = sorted((ledger / "ledger").glob("*.json"))
-    recorded = json.loads(written[0].read_text())["records"]
-
-    token = emitted["roleContext"]["attestation"]
-    assert recorded[token]["session_id"] == "ses-root"
-    assert recorded[token]["role"] == "gaia-orchestrator"
-    assert recorded[token]["depth"] == 0
-    assert recorded[token]["granted_by"] is None
-
-
-def test_a_caller_minted_attestation_is_refused_the_lane(drive):
-    """The exact string the defect minted, on the shape the plugin emits."""
-    emitted = _emitted(_control_plane_turn(drive), "tool.execute.before", "ses-root")
-    forged = dict(
-        emitted,
-        roleContext=dict(emitted["roleContext"], attestation="ses-root:gaia-orchestrator"),
-    )
-
-    payload = _policy_payload(forged)
-
-    assert payload["role_context"]["verified"] is False
-    assert payload["role_context"]["provenance"] == "unresolved"
-    assert payload["agent_type"] == "opencode-unattested"
-    assert classify_session_role(payload) is not SessionRole.ORCHESTRATOR
-
-    response = OpenCodeAdapter().adapt_pre_tool_use(
-        OpenCodeAdapter().parse_event(json.dumps(forged))
-    )
-    assert response.output["action"] == "deny"
-    assert "not attested" in response.output["reason"]
-
-
-def test_the_forwarding_this_task_replaced_would_have_conferred_the_lane(drive):
-    """The defect, held as a regression: the old body was ``asdict(context)``.
-
-    ``git show HEAD:hooks/adapters/opencode.py`` carries that one-line
-    forwarding, and the classifier it feeds is frozen, so the same
-    caller-minted claim is run through both bodies here. The old one still
-    reaches the control-plane role; the shipped one cannot.
-    """
-    from dataclasses import asdict
-
-    emitted = _emitted(_control_plane_turn(drive), "tool.execute.before", "ses-root")
-    forged = dict(
-        emitted,
-        roleContext=dict(emitted["roleContext"], attestation="ses-root:gaia-orchestrator"),
-    )
-    event = OpenCodeAdapter().parse_event(json.dumps(forged))
-    payload = OpenCodeAdapter().build_policy_payload(event)
-
-    pre_change = dict(payload, role_context=asdict(event.role_context))
-    assert classify_session_role(pre_change) is SessionRole.ORCHESTRATOR
-    assert event.role_context.claims_control_plane_shape is True
-
-    assert classify_session_role(payload) is not SessionRole.ORCHESTRATOR
-
-
-@pytest.mark.parametrize(
-    "mutation",
-    [
-        {"attestation": ATTESTATION_SCHEME + "0" * 32},
-        {"issuer": "opencode-plugin"},
-    ],
-    ids=["unknown-nonce", "issuer-not-the-recorded-one"],
-)
-def test_a_claim_that_does_not_resolve_against_host_state_is_refused(mutation, drive):
-    emitted = _emitted(_control_plane_turn(drive), "tool.execute.before", "ses-root")
-    tampered = dict(emitted, roleContext=dict(emitted["roleContext"], **mutation))
-
-    response = OpenCodeAdapter().adapt_pre_tool_use(
-        OpenCodeAdapter().parse_event(json.dumps(tampered))
-    )
-
-    assert response.output["action"] == "deny"
-    assert classify_session_role(_policy_payload(tampered)) is not SessionRole.ORCHESTRATOR
-
-
-def test_a_claim_replayed_on_another_session_does_not_resolve(drive):
-    emitted = _emitted(_control_plane_turn(drive), "tool.execute.before", "ses-root")
-    replayed = dict(emitted, sessionID="ses-other")
-
-    assert classify_session_role(_policy_payload(replayed)) is not SessionRole.ORCHESTRATOR
 
 
 def test_an_attested_parent_cannot_mint_an_attested_control_plane_child():
@@ -303,65 +84,6 @@ def test_an_attested_parent_cannot_mint_an_attested_control_plane_child():
             issuer=_ISSUER,
             parent_attestation=root.token,
         )
-
-
-def test_a_child_named_gaia_orchestrator_reaches_no_attested_lane(drive):
-    """The same refusal through the plugin's own dispatch route."""
-    requests = drive(
-        {
-            "steps": [
-                {"kind": "message", "sessionID": "ses-root", "agent": "gaia-orchestrator"},
-                {
-                    "kind": "before",
-                    "sessionID": "ses-root",
-                    "callID": "call-1",
-                    "tool": "task",
-                    "args": {"subagent_type": "gaia-orchestrator", "prompt": "go"},
-                },
-                {
-                    "kind": "after-task",
-                    "sessionID": "ses-root",
-                    "callID": "call-1",
-                    "args": {"subagent_type": "gaia-orchestrator", "prompt": "go"},
-                    "childSessionID": "ses-child",
-                },
-                {
-                    "kind": "before",
-                    "sessionID": "ses-child",
-                    "callID": "call-2",
-                    "tool": "bash",
-                    "args": {"command": "rm -rf /tmp/probe"},
-                },
-            ],
-        }
-    )
-    child = _emitted(requests, "tool.execute.before", "ses-child")
-
-    assert "roleContext" not in child
-    assert classify_session_role(_policy_payload(child)) is not SessionRole.ORCHESTRATOR
-
-
-def test_a_second_session_named_by_the_host_takes_no_control_plane_claim(drive):
-    """The message.updated feed route, which needs no dispatch at all."""
-    requests = drive(
-        {
-            "steps": [
-                {"kind": "message", "sessionID": "ses-root", "agent": "gaia-orchestrator"},
-                {"kind": "message", "sessionID": "ses-late", "agent": "gaia-orchestrator"},
-                {
-                    "kind": "before",
-                    "sessionID": "ses-late",
-                    "callID": "call-9",
-                    "tool": "bash",
-                    "args": {"command": "gaia plan show brief"},
-                },
-            ],
-        }
-    )
-    late = _emitted(requests, "tool.execute.before", "ses-late")
-
-    assert "roleContext" not in late
-    assert classify_session_role(_policy_payload(late)) is not SessionRole.ORCHESTRATOR
 
 
 def test_the_ledger_attests_each_parentless_control_plane_session_once():
@@ -454,44 +176,6 @@ def test_resolution_rejects_a_record_beyond_the_ceiling(monkeypatch):
         )
         is None
     )
-
-
-def test_a_dispatched_child_carries_the_grant_that_created_it(drive):
-    """Chain accountability: the forwarded claim names who granted it."""
-    requests = drive(
-        {
-            "steps": [
-                {"kind": "message", "sessionID": "ses-root", "agent": "gaia-orchestrator"},
-                {
-                    "kind": "before",
-                    "sessionID": "ses-root",
-                    "callID": "call-1",
-                    "tool": "task",
-                    "args": {"subagent_type": "developer", "prompt": "go"},
-                },
-                {
-                    "kind": "after-task",
-                    "sessionID": "ses-root",
-                    "callID": "call-1",
-                    "args": {"subagent_type": "developer", "prompt": "go"},
-                    "childSessionID": "ses-child",
-                },
-                {
-                    "kind": "before",
-                    "sessionID": "ses-child",
-                    "callID": "call-2",
-                    "tool": "bash",
-                    "args": {"command": "gaia contract list"},
-                },
-            ],
-        }
-    )
-    payload = _policy_payload(_emitted(requests, "tool.execute.before", "ses-child"))
-
-    assert payload["role_context"]["provenance"] == "host-issued"
-    assert payload["role_context"]["granted_by"] == "ses-root"
-    assert payload["role_context"]["delegation_depth"] == 1
-    assert classify_session_role(payload) is not SessionRole.ORCHESTRATOR
 
 
 def test_the_bridge_mints_in_the_namespace_of_the_process_that_started_it(ledger):

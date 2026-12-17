@@ -366,11 +366,6 @@ class TestGateOpenCodeSurface(unittest.TestCase):
         self.assertEqual(res["status"], "FAIL")
         self.assertIn("agents/developer.md", res["detail"])
 
-    def test_opencode_missing_bin_gaia_fails_naming_it(self):
-        res = self._gate(lambda package: (package / "bin" / "gaia").unlink())
-        self.assertEqual(res["status"], "FAIL")
-        self.assertIn("../bin/gaia", res["detail"])
-
     def test_opencode_missing_bridge_fails_naming_it(self):
         res = self._gate(lambda package: (package / "opencode" / "bridge.py").unlink())
         self.assertEqual(res["status"], "FAIL")

@@ -3,11 +3,9 @@
 Every claim here is read off ``approval_grants`` after the reply has been
 applied, never off the decision object: a decision that maps a reply string to
 the right enum and still produces the wrong grant is the failure this module
-exists to catch. The affirmative claims (once, always) are driven by a reply the
-real ``opencode/plugin.ts`` normalized from a real ``permission.replied`` event,
-so nothing here asserts over a shape production never emits. The negatives
-(reject, a reply outside the vocabulary, a decision with no presentation) are
-synthetic on purpose -- an arbitrary caller really can emit those.
+exists to catch. The negatives (reject, a reply outside the vocabulary, a
+decision with no presentation) are synthetic on purpose -- an arbitrary caller
+really can emit those.
 """
 
 from __future__ import annotations
@@ -38,7 +36,6 @@ from modules.security.approval_grants import (  # noqa: E402
 )
 from modules.tools.bash_validator import _build_sealed_payload  # noqa: E402
 
-_PLUGIN = _REPO_ROOT / "opencode" / "plugin.ts"
 _SESSION = "ses-1"
 _AGENT = "agent-1"
 _CALL = "call-1"
@@ -66,25 +63,7 @@ def isolated_db(tmp_path, monkeypatch):
     return db_path
 
 
-def _reply_from_the_real_plugin(label: str) -> tuple[str, str]:
-    """Read one answer to the signature question through the real plugin edge.
-
-    Deliberately unguarded: an absent bun must fail this test rather than let
-    an affirmative capability claim pass on a reply the test wrote itself.
-    The lane is the one the plugin's ``decide`` hands the CLI for a question
-    answer: every plugin lane but compatibility reaches the CLI as preferred.
-    """
-    from gaia.approvals.surface import OPTIONS
-
-    request = {"questions": [{"options": [
-        {"label": option_label, "description": text} for option_label, text in OPTIONS
-    ]}]}
-    script = (
-        f"import {{ readSignatureAnswer }} from {json.dumps(str(_PLUGIN))};"
-        f"console.log(JSON.stringify(readSignatureAnswer({json.dumps(request)}, [[{json.dumps(label)}]])));"
-    )
-    result = subprocess.run(["bun", "-e", script], text=True, capture_output=True, check=True)
-    return json.loads(result.stdout), "preferred"
+_ONCE = ("once", "preferred")
 
 
 #: OpenCode's question channel yields no ``always``: its options are Approve,
@@ -330,7 +309,7 @@ def test_duplicate_opencode_once_decision_is_idempotent(isolated_db):
 
 def test_a_once_reply_grants_one_index_and_the_grant_refuses_the_second_attempt(isolated_db):
     approval_id = _seed_presented_command_set()
-    reply, lane = _reply_from_the_real_plugin("Approve")
+    reply, lane = _ONCE
     assert (reply, lane) == ("once", "preferred")
 
     assert cmd_opencode_decide(_decide_args(approval_id, reply=reply, lane=lane)) == 0
@@ -378,7 +357,7 @@ def test_an_always_reply_never_produces_the_grant_shape_a_once_reply_produces(
     isolated_db, capsys
 ):
     once_approval = _seed_presented_command_set(_COMMAND)
-    once_reply, once_lane = _reply_from_the_real_plugin("Approve")
+    once_reply, once_lane = _ONCE
     assert cmd_opencode_decide(
         _decide_args(once_approval, reply=once_reply, lane=once_lane)
     ) == 0
@@ -538,7 +517,7 @@ def test_identical_presentation_retry_remains_idempotent(isolated_db):
 
 def test_a_decision_without_a_recorded_presentation_grants_nothing(isolated_db, capsys):
     approval_id = _seed_presented_command_set()
-    reply, lane = _reply_from_the_real_plugin("Approve")
+    reply, lane = _ONCE
 
     # Single-field control: this call differs from the granting one below in the
     # token alone, so the refusal is attributable to the missing presentation

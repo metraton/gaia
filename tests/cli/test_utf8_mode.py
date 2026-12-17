@@ -46,7 +46,7 @@ def test_hook_launcher_runs_python_in_utf8_mode(tmp_path):
 
 
 def test_opencode_spawn_env_sets_utf8_mode():
-    plugin = (ROOT / "opencode" / "plugin.ts").read_text(encoding="utf-8")
+    plugin = (ROOT / "opencode" / "bridge.ts").read_text(encoding="utf-8")
     spawn_envs = re.findall(r"env: \{([^}]*)\}", plugin)
     assert spawn_envs and all('PYTHONUTF8: "1"' in env for env in spawn_envs)
 
