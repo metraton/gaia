@@ -17,7 +17,7 @@ SCOPES = ("local", "project", "user")
 _VERSION_REF = re.compile(r"v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)")
 _CACHE_ENTRY = re.compile(r"/plugins/cache/([^/]+)/gaia/([^/]+)(?:/|$)", re.IGNORECASE)
 _PLAIN_ARG = re.compile(r"[\w@%+=:,./#~-]+")
-_OPENCODE_SUFFIX = "/opencode/plugin.ts"
+_OPENCODE_FORMS = {"file": "/opencode/plugin.ts", "directory": "/opencode"}
 
 
 def claude_plugins_dir(default: "Path | None" = None) -> Path:
@@ -488,9 +488,11 @@ def _opencode_entry(m: Machine, item: str, config: Path, plugins: list) -> "dict
                 "global": config.parent == m.opencode_global,
                 "exists": None, "orphaned": False, "recorded": None,
                 "origin": "npm package name: OpenCode installs it into its own cache"}
-    if not _slashes(item).endswith(_OPENCODE_SUFFIX):
+    stripped = item.rstrip("/\\")
+    form = next((f for f, suffix in _OPENCODE_FORMS.items() if _slashes(stripped).endswith(suffix)), None)
+    if form is None:
         return None
-    root = Path(item[: -len(_OPENCODE_SUFFIX)])
+    root = Path(stripped[: -len(_OPENCODE_FORMS[form])])
     if not root.is_absolute() and not re.match(r"[A-Za-z]:[\\/]", item):
         root = config.parent / root
     cache = cache_entry(root, m.plugins_dir)
@@ -499,9 +501,10 @@ def _opencode_entry(m: Machine, item: str, config: Path, plugins: list) -> "dict
         return None
     kind = _origin_kind(m, root)
     recorded = any(same_path(i["path"], root, windows=m.windows) for i in _recorded_installs(plugins)) if cache else None
-    return {"entry": item, "config": str(config), "kind": kind, "version": version, "root": str(root),
+    loaded = "plugin.ts" if form == "file" else "index.ts"
+    return {"entry": item, "config": str(config), "kind": kind, "version": version, "root": str(root), "form": form,
             "global": config.parent == m.opencode_global,
-            "exists": (root / "opencode" / "plugin.ts").is_file(), "orphaned": bool(cache) and (root / ".orphaned_at").exists(),
+            "exists": (root / "opencode" / loaded).is_file(), "orphaned": bool(cache) and (root / ".orphaned_at").exists(),
             "recorded": recorded, "origin": {"plugin-cache": f"Claude Code plugin cache {cache and cache[0]}",
                                              "npm-local": "the workspace's npm copy",
                                              "npm-global": "the npm global copy"}.get(kind, "a path")}
@@ -511,6 +514,10 @@ def _opencode_findings(entry: dict, findings: list) -> None:
     where = f"{entry['config']} loads Gaia {entry['version'] or '?'} from {entry['root']}"
     if entry["kind"] == "package":
         return
+    if entry["form"] == "file":
+        _finding(findings, "error", "opencode", f"{where} as a file path, which OpenCode 2 refuses to load "
+                 "(\"configured plugin path must be a directory\"); `gaia install --channel opencode` registers "
+                 "the directory")
     if not entry["exists"]:
         _finding(findings, "error", "opencode", f"{where}, which does not exist: OpenCode fails at startup")
     elif entry["orphaned"]:

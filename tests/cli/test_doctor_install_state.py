@@ -32,6 +32,7 @@ def _package(root: Path, version: str, schema: int = 75) -> Path:
     _write(root / "package.json", {"name": "@jaguilar87/gaia", "version": version})
     _write(root / "bin" / "cli" / "doctor.py", f"EXPECTED_SCHEMA_VERSION = {schema}\n")
     _write(root / "opencode" / "plugin.ts", "export const GaiaOpenCodePlugin = async () => ({})\n")
+    _write(root / "opencode" / "index.ts", 'export default { id: "gaia", async setup() {} }\n')
     return root
 
 
@@ -96,7 +97,7 @@ class Box:
         _write(self.ws / "opencode.json", {"plugin": [str(entry) for entry in entries]})
 
     def npm_entry(self) -> Path:
-        return self.ws / "node_modules" / "@jaguilar87" / "gaia" / "opencode" / "plugin.ts"
+        return self.ws / "node_modules" / "@jaguilar87" / "gaia" / "opencode"
 
     def machine(self) -> "state.Machine":
         _write(self.home / ".claude" / "settings.json", self.settings["user"])

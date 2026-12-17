@@ -1,0 +1,31 @@
+{
+  "opencode": "2.5.1",
+  "measured": "2026-12-16",
+  "how": "isolated HOME and XDG_* under scratch; cwd <proj>; opencode run --standalone --print-logs --format json \"hi\"",
+  "package": {
+    "package.json": {"name": "gaia-probe-pkg", "version": "0.0.1", "type": "module", "exports": {"./server": "./server.js", ".": "./server.js"}},
+    "server.js": "export default { id: \"gaia-probe-pkg\", setup(ctx) { /* appends 'setup gaia-probe-pkg directory=<dir>' to a log */ } }"
+  },
+  "cases": [
+    {
+      "config": {"plugins": ["gaia-probe-pkg"]},
+      "package_location": "<proj>/node_modules/gaia-probe-pkg",
+      "setup_ran": false,
+      "log": [
+        "level=WARN message=\"failed to load plugin\" target=gaia-probe-pkg ref=err_a998ff84 cause=\"Cause([Fail(NpmInstallFailedError: Failed to install gaia-probe-pkg: 404 Not Found - GET https://registry.npmjs.org/gaia-probe-pkg - Not found (cause: G_: 404 Not Found - GET https://registry.npmjs.org/gaia-probe-pkg - Not found))])\"",
+        "level=WARN message=\"failed to check plugin update\" target=gaia-probe-pkg cause=\"Cause([Fail(NpmInstallFailedError: Failed to install <home>/.cache/opencode/npm/gaia-probe-pkg@latest: Package is not installed: gaia-probe-pkg (cause: Error: Package is not installed: gaia-probe-pkg))])\""
+      ]
+    },
+    {
+      "config": {"plugins": ["gaia-probe-pkg@file:<scratch>/iso/pkgsrc/gaia-probe-pkg"]},
+      "package_location": "<scratch>/iso/pkgsrc/gaia-probe-pkg",
+      "setup_ran": true,
+      "setup_log": "2026-12-17T01:35:22.688Z setup gaia-probe-pkg directory=<scratch>/iso/proj",
+      "log": [
+        "level=INFO msg=\"loading plugin\" id=gaia-probe-pkg@file:<scratch>/iso/pkgsrc/gaia-probe-pkg entrypoint=file://<scratch>/iso/pkgsrc/gaia-probe-pkg/server.js",
+        "level=WARN message=\"failed to check plugin update\" target=gaia-probe-pkg@file:<scratch>/iso/pkgsrc/gaia-probe-pkg cause=\"Cause([Fail(NpmInstallFailedError: Failed to install <home>/.cache/opencode/npm/gaia-probe-pkg@file:<scratch>/iso/pkgsrc/gaia-probe-pkg: Package checks only support registry and Git package specs (cause: Error: Package checks only support registry and Git package specs))])\""
+      ]
+    }
+  ],
+  "schema": "ConfigPlugin.Plugin = string | {package: string, options?: Record<string, unknown>} (@opencode/schema 2.5.1 config/plugin.js)"
+}

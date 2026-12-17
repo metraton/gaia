@@ -12,6 +12,8 @@ if str(_BIN_DIR) not in sys.path:
 
 from cli import _install_helpers  # noqa: E402
 
+_V2_ENTRY = 'export default { id: "gaia", async setup(ctx) { return () => {} } }\n'
+
 
 def _write_packaged_inventory(package: Path, *names: str) -> None:
     target = package / "opencode" / "agent-inventory.json"
@@ -21,12 +23,9 @@ def _write_packaged_inventory(package: Path, *names: str) -> None:
 
 def test_registers_the_packaged_plugin_without_creating_claude_config(tmp_path):
     package = tmp_path / "package"
-    plugin = package / "opencode" / "plugin.ts"
+    plugin = package / "opencode" / "index.ts"
     plugin.parent.mkdir(parents=True)
-    plugin.write_text(
-        "export const GaiaOpenCodePlugin = async () => ({})\n"
-        'export default { id: "gaia", server: GaiaOpenCodePlugin }\n'
-    )
+    plugin.write_text(_V2_ENTRY)
     (plugin.parent / "agent-policy.json").write_text(
         '{"default": {"mode": "subagent"}, "gaia-orchestrator": {"mode": "primary"}}\n'
     )
@@ -45,7 +44,8 @@ def test_registers_the_packaged_plugin_without_creating_claude_config(tmp_path):
     assert result["action"] == "updated"
     assert not (tmp_path / ".claude").exists()
     config = json.loads((tmp_path / "opencode.json").read_text())
-    assert str(plugin.resolve()) in config["plugin"]
+    assert config["plugins"] == [str(plugin.parent.resolve())]
+    assert "plugin" not in config
     assert config["default_agent"] == "gaia-orchestrator"
     assert config["agent"]["gaia-orchestrator"]["mode"] == "primary"
     assert config["agent"]["gaia-orchestrator"]["permission"]["task"] == {
@@ -57,9 +57,10 @@ def test_registers_the_packaged_plugin_without_creating_claude_config(tmp_path):
 
 def test_rejects_a_plugin_export_shape_that_would_fail_at_host_load(tmp_path):
     package = tmp_path / "package"
-    plugin = package / "opencode" / "plugin.ts"
+    plugin = package / "opencode" / "index.ts"
     plugin.parent.mkdir(parents=True)
-    plugin.write_text("export default { id: 'gaia' }\n")
+    plugin.write_text("export const GaiaOpenCodePlugin = async () => ({})\n"
+                      'export default { id: "gaia", server: GaiaOpenCodePlugin }\n')
     (plugin.parent / "agent-policy.json").write_text(
         '{"default": {"mode": "subagent"}}\n'
     )
@@ -67,18 +68,15 @@ def test_rejects_a_plugin_export_shape_that_would_fail_at_host_load(tmp_path):
     result = _install_helpers.configure_opencode_plugin(tmp_path, package)
 
     assert result["action"] == "error"
-    assert "no callable GaiaOpenCodePlugin named export" in result["details"]
+    assert 'no default {id: "gaia", setup} export' in result["details"]
     assert not (tmp_path / "opencode.json").exists()
 
 
 def test_preserves_existing_opencode_plugins(tmp_path):
     package = tmp_path / "package"
-    plugin = package / "opencode" / "plugin.ts"
+    plugin = package / "opencode" / "index.ts"
     plugin.parent.mkdir(parents=True)
-    plugin.write_text(
-        "export const GaiaOpenCodePlugin = async () => ({})\n"
-        'export default { id: "gaia", server: GaiaOpenCodePlugin }\n'
-    )
+    plugin.write_text(_V2_ENTRY)
     (plugin.parent / "agent-policy.json").write_text('{"default": {"mode": "subagent"}}\n')
     agent = package / "agents" / "gaia-orchestrator.md"
     agent.parent.mkdir()
@@ -91,19 +89,16 @@ def test_preserves_existing_opencode_plugins(tmp_path):
 
     _install_helpers.configure_opencode_plugin(tmp_path, package)
 
-    text = config.read_text()
-    assert "./user-plugin.ts" in text
-    assert str(plugin.resolve()) in text
+    written = json.loads(config.read_text())
+    assert written["plugin"] == ["./user-plugin.ts"]
+    assert written["plugins"] == [str(plugin.parent.resolve())]
 
 
 def test_second_install_is_idempotent(tmp_path):
     package = tmp_path / "package"
-    plugin = package / "opencode" / "plugin.ts"
+    plugin = package / "opencode" / "index.ts"
     plugin.parent.mkdir(parents=True)
-    plugin.write_text(
-        "export const GaiaOpenCodePlugin = async () => ({})\n"
-        'export default { id: "gaia", server: GaiaOpenCodePlugin }\n'
-    )
+    plugin.write_text(_V2_ENTRY)
     (plugin.parent / "agent-policy.json").write_text('{"default": {"mode": "subagent"}}\n')
     agent = package / "agents" / "gaia-orchestrator.md"
     agent.parent.mkdir()
@@ -128,12 +123,9 @@ def test_uses_stable_workspace_package_link_instead_of_pnpm_store(tmp_path):
         / "@jaguilar87"
         / "gaia"
     )
-    plugin = store_package / "opencode" / "plugin.ts"
+    plugin = store_package / "opencode" / "index.ts"
     plugin.parent.mkdir(parents=True)
-    plugin.write_text(
-        "export const GaiaOpenCodePlugin = async () => ({})\n"
-        'export default { id: "gaia", server: GaiaOpenCodePlugin }\n'
-    )
+    plugin.write_text(_V2_ENTRY)
     (plugin.parent / "agent-policy.json").write_text(
         '{"default": {"mode": "subagent"}}\n'
     )
@@ -153,11 +145,11 @@ def test_uses_stable_workspace_package_link_instead_of_pnpm_store(tmp_path):
 
     config = json.loads((tmp_path / "opencode.json").read_text())
     stable_root = str(stable_package.absolute())
-    assert config["plugin"] == [f"{stable_root}/opencode/plugin.ts"]
+    assert config["plugins"] == [f"{stable_root}/opencode"]
     assert config["agent"]["gaia-orchestrator"]["prompt"] == (
         f"{{file:{stable_root}/agents/gaia-orchestrator.md}}"
     )
-    assert ".pnpm" not in config["plugin"][0]
+    assert ".pnpm" not in config["plugins"][0]
     assert ".pnpm" not in config["agent"]["gaia-orchestrator"]["prompt"]
     assert (tmp_path / ".opencode" / "skills" / "sample").readlink() == (
         stable_package / "skills" / "sample"
@@ -383,12 +375,9 @@ def test_every_shipped_specialist_is_a_subagent_with_the_same_external_directory
 
 def test_replaces_stale_gaia_plugin_but_preserves_foreign_plugin(tmp_path):
     package = tmp_path / "package"
-    plugin = package / "opencode" / "plugin.ts"
+    plugin = package / "opencode" / "index.ts"
     plugin.parent.mkdir(parents=True)
-    plugin.write_text(
-        "export const GaiaOpenCodePlugin = async () => ({})\n"
-        'export default { id: "gaia", server: GaiaOpenCodePlugin }\n'
-    )
+    plugin.write_text(_V2_ENTRY)
     (plugin.parent / "agent-policy.json").write_text('{"default": {"mode": "subagent"}}\n')
     agent = package / "agents" / "gaia-orchestrator.md"
     agent.parent.mkdir()
@@ -404,8 +393,9 @@ def test_replaces_stale_gaia_plugin_but_preserves_foreign_plugin(tmp_path):
 
     _install_helpers.configure_opencode_plugin(tmp_path, package)
 
-    plugins = json.loads(config.read_text())["plugin"]
-    assert plugins == ["./user-plugin.ts", str(plugin.resolve())]
+    written = json.loads(config.read_text())
+    assert written["plugin"] == ["./user-plugin.ts"]
+    assert written["plugins"] == [str(plugin.parent.resolve())]
 
 
 def test_only_portable_provider_model_is_emitted(tmp_path):
@@ -484,12 +474,9 @@ def test_retired_copied_skill_is_pruned(tmp_path, monkeypatch):
 
 
 def _opencode_package(package: Path) -> Path:
-    plugin = package / "opencode" / "plugin.ts"
+    plugin = package / "opencode" / "index.ts"
     plugin.parent.mkdir(parents=True)
-    plugin.write_text(
-        "export const GaiaOpenCodePlugin = async () => ({})\n"
-        'export default { id: "gaia", server: GaiaOpenCodePlugin }\n'
-    )
+    plugin.write_text(_V2_ENTRY)
     (plugin.parent / "agent-policy.json").write_text('{"default": {"mode": "subagent"}}\n')
     agent = package / "agents" / "gaia-orchestrator.md"
     agent.parent.mkdir()
@@ -522,4 +509,5 @@ def test_a_rewire_drops_plugin_cache_entries_and_keeps_the_user_ones(tmp_path):
     _install_helpers.configure_opencode_plugin(tmp_path, tmp_path / "package")
 
     config = json.loads((tmp_path / "opencode.json").read_text())
-    assert config["plugin"] == ["./user-plugin.ts", str(plugin.resolve())]
+    assert config["plugin"] == ["./user-plugin.ts"]
+    assert config["plugins"] == [str(plugin.parent.resolve())]

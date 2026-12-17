@@ -592,7 +592,7 @@ function gaiaDirectory(input: any): string | undefined {
   return typeof directory === "string" && isAbsolute(directory) ? directory : undefined
 }
 
-async function bridge(event: Record<string, unknown>, cwd: string | undefined): Promise<BridgeResponse> {
+export async function bridge(event: Record<string, unknown>, cwd: string | undefined): Promise<BridgeResponse> {
   if (process.env.GAIA_DEBUG) {
     console.error(`[gaia-opencode-bridge:request] ${JSON.stringify(traceableBridgeRequest(event))}`)
   }
