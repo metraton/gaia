@@ -1,0 +1,189 @@
+{
+ "codex_version": "0.149.1",
+ "events": {
+  "PermissionRequest": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   }
+  },
+  "PostCompact": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "PostCompact.main.json",
+    "scenarios": [
+     "v_compaction"
+    ]
+   }
+  },
+  "PostToolUse": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "PostToolUse.main.json",
+    "scenarios": [
+     "v_child_all_events",
+     "v_compaction",
+     "v_events_main",
+     "v_failure",
+     "v_repo_link"
+    ]
+   }
+  },
+  "PreCompact": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "PreCompact.main.json",
+    "scenarios": [
+     "v_compaction"
+    ]
+   }
+  },
+  "PreToolUse": {
+   "child": {
+    "fired": true,
+    "fixture": "PreToolUse.child.json",
+    "scenarios": [
+     "v_child_all_events"
+    ]
+   },
+   "main": {
+    "fired": true,
+    "fixture": "PreToolUse.main.json",
+    "scenarios": [
+     "v_child_all_events",
+     "v_compaction",
+     "v_events_main",
+     "v_failure",
+     "v_permission_request",
+     "v_repo_link"
+    ]
+   }
+  },
+  "SessionEnd": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "SessionEnd.main.json",
+    "scenarios": [
+     "v_child_all_events",
+     "v_compaction",
+     "v_events_main",
+     "v_failure",
+     "v_permission_request",
+     "v_repo_link"
+    ]
+   }
+  },
+  "SessionStart": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "SessionStart.main.json",
+    "scenarios": [
+     "v_child_all_events",
+     "v_compaction",
+     "v_events_main",
+     "v_failure",
+     "v_permission_request",
+     "v_repo_link"
+    ]
+   }
+  },
+  "Stop": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "Stop.main.json",
+    "scenarios": [
+     "v_child_all_events",
+     "v_compaction",
+     "v_events_main",
+     "v_failure",
+     "v_permission_request",
+     "v_repo_link"
+    ]
+   }
+  },
+  "SubagentStart": {
+   "child": {
+    "fired": true,
+    "fixture": "SubagentStart.child.json",
+    "scenarios": [
+     "v_child_all_events"
+    ]
+   },
+   "main": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   }
+  },
+  "SubagentStop": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   }
+  },
+  "UserPromptSubmit": {
+   "child": {
+    "fired": true,
+    "fixture": "UserPromptSubmit.child.json",
+    "scenarios": [
+     "v_child_all_events"
+    ]
+   },
+   "main": {
+    "fired": true,
+    "fixture": "UserPromptSubmit.main.json",
+    "scenarios": [
+     "v_child_all_events",
+     "v_compaction",
+     "v_events_main",
+     "v_failure",
+     "v_permission_request",
+     "v_repo_link"
+    ]
+   }
+  }
+ },
+ "platform": "Linux 6.6.114.1-microsoft-standard-WSL2 x86_64"
+}
