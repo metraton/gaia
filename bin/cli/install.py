@@ -323,8 +323,12 @@ def _bootstrap_next_step(db_path: str) -> str:
             f"`gaia migrate backup{db}`.")
 
 
-def _stranding_refusal(workspace: Path, db_path: str) -> str | None:
-    """Why the pending chain may not run: the copies on this machine it would leave unable to write *db_path*, with the steps that upgrade each; None when it strands none."""
+_RERUN_INSTALL = ("Then re-run this command. To migrate anyway and leave those copies unable to write, "
+                  "re-run it with --accept-stranding. Nothing changed.")
+
+
+def _stranding_refusal(workspace: Path, db_path: str, then: str = _RERUN_INSTALL) -> str | None:
+    """Why the pending chain may not run: the copies on this machine it would leave unable to write *db_path*, with the steps that upgrade each and *then*, the way on; None when it strands none."""
     if not Path(db_path).is_file():
         return None
     from cli import _install_state  # noqa: PLC0415
@@ -357,8 +361,7 @@ def _stranding_refusal(workspace: Path, db_path: str) -> str | None:
             lines.append(f"  edit {step['file']}: {step['detail']}")
         else:
             lines.append(f"  {step['detail']}")
-    lines += ["", "Then re-run this command. To migrate anyway and leave those copies unable to write, "
-              "re-run it with --accept-stranding. Nothing changed."]
+    lines += ["", then]
     return "\n".join(lines)
 
 
