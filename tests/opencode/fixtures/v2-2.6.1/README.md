@@ -28,6 +28,12 @@ run2-form-desktop.jsonl         the form probe in the server OpenCode Desktop 2.
 run3-shell.jsonl                re-run of ../v2 run1 (../v2/probe_plugin.ts, only its log path changed): two concurrent shell calls, env, both deny routes
 run4-birth-system-once.jsonl    re-run of ../v2 run10: a system part pushed once, seen on turn 1, gone on turn 2
 run5-birth-synth.jsonl          re-run of the session.synthetic session of ../v2 run5: lands once, kept on turn 2
+probe_plugin.ts                 the 2.6.1 probe for run6-run9: subagent binding with depth, experimental.idle and experimental.step holds, the compaction hook, all session events
+run6-depth2-idle.jsonl          root -> subagent -> subagent, a synthetic from each child's experimental.idle
+run7-depth2-step.jsonl          the same tree, a message pushed from each child's first experimental.step
+run8-depth2-join.jsonl          the same tree under OPENCODE_FLAGS=subagent_join, no hold
+run9-compaction.jsonl           a manual compaction from ctx.session.compact, then a turn on the summary
+run10-plugins-key.json          which plugins entries load in a serve shaped like Desktop's, workspace and global config
 ```
 
 What each recording shows:
@@ -38,6 +44,13 @@ What each recording shows:
 | What happens to a form under `opencode run`? | run1 | The run client cancels it within 40 ms ("Cancelled a request for input this run cannot answer"); `form.cancelled` carries only `{id, sessionID}`. |
 | Does a plugin form work in Desktop? | run2 | It renders, stays open after the model's turn ends, and a pick (`{pick: "alpha"}`), a typed text (`{text: "alpha"}`) and a person's cancel reach the plugin as `form.replied` / `form.cancelled`. A cancel does not say who cancelled; only its delay and the absence of `session.execution.interrupted` tell a person from the run client. |
 | Do the 2.5.1 answers hold on 2.6.1? | run3, run4, run5 | Yes for these three: the re-runs show the same hook kinds and host payload keys as `../v2` run1, run10 and run5. `shell.create.before` carries `{command, cwd, timeout, shell, env}` and no call id; an `AsyncLocalStorage` entered in the wrapped `shell` execute names the right call under two concurrent calls; `env` set there reaches the command. Throwing in `execute.before` denies with no `execute.after`; throwing in the wrapped execute denies with `execute.after` status `error`. A system part pushed once is answered on turn 1 (`OKAPI-77`) and gone on turn 2 (`NONE`); a prompt-hook `session.synthetic` is answered on both turns (`ZEBRA-41`). |
+| How does a subagent call bind its child at depth 2? | run6, run7, run8 | At every depth `progress({sessionID: <child>, status: "running"})` fires before the call returns, the result metadata repeats it, and `session.created` carries `parentID` and `agent`. `experimental.subagent_depth` defaults to 2, so root -> child -> grandchild is allowed. |
+| When is the parent told? | run6, run8 | By default a child reports each time it goes idle: a child waiting on its own subagent sends the parent `<background-result ... state="running">` with "Background work still running", then a second result `state="completed"`. Under `subagent_join` the parent gets one `state="completed"` result after the whole subtree finished. |
+| Does `experimental.idle` hold a child? | run6 | Yes, as on 2.5.1: a `session.synthetic` from a child's idle hook runs one more round before the parent is told, at depth 1 and 2. |
+| Does `experimental.step` hold a child? | run7 | No. It fires before each step (`{sessionID, first, messages}`, `first: true` at the start of an execution), never after the last text. A message pushed there is published as `session.synthetic` and answered in that same execution. |
+| What does a compaction emit? | run9 | `session.compaction.started {sessionID, reason, inputID}`, the `compaction` hook (`{sessionID, model, system, messages, options, agent, tools}`), `session.compaction.delta` events, `session.compaction.ended {sessionID, reason, model, credentialID, text, tokens, cost}`; the next turn's context starts from the summary. |
+| Which `plugins` entries load? | run10 | An absolute directory under `plugins` or the V1 key `plugin`, in the workspace or the global config, and `name@file:<dir>`. A bare package name goes to the npm registry (the workspace `node_modules` is not read), and a file path is rejected ("configured plugin path must be a directory"). |
+| Can `opencode run --server` drive a serve? | run10 | Yes, with the server's password in `OPENCODE_PASSWORD`; the session runs in the CLI's cwd. Without it the run fails with "requires a password". |
 
 ## Conventions
 
