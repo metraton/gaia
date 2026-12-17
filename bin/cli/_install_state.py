@@ -592,7 +592,6 @@ def _store_verdict(m: Machine, label, version, root, expects, ledger, minimum, f
 
 
 def _other_folders_live(m: Machine, live: list) -> "list[tuple[str, str, str, str | None, Path]]":
-    """The copies every other recorded install folder runs, as ``_live_versions`` entries plus that folder; a root already in *live* is skipped."""
     roots = {root for *_, root in live}
     found = []
     for folder in m.install_folders:
@@ -733,10 +732,7 @@ _UPGRADED_BY = {"plugin-cache": "plugin", "npm-local": "npm-local", "npm-global"
 
 
 def stranded_copies(report: dict) -> "list[dict]":
-    """The copies in *report* that write the store today and could not once its pending chain applies, each with the schema it ``needs`` and the plan ``channel`` that upgrades it; reads *report* alone.
-
-    A copy another install folder runs is upgraded from that folder, so its ``channel`` names the folder and no step of this folder's plan matches it.
-    """
+    """The copies in *report* that write the store today and could not once its pending chain applies, each with the schema it ``needs`` and the plan ``channel`` that upgrades it; reads *report* alone."""
     store = next((c for c in report["channels"] if c["channel"] == "store"), None)
     after = store.get("min_code_version_after") if store else None
     if after is None or store["direction"] != "behind":

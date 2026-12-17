@@ -1,10 +1,4 @@
-"""The machine's record of every folder that installs Gaia, kept in the data home beside the one store they share.
-
-Each folder is one file named by the hash of its resolved path, so two installs
-running at once never rewrite each other's entry. Install, `gaia dev`, the
-plugin's first-time setup and uninstall keep it; the stranding check and
-`gaia doctor --channels` read it to see copies outside the folder they run in.
-"""
+"""Every folder that installs Gaia, one file per folder in the data home so concurrent installs never rewrite each other."""
 
 from __future__ import annotations
 

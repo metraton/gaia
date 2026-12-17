@@ -403,7 +403,6 @@ def _record_install_provenance(workspace: Path, captured: dict, **where: Any) ->
     """Fail visibly if successful wiring cannot be recorded; never imply rollback.
 
     *where* is the channel and, on the plugin channel, the plugin directory.
-    The folder is recorded as an install folder too, whatever the channel.
     """
     from gaia import install_folders  # noqa: PLC0415
 

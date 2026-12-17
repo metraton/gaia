@@ -233,7 +233,6 @@ def inspect_global_npm(npm_global_bin: "Path | None", origin_version: "str | Non
 
 
 def _ledger_minimum(cur: sqlite3.Cursor) -> "int | None":
-    """min_code_version of the newest seal, read as scripts/bootstrap_database.py::_ledger_minimum reads it."""
     try:
         row = cur.execute(
             "SELECT min_code_version FROM schema_version ORDER BY version DESC LIMIT 1"
@@ -251,11 +250,8 @@ def inspect_db_schema(expected_version: int, db_path: Path) -> dict:
     ALIGNED  (DIR_ALIGNED)  -- live == expected.
     STALE    (DIR_FORWARD)  -- live < expected: code ahead, forward migration
                                pending (safe -- bootstrap migrates forward).
-    ALIGNED  (DIR_AHEAD_COMPATIBLE) -- live > expected, and the newest seal's
-                               min_code_version admits this code: bootstrap
-                               applies nothing and this code keeps writing.
-    STALE    (DIR_REVERSE)  -- live > expected and no minimum admits this code:
-                               the bootstrap direction guard refuses it.
+    ALIGNED  (DIR_AHEAD_COMPATIBLE) -- live > expected, min_code_version admits this code.
+    STALE    (DIR_REVERSE)  -- live > expected past it: the bootstrap refuses this code.
 
     The `direction` key carries the DIR_* verdict; state is STALE for both
     forward and reverse (both diverge from the origin), so a caller that only

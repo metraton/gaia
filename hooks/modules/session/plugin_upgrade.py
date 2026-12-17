@@ -4,9 +4,7 @@ The plugin channel never runs `gaia install` or `gaia update`, so SessionStart
 is the only moment it can notice new code over an old database. It does what
 those commands do, with their rules: a structure-only chain is applied by
 `gaia migrate apply` (backup first, one transaction), a chain that reaches
-existing rows is left for the user's consent, a chain that would leave a copy
-in this or another recorded install folder unable to write is not run (install's
-stranding check), a database newer than this code
+existing rows is left for the user's consent, a database newer than this code
 is never moved, and a new build (version or content) re-runs install's
 permission and routing seeds. Hooks are not written: the plugin registers them itself.
 """
@@ -68,10 +66,7 @@ _RERUN_SESSION = ("Then start a new session, which migrates it. To migrate anywa
 
 
 def _migrate(db_file: Path, live: int | None, expected: int, workspace: Path | None = None) -> tuple[bool, str]:
-    """Run `gaia migrate apply` without consent, unless the chain would strand a copy `gaia install` would also refuse to strand; (applied, notice).
-
-    *workspace* is the folder whose session this is; without one the stranding check is skipped.
-    """
+    """Run `gaia migrate apply` without consent unless install's stranding check refuses it for *workspace*; (applied, notice)."""
     start = f"v{live}" if live is not None else "an unsealed ledger"
     if workspace is not None:
         stranding = _cli_module("install")._stranding_refusal(workspace, str(db_file), then=_RERUN_SESSION)
@@ -120,7 +115,6 @@ def reconcile(db_file: Path, expected: int, marker: Path, version: str | None,
 
     *marker* holds the build identity the seeds last ran for and is rewritten
     only after they succeed, so a failed re-seed is retried next session.
-    *workspace* is handed to the stranding check before any migration.
     """
     if not db_file.is_file():
         return ""
