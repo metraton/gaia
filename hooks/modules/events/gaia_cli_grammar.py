@@ -188,8 +188,8 @@ OPTIONS = {
     'evidence show': '--help --json -h',
     'history': '--agent --blocked --help --json --limit --today --workspace -a -b -h -n -t',
     'install': (
-        '--accept-stranding --channel --db-path --help --host --no-path --path --postinstall '
-        '--quiet --skip-workspace --strict-wiring --verbose --workspace -h -v'
+        '--accept-stranding --channel --db-path --help --host --no-path --postinstall --quiet '
+        '--skip-workspace --strict-wiring --verbose --workspace -h -v'
     ),
     'lint': '--help -h',
     'lint comments': '--base --head --help --json --repo -h',
@@ -261,7 +261,7 @@ OPTIONS = {
     'plan': '--help --workspace -h',
     'plan change': '--help -h',
     'plan change apply': '--content-file --help --json --workspace -h',
-    'plan change approve': '--help --json --workspace -h',
+    'plan change approve': '--help --json --rewrites-failed-gate --workspace -h',
     'plan change list': '--help --json --workspace -h',
     'plan change propose': '--affects --help --json --summary --workspace -h',
     'plan change request': '--help --json --reason --workspace -h',
@@ -318,8 +318,7 @@ OPTIONS = {
     ),
     'update': (
         '--accept-stranding --channel --db-path --dry-run --help --host --json --no-path '
-        '--path --postinstall --quiet --skip-workspace --strict-wiring --verbose --workspace '
-        '-h -v'
+        '--postinstall --quiet --skip-workspace --strict-wiring --verbose --workspace -h -v'
     ),
     'usage': '--help -h',
     'usage ingest': '--help --json --projects-dir --session -h',
