@@ -23,7 +23,6 @@ if str(_BIN_DIR) not in sys.path:
 
 PARITY_MAP = {
     # JS function name -> (python_module_path, python_callable_name)
-    "updateSettingsJson":     ("cli._install_helpers", "configure_settings_json"),
     "updateLocalPermissions": ("cli._install_helpers", "merge_local_permissions"),
     "updateLocalHooks":       ("cli._install_helpers", "merge_local_hooks"),
     "updateSymlinks":         ("cli._install_helpers", "manage_symlinks"),

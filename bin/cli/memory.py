@@ -715,6 +715,7 @@ def _add_warnings(
     *, mem_type: str, description: str | None, body: str, owned: bool,
     previous_body: str | None, measured_at: str | None = None,
     method: str | None = None, kind: str | None = None, authored: tuple = (),
+    backing: str | None = None,
 ) -> list[dict]:
     """What a ``memory add`` call should hear about the row it is writing.
 
@@ -747,6 +748,13 @@ def _add_warnings(
                 (("--measured-at", measured_at), ("--method", method))
                 if not given
             ) + "; a measured fact says when and how it was measured.",
+        ))
+    if kind == "decision" and not (backing or "").strip():
+        warnings.append(_warning(
+            "decision_unbacked",
+            "the decision names no --backing; a decision says what concluded it "
+            "(a commit, an artifact, a fact row, a contract conclusion), and one "
+            "still being worked on is not a decision yet.",
         ))
     if description and len(description) > _DESCRIPTION_WARN_CHARS:
         warnings.append(_warning(
@@ -804,6 +812,7 @@ def _cmd_add(args) -> int:
     project_ref_flag = getattr(args, "project_ref", None)
     measured_at = getattr(args, "measured_at", None)
     method = getattr(args, "method", None)
+    backing = getattr(args, "backing", None)
     kind_flag = getattr(args, "kind", None)
     until_flag = getattr(args, "until", None)
     binary_flag = getattr(args, "binary", None)
@@ -973,7 +982,7 @@ def _cmd_add(args) -> int:
         owned=project_ref is not None or initiative is not None,
         previous_body=stored["body"] if stored else None,
         measured_at=measured_at, method=method, kind=kind_flag,
-        authored=_authored_executables(),
+        authored=_authored_executables(), backing=backing,
     )
 
     _, status_for_writer = _normalize_status_flag(status_flag)
@@ -998,6 +1007,7 @@ def _cmd_add(args) -> int:
             surface=surface_flag,
             supersedes=supersedes_flag,
             supersedes_workspace=supersedes_workspace,
+            backing=backing,
         )
     except (MemoryHostScopeError, MemoryUserScopeError, MemoryNameExistsError) as exc:
         return _err_structured(str(exc), as_json, code=exc.code)
@@ -2615,6 +2625,7 @@ def _cmd_curated_show(args) -> int:
         from gaia.store.writer import get_memory, record_memory_access
         from gaia.store.reader import (
             get_memory_class_status, memory_links_for, memory_history_for,
+            memory_successors,
         )
     except ImportError as exc:
         return _err(f"gaia.store not importable: {exc}", as_json)
@@ -2635,6 +2646,7 @@ def _cmd_curated_show(args) -> int:
     cs = get_memory_class_status(workspace, name)
     row["class"] = cs["class"]
     row["status"] = cs["status"]
+    row["superseded_by"] = memory_successors(workspace, name)
 
     links_payload = None
     if want_links:
@@ -2665,11 +2677,18 @@ def _cmd_curated_show(args) -> int:
     if row.get("description"):
         print(f"# {row['description']}")
     print(f"# class: {row.get('class')}  status: {row.get('status')}")
+    for successor in row["superseded_by"]:
+        retired = (f" ({successor['retired']}; nothing it superseded is revived)"
+                   if successor["retired"] else "")
+        print(f"# superseded by: {successor['name']}{retired} -- "
+              f"`gaia memory story {name}` shows the chain and its current value")
     print(f"# kind: {row.get('kind')}  owner: {row.get('owner_level')}")
     print(f"# updated_at: {row.get('updated_at')}")
     if row.get("measured_at") or row.get("method"):
         print(f"# measured_at: {row.get('measured_at') or '(unknown)'}  "
               f"method: {row.get('method') or '(unknown)'}")
+    if row.get("backing"):
+        print(f"# backing: {row['backing']}")
     print(f"# injection_count: {row.get('injection_count', 0)}  "
           f"last_injected_at: {row.get('last_injected_at') or '(never)'}")
     print(f"# deliberate_count: {row.get('deliberate_count', 0)}  "
@@ -3431,7 +3450,7 @@ def _searched_when_empty(found: list, workspace: str, table: str) -> dict:
         return {}
     try:
         from gaia.store.workspace_retire import workspace_scope
-        from gaia.store.writer import USER_WORKSPACE, _connect
+        from gaia.store.writer import HOST_WORKSPACE, USER_WORKSPACE, _connect
 
         con = _connect()
         try:
@@ -3440,6 +3459,8 @@ def _searched_when_empty(found: list, workspace: str, table: str) -> dict:
             ).fetchone():
                 return {}
             read = [*workspace_scope(con, workspace), USER_WORKSPACE]
+            if table == "memory":
+                read.append(HOST_WORKSPACE)
             live = " AND deleted_at IS NULL" if table == "memory" else ""
             others = con.execute(
                 f"SELECT workspace, COUNT(*) FROM {table} "
@@ -3469,6 +3490,17 @@ def _print_searched(note: dict, noun: str) -> None:
         print(f"{head}. Other workspaces holding {noun}: {others}; repeat with --workspace <w>.")
     else:
         print(f"{head}; no other workspace holds {noun}.")
+
+
+def _hit_marks(hit: dict, workspace: str) -> str:
+    from gaia.store.writer import HOST_WORKSPACE
+
+    marks = [f"from {HOST_WORKSPACE}"] if hit["workspace"] == HOST_WORKSPACE != workspace else []
+    for successor in hit["superseded_by"]:
+        retired = (f", {successor['retired']}: nothing it superseded is revived"
+                   if successor["retired"] else "")
+        marks.append(f"superseded by {successor['name']}{retired}")
+    return f"  [{'; '.join(marks)}]" if marks else ""
 
 
 def _cmd_search_scoped(args) -> int:
@@ -3533,11 +3565,15 @@ def _cmd_search_scoped(args) -> int:
         return _err(f"gaia.store.writer not importable: {exc}", as_json)
 
     curated = search_memory_curated(
-        workspace, query, limit=limit, with_user_scope=True,
+        workspace, query, limit=limit, with_user_scope=True, with_host_scope=True,
         type=getattr(args, "type", None), class_=getattr(args, "cls", None),
         match_all=getattr(args, "all", False),
         include_superseded=getattr(args, "include_superseded", False),
     )
+    from gaia.store.reader import memory_successors
+    for hit in curated:
+        hit["superseded_by"] = (
+            memory_successors(hit["workspace"], hit["name"]) if hit["superseded_by"] else [])
 
     if scope == "memory":
         note = _searched_when_empty(curated, workspace, "memory")
@@ -3549,7 +3585,7 @@ def _cmd_search_scoped(args) -> int:
                 print("No curated matches.")
             else:
                 for r in curated:
-                    print(f"[{r['rank']:.4f}] {r['name']}  ({r['type']})")
+                    print(f"[{r['rank']:.4f}] {r['name']}  ({r['type']}){_hit_marks(r, workspace)}")
                     if r.get("description"):
                         print(f"   {r['description']}")
                     if r.get("snippet"):
@@ -3580,7 +3616,7 @@ def _cmd_search_scoped(args) -> int:
             print(f"  [{r['rank']:.4f}] {r['title'] or r['id']}")
         print(f"Curated ({len(curated)}):")
         for r in curated:
-            print(f"  [{r['rank']:.4f}] {r['name']}  ({r['type']})")
+            print(f"  [{r['rank']:.4f}] {r['name']}  ({r['type']}){_hit_marks(r, workspace)}")
         _print_searched(note, "curated rows")
     _print_memory_pointer(as_json)
     return 0
@@ -3648,9 +3684,14 @@ def register(subparsers):
             "English stopwords are dropped from a multi-word query; a query "
             "with FTS5 syntax "
             "(quotes, parentheses, *, ^, AND, OR, NOT, NEAR) is passed as "
-            "written. Reads ONE workspace, plus the user's rows: --workspace, "
-            "else GAIA_DISPATCH_WORKSPACE or GAIA_WORKSPACE, else the declared "
-            "workspace holding the current folder. A search that matches "
+            "written. Reads ONE workspace, plus the user's rows and Gaia's own "
+            "(_gaia_host: its lessons and defects, marked 'from _gaia_host'): "
+            "--workspace, else GAIA_DISPATCH_WORKSPACE or GAIA_WORKSPACE, else "
+            "the declared workspace holding the current folder. A hit another "
+            "row supersedes (shown only with --include-superseded) names its "
+            "successor, and says when that successor is retired: a retired "
+            "successor revives nothing it superseded. Each --json hit carries "
+            "workspace and superseded_by [{name, workspace, retired}]. A search that matches "
             "nothing in a workspace "
             "holding no registered project names that workspace and the others "
             "holding rows (the `searched` key under --json); in a project's "
@@ -3681,7 +3722,10 @@ def register(subparsers):
     )
     search_p.add_argument(
         "--include-superseded", action="store_true", default=False,
-        help="Also search curated rows a newer row supersedes. bool. Default: hidden.",
+        help=(
+            "Also search curated rows a newer row supersedes, each marked with "
+            "its successor. bool. Default: hidden."
+        ),
     )
     search_p.add_argument(
         "--limit", type=int, default=10, metavar="N",
@@ -3734,6 +3778,9 @@ def register(subparsers):
             "the same response. In TEXT mode --links/--history REPLACE the "
             "body (cheap projections instead of the full row); in --json "
             "they are ADDITIVE, enriching the payload alongside body. "
+            "A superseded row names its successor in every mode (a "
+            "'# superseded by:' line; superseded_by [{name, workspace, "
+            "retired}] in --json), and a decision its backing. "
             "Compose with 'gaia memory get-relevant --initiative <key>' to "
             "sweep the row's whole initiative once its own pointer names one."
         ),
@@ -4403,6 +4450,15 @@ def _add_parser(actions):
     add_p.add_argument(
         "--method", default=None,
         help="How the fact was measured: the command, query or sample.",
+    )
+    add_p.add_argument(
+        "--backing", default=None, metavar="WHAT",
+        help=(
+            "What concluded a decision: a commit, an artifact, a fact row "
+            "(memory:<ws>/<slug>) or a contract conclusion (contract:<id>). "
+            "A --kind=decision row without it is written with a warning. "
+            "show, list --json and story print it."
+        ),
     )
     add_p.add_argument("--workspace", default=None, metavar="W",
                        help="Workspace identity.")

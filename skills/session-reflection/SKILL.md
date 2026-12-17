@@ -1,122 +1,149 @@
 ---
 name: session-reflection
-description: Use when the user asks to reflect on a session or to compact it -- "reflexionemos sobre la sesión", "cerremos esto", "guardemos lo que aprendimos", "compactemos", "compacta", "let's reflect on this session", "wrap up this session", "compact the session" -- or when closing substantial work: the orchestrator reconciles the session against memory and the coordination substrate (briefs/plans/tasks/approvals), curates and closes what it can decide on its own, and reports what changed. Compacting needs no reflection: asked to compact, it requests the compaction and may leave an optional hand note.
+description: Use when the user asks to close a session, to reflect on it, or to compact it -- "cerremos la sesión", "cierra la sesión", "reflexionemos", "reflexionemos sobre la sesión", "cerremos esto", "guardemos lo que aprendimos", "compactemos", "compacta", "close the session", "let's close this session", "let's reflect on this session", "wrap up this session", "compact the session" -- or when substantial work ends and what it left open needs a home. Closing and compacting are two acts, and asked only to compact, only the "Compacting" section applies.
 ---
 
 # Session Reflection
 
-Session reflection is everything the session lived, contrasted against what
-belongs to each project, until no loop is left dangling. It recovers the whole
-arc, reconciles it against the durable corpus in both directions, and leaves
-every item — settled or open — with an owner a later session can find.
+Session reflection is the session close: the moment the user says the session
+is over and everything it left unconcluded gets resolved. It reclassifies what
+now has a fact behind it without asking, hands him the short list of what
+still needs him, reconciles this session's briefs, plans, tasks and pending
+specialist proposals, and ends in a reflection that fits one screen.
 
-Upstream are the transcript, the specialist contracts, and the injected digest.
-Downstream is memory curation: reflection ends when the corpus is correct.
-Compaction is a separate act: it is safe at any time and needs no reflection
-first, because the PreCompact hook rebuilds the session's in-flight state from
-the database (see "Compacting").
+It is the second of the two moments `memory` names ("Curating: one rule, two
+moments"). The first is compaction, which only carries: its summary lists the
+changes with backing for the next context to store in silence, copies the
+unconcluded items forward, and asks the user nothing. The close is where those
+items end. A compaction needs no reflection first and is safe at any time
+("Compacting").
+
+Upstream are the transcript, the latest summary's `## Backed changes not yet
+stored` and `## Unconcluded` sections when the session was compacted, and the
+specialists' contracts. Downstream are the store, which must end up saying
+what holds now, and the user, who reads the reflection once.
 
 ## Process
 
-1. **Recover the whole arc.** Scan from the session opening for accepted and
-   rejected proposals, deferrals, closures, user corrections, and specialist
-   reactions — recency is not weight, an early settled choice still stands.
-   Include `cross_layer_impacts`, `open_gaps`, and `failure_report` findings
-   even where the user never reacted: they are observations about Gaia, not
-   conversational agreements. `reference.md` holds the full recovery pass.
-2. **Reconcile in both directions.** For each initiative the session touched,
-   read its live corpus — `gaia memory get-relevant --initiative=<key>`
-   returns that whole pending set uncapped, with bodies — and ask: what did
-   this session produce with no home yet, and what already-open pending did
-   it close, advance, or invalidate? A topic search only answers whether your
-   own phrasing has a row; the closure you owe is usually phrased in terms
-   that predate the session that solved it. Read briefs, plans, tasks, and
-   approvals the same way — a conversation cannot close an object the
-   substrate still shows open. A session that produced any Gaia improvement
-   touched `gaia_system` by definition, whatever project it was nominally
-   working on — sweep it too. `reference.md` holds the reverse-sweep
-   mechanics and the objective-state checks that verify a `SKIP`.
-3. **Classify disjointly.** Separate settled decisions and learnings,
-   genuinely open work, and Gaia improvements. A user correction any user
-   would want is a Gaia improvement, not a settled preference of his: only his
-   difference becomes his row. When closure is uncertain, classify as open; a
-   lost pending costs more than an extra review. For
-   anything about Gaia itself, `memory/SKILL.md`'s ownership test decides the
-   initiative — `gaia_system` for an observed failure or friction,
-   project-scoped `gaia` for a decision to build or change something.
-4. **Give every item a home, and know what the home does.** The pending
-   worklist that returns to the user each session selects `class=thread` with
-   status `carry_forward` or `open` only — an `anchor` still reaches a
-   dispatched agent as held knowledge, but never comes back as work. Filing
-   live work as an anchor hides it; filing settled knowledge as a thread
-   turns the worklist into noise. `SKIP` is a home only when you name the
-   canonical object that owns the item — already-canonical work is
-   referenced, never copied.
-5. **Adjudicate against the exception boundary.** The boundary table lives in
-   `memory/SKILL.md` ("Process" step 5) — this is a pointer to it, not a
-   copy. Most operations are decided and executed directly; only the rows the
-   boundary marks "ask first" or "veto" wait on the user.
-6. **Run the curation, closures included.** Materialize the step 2 closures
-   alongside the new rows; `reclassify` and `append` are non-mutative, so
-   nothing but omission keeps a resolved thread open. A closing arc that
-   passes the milestone test in `reference.md` uses `checkpoint`, one atomic
-   write; an ordinary close does not.
-7. **State the resume point.** One line naming what the next session picks
-   up — a pointer, not a container: everything it names already has a row.
+1. **Gather what is unconcluded.** Start from the latest summary's
+   `## Unconcluded` section when there is one: it was copied whole across
+   every compaction, so it holds items the transcript no longer shows. Add
+   what the conversation since left open and every change with backing not
+   stored yet. Then recover the arc from the session opening for what neither
+   holds -- recency is not weight, and a contract's `open_gaps`,
+   `cross_layer_impacts` and `failure_report` count even where the user never
+   reacted (`reference.md`, "Recovery pass").
+2. **Resolve each item by `memory`'s hierarchy.** An item that now has a
+   fact, code, an artifact or a conclusion behind it is reclassified without
+   asking: it stops being unconcluded and is stored as what it concluded, a
+   new row written with `--backing` that supersedes what it changes, or the
+   closure of the thread it settles. An item with no backing is not stored as
+   a decision; it goes on the short list the user gets. Two backed readings
+   that cannot both hold, where the wrong pick would cost him, are the one
+   thing he is asked, and this is the only moment it is asked.
+3. **Reconcile this session's work objects.** Briefs, plans, tasks,
+   approvals and the pending proposals of this session's specialists are read
+   from the store, never from the conversation, which cannot close an object
+   the store still shows open. Accept or dismiss each pending proposal of this
+   session's contracts, close a brief that verifies, and leave a task's
+   promotion to `gaia-verifier`.
+   `reference.md` ("Reconcile inventory") gives the read for each object and
+   says which reads filter by session.
+4. **Sweep each initiative the session touched, in reverse.**
+   `gaia memory get-relevant --initiative=<key>` returns that whole pending
+   set uncapped, with bodies; ask of each row whether this session closed,
+   advanced or invalidated it. A search only answers whether your own phrasing
+   has a row, and the closure you owe is worded as the problem looked when it
+   opened. A session that produced any Gaia improvement touched `gaia_system`,
+   whatever project it was working on (`reference.md`, "The reverse sweep").
+5. **Run the curation, closures included.** `memory` ("Process" step 5) holds
+   the boundary: nearly everything is decided and written directly. Each
+   change is one `add`, with `--supersedes` when it replaces a row; a closure
+   is a `reclassify`, which is non-mutative, so nothing but omission keeps a
+   resolved thread open. `checkpoint` is only for an arc that passes the
+   milestone test in `reference.md`, and it never carries the ordinary rows of
+   a close. When it runs, it names the arc's owner with `--project <name>` or
+   `--initiative <key>`, since a workspace alone cannot hold a `pending`.
+6. **Write the reflection** ("Output"), then read back the rows it names.
 
-## Working tables
+### Working table
 
-These internal tables force one owner per item before curation; omit empty
-sections. `SAVE`, `APPEND`, `TRANSITION`, `LINK`, and `SKIP` are adjudicated by
-`memory`; a closure or graduation is a `TRANSITION` materialized as
-`reclassify`. `memory/reference.md` owns the exact forms.
+One internal row per item before anything is written, so no item is resolved
+twice or dropped. It never reaches the user.
 
-### What we settled
+| Item | Backing, or none | Home | Operation |
+|---|---|---|---|
+| the matter, in the user's words | the commit, file, contract or words that settle it | slug, brief/plan/task id, or initiative | SAVE, APPEND, TRANSITION, LINK, SKIP, LIST or ASK |
 
-Accepted decisions, closures, and reusable learnings. Prefer `SKIP` naming the
-canonical object; `SAVE` only knowledge that must constrain a later choice.
-
-| Item | Home | Operation |
-|---|---|---|
-| the decision, in the user's words | slug, commit, or brief/plan/task id | SAVE, APPEND, LINK, or SKIP |
-
-### Open work
-
-One row per unresolved concern and per pending the sweep found resolved; the
-latter is a `TRANSITION`, never a silent omission.
-
-| Item | Home | Operation |
-|---|---|---|
-| the concern, in the user's words | slug, brief/plan/task id, or initiative | SAVE, APPEND, TRANSITION, LINK, or SKIP |
-
-### What Gaia should improve
-
-    Symptom      observable behavior, not diagnosis
-    Component    one precise owner
-    Evidence     observed proof
-    Reproduction exact repeatable route, or unknown
-    → feedback_<component>_<symptom> · type feedback · SAVE or APPEND
-
-Work the evidence through before saving; `reference.md` owns field definitions
-and the `gaia_system` retrieval query.
+`SAVE`, `APPEND`, `TRANSITION`, `LINK` and `SKIP` are adjudicated by `memory`;
+a closure or graduation is a `TRANSITION` materialized as `reclassify`, and
+`SKIP` is a home only when it names the canonical object that already owns
+the item. `LIST` is an item with no backing, handed to the user unresolved.
+`ASK` is the conflict of step 2. A Gaia improvement takes the four-field shape
+in `reference.md` ("Gaia improvement shape") and is a `SAVE` under
+`gaia_system`.
 
 ## Output
-The user sees what changed in a sentence, then one plain-named line per durable
-effect, no working tables or raw verbs, an id only to veto or open a row; `type=user` rows first.
 
-### Resume point
+The reflection is what the user reads, once, to know the session is closed. It
+fits one screen and has four parts in this order, each left out when empty:
 
-Name what the next session picks up: a pointer, never a copied container.
+1. **Saved.** One line: what was stored, closed and filed, in plain names, his
+   own rows first. When the names would not fit the line, they are counted and
+   only the ones he would act on or veto are named; the rest stays one
+   question away.
+2. **Still open, and yours.** The unconcluded items with no backing, one short
+   line each: what is undecided, and what he would have to decide. A conflict
+   is put as its two options.
+3. **Orchestration.** At most two sentences on how the orchestrator could have
+   run this session better.
+4. **For you.** At most two sentences on what he could do differently.
+
+Each sentence of parts 3 and 4 names one real moment of this session and one
+action for next time. That is an after-action review joined to feedforward: it
+says what happened and what to do when it comes up again, and it never grades
+the session or the person. The moments are drawn from signals the transcript
+holds: a correction he had to make, something he repeated, work that was
+redone, a question he should not have been asked, a command he refused. No
+signal means no sentence, and a sentence that could close any session is cut.
+What any user would want is not advice for him and is never left as a
+sentence: it is a Gaia defect, filed under `gaia_system` and named in part 1.
+
+The form follows `human-register`. The point opens the text: the session is
+closed, and whether anything needs him. Things go by their plain names, and
+an id appears only where he needs it to open or veto a row. No working table,
+no CLI verb, no recap of what he just read. `examples.md` shows a whole one at
+that length.
 
 ## Compacting
 
-Compaction no longer waits for this reflection. Before every compaction, manual
-or automatic, the PreCompact hook writes this session's ledger from the
-database -- its open contracts, its pending signatures, the memory it wrote,
-the worktrees its agents opened -- and the birth that follows renders it as
-`## Resume point`. Reflection stays a deliberate curation pass the user asks
-for; it is not a precondition. When the user asks to compact, the session id
-is the `session=` line of the `## Environment` block:
+A compaction is the first moment: it carries and never resolves. Before every
+compaction, manual or automatic, the PreCompact hook writes this session's
+ledger from the database -- its open contracts, its pending signatures, the
+memory it wrote, the worktrees its agents opened -- and the birth that follows
+renders it as `## Resume point`. The summary itself ends with two fixed
+sections
+(`hooks/modules/context/compact_context_builder.py::build_summary_instructions`),
+asked of the summarizer by the compaction mod and again by every birth's
+`## For the summarizer` section, which reaches it where a host drops the mod's
+copy:
+
+- `## Backed changes not yet stored`: each thing the conversation changed or
+  settled that no row, brief, plan or task holds, with its backing.
+- `## Unconcluded`: each matter discussed and not concluded, copied whole from
+  the previous summary's section and only extended or struck.
+
+The birth after a compaction then carries one line saying to store the first
+section in silence and leave the second as it is
+(`hooks/modules/session/session_manifest.py::build_after_compaction_line`).
+Do exactly that: load `memory`, write each backed line as its row, and go on
+with what the user was doing, with no question and no report. The rows show
+in the reflection at close. Nothing in `## Unconcluded` is asked, stored or
+answered until the user closes the session; a session that ends with no close
+loses that list, and that is accepted.
+
+When the user asks to compact, the session id is the `session=` line of the
+`## Environment` block:
 
 1. **Request the compaction.** Call the host's compaction tool once:
    `mcp__gaia__compact_when_idle` in Claude Code, `gaia_compact_when_idle` in
@@ -133,10 +160,10 @@ is the `session=` line of the `## Environment` block:
 If the next turn carries a note that the compaction did not start, tell the
 user so, name the host's reason, and ask them to type `/compact`.
 
-Compact when the user asks, reflection finished or not: do not offer a
-reflection first and do not hold the compaction for one. The ledger already
-carries the durable state, and the hand note is where anything else the next
-turn needs goes.
+Compact when the user asks, whether or not a close ever ran: do not offer a
+reflection first and do not hold the compaction for one. The ledger carries
+the durable state, the summary's two sections carry the rest, and the hand
+note is where the exact next action goes.
 
 **Without the tool** -- a headless Claude Code session (the desktop app, `-p`,
 the SDK), where the host cannot compact from a mod, Claude Code with mods
@@ -146,18 +173,24 @@ the hand note (step 2), and end the turn asking the user to type `/compact`.
 Never report a compaction you did not start.
 
 When the user types `/compact` without asking to compact first, nothing above
-runs: the PreCompact hook still writes the ledger, and the hand note appears
-only if one was written for this session.
+runs: the PreCompact hook still writes the ledger, the summary still ends with
+its two sections, and the hand note appears only if one was written for this
+session.
 
 ## Ownership and consent
 
-Consent mechanics belong to `memory`: the orchestrator recovers, reconciles,
-and adjudicates, while `gaia-operator` materializes exact instructions. Any
-operation requiring consent is delegated through its approval flow and never
-autoexecuted. Independent operations are best-effort; a checkpoint stays
-atomic, so partial state is never reported as closure. Reflection itself is not
-a new durable object.
+Only the orchestrator curates: it resolves, reconciles and writes, a
+specialist's `memory_delta` or `update_contracts` is a proposal it accepts or
+dismisses, and `gaia-operator` materializes an instruction already decided.
+Consent mechanics belong to `memory`; an operation that needs a signature is
+delegated through its approval flow and never autoexecuted. Independent
+operations are best-effort, so a partial result is reported per operation and
+never as a closed session. The reflection itself is not a durable object.
 
 ## Handoffs
-- Load `memory` for curation and `reference.md` for detailed recovery mechanics.
-- Load `examples.md` for the integrated flow, compaction included.
+
+- Load `memory` for the hierarchy, the exception boundary and the verbs.
+- Load `human-register` before writing the reflection.
+- `reference.md` holds the recovery pass, the reverse sweep, the reconcile
+  inventory, the Gaia improvement shape and the anti-patterns.
+- `examples.md` holds a whole close and a compaction, in Claude Code.

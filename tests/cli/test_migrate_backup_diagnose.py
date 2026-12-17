@@ -99,6 +99,7 @@ def _engine_whose_second_migration_fails(tmp_path: Path) -> Path:
     shutil.copy(_REPO_ROOT / "gaia" / "store" / "schema.sql", tree / "gaia" / "store" / "schema.sql")
     (tree / "bin" / "cli" / "doctor.py").write_text(f"EXPECTED_SCHEMA_VERSION = {EXPECTED + 2}\n")
     migrations = tree / "scripts" / "migrations"
+    shutil.copytree(_REPO_ROOT / "scripts" / "migrations", migrations, dirs_exist_ok=True)
     (migrations / f"v{EXPECTED}_to_v{EXPECTED + 1}.sql").write_text(
         "-- gaia-compat: backward\nCREATE TABLE diagnose_probe (id INTEGER);\n")
     (migrations / f"v{EXPECTED + 1}_to_v{EXPECTED + 2}.sql").write_text(

@@ -311,8 +311,9 @@ def test_session_snapshot_verb_prints_the_ledger_of_the_requested_session(db):
     assert [a["id"] for a in json.loads(as_json.stdout)["pending"]] == ["P-a"]
     assert as_text.stdout.startswith(f"## Session ledger\nsession={SESSION_A} compactions=0\n")
     assert "## Resume point" not in as_text.stdout and note.strip() in as_text.stdout
-    for foreign in ("bbbbbbbbbbbbbbbbb", "P-b", "brief-a", "Pending proposals"):
+    for foreign in ("bbbbbbbbbbbbbbbbb", "P-b", "Pending proposals"):
         assert foreign not in as_text.stdout
+    assert "plan_tasks: me/brief-a " in as_text.stdout
 
 
 def test_resume_point_verb_writes_what_the_ledger_reads_and_refuses_another_sessions_note(db):
@@ -347,6 +348,22 @@ def test_session_start_compact_renders_the_ledger_once_with_this_sessions_work(d
     assert resume.endswith('note: "close task 20 after the verifier"')
     for foreign in ("bbbbbbbbbbbbbbbbb", "P-b", "P-done", "atom_of_another_session", "Pending proposals"):
         assert foreign not in context
+
+
+def test_only_a_compact_start_says_to_store_the_backed_changes_and_leave_the_unconcluded_ones(db, tmp_path):
+    from gaia.session_ledger import write_ledger
+    from modules.context.compact_context_builder import BACKED_SECTION, UNCONCLUDED_SECTION
+
+    write_ledger(SESSION_A)
+    compact, resumed = (_claude_start_context(source, tmp_path) for source in ("compact", "resume"))
+    lines = [line for line in compact.splitlines() if line.startswith("After this compaction:")]
+
+    assert len(lines) == 1
+    assert f'store in silence each line under your summary\'s "{BACKED_SECTION}"' in lines[0]
+    assert f'leave its "{UNCONCLUDED_SECTION}" section as it is' in lines[0]
+    assert "?" not in lines[0]
+    assert compact.index("## Resume point") < compact.index(lines[0]) < compact.index("## Environment")
+    assert "After this compaction:" not in resumed
 
 
 def test_session_preview_is_a_startup_birth_with_no_resume_point(db):

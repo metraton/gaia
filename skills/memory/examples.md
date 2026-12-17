@@ -38,8 +38,10 @@ gaia memory link user_pref_weekly_summary user_pref_daily_summary --kind=superse
 gaia memory reclassify user_pref_daily_summary --class=log --caller main
 ```
 
-The daily row leaves every injection and both stay visible in
-`gaia memory show user_pref_weekly_summary --links` and `gaia memory story`.
+The daily row leaves every injection. `gaia memory story
+user_pref_daily_summary` opens with `Current: user_pref_weekly_summary` and
+lists both rows oldest first, and `gaia memory show user_pref_daily_summary`
+prints `# superseded by: user_pref_weekly_summary`.
 The link works even when the old row still sits under the workspace it was
 first written in, because both are user preferences; a link from a project
 preference to a user one is refused, since the project's row already wins
@@ -82,8 +84,9 @@ is open and leaves the day it closes.
 
 A release closes a meaningful project arc and leaves two independent follow-up
 concerns. The checkpoint contains one milestone record and two pendings.
-`gaia memory checkpoint` writes all rows and links or none; the operator does
-not decompose it into a best-effort batch.
+`gaia memory checkpoint --file <payload> --project=<project>` writes all rows
+and links or none, each pending owned by that project; the operator does not
+decompose it into a best-effort batch.
 
 ## Ambiguous input
 

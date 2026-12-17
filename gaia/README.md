@@ -42,6 +42,7 @@ comment_lint.py        the comment budget a push is measured against (gaia lint 
 usage.py               token usage ingested from transcripts and reported per plan or session
 install_root.py        the folder Gaia was installed in and the declared roots above it
 install_provenance.py  local dev-install observations and drift diagnosis
+install_folders.py     every folder on the machine that installs Gaia, read by the stranding check and doctor
 source_parity.py       whether the installed package still matches the source tree
 hooks_build.py         content identity of a wired or running hooks tree
 dev_builds.py          per-machine count of local dev builds over a base version

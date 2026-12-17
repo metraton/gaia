@@ -504,22 +504,19 @@ def test_removing_bs_install_leaves_a_working_and_the_database_untouched(one_hom
     _ok(_gaia(one_home.a.project, "memory", "add", "--name", "pa_fact", "--type", "project",
               "--kind", "fact", "--initiative", "pa", "--description", "Hecho: pa is written from A.",
               "--body", "pa is written from A", "--workspace", WS_A, "--json"))
-    _write_json(one_home.a.root / ".claude" / "settings.json",
-                {"enabledPlugins": {"gaia@gaia-marketplace": True}})
     _write_json(one_home.a.root / ".claude" / "settings.local.json",
-                {"permissions": {"allow": ["UserTool(x)"]}})
+                {"enabledPlugins": {"gaia@gaia-marketplace": True},
+                 "permissions": {"allow": ["UserTool(x)"]}})
     _npm_workspace(one_home.b.root)
     quiet = {"action": "noop", "details": ""}
     with patch.object(install, "_run_bootstrap", return_value={"rc": 0, "detail": ""}), \
          patch.object(install, "_seed_contract_permissions", return_value=quiet), \
          patch.object(install, "_seed_surface_routing", return_value=quiet), \
-         patch.object(install, "_workspace_status", return_value=quiet), \
-         patch.object(install, "_warn_launcher_shadowed", return_value=None), \
-         patch.object(install, "_warn_launcher_dir_absent", return_value=None):
+         patch.object(install, "_workspace_status", return_value=quiet):
         assert install.cmd_install(argparse.Namespace(
             postinstall=False, quiet=True, verbose=False, db_path=None,
-            workspace=str(one_home.b.root), host="claude_code", skip_workspace=False, path=True,
-            no_path=False, strict_wiring=False)) == 0
+            workspace=str(one_home.b.root), host="claude_code", skip_workspace=False,
+            strict_wiring=False)) == 0
     assert os.path.lexists(one_home.b.root / ".claude" / "hooks")
     a_before, db_before = _tree(one_home.a.root), _checksums(one_home.db)
 
@@ -586,7 +583,7 @@ def test_a_plugin_session_in_a_and_an_npm_session_in_b_are_born_with_the_same_us
 
     nothing_due = [h for h in session_manifest.BIRTH_SECTION_HEADERS if h != session_manifest.DUE_HEADER]
     for block in blocks:
-        assert re.findall(r"(?m)^## .+$", block) == nothing_due
+        assert re.findall(r"(?m)^## .+$", re.sub(r"(?s)```.*?```", "", block)) == nothing_due
         for sentence in (_FACT, *_PREFERENCES.values()):
             assert strip_kind_word(sentence) in block
         assert _ANCHOR not in block

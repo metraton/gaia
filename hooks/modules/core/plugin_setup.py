@@ -1,6 +1,6 @@
 """Plugin setup for the SessionStart hook.
 
-On every session, merges gaia permissions and attribution into
+On every session, merges gaia permissions, attribution and auto-compact into
 .claude/settings.local.json; what that (or a registry landing in .claude/ when
 CLAUDE_PLUGIN_DATA is unset) writes into the workspace is recorded in the
 install manifest (recorded_in_manifest), so `gaia uninstall` reverts it. The
@@ -203,7 +203,6 @@ PERMISSIONS = {
             "Edit",
             "Write",
         ],
-        "ask": [],
     }
 }
 
@@ -216,6 +215,10 @@ PERMISSIONS = {
 # attribution. includeGitInstructions is left alone: turning it off also
 # removes the git status snapshot, which has nothing to do with attribution.
 HIDDEN_ATTRIBUTION = {"commit": "", "pr": "", "sessionUrl": False}
+
+# Supplied only when absent from the local file, which outranks a user-level false; a local
+# false is kept (code.claude.com/docs/en/settings-reference#autocompactenabled).
+AUTO_COMPACT = {"autoCompactEnabled": True}
 
 
 def marker_path() -> Path:
@@ -324,7 +327,6 @@ def merge_gaia_permissions(current: dict) -> dict:
         merged["deny"] = deny
     else:
         merged.pop("deny", None)
-    merged.setdefault("ask", [])
     return merged
 
 
@@ -336,13 +338,13 @@ def setup_project_permissions() -> bool:
     Preserves enabledPlugins and any existing user configuration.
 
     Returns True if settings were modified (reload needed); False, writing
-    nothing, when the cwd is inside a managed worktree.
+    nothing, when no install folder owns the cwd.
     """
-    from gaia.install_root import InsideManagedWorktree, installed_root
+    from gaia.install_root import NoInstallFolder, installed_root
 
     try:
         claude_dir = installed_root() / ".claude"
-    except InsideManagedWorktree:
+    except NoInstallFolder:
         return False
     settings_path = claude_dir / "settings.local.json"
 
@@ -359,11 +361,13 @@ def setup_project_permissions() -> bool:
     attribution = existing.get("attribution")
     attribution = dict(attribution) if isinstance(attribution, dict) else {}
     attribution_current = all(attribution.get(k) == v for k, v in HIDDEN_ATTRIBUTION.items())
+    missing = {k: v for k, v in AUTO_COMPACT.items() if k not in existing}
 
-    if merged == perms and attribution_current:
+    if merged == perms and attribution_current and not missing:
         logger.info("Project permissions already include gaia rules, skipping")
         return False
 
+    existing.update(missing)
     existing["attribution"] = {**attribution, **HIDDEN_ATTRIBUTION}
     existing["permissions"] = merged
 
@@ -733,14 +737,14 @@ def _sync_workspace_hooks() -> bool:
     the workspace-registered copy an earlier plugin version left behind,
     which runs out of the plugin cache through the ``.claude/hooks`` link
     without ``CLAUDE_PLUGIN_ROOT``: merging from there would undo the
-    plugin's cleanup on every event. So does a cwd inside a managed
-    worktree, which has no installed workspace. Returns True if settings changed.
+    plugin's cleanup on every event. So does a cwd no install folder owns
+    (a managed worktree, a machine-wide folder). Returns True if settings changed.
     """
-    from gaia.install_root import InsideManagedWorktree, installed_root
+    from gaia.install_root import NoInstallFolder, installed_root
 
     try:
         workspace = installed_root()
-    except InsideManagedWorktree:
+    except NoInstallFolder:
         return False
     channel = resolve_hook_channel(workspace, npm_copy=_installed_under_node_modules())
     if channel is None:
@@ -752,26 +756,23 @@ def _sync_workspace_hooks() -> bool:
     return action == "updated"
 
 
-def _refresh_path_launcher() -> None:
-    root = os.environ.get("CLAUDE_PLUGIN_ROOT", "").strip()
-    if not root:
-        return
-    try:
-        from gaia.path_launcher import refresh_launcher
-
-        for path in refresh_launcher(Path(root)):
-            logger.info("PATH launcher %s now runs %s", path, root)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("PATH launcher not refreshed: %s", exc)
-
-
 def run_first_time_setup() -> str | None:
-    """Ensure the registry, permissions and hooks exist and the PATH launcher runs this plugin; a reload message if settings were written."""
+    """Ensure the registry, permissions and hooks exist; a reload message if settings were written; nothing when the folder written to would be machine-wide."""
+    from gaia import install_folders
+    from gaia.install_root import InsideManagedWorktree, MachineWideFolder, installed_root
+
+    try:
+        install_folders.record(installed_root())
+    except MachineWideFolder:
+        return None
+    except InsideManagedWorktree:
+        pass
+    except OSError as exc:
+        logger.warning("Install folder not recorded: %s", exc)
     with recorded_in_manifest():
         ensure_plugin_registry()
         reload_needed = setup_project_permissions()
         hooks_changed = _sync_workspace_hooks()
-    _refresh_path_launcher()
     if reload_needed or hooks_changed:
         return "Permissions updated. Run /reload-plugins to activate."
     return None

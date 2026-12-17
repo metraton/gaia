@@ -85,7 +85,7 @@ def _resolve_project(reference: str) -> Optional[dict]:
 
 
 _CREATE_FLAGS = ("kind", "class", "status", "until", "binary", "replaces", "surface", "supersedes",
-                 "measured_at", "method")
+                 "measured_at", "method", "backing")
 _THREAD_TITLE_MAX = 140
 
 

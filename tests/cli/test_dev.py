@@ -102,10 +102,12 @@ class TestSimpleDevPolicy:
 
     @pytest.mark.parametrize("host", ["claude_code", "opencode"])
     def test_explicit_host_and_workspace_fallback(self, tmp_path, monkeypatch, host):
-        monkeypatch.chdir(tmp_path)
+        cwd = tmp_path / "ws"
+        cwd.mkdir()
+        monkeypatch.chdir(cwd)
         monkeypatch.delenv("INIT_CWD", raising=False)
         for use_init in (False, True):
-            target = tmp_path
+            target = cwd
             if use_init:
                 target = tmp_path / "init"
                 target.mkdir()
@@ -508,6 +510,25 @@ class TestWireWorkspaceViaInstalledGaia(unittest.TestCase):
             self.assertIn("--no-path", captured["cmd"])
             self.assertIn("--strict-wiring", captured["cmd"])
             self.assertEqual(captured["cmd"][captured["cmd"].index("--host") + 1], "claude_code")
+
+    def test_the_bound_caller_reaches_the_installed_copy_install(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            entrypoint = workspace / "node_modules" / "@jaguilar87" / "gaia" / "bin" / "gaia"
+            entrypoint.parent.mkdir(parents=True)
+            entrypoint.write_text("#!/usr/bin/env python3\n")
+            captured = {}
+
+            def fake_run(cmd, **kwargs):
+                captured["cmd"] = cmd
+                return subprocess.CompletedProcess(cmd, 0, "Gaia ready.", "")
+
+            with patch("gaia.agent_identity._bound_caller", "a1b2c3d4e5f60718"), \
+                    patch("cli.dev.subprocess.run", side_effect=fake_run):
+                wire_workspace_via_installed_gaia(workspace, host="opencode")
+
+            cmd = captured["cmd"]
+            self.assertEqual(cmd[cmd.index("--caller") + 1], "a1b2c3d4e5f60718")
 
     def test_nonzero_exit_returns_error(self):
         with tempfile.TemporaryDirectory() as tmp:

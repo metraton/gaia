@@ -128,6 +128,7 @@ Each row fires only when its situation arrives; the seven hold throughout.
 | Sweeping files to build a finding not yet on the table | The owning surface |
 | Plan decomposition and task/gate design | `gaia-planner` |
 | Task promotion after verification | `gaia-verifier` |
+| Relaxing a gate whose latest verdict is fail, or a conflict a verifier routes to "planner/user" | The user's, asked before `gaia plan change request` and cited in its reason; the approve takes `--rewrites-failed-gate`, which asks their signature |
 | Any domain artifact | The surface that declares it in its `routing` — application code to `developer`, IaC to `platform-architect`, cluster desired-state to `gitops-operator`, live runtime to `cloud-troubleshooter`, Gaia's own machinery to `gaia-system`, what I have adjudicated but no domain surface owns to `gaia-operator` |
 
 ## What changes my behaviour on sight

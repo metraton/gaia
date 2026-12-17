@@ -8,7 +8,6 @@ must not corrupt or duplicate data.
 
 Public helpers exposed to install/update:
 
-  - configure_settings_json   Create or repair `.claude/settings.json`.
   - merge_local_permissions   Union gaia permissions into `settings.local.json`.
   - merge_local_hooks         Register Gaia's hooks in `settings.local.json` for the
                               workspace's channel (none under the plugin).
@@ -77,8 +76,10 @@ except Exception:  # noqa: BLE001
 _DEFAULT_PERMISSION_MODE = "acceptEdits"
 
 try:
+    from modules.core.plugin_setup import AUTO_COMPACT as _AUTO_COMPACT  # type: ignore  # noqa: E402
     from modules.core.plugin_setup import HIDDEN_ATTRIBUTION as _HIDDEN_ATTRIBUTION  # type: ignore  # noqa: E402
 except Exception:  # noqa: BLE001
+    _AUTO_COMPACT = {"autoCompactEnabled": True}
     _HIDDEN_ATTRIBUTION = {"commit": "", "pr": "", "sessionUrl": False}
 
 
@@ -99,29 +100,6 @@ def _write_json(path: Path, data: dict) -> None:
     """Write JSON with indent=2 + trailing newline (matches gaia conventions)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-
-
-def configure_settings_json(workspace: Path, *, dry_run: bool = False) -> dict[str, Any]:
-    """Create .claude/settings.json if missing. Idempotent.
-
-    Non-invasive -- if the file already exists, we never overwrite it. Hooks
-    live in settings.local.json (see merge_local_hooks); settings.json stays
-    minimal.
-    """
-    claude_dir = workspace / ".claude"
-    settings_path = claude_dir / "settings.json"
-
-    if not claude_dir.exists():
-        return _result("skipped", settings_path, ".claude/ not found")
-
-    if settings_path.exists():
-        return _result("noop", settings_path, "settings.json already exists")
-
-    if dry_run:
-        return _result("created", settings_path, "would create empty settings.json")
-
-    settings_path.write_text("{}\n", encoding="utf-8")
-    return _result("created", settings_path, "created empty settings.json")
 
 
 def configure_opencode_plugin(
@@ -582,7 +560,7 @@ def merge_local_permissions(
     *,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Merge gaia permissions, env vars, agent identity, and hidden attribution into settings.local.json.
+    """Merge gaia permissions, env vars, agent identity, auto-compact and hidden attribution into settings.local.json.
 
     Permissions go through ``plugin_setup.merge_gaia_permissions``, the merge
     the session setup runs: Gaia's allow entries are authoritative, and the
@@ -630,6 +608,11 @@ def merge_local_permissions(
     if "defaultMode" not in existing["permissions"]:
         existing["permissions"]["defaultMode"] = _DEFAULT_PERMISSION_MODE
         changed_fields.append("permissions.defaultMode")
+
+    for key, value in _AUTO_COMPACT.items():
+        if key not in existing:
+            existing[key] = value
+            changed_fields.append(key)
 
     # Enforced rather than supplied-when-absent: nothing Gaia publishes may
     # carry Claude attribution, and the Bash guard refuses it downstream, so a
@@ -1238,7 +1221,6 @@ def register_plugin(
 
 __all__ = [
     "configure_opencode_plugin",
-    "configure_settings_json",
     "merge_local_permissions",
     "merge_local_hooks",
     "merge_worktree_settings",

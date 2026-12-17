@@ -108,9 +108,9 @@ def _reinstall_hint() -> str:
     except (OSError, ValueError, KeyError):
         version = "<version>"
     return (
-        f"This Gaia package at {_SCRIPT_DIR.parent} is incomplete. Reinstall it: "
-        f"`npm install -g @jaguilar87/gaia@{version}` (plugin: `claude plugin update gaia@gaia-marketplace`), "
-        "then run `gaia doctor`."
+        f"This Gaia package at {_SCRIPT_DIR.parent} is incomplete. Reinstall it from the install folder: "
+        f"`npm install @jaguilar87/gaia@{version} --save-exact` "
+        "(plugin: `claude plugin update gaia@gaia-marketplace --scope local`), then run `gaia doctor`."
     )
 
 
@@ -265,25 +265,69 @@ def _ledger_minimum(con: sqlite3.Connection) -> int | None:
     return row[0] if row else None
 
 
+def _ledger_columns(con: sqlite3.Connection) -> set[str]:
+    return {row[0] for row in con.execute("SELECT name FROM pragma_table_info('schema_version')")}
+
+
+def _migration_checksum(path: Path) -> str:
+    """SHA-256 of a migration file's text, line endings normalized so a CRLF checkout seals the same value."""
+    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _migration_file(version: int) -> Path:
+    return MIG_DIR / f"v{version - 1}_to_v{version}.sql"
+
+
+def _diverged(con: sqlite3.Connection, expected: int) -> list[int]:
+    """Checksummed seals up to *expected* whose file this build lacks or ships with other content."""
+    if "checksum" not in _ledger_columns(con):
+        return []
+    rows = con.execute(
+        "SELECT version, checksum FROM schema_version WHERE checksum IS NOT NULL AND version <= ? ORDER BY version",
+        (expected,),
+    ).fetchall()
+    return [version for version, recorded in rows
+            if not _migration_file(version).is_file() or _migration_checksum(_migration_file(version)) != recorded]
+
+
+def _diverged_message(diverged: list[int]) -> str:
+    sealed = ", ".join(f"v{n}" for n in diverged)
+    return (
+        f"ERROR: {GAIA_DB} sealed {sealed} from migration files that differ from this build's, or that it "
+        "lacks, under the same number: another release line numbered its own migrations that way. "
+        "Refusing -- the DB is left untouched. Install a build of the line that sealed them, or "
+        "one that has merged that line and numbers its own migrations after them."
+    )
+
+
+def _fill_checksums(con: sqlite3.Connection, chain: list[tuple[int, Path]]) -> None:
+    """Record the checksum of each seal *chain* just applied before the column existed; older seals stay NULL, unverified."""
+    if "checksum" not in _ledger_columns(con):
+        return
+    for version, mig_file in chain:
+        con.execute(
+            "UPDATE schema_version SET checksum = ? WHERE version = ? AND checksum IS NULL",
+            (_migration_checksum(mig_file), version),
+        )
+
+
 def _stamp(
     con: sqlite3.Connection,
     version: int,
     description: str,
     now_utc: str,
     breaking: bool = False,
+    checksum: str | None = None,
 ) -> None:
-    """Seal ``version``; once the ledger has min_code_version, record it too.
+    """Seal ``version``; once the ledger has min_code_version and checksum, record them too.
 
     The minimum is carried from the previous seal and raised to ``version``
     only by a breaking migration. A ledger that never recorded one (sealed
     before v59) falls back to the last breaking migration on disk.
     """
-    has_minimum = _scalar(
-        con,
-        "SELECT COUNT(*) FROM pragma_table_info('schema_version') "
-        "WHERE name='min_code_version'",
-    )
-    if not has_minimum:
+    columns = _ledger_columns(con)
+    if "min_code_version" not in columns:
         con.execute(
             "INSERT OR IGNORE INTO schema_version (version, applied_at, description) "
             "VALUES (?, ?, ?)",
@@ -291,10 +335,17 @@ def _stamp(
         )
         return
     minimum = migration_guard.next_minimum(_ledger_minimum(con), version, breaking, MIG_DIR)
+    if "checksum" not in columns:
+        con.execute(
+            "INSERT OR IGNORE INTO schema_version "
+            "(version, applied_at, description, min_code_version) VALUES (?, ?, ?, ?)",
+            (version, now_utc, description, minimum),
+        )
+        return
     con.execute(
         "INSERT OR IGNORE INTO schema_version "
-        "(version, applied_at, description, min_code_version) VALUES (?, ?, ?, ?)",
-        (version, now_utc, description, minimum),
+        "(version, applied_at, description, min_code_version, checksum) VALUES (?, ?, ?, ?, ?)",
+        (version, now_utc, description, minimum, checksum),
     )
 
 
@@ -539,7 +590,9 @@ def _apply_chain(
                 f"applied migration {mig_file.name}",
                 now_utc,
                 breaking=migration_guard.is_breaking(sql),
+                checksum=_migration_checksum(mig_file),
             )
+        _fill_checksums(con, chain)
         con.execute("COMMIT" if commit else "ROLLBACK")
     except BaseException:
         if con.in_transaction:
@@ -568,6 +621,7 @@ def plan_report(expected: int) -> dict:
     census = migration_guard.take_census(con) if con else {}
     ledger = _ledger_version(con) if con else 0
     minimum = _ledger_minimum(con) if con else None
+    diverged = _diverged(con, expected) if con and ledger else []
     if con:
         con.close()
     state = _database_state(census, ledger)
@@ -584,12 +638,16 @@ def plan_report(expected: int) -> dict:
         "migrations": [],
         "missing": [],
         "consent_command": None,
+        "diverged": diverged,
         "backup_dir": str(backup_dir),
         "backups": [str(p) for p in reversed(_stamped_backups(backup_dir))],
         "exit": 0,
     }
     if state == FRESH:
         report["direction"] = FRESH
+        return report
+    if diverged:
+        report.update(direction="diverged", exit=1)
         return report
     if ledger > expected:
         compatible = minimum is not None and minimum <= expected
@@ -647,6 +705,8 @@ def _print_plan(report: dict) -> None:
             f"ledger v{ledger} is NEWER than this code (v{expected}) and requires "
             f"code at v{minimum if minimum is not None else ledger}; apply refuses."
         )
+    elif direction == "diverged":
+        print(_diverged_message(report["diverged"]).removeprefix("ERROR: "))
     elif direction == "current":
         print(f"ledger at v{ledger}: up to date, nothing to apply.")
     elif direction == "missing-migrations":
@@ -871,6 +931,11 @@ def _apply(expected: int, consent_chain: str | None, after_backup: bool = False)
                 f"Recreate the DB: keep a verified copy with `{_migrate_command('backup')}`, "
                 f"move {GAIA_DB} aside, then re-run `gaia install`."
             )
+            return 1
+
+        diverged = _diverged(con, expected)
+        if diverged:
+            _err(_diverged_message(diverged))
             return 1
 
         # A database newer than this code is never moved down. Within its

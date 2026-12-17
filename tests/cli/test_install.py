@@ -7,7 +7,6 @@ exercised against tmp dirs.
 
 Parity coverage (cmd_install vs gaia-update.js fresh-install path):
   - bootstrap_database.py         -- mocked
-  - configure_settings_json       -- exercised + verified call order
   - merge_local_permissions       -- exercised + verified call order
   - merge_local_hooks             -- exercised + verified call order
   - manage_symlinks               -- exercised + verified call order
@@ -25,7 +24,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
@@ -36,19 +35,8 @@ if str(_BIN_DIR) not in sys.path:
 from cli.install import (  # noqa: E402
     register,
     cmd_install,
-    _install_path_launcher,
-    _gaia_entrypoint,
-    _create_path_symlink,  # legacy alias retained
-    _LAUNCHER_TEMPLATE,
-    _render_launcher,
-    _render_cmd_launcher,
-    _render_ps1_launcher,
     _write_install_error_marker,
     _clear_install_error_marker,
-    _persist_workspace_env,
-    _launcher_path_precedence,
-    _warn_launcher_shadowed,
-    _warn_launcher_dir_absent,
     _npm_global_prefix,
     _npm_config_prefix_posix,
 )
@@ -337,7 +325,7 @@ class TestCmdInstallOrchestration(unittest.TestCase):
     """Verify cmd_install invokes every helper in the documented order.
 
     These tests exercise the parity contract: install must invoke each of
-    the 5 workspace helpers (configure_settings_json, merge_local_permissions,
+    the 4 workspace helpers (merge_local_permissions,
     merge_local_hooks, manage_symlinks, register_plugin) in the documented
     order. Bootstrap is mocked.
     """
@@ -352,7 +340,7 @@ class TestCmdInstallOrchestration(unittest.TestCase):
         ns.skip_workspace = overrides.get("skip_workspace", False)
         return ns
 
-    def test_invokes_all_five_helpers_in_order(self):
+    def test_invokes_all_four_helpers_in_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
             (workspace / ".claude").mkdir()
@@ -367,9 +355,6 @@ class TestCmdInstallOrchestration(unittest.TestCase):
 
             with patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}):
                 with patch(
-                    "cli.install._install_helpers.configure_settings_json",
-                    side_effect=make_tracker("settings_json"),
-                ), patch(
                     "cli.install._install_helpers.merge_local_permissions",
                     side_effect=make_tracker("permissions"),
                 ), patch(
@@ -388,7 +373,7 @@ class TestCmdInstallOrchestration(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(
                 call_order,
-                ["settings_json", "permissions", "hooks", "symlinks", "registry"],
+                ["permissions", "hooks", "symlinks", "registry"],
             )
 
     def test_install_never_triggers_scan(self):
@@ -418,7 +403,7 @@ class TestCmdInstallOrchestration(unittest.TestCase):
 
             with patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}):
                 with patch(
-                    "cli.install._install_helpers.configure_settings_json",
+                    "cli.install._install_helpers.merge_local_permissions",
                     side_effect=tracker,
                 ):
                     with redirect_stdout(io.StringIO()):
@@ -445,11 +430,8 @@ class TestCmdInstallOrchestration(unittest.TestCase):
             with patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}):
                 with patch.dict("os.environ", {"INIT_CWD": str(workspace)}):
                     with patch(
-                        "cli.install._install_helpers.configure_settings_json",
-                        side_effect=fake_settings,
-                    ), patch(
                         "cli.install._install_helpers.merge_local_permissions",
-                        return_value={"action": "noop", "path": "x", "details": ""},
+                        side_effect=fake_settings,
                     ), patch(
                         "cli.install._install_helpers.merge_local_hooks",
                         return_value={"action": "noop", "path": "x", "details": ""},
@@ -469,11 +451,10 @@ class TestCmdInstallOrchestration(unittest.TestCase):
 class TestCmdInstallCreatesClaudeDir(unittest.TestCase):
     """Fix 2 regression coverage.
 
-    Before this fix, cmd_install invoked the four early-helpers
-    (configure_settings_json, merge_local_permissions, merge_local_hooks,
-    manage_symlinks) before any code path created `.claude/`. Each helper
-    early-returned "skipped" on a fresh workspace; only register_plugin
-    (the fifth helper) mkdir'd .claude/ -- too late. cmd_install must now
+    Before this fix, cmd_install invoked the early helpers
+    (merge_local_permissions, merge_local_hooks, manage_symlinks) before any
+    code path created `.claude/`. Each helper early-returned "skipped" on a
+    fresh workspace; only register_plugin (the last helper) mkdir'd .claude/ -- too late. cmd_install must now
     create .claude/ between bootstrap and the helpers so each helper sees a
     real directory to write into.
     """
@@ -486,7 +467,6 @@ class TestCmdInstallCreatesClaudeDir(unittest.TestCase):
         ns.db_path = overrides.get("db_path", None)
         ns.workspace = str(workspace) if workspace else None
         ns.skip_workspace = overrides.get("skip_workspace", False)
-        ns.no_path = overrides.get("no_path", True)  # default: don't write PATH
         return ns
 
     def test_creates_claude_dir_before_helpers_run(self):
@@ -510,9 +490,6 @@ class TestCmdInstallCreatesClaudeDir(unittest.TestCase):
 
             with patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}):
                 with patch(
-                    "cli.install._install_helpers.configure_settings_json",
-                    side_effect=make_tracker("settings_json"),
-                ), patch(
                     "cli.install._install_helpers.merge_local_permissions",
                     side_effect=make_tracker("permissions"),
                 ), patch(
@@ -529,8 +506,8 @@ class TestCmdInstallCreatesClaudeDir(unittest.TestCase):
                         rc = cmd_install(self._make_args(workspace))
 
             self.assertEqual(rc, 0)
-            # All five helpers must have seen .claude/ already present.
-            self.assertEqual(len(claude_seen), 5)
+            # Every helper must have seen .claude/ already present.
+            self.assertEqual(len(claude_seen), 4)
             for name, present in claude_seen:
                 self.assertTrue(
                     present,
@@ -552,8 +529,6 @@ class TestCmdInstallCreatesClaudeDir(unittest.TestCase):
             noop = {"action": "noop", "path": "x", "details": ""}
             patches = [
                 patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}),
-                patch("cli.install._install_helpers.configure_settings_json",
-                      return_value=noop),
                 patch("cli.install._install_helpers.merge_local_permissions",
                       return_value=noop),
                 patch("cli.install._install_helpers.merge_local_hooks",
@@ -595,601 +570,6 @@ class TestCmdInstallCreatesClaudeDir(unittest.TestCase):
             self.assertFalse((workspace / ".claude").exists())
 
 
-class TestInstallPathLauncher(unittest.TestCase):
-    """File-level behavior of the POSIX package-provenance symlink."""
-
-    def test_creates_launcher_when_missing(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_p = Path(tmp)
-            link = tmp_p / "bin" / "gaia"
-            workspace = tmp_p / "ws"
-            workspace.mkdir()
-
-            res = _install_path_launcher(link_path=link, workspace=workspace)
-
-            self.assertEqual(res["action"], "created")
-            self.assertTrue(link.is_file())
-            self.assertTrue(link.is_symlink())
-            self.assertEqual(link.resolve(), _gaia_entrypoint().resolve())
-
-    def test_creates_parent_directory(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            link = Path(tmp) / "deep" / "nested" / "bin" / "gaia"
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            res = _install_path_launcher(link_path=link, workspace=workspace)
-            self.assertEqual(res["action"], "created")
-            self.assertTrue(link.parent.is_dir())
-
-    def test_idempotent_when_content_matches(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            link = Path(tmp) / "bin" / "gaia"
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            _install_path_launcher(link_path=link, workspace=workspace)
-            res2 = _install_path_launcher(link_path=link, workspace=workspace)
-            self.assertEqual(res2["action"], "noop")
-            self.assertTrue(link.is_file())
-
-    def test_migrates_legacy_symlink_to_launcher(self):
-        """Legacy installs left a symlink; install must replace it."""
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_p = Path(tmp)
-            target = tmp_p / "old-gaia"
-            target.write_text("#!/bin/sh\n")
-            link = tmp_p / "bin" / "gaia"
-            link.parent.mkdir(parents=True)
-            link.symlink_to(target)
-            workspace = tmp_p / "ws"
-            workspace.mkdir()
-
-            self.assertTrue(link.is_symlink())  # precondition
-
-            res = _install_path_launcher(link_path=link, workspace=workspace)
-
-            self.assertEqual(res["action"], "migrated")
-            self.assertTrue(link.is_file())
-            self.assertTrue(link.is_symlink())
-            self.assertEqual(link.resolve(), _gaia_entrypoint().resolve())
-
-    def test_skips_when_regular_file_with_different_content(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            link = Path(tmp) / "bin" / "gaia"
-            link.parent.mkdir(parents=True)
-            link.write_text("custom user content")
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-
-            res = _install_path_launcher(link_path=link, workspace=workspace)
-
-            self.assertEqual(res["action"], "skipped")
-            self.assertEqual(link.read_text(), "custom user content")
-
-    def test_overwrite_replaces_drifted_launcher(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            link = Path(tmp) / "bin" / "gaia"
-            link.parent.mkdir(parents=True)
-            link.write_text("old launcher version")
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-
-            res = _install_path_launcher(
-                link_path=link, overwrite=True, workspace=workspace
-            )
-
-            self.assertEqual(res["action"], "replaced")
-            self.assertTrue(link.is_symlink())
-            self.assertEqual(link.resolve(), _gaia_entrypoint().resolve())
-
-    def test_skips_when_directory_in_the_way(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            link = Path(tmp) / "bin" / "gaia"
-            link.parent.mkdir(parents=True)
-            link.mkdir()
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            res = _install_path_launcher(link_path=link, workspace=workspace)
-            self.assertEqual(res["action"], "skipped")
-
-    def test_legacy_alias_still_callable(self):
-        """_create_path_symlink must remain importable for back-compat."""
-        with tempfile.TemporaryDirectory() as tmp:
-            link = Path(tmp) / "bin" / "gaia"
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            res = _create_path_symlink(link_path=link, workspace=workspace)
-            self.assertEqual(res["action"], "created")
-            self.assertTrue(link.is_file())
-
-    def test_launcher_targets_selected_package_entrypoint(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            link = Path(tmp) / "bin" / "gaia"
-
-            _install_path_launcher(link_path=link, workspace=workspace)
-            self.assertTrue(link.is_symlink())
-            self.assertEqual(link.resolve(), _gaia_entrypoint().resolve())
-
-    def test_launcher_is_a_symlink_not_a_forwarding_wrapper(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            link = Path(tmp) / "bin" / "gaia"
-
-            _install_path_launcher(link_path=link, workspace=workspace)
-            self.assertTrue(link.is_symlink())
-            self.assertEqual(os.readlink(link), str(_gaia_entrypoint().resolve()))
-
-    def test_launcher_has_no_regular_wrapper_body(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            link = Path(tmp) / "bin" / "gaia"
-
-            _install_path_launcher(link_path=link, workspace=workspace)
-            self.assertTrue(link.is_symlink())
-            self.assertEqual(link.resolve(), _gaia_entrypoint().resolve())
-
-    def test_workspace_default_does_not_change_package_target(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            link = Path(tmp) / "bin" / "gaia"
-            _install_path_launcher(link_path=link, workspace=None)
-            self.assertEqual(link.resolve(), _gaia_entrypoint().resolve())
-
-    def test_different_workspaces_keep_same_selected_package_target(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            ws_a = Path(tmp) / "ws_a"
-            ws_b = Path(tmp) / "ws_b"
-            ws_a.mkdir()
-            ws_b.mkdir()
-            link = Path(tmp) / "bin" / "gaia"
-
-            _install_path_launcher(link_path=link, workspace=ws_a)
-            target_a = link.resolve()
-
-            res = _install_path_launcher(
-                link_path=link, workspace=ws_b, overwrite=True
-            )
-            self.assertEqual(res["action"], "noop")
-            self.assertEqual(link.resolve(), target_a)
-
-
-class TestInstallPathLauncherWindows(unittest.TestCase):
-    """Windows branch of _install_path_launcher (Step 6.5 platform guard).
-
-    Exercised on Linux by forcing the platform guard via install_mod.sys.platform
-    == "win32". Verifies that the Windows branch (a) writes gaia.cmd + gaia.ps1
-    instead of a bash shim, (b) bakes the resolved workspace path, (c) exports
-    GAIA_WORKSPACE_PATH, and (d) dispatches to the actual bin/gaia (global- and
-    local-install safe -- NOT the workspace-relative node_modules path the POSIX
-    shim uses). Real Windows execution is validated by the windows-compat CI.
-    """
-
-    def _win(self):
-        return patch.object(install_mod.sys, "platform", "win32")
-
-    def test_writes_cmd_and_ps1_not_bash(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            link = Path(tmp) / "bin" / "gaia"
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            gaia_bin = Path(tmp) / "pkg" / "bin" / "gaia"
-
-            with self._win():
-                res = _install_path_launcher(
-                    link_path=link, workspace=workspace, gaia_bin=gaia_bin
-                )
-
-            self.assertEqual(res["action"], "created")
-            cmd = link.with_suffix(".cmd")
-            ps1 = link.with_suffix(".ps1")
-            self.assertTrue(cmd.is_file())
-            self.assertTrue(ps1.is_file())
-            # No extensionless bash shim was written.
-            self.assertFalse(link.exists())
-
-    def test_cmd_bakes_workspace_env_and_bin(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            link = Path(tmp) / "bin" / "gaia"
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            gaia_bin = Path(tmp) / "pkg" / "bin" / "gaia"
-
-            with self._win():
-                _install_path_launcher(
-                    link_path=link, workspace=workspace, gaia_bin=gaia_bin
-                )
-
-            content = link.with_suffix(".cmd").read_text()
-            # (b) resolved workspace baked in
-            self.assertIn(str(workspace.resolve()), content)
-            # (c) GAIA_WORKSPACE_PATH exported to the resolved workspace
-            self.assertIn(
-                f'set "GAIA_WORKSPACE_PATH={workspace.resolve()}"', content
-            )
-            # (d) dispatches to the actual bin/gaia, not node_modules-relative
-            self.assertIn(str(gaia_bin), content)
-            self.assertNotIn("node_modules/@jaguilar87/gaia", content)
-
-    def test_ps1_bakes_workspace_env_and_bin(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            link = Path(tmp) / "bin" / "gaia"
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            gaia_bin = Path(tmp) / "pkg" / "bin" / "gaia"
-
-            with self._win():
-                _install_path_launcher(
-                    link_path=link, workspace=workspace, gaia_bin=gaia_bin
-                )
-
-            content = link.with_suffix(".ps1").read_text()
-            self.assertIn(str(workspace.resolve()), content)
-            self.assertIn(
-                f'$env:GAIA_WORKSPACE_PATH = "{workspace.resolve()}"', content
-            )
-            self.assertIn(str(gaia_bin), content)
-            self.assertIn("$LASTEXITCODE", content)
-
-    def test_default_gaia_bin_is_package_entrypoint(self):
-        """When gaia_bin is omitted, the launchers dispatch to the installed
-        package's bin/gaia (_gaia_entrypoint), which is valid under `npm i -g`
-        where the workspace-relative node_modules path does not exist."""
-        with tempfile.TemporaryDirectory() as tmp:
-            link = Path(tmp) / "bin" / "gaia"
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-
-            with self._win():
-                _install_path_launcher(link_path=link, workspace=workspace)
-
-            content = link.with_suffix(".cmd").read_text()
-            self.assertIn(str(install_mod._gaia_entrypoint()), content)
-
-    def test_idempotent_when_content_matches(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            link = Path(tmp) / "bin" / "gaia"
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            gaia_bin = Path(tmp) / "pkg" / "bin" / "gaia"
-
-            with self._win():
-                _install_path_launcher(
-                    link_path=link, workspace=workspace, gaia_bin=gaia_bin
-                )
-                res2 = _install_path_launcher(
-                    link_path=link, workspace=workspace, gaia_bin=gaia_bin
-                )
-
-            self.assertEqual(res2["action"], "noop")
-
-    def test_generated_launcher_replaced_user_file_skipped_without_overwrite(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            link = Path(tmp) / "bin" / "gaia"
-            ws_a = Path(tmp) / "ws_a"
-            ws_b = Path(tmp) / "ws_b"
-            ws_a.mkdir()
-            ws_b.mkdir()
-            gaia_bin = Path(tmp) / "pkg" / "bin" / "gaia"
-
-            with self._win():
-                _install_path_launcher(
-                    link_path=link, workspace=ws_a, gaia_bin=gaia_bin
-                )
-                res_repl = _install_path_launcher(
-                    link_path=link, workspace=ws_b, gaia_bin=gaia_bin
-                )
-                link.with_suffix(".cmd").write_text("@echo off\nmine.exe %*\n")
-                res_skip = _install_path_launcher(
-                    link_path=link, workspace=ws_a, gaia_bin=gaia_bin
-                )
-
-            self.assertEqual(res_repl["action"], "replaced")
-            self.assertEqual(res_skip["action"], "skipped")
-            self.assertEqual(link.with_suffix(".cmd").read_text(), "@echo off\nmine.exe %*\n")
-            self.assertIn(str(ws_a.resolve()), link.with_suffix(".ps1").read_text(encoding="utf-8-sig"))
-
-    def test_render_helpers_direct(self):
-        """The render helpers bake both the workspace and the bin path."""
-        ws = Path("/home/user/app")
-        gaia_bin = Path("/opt/gaia/bin/gaia")
-        cmd = _render_cmd_launcher(ws, gaia_bin)
-        ps1 = _render_ps1_launcher(ws, gaia_bin)
-        for content in (cmd, ps1):
-            self.assertIn("/home/user/app", content)
-            self.assertIn("/opt/gaia/bin/gaia", content)
-            self.assertIn("GAIA_WORKSPACE_PATH", content)
-
-
-class TestPersistWorkspaceEnv(unittest.TestCase):
-    """rc.3: `gaia install` on Windows persists GAIA_WORKSPACE_PATH at USER
-    scope via setx, so `gaia doctor` resolves the workspace regardless of which
-    `gaia` wins PATH. Exercised on Linux by forcing the platform guard; the
-    setx subprocess is mocked and its command/value verified.
-    """
-
-    def _win(self):
-        return patch.object(install_mod.sys, "platform", "win32")
-
-    def test_noop_on_posix(self):
-        """On POSIX there is no user-env persistence to do -- noop, no setx."""
-        with patch("cli.install.subprocess.run") as mock_run:
-            res = _persist_workspace_env(Path("/home/user/app"))
-        self.assertEqual(res["action"], "noop")
-        mock_run.assert_not_called()
-
-    def test_windows_invokes_setx_with_workspace(self):
-        """The Windows branch calls setx GAIA_WORKSPACE_PATH <workspace>."""
-        workspace = Path("C:/Users/user/ws/app")
-        completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
-        with self._win():
-            with patch("cli.install.subprocess.run", return_value=completed) as mock_run:
-                res = _persist_workspace_env(workspace)
-
-        self.assertEqual(res["action"], "created")
-        mock_run.assert_called_once()
-        called_cmd = mock_run.call_args.args[0]
-        self.assertEqual(called_cmd[0], "setx")
-        self.assertEqual(called_cmd[1], "GAIA_WORKSPACE_PATH")
-        # (verify the VALUE): the exact resolved workspace string is persisted.
-        self.assertEqual(called_cmd[2], str(workspace))
-        self.assertIn(str(workspace), res["details"])
-
-    def test_windows_setx_failure_is_error_not_raise(self):
-        """A non-zero setx is reported as action='error', never raised."""
-        failed = subprocess.CompletedProcess(
-            args=[], returncode=1, stdout="", stderr="ERROR: Access is denied."
-        )
-        with self._win():
-            with patch("cli.install.subprocess.run", return_value=failed):
-                res = _persist_workspace_env(Path("C:/ws"))
-        self.assertEqual(res["action"], "error")
-        self.assertIn("Access is denied", res["details"])
-
-    def test_cmd_install_invokes_persist_on_windows(self):
-        """cmd_install (Windows branch, with the --path opt-in) calls
-        _persist_workspace_env with the resolved workspace."""
-        with tempfile.TemporaryDirectory() as tmp:
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            (workspace / ".claude").mkdir()
-
-            ns = argparse.Namespace(
-                channel="npm", postinstall=False, quiet=True, verbose=False, db_path=None,
-                workspace=str(workspace), skip_workspace=False, path=True,
-            )
-
-            noop = {"action": "noop", "path": "x", "details": ""}
-            seed_ok = {"action": "created", "details": "seeded"}
-            spy = MagicMock(return_value={"action": "created", "details": "persisted"})
-
-            patches = [
-                patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}),
-                patch("cli.install._seed_contract_permissions", return_value=seed_ok),
-                patch("cli.install._seed_surface_routing", return_value=seed_ok),
-                patch("cli.install._install_helpers.configure_settings_json", return_value=noop),
-                patch("cli.install._install_helpers.merge_local_permissions", return_value=noop),
-                patch("cli.install._install_helpers.merge_local_hooks", return_value=noop),
-                patch("cli.install._install_helpers.manage_symlinks", return_value=noop),
-                patch("cli.install._install_helpers.register_plugin", return_value=noop),
-                patch("cli.install._persist_workspace_env", side_effect=spy),
-                patch("cli.install._install_path_launcher", return_value=noop),
-                patch("cli.install._warn_launcher_shadowed", return_value=None),
-                patch("cli.install._warn_launcher_dir_absent", return_value=None),
-                patch("gaia.hook_shell.missing_hook_shell", return_value=None),
-                patch("gaia.hook_shell.claude_code_version_finding", return_value=None),
-                patch.object(install_mod.sys, "platform", "win32"),
-            ]
-            for p in patches:
-                p.start()
-            try:
-                with redirect_stdout(io.StringIO()):
-                    rc = cmd_install(ns)
-            finally:
-                for p in patches:
-                    p.stop()
-
-            self.assertEqual(rc, 0)
-            spy.assert_called_once_with(workspace.resolve())
-
-    def test_cmd_install_skips_persist_on_posix(self):
-        """On POSIX cmd_install never calls _persist_workspace_env (guarded)."""
-        with tempfile.TemporaryDirectory() as tmp:
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            (workspace / ".claude").mkdir()
-
-            ns = argparse.Namespace(
-                channel="npm", postinstall=False, quiet=True, verbose=False, db_path=None,
-                workspace=str(workspace), skip_workspace=False, no_path=True,
-            )
-            noop = {"action": "noop", "path": "x", "details": ""}
-            seed_ok = {"action": "created", "details": "seeded"}
-            spy = MagicMock(return_value=noop)
-
-            patches = [
-                patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}),
-                patch("cli.install._seed_contract_permissions", return_value=seed_ok),
-                patch("cli.install._seed_surface_routing", return_value=seed_ok),
-                patch("cli.install._install_helpers.configure_settings_json", return_value=noop),
-                patch("cli.install._install_helpers.merge_local_permissions", return_value=noop),
-                patch("cli.install._install_helpers.merge_local_hooks", return_value=noop),
-                patch("cli.install._install_helpers.manage_symlinks", return_value=noop),
-                patch("cli.install._install_helpers.register_plugin", return_value=noop),
-                patch("cli.install._persist_workspace_env", side_effect=spy),
-            ]
-            for p in patches:
-                p.start()
-            try:
-                with redirect_stdout(io.StringIO()):
-                    rc = cmd_install(ns)
-            finally:
-                for p in patches:
-                    p.stop()
-
-            self.assertEqual(rc, 0)
-            spy.assert_not_called()
-
-
-class TestLauncherPathPrecedence(unittest.TestCase):
-    """rc.3: `gaia install` on Windows warns when Gaia's launcher dir does not
-    precede the npm prefix on PATH (or is absent) -- the launcher would be
-    shadowed by npm's own `gaia` shim. `_launcher_path_precedence` is pure, so
-    it is tested directly on Linux with crafted inputs.
-    """
-
-    def test_gaia_dir_ahead_of_npm_prefix_no_warning(self):
-        gaia_dir = Path("/home/u/.local/bin")
-        npm_prefix = Path("/home/u/AppData/Roaming/npm")
-        path_dirs = [str(gaia_dir), "/usr/bin", str(npm_prefix)]
-        self.assertIsNone(
-            _launcher_path_precedence(gaia_dir, npm_prefix, path_dirs)
-        )
-
-    def test_npm_prefix_ahead_of_gaia_dir_warns(self):
-        gaia_dir = Path("/home/u/.local/bin")
-        npm_prefix = Path("/home/u/AppData/Roaming/npm")
-        # npm prefix comes FIRST -> npm's shim wins -> warning.
-        path_dirs = [str(npm_prefix), "/usr/bin", str(gaia_dir)]
-        warning = _launcher_path_precedence(gaia_dir, npm_prefix, path_dirs)
-        self.assertIsNotNone(warning)
-        self.assertIn("npm", warning.lower())
-
-    def test_gaia_dir_absent_from_path_warns(self):
-        gaia_dir = Path("/home/u/.local/bin")
-        npm_prefix = Path("/home/u/AppData/Roaming/npm")
-        path_dirs = ["/usr/bin", str(npm_prefix)]  # gaia dir not present
-        warning = _launcher_path_precedence(gaia_dir, npm_prefix, path_dirs)
-        self.assertIsNotNone(warning)
-        self.assertIn("not on PATH", warning)
-
-    def test_no_npm_prefix_and_gaia_present_no_warning(self):
-        gaia_dir = Path("/home/u/.local/bin")
-        path_dirs = [str(gaia_dir), "/usr/bin"]
-        self.assertIsNone(
-            _launcher_path_precedence(gaia_dir, None, path_dirs)
-        )
-
-    def test_comparison_normalizes_trailing_separators(self):
-        """PATH entries with redundant trailing slashes still match the dir.
-
-        normpath collapses these on any platform; the case-insensitive and
-        backslash-separator handling is ntpath-specific and belongs to the
-        windows-compat CI (os.path is posixpath here).
-        """
-        gaia_dir = Path("/home/u/.local/bin")
-        npm_prefix = Path("/home/u/AppData/Roaming/npm")
-        # Trailing slash + redundant '.' segment -- normpath makes them equal.
-        path_dirs = ["/home/u/./.local/bin/", "/usr/bin", "/home/u/AppData/Roaming/npm"]
-        self.assertIsNone(
-            _launcher_path_precedence(gaia_dir, npm_prefix, path_dirs)
-        )
-
-    def test_warn_launcher_shadowed_posix_no_global_gaia_is_noop(self):
-        """POSIX (drift-free): with no `gaia` shim in npm's global bin, nothing
-        shadows Gaia's launcher, so the check is a no-op even if npm's prefix
-        precedes Gaia's dir on PATH."""
-        with tempfile.TemporaryDirectory() as tmp:
-            npm_bin = Path(tmp) / "npm-bin"
-            npm_bin.mkdir()
-            # No `gaia` file in npm_bin -> nothing distinct to shadow.
-            with patch("cli.install._npm_global_prefix", return_value=npm_bin):
-                with patch.dict(os.environ, {"PATH": f"{npm_bin}:/home/u/.local/bin"}, clear=False):
-                    self.assertIsNone(
-                        _warn_launcher_shadowed(link="/home/u/.local/bin/gaia", quiet=True)
-                    )
-
-    def test_warn_launcher_shadowed_posix_distinct_global_shadows(self):
-        """POSIX: a distinct `gaia` shim in npm's global bin that PRECEDES Gaia's
-        launcher dir on PATH produces the actionable warning."""
-        with tempfile.TemporaryDirectory() as tmp:
-            npm_bin = Path(tmp) / "npm-bin"
-            npm_bin.mkdir()
-            (npm_bin / "gaia").write_text("#!/bin/sh\n")  # a distinct global gaia
-            gaia_dir = Path(tmp) / "local-bin"
-            gaia_dir.mkdir()
-            launcher = gaia_dir / "gaia"
-            launcher.write_text("#!/bin/bash\n")
-            with patch("cli.install._npm_global_prefix", return_value=npm_bin):
-                # npm's bin comes FIRST on PATH -> it wins -> warning.
-                with patch.dict(os.environ, {"PATH": f"{npm_bin}:{gaia_dir}"}, clear=False):
-                    warning = _warn_launcher_shadowed(link=str(launcher), quiet=True)
-            self.assertIsNotNone(warning)
-            self.assertIn("npm", warning.lower())
-
-    def test_warn_launcher_shadowed_posix_same_file_is_noop(self):
-        """POSIX: when npm's global `gaia` IS Gaia's own launcher (e.g. after
-        `npm link` made them the same file), the surfaces are aligned -- no
-        warning."""
-        with tempfile.TemporaryDirectory() as tmp:
-            gaia_dir = Path(tmp) / "local-bin"
-            gaia_dir.mkdir()
-            launcher = gaia_dir / "gaia"
-            launcher.write_text("#!/bin/bash\n")
-            npm_bin = Path(tmp) / "npm-bin"
-            npm_bin.mkdir()
-            # npm's `gaia` is a symlink to the SAME launcher file.
-            (npm_bin / "gaia").symlink_to(launcher)
-            with patch("cli.install._npm_global_prefix", return_value=npm_bin):
-                with patch.dict(os.environ, {"PATH": f"{npm_bin}:{gaia_dir}"}, clear=False):
-                    self.assertIsNone(
-                        _warn_launcher_shadowed(link=str(launcher), quiet=True)
-                    )
-
-    def test_warn_launcher_shadowed_emits_under_windows(self):
-        """Under win32, a shadowed launcher returns and prints a warning."""
-        with patch.object(install_mod.sys, "platform", "win32"):
-            with patch("cli.install._npm_global_prefix",
-                       return_value=Path("C:/npm")):
-                # PATH has npm but not gaia's dir -> shadowed -> warning.
-                with patch.dict(os.environ, {"PATH": "C:/npm;C:/Windows"}, clear=False):
-                    warning = _warn_launcher_shadowed(
-                        link="C:/Users/u/.local/bin/gaia", quiet=True
-                    )
-        self.assertIsNotNone(warning)
-
-
-class TestWarnLauncherDirAbsent(unittest.TestCase):
-    """`_warn_launcher_dir_absent` warns when the launcher's own directory is
-    entirely absent from PATH -- the unambiguous "bare `gaia` cannot resolve"
-    case the POSIX shadow check deliberately stays silent on. Pure w.r.t. the
-    PATH env var, so it is exercised directly with crafted PATH values.
-    """
-
-    def test_dir_absent_from_path_warns(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            launcher = Path(tmp) / "local-bin" / "gaia"
-            with patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}, clear=False):
-                warning = _warn_launcher_dir_absent(link=str(launcher), quiet=True)
-            self.assertIsNotNone(warning)
-            self.assertIn("not on PATH", warning)
-            self.assertIn(str(launcher.parent), warning)
-
-    def test_dir_present_on_path_no_warning(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            launcher_dir = Path(tmp) / "local-bin"
-            launcher = launcher_dir / "gaia"
-            with patch.dict(
-                os.environ, {"PATH": f"{launcher_dir}:/usr/bin"}, clear=False
-            ):
-                self.assertIsNone(
-                    _warn_launcher_dir_absent(link=str(launcher), quiet=True)
-                )
-
-    def test_dir_present_normalizes_trailing_separator(self):
-        """A PATH entry with a redundant trailing slash still matches the dir."""
-        with tempfile.TemporaryDirectory() as tmp:
-            launcher_dir = Path(tmp) / "local-bin"
-            launcher = launcher_dir / "gaia"
-            with patch.dict(
-                os.environ, {"PATH": f"{launcher_dir}/:/usr/bin"}, clear=False
-            ):
-                self.assertIsNone(
-                    _warn_launcher_dir_absent(link=str(launcher), quiet=True)
-                )
-
-
 class TestNpmGlobalPrefixResolution(unittest.TestCase):
     """`_npm_global_prefix` is cross-platform: it returns the dir where npm
     writes the global `gaia` shim so the precedence check can find a shadowing
@@ -1212,25 +592,18 @@ class TestNpmGlobalPrefixResolution(unittest.TestCase):
                 )
 
 
-class TestCmdInstallPathLauncher(unittest.TestCase):
-    """Verify cmd_install installs the launcher only when --path opts in."""
+class TestCmdInstallWritesNoLauncher(unittest.TestCase):
+    """install writes no machine-wide `gaia` launcher and sets no user variable on any platform."""
 
-    def _make_args(self, workspace, **overrides) -> argparse.Namespace:
-        ns = argparse.Namespace(channel="npm")
-        ns.postinstall = overrides.get("postinstall", False)
-        ns.quiet = overrides.get("quiet", True)
-        ns.verbose = overrides.get("verbose", False)
-        ns.db_path = overrides.get("db_path", None)
-        ns.workspace = str(workspace) if workspace else None
-        ns.skip_workspace = overrides.get("skip_workspace", False)
-        ns.path = overrides.get("path", True)
-        return ns
+    def _make_args(self, workspace) -> argparse.Namespace:
+        return argparse.Namespace(
+            channel="npm", postinstall=False, quiet=True, verbose=False, db_path=None,
+            workspace=str(workspace), skip_workspace=False,
+        )
 
     def _patch_helpers_noop(self):
         noop = {"action": "noop", "path": "x", "details": ""}
         return [
-            patch("cli.install._install_helpers.configure_settings_json",
-                  return_value=noop),
             patch("cli.install._install_helpers.merge_local_permissions",
                   return_value=noop),
             patch("cli.install._install_helpers.merge_local_hooks",
@@ -1241,136 +614,70 @@ class TestCmdInstallPathLauncher(unittest.TestCase):
                   return_value=noop),
         ]
 
-    def test_path_opt_in_installs_launcher(self):
+    def _install(self, workspace: Path, home: Path, *platform_patches) -> tuple[int, MagicMock]:
+        run = MagicMock(return_value=subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr=""))
+        patches = self._patch_helpers_noop() + [
+            patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}),
+            patch("cli.install.subprocess.run", run),
+            patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}),
+            *platform_patches,
+        ]
+        for p in patches:
+            p.start()
+        try:
+            with redirect_stdout(io.StringIO()):
+                rc = cmd_install(self._make_args(workspace))
+        finally:
+            for p in reversed(patches):
+                p.stop()
+        return rc, run
+
+    def _folders(self, tmp: str) -> tuple[Path, Path]:
+        workspace, home = Path(tmp) / "ws", Path(tmp) / "home"
+        (workspace / ".claude").mkdir(parents=True)
+        home.mkdir()
+        return workspace, home
+
+    def test_posix_install_writes_nothing_under_home_bin(self):
         with tempfile.TemporaryDirectory() as tmp:
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            (workspace / ".claude").mkdir()
-            link = Path(tmp) / "local" / "bin" / "gaia"
-
-            captured = {}
-
-            def fake_install(link_path="~/.local/bin/gaia", **kwargs):
-                captured["called"] = True
-                # Actually exercise implementation against tmp link
-                return _install_path_launcher(link_path=link, **kwargs)
-
-            patches = self._patch_helpers_noop()
-            patches.append(patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}))
-            patches.append(patch("cli.install._install_path_launcher",
-                                 side_effect=fake_install))
-
-            for p in patches:
-                p.start()
-            try:
-                with redirect_stdout(io.StringIO()):
-                    rc = cmd_install(self._make_args(workspace))
-            finally:
-                for p in patches:
-                    p.stop()
-
+            workspace, home = self._folders(tmp)
+            rc, _ = self._install(workspace, home)
             self.assertEqual(rc, 0)
-            self.assertTrue(captured.get("called"))
-            self.assertTrue(link.is_file())
-            self.assertTrue(link.is_symlink())
-            self.assertEqual(link.resolve(), _gaia_entrypoint().resolve())
+            self.assertFalse((home / ".local").exists())
 
-    def test_without_path_opt_in_skips_launcher(self):
+    def test_windows_install_writes_no_launcher_and_runs_no_setx(self):
         with tempfile.TemporaryDirectory() as tmp:
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            (workspace / ".claude").mkdir()
-
-            patches = self._patch_helpers_noop()
-            patches.append(patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}))
-            mock_inst = patch("cli.install._install_path_launcher")
-            patches.append(mock_inst)
-
-            started = [p.start() for p in patches]
-            try:
-                with redirect_stdout(io.StringIO()):
-                    rc = cmd_install(self._make_args(workspace, path=False))
-            finally:
-                for p in patches:
-                    p.stop()
-
+            workspace, home = self._folders(tmp)
+            rc, run = self._install(
+                workspace, home,
+                patch("gaia.hook_shell.missing_hook_shell", return_value=None),
+                patch("gaia.hook_shell.claude_code_version_finding", return_value=None),
+                patch.object(install_mod.sys, "platform", "win32"),
+            )
             self.assertEqual(rc, 0)
-            mock_install = started[-1]
-            mock_install.assert_not_called()
+            self.assertFalse((home / ".local").exists())
+            self.assertEqual([c for c in run.call_args_list if c.args and c.args[0][:1] == ["setx"]], [])
 
-    def test_install_launcher_idempotent(self):
-        """Two consecutive installs -- second is noop."""
+    def test_a_launcher_an_earlier_install_wrote_is_left_for_doctor_to_name(self):
         with tempfile.TemporaryDirectory() as tmp:
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            (workspace / ".claude").mkdir()
-            link = Path(tmp) / "local" / "bin" / "gaia"
-
-            results = []
-
-            def fake_install(link_path="~/.local/bin/gaia", **kwargs):
-                r = _install_path_launcher(link_path=link, **kwargs)
-                results.append(r)
-                return r
-
-            patches = self._patch_helpers_noop()
-            patches.append(patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}))
-            patches.append(patch("cli.install._install_path_launcher",
-                                 side_effect=fake_install))
-
-            for p in patches:
-                p.start()
-            try:
-                with redirect_stdout(io.StringIO()):
-                    cmd_install(self._make_args(workspace))
-                    cmd_install(self._make_args(workspace))
-            finally:
-                for p in patches:
-                    p.stop()
-
-            self.assertEqual(len(results), 2)
-            self.assertEqual(results[0]["action"], "created")
-            self.assertEqual(results[1]["action"], "noop")
-            self.assertTrue(link.is_symlink())
-
-    def test_install_migrates_legacy_symlink(self):
-        """Existing legacy symlink at ~/.local/bin/gaia is migrated."""
-        with tempfile.TemporaryDirectory() as tmp:
-            workspace = Path(tmp) / "ws"
-            workspace.mkdir()
-            (workspace / ".claude").mkdir()
-            old_target = Path(tmp) / "old-gaia"
-            old_target.write_text("#!/bin/sh\n")
-            link = Path(tmp) / "local" / "bin" / "gaia"
+            workspace, home = self._folders(tmp)
+            link = home / ".local" / "bin" / "gaia"
             link.parent.mkdir(parents=True)
-            link.symlink_to(old_target)
-            self.assertTrue(link.is_symlink())
+            body = ("#!/bin/bash\n# gaia -- workspace-bound launcher (workspace path hardcoded at install time)\n"
+                    "# Generated by `gaia install`. Re-run install from another workspace to retarget.\n"
+                    f'exec python3 "{workspace.resolve()}/node_modules/@jaguilar87/gaia/bin/gaia" "$@"\n')
+            link.write_text(body)
+            rc, _ = self._install(workspace, home)
+            self.assertEqual(rc, 0)
+            self.assertFalse(link.is_symlink())
+            self.assertEqual(link.read_text(), body)
 
-            captured = {}
-
-            def fake_install(link_path="~/.local/bin/gaia", **kwargs):
-                r = _install_path_launcher(link_path=link, **kwargs)
-                captured["result"] = r
-                return r
-
-            patches = self._patch_helpers_noop()
-            patches.append(patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}))
-            patches.append(patch("cli.install._install_path_launcher",
-                                 side_effect=fake_install))
-
-            for p in patches:
-                p.start()
-            try:
-                with redirect_stdout(io.StringIO()):
-                    cmd_install(self._make_args(workspace))
-            finally:
-                for p in patches:
-                    p.stop()
-
-            self.assertEqual(captured["result"]["action"], "migrated")
-            self.assertTrue(link.is_file())
-            self.assertTrue(link.is_symlink())
-            self.assertEqual(link.resolve(), _gaia_entrypoint().resolve())
+    def test_the_path_flag_is_gone_and_no_path_still_parses(self):
+        parser = argparse.ArgumentParser()
+        register(parser.add_subparsers(dest="subcommand"))
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            parser.parse_args(["install", "--path"])
+        self.assertTrue(parser.parse_args(["install", "--no-path"]).no_path)
 
 
 class TestInstallErrorMarker(unittest.TestCase):
@@ -1393,13 +700,11 @@ class TestInstallErrorMarker(unittest.TestCase):
         ns.db_path = None
         ns.workspace = str(workspace)
         ns.skip_workspace = False
-        ns.no_path = True  # skip launcher install in marker tests
         return ns
 
     def _patch_helpers_noop(self):
         noop = {"action": "noop", "path": "x", "details": ""}
         return [
-            patch("cli.install._install_helpers.configure_settings_json", return_value=noop),
             patch("cli.install._install_helpers.merge_local_permissions", return_value=noop),
             patch("cli.install._install_helpers.merge_local_hooks", return_value=noop),
             patch("cli.install._install_helpers.manage_symlinks", return_value=noop),

@@ -33,6 +33,17 @@ def _make_pkg_tree(root: Path, version: str) -> Path:
     return root / "bin" / "gaia"
 
 
+def _make_ledger_db(path: Path, version: int, minimum: int) -> None:
+    con = sqlite3.connect(str(path))
+    con.execute(
+        "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, "
+        "applied_at TEXT NOT NULL, description TEXT, min_code_version INTEGER)"
+    )
+    con.execute("INSERT INTO schema_version VALUES (?, 't', 't', ?)", (version, minimum))
+    con.commit()
+    con.close()
+
+
 def _make_schema_db(path: Path, version: int | None) -> None:
     """Build a DB with a schema_version table stamped at *version* (None = table
     present but empty; use -1 sentinel to omit the table entirely)."""
@@ -153,42 +164,7 @@ class TestInspectWorkspaceNodeModules(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Surface 4 -- global npm
-# ---------------------------------------------------------------------------
-
-class TestInspectGlobalNpm(unittest.TestCase):
-    def test_absent_when_no_bin_dir(self):
-        r = _converge.inspect_global_npm(None, "5.2.0")
-        self.assertEqual(r["state"], _converge.STATE_ABSENT)
-
-    def test_absent_when_no_shim(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            r = _converge.inspect_global_npm(Path(tmp), "5.2.0")
-        self.assertEqual(r["state"], _converge.STATE_ABSENT)
-
-    def test_aligned_when_version_matches(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            pkg = Path(tmp) / "pkg"
-            _make_pkg_tree(pkg, "5.2.0")
-            npm_bin = Path(tmp) / "npm-bin"
-            npm_bin.mkdir()
-            (npm_bin / "gaia").symlink_to(pkg / "bin" / "gaia")
-            r = _converge.inspect_global_npm(npm_bin, "5.2.0")
-        self.assertEqual(r["state"], _converge.STATE_ALIGNED)
-
-    def test_stale_when_version_differs(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            pkg = Path(tmp) / "pkg"
-            _make_pkg_tree(pkg, "4.9.0")
-            npm_bin = Path(tmp) / "npm-bin"
-            npm_bin.mkdir()
-            (npm_bin / "gaia").symlink_to(pkg / "bin" / "gaia")
-            r = _converge.inspect_global_npm(npm_bin, "5.2.0")
-        self.assertEqual(r["state"], _converge.STATE_STALE)
-
-
-# ---------------------------------------------------------------------------
-# Surface 5 -- DB schema + direction
+# Surface 4 -- DB schema + direction
 # ---------------------------------------------------------------------------
 
 class TestInspectDbSchema(unittest.TestCase):
@@ -222,6 +198,25 @@ class TestInspectDbSchema(unittest.TestCase):
         self.assertEqual(r["state"], _converge.STATE_STALE)
         self.assertEqual(r["direction"], _converge.DIR_REVERSE)
 
+    def test_newer_store_that_admits_this_code_is_not_reverse(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "gaia.db"
+            _make_ledger_db(db, 40, minimum=36)
+            r = _converge.inspect_db_schema(37, db)
+            report = _converge.converge_report(
+                Path(tmp), origin_version=None, expected_version=37,
+                db_path=db,            )
+        self.assertEqual(r["direction"], _converge.DIR_AHEAD_COMPATIBLE)
+        self.assertEqual(r["state"], _converge.STATE_ALIGNED)
+        self.assertFalse(report["reverse_direction"])
+
+    def test_newer_store_whose_minimum_is_above_this_code_is_reverse(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "gaia.db"
+            _make_ledger_db(db, 40, minimum=38)
+            r = _converge.inspect_db_schema(37, db)
+        self.assertEqual(r["direction"], _converge.DIR_REVERSE)
+
     def test_unknown_when_no_schema_table(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "gaia.db"
@@ -247,17 +242,14 @@ class TestConvergeReport(unittest.TestCase):
             _make_schema_db(db, 37)
             pkg = Path(tmp) / "pkg"
             shim = _make_pkg_tree(pkg, "5.2.0")
-            npm_bin = Path(tmp) / "npm-bin"
-            npm_bin.mkdir()
-            (npm_bin / "gaia").symlink_to(pkg / "bin" / "gaia")
             with patch("cli._converge.shutil.which", return_value=str(shim)):
                 report = _converge.converge_report(
-                    ws, origin_version="5.2.0", expected_version=37,
-                    db_path=db, npm_global_bin=npm_bin,
+                    ws, origin_version="5.2.0", expected_version=37, db_path=db,
                 )
         self.assertTrue(report["converged"])
         self.assertFalse(report["reverse_direction"])
-        self.assertEqual(len(report["surfaces"]), 5)
+        self.assertEqual([s["surface"] for s in report["surfaces"]],
+                         ["path_gaia", "hooks_settings", "workspace_node_modules", "db_schema"])
 
     def test_absent_surfaces_count_as_converged_input(self):
         """The not-installed case: every surface ABSENT is still 'converged'
@@ -268,8 +260,7 @@ class TestConvergeReport(unittest.TestCase):
             with patch("cli._converge.shutil.which", return_value=None):
                 report = _converge.converge_report(
                     ws, origin_version="5.2.0", expected_version=37,
-                    db_path=Path(tmp) / "nope.db", npm_global_bin=None,
-                )
+                    db_path=Path(tmp) / "nope.db",                )
         self.assertTrue(report["converged"])
 
     def test_stale_surface_breaks_convergence(self):
@@ -281,8 +272,7 @@ class TestConvergeReport(unittest.TestCase):
             with patch("cli._converge.shutil.which", return_value=None):
                 report = _converge.converge_report(
                     ws, origin_version="5.2.0", expected_version=37,
-                    db_path=Path(tmp) / "nope.db", npm_global_bin=None,
-                )
+                    db_path=Path(tmp) / "nope.db",                )
         self.assertFalse(report["converged"])
 
     def test_reverse_direction_flagged(self):
@@ -294,8 +284,7 @@ class TestConvergeReport(unittest.TestCase):
             with patch("cli._converge.shutil.which", return_value=None):
                 report = _converge.converge_report(
                     ws, origin_version="5.2.0", expected_version=37,
-                    db_path=db, npm_global_bin=None,
-                )
+                    db_path=db,                )
         self.assertTrue(report["reverse_direction"])
         self.assertFalse(report["converged"])
 
@@ -362,7 +351,7 @@ class TestRunConvergenceReport(unittest.TestCase):
             with patch("cli._converge.shutil.which", return_value=None):
                 report = _converge.run_convergence_report(
                     ws, origin_version="5.2.0", expected_version=37,
-                    db_path=db, npm_global_bin=None, quiet=False,
+                    db_path=db, quiet=False,
                     emit=emitted.append,
                 )
         self.assertTrue(report["converged"])
@@ -376,7 +365,7 @@ class TestRunConvergenceReport(unittest.TestCase):
             with patch("cli._converge.shutil.which", return_value=None):
                 report = _converge.run_convergence_report(
                     ws, origin_version="5.2.0", expected_version=37,
-                    db_path=db, npm_global_bin=None, quiet=True,
+                    db_path=db, quiet=True,
                     emit=emitted.append,
                 )
         self.assertTrue(report["converged"])
@@ -387,7 +376,7 @@ class TestRunConvergenceReport(unittest.TestCase):
         with patch("cli._converge.converge_report", side_effect=RuntimeError("boom")):
             report = _converge.run_convergence_report(
                 Path("/nonexistent"), origin_version="5.2.0", expected_version=37,
-                db_path=Path("/nope.db"), npm_global_bin=None, quiet=False,
+                db_path=Path("/nope.db"), quiet=False,
                 emit=emitted.append,
             )
         self.assertIn("error", report)

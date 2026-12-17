@@ -178,9 +178,9 @@ def _bulk(con, count: int, *, prefix: str = "bulk") -> list[str]:
 def test_the_block_has_its_sections_in_order_and_due_only_when_something_is_due(birth):
     block = session_manifest.build_session_context()
     expected = [h for h in session_manifest.BIRTH_SECTION_HEADERS if h != session_manifest.DUE_HEADER]
-    assert re.findall(r"(?m)^## .+$", block) == expected
+    assert re.findall(r"(?m)^## .+$", re.sub(r"(?s)```.*?```", "", block)) == expected
     assert session_manifest.BIRTH_SECTION_HEADERS == (
-        "## User memory", "## Due", "## Environment", "## Workspaces I manage",
+        "## User memory", "## Due", "## Environment", "## For the summarizer", "## Workspaces I manage",
     )
 
 
@@ -259,6 +259,7 @@ def test_an_index_over_the_cap_drops_whole_rows_stalest_first_and_names_them_in_
     left_out = re.search(r"\(Left out to fit the host's context cap, stalest first: ([^.]*)\. Read one", user_part)
 
     assert len(block) <= 9_500
+    assert session_manifest.build_summarizer_section() in block
     assert left_out, user_part
     names = left_out.group(1).split(", ")
     assert len(names) >= 1 and names == stalest_first[:len(names)]
