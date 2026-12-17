@@ -73,28 +73,41 @@ The healthy result is `gaia-verify`'s principle of an installation: one version,
    - **A signed step the hooks still refuse is not a puzzle to solve.** The denial names the check that refused it: a changed file, the directory, a reused call, a reservation another call holds, or the order of the set. An install step's own files in an installed Gaia are sealed again when the step before it finishes (`subagent-request-approval`), so a refusal there is a real cause or a Gaia defect. Stop there. Do not respell the command or move it into a script (`security-tiers`, no-elusion). Report that cause in `open_gaps`, not the ids, and hand the user the exact command, with the folder to run it from, under `Human steps:`. The steps after it wait until the user has run it.
    - `gaia update` re-wires the channels the folder recorded. For OpenCode that regenerates `opencode.json`'s agent block as well as the plugin entry, so expect a diff wider than one line. `gaia update --dry-run` previews only the Claude Code wiring, so it is no proof of what a real run will do.
 4. **Read the state again.** Run `gaia doctor --channels`. It must exit 0, with every channel at the target and provenance `match`. Exit 1 means leftovers: report them as such. Exit 2 means the install did not come out right. A plain `gaia doctor` is no proof: its verdict mixes the install with unrelated workspace checks.
-5. **Report the restart step and how to go back.**
+5. **Repeat for every Gaia folder on the machine.** All of them share the one store, so a version is installed on the machine when each folder's `--channels` exits 0 at it.
+6. **Report the restart step and how to go back.**
    - **Restart.** A plugin change reaches a new session in each install's project folder, or `/reload-plugins`. npm and OpenCode need the host restarted. Until then, a running session keeps the version it loaded; Claude Code keeps that old plugin-cache folder for 14 days so the session does not break.
-   - **Going back.** It is the same flow with `--target <previous version>`. When the new version migrated the store past what the previous one writes, put the backup back as well (below).
+   - **Going back.** It is the same flow with `--target <previous version>`. Restore a backup only when the store row of `--channels` shows that copy refused (below).
 
 ### The data
 
-The database is always upgradable:
+One database, `~/.gaia/gaia.db`, serves every Gaia folder on the machine. It is always upgradable:
 
 - Every migration runs in one transaction, after a verified backup (`scripts/bootstrap_database.py::_apply_chain`, `scripts/bootstrap_database.py::_backup`).
-- An install never runs code older than the store.
+- Code behind the store keeps reading and writing while the store's `min_code_version` allows it, and is refused every write past that (`gaia-verify`, "The store"). A backward migration keeps older copies writing.
+- The ledger records what each migration contained, so a migration another release line numbered the same is not skipped silently.
+- Every folder that installs Gaia is recorded in `~/.gaia`, and the stranding refusal below reads every recorded folder as well as the machine-wide copies.
 
 Who applies which chain is one rule, the one `gaia migrate --help` prints (`bin/cli/migrate.py::MIGRATION_RULE`):
 
 Every upgrade of gaia.db first writes a verified backup, then runs the whole chain in one transaction. A chain that only adds structure applies on its own. A chain that reaches rows that already exist applies on its own under `gaia install` and `gaia update` once the backup verifies; the plugin's session start and a plain `gaia migrate apply` stop on it and name `gaia migrate apply --consent-chain vA..vB`. A chain with a breaking migration is refused by `gaia install` and `gaia update` while another Gaia copy on the machine would be left unable to write the database; the refusal names each copy and the `gaia doctor --target <version>` steps that upgrade it, and `--accept-stranding` migrates anyway.
 
+The plugin's session start runs the same stranding check before it migrates.
+
 `gaia migrate plan` shows the chain the data goes through, whether a plain `apply` needs `--consent-chain vA..vB`, and the backups on hand; `--json` adds `min_code_version_after`, the oldest schema a copy may write once the chain has run. Run it with the new copy's `gaia` once installed. `gaia doctor --target` puts every copy upgrade before the step that migrates the store and marks that step, so following its order strands nothing.
 
-When a change is risky, the route is: back up, install, and let the install bring the data over. A change is risky when the plan shows a chain that rewrites existing rows, when the target's `CHANGELOG.md` names a breaking migration, or when the user is going back to an older version.
+### Two release lines in flight
+
+When two lines are built at once (5.9.1 and 6.0.0), both write the one store:
+
+- The earlier line ships and merges to `main` first. The later branch merges `main` (never rebases) before it adds a migration, and numbers it after the earlier line's last.
+- Dev installs of the two lines go in separate folders, unless both builds sit inside each other's `min_code_version` window. An RC install through `--target` replaces the folder's npm copy, the OpenCode dev copy included.
+- "One version in every channel" holds per folder; two folders on two lines is a deliberate state, kept only while both stay inside that window.
+
+When a change is risky, the route is: back up, install, and let the install bring the data over. A change is risky when the plan shows a chain that rewrites existing rows, or when the target's `CHANGELOG.md` names a breaking migration.
 
 1. Keep a verified copy: `gaia migrate backup` writes one that is never pruned, prints its path and asks for a signature. Each install also writes its own `pre-migrate` backup, and the newest 3 of those are kept.
 2. Install. `gaia install` or `gaia update` applies the chain after its backup verifies.
-3. Going back, `gaia migrate restore --from <backup>`, run with the newer copy before it is removed, puts the older store back for the version it came from.
+3. Going back is a reinstall of the previous version. Only when the store row shows that copy refused, `gaia migrate restore --from <backup>`, run with the newer copy before it is removed, puts the older store back. The restore rewinds every folder: each write any of them made since the backup is gone.
 
 Never copy `gaia.db` by hand: live sessions hold it open, and `restore` copies under the store's lock so none of them sees a half-swapped file.
 
@@ -159,7 +172,10 @@ gaia dev --from-worktree <worktree> --channel <channel> --workspace <dev-install
 | `plugin` | extracts the tarball into a per-folder directory that is the local marketplace `gaia-dev`, installs `gaia@gaia-dev` at local scope, and disables `gaia@gaia-marketplace` in that folder | `/reload-plugins` |
 | `opencode` | installs the tarball and wires OpenCode | restart OpenCode |
 
-The channel is required and there is no `all`. `npm` and `plugin` refuse each other in one folder; `opencode` joins either. `--ref <full-sha>` refuses to build unless the worktree's HEAD is that commit. `gaia dev --help` lists the rest. It prints a read-only convergence report (`bin/cli/_converge.py`). The store is guarded the same way as any install: it migrates forward, and is never run by code older than it.
+The channel is required and there is no `all`. `npm` and `plugin` refuse each other in one folder; `opencode` joins either. `--ref <full-sha>` refuses to build unless the worktree's HEAD is that commit. `gaia dev --help` lists the rest. It prints a read-only convergence report (`bin/cli/_converge.py`). The store moves by channel:
+
+- `npm` and `opencode`: the fresh copy's own `gaia install` migrates it now, under the stranding refusal. `gaia dev` passes no `--accept-stranding`, so a refusal stops the dev install.
+- `plugin`: `gaia dev` migrates nothing. The next session start in the folder does, under the same stranding check: a chain that only adds structure applies, one that reaches rows names the `gaia migrate apply --consent-chain vA..vB` to run.
 
 `gaia dev` is T3 (it installs into a folder) and blocks for approval, from the installed `gaia` and from `python3 <path>/bin/gaia dev` alike. It runs no tests; the suite belongs to Layer 2, Layer 3 and CI.
 
@@ -181,7 +197,7 @@ It first installs the locked Node dependencies a fresh worktree lacks (`bin/cli/
 2. `gaia:verify-install:local` -- packs and installs into a throwaway sandbox: the npm surface of what a publish would ship (`gaia-verify` mode npm-sandbox).
 3. **Plugin dry-run** (`bin/plugin-dryrun.sh`) -- the tarball extracted and validated as a plugin, headless and offline (`gaia-verify` mode plugin). SKIPs, not fails, when `claude` is not on `PATH`; it is the only place the plugin surface is proven before a tag exists.
 4. **Tests** -- PASS citing a green `CI verdict` that covers HEAD's tree (`.github/scripts/ci_verdict.py`), else `npm test`; `--local-suite` forces the suite.
-5. `convergence` -- the install surfaces against the artifact's version (`bin/cli/_converge.py`); a live store newer than the artifact expects is a FAIL, because installing it would be refused.
+5. `convergence` -- the install surfaces against the artifact's version (`bin/cli/_converge.py`); a live store newer than the artifact expects passes while the artifact can still write it (the store's `min_code_version`), and FAILs past that, because the artifact would be refused every write.
 6. `opencode:surface` -- the tarball wired into a temp folder as `gaia install --channel opencode` does; FAILs naming what OpenCode would not find.
 7. `install:smoke` -- the tarball laid out as every install channel in a throwaway home, running the session smoke set (`gaia-verify` mode smoke).
 
