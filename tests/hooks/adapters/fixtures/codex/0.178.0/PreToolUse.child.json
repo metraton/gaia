@@ -1,0 +1,23 @@
+{
+ "actor": "child",
+ "codex_version": "0.178.0",
+ "event": "PreToolUse",
+ "payload": {
+  "agent_id": "01a28629-5582-7640-a4df-f03b385b69c3",
+  "agent_type": "default",
+  "cwd": "/home/jorge/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/d08_followup_finished_child/ws",
+  "hook_event_name": "PreToolUse",
+  "model": "gpt-6.3-astra",
+  "permission_mode": "bypassPermissions",
+  "session_id": "01a28629-54ec-7032-b8fc-db35adf3df79",
+  "tool_input": {
+   "command": "echo d08_child_A"
+  },
+  "tool_name": "Bash",
+  "tool_use_id": "exec-cea1da69-0b50-4274-b0e5-fdd8a0c752b0",
+  "transcript_path": "/home/jorge/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/d08_followup_finished_child/codex_home/sessions/2026/12/17/rollout-2026-12-17T19-39-45-01a28629-5582-7640-a4df-f03b385b69c3.jsonl",
+  "turn_id": "01a28629-5586-7481-b888-d18dba0f3900"
+ },
+ "platform": "Linux 6.6.114.1-microsoft-standard-WSL2 x86_64",
+ "scenario": "d08_followup_finished_child"
+}
