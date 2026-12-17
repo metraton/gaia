@@ -86,8 +86,8 @@ def test_coexist_records_both_channels_from_one_build(coexisting):
     assert owners["opencode.json"] == owners[".opencode/skills"] == "opencode"
     assert owners[".claude/hooks"] == "plugin"
     assert owners[".claude/settings.local.json"] == "plugin"
-    plugin = json.loads((coexisting / "opencode.json").read_text())["plugin"]
-    assert plugin == [str(_ROOT / "opencode" / "plugin.ts")]
+    plugins = json.loads((coexisting / "opencode.json").read_text())["plugins"]
+    assert plugins == [str(_ROOT / "opencode")]
 
 
 def test_coexist_doctor_shows_both_channels_without_error(coexisting):
@@ -135,7 +135,7 @@ def test_coexist_uninstalling_the_plugin_keeps_the_opencode_channel(coexisting, 
     assert rc == 0, result
     assert _local_settings(coexisting) == _PLUGIN_SETTINGS
     assert not (coexisting / ".claude" / "hooks").exists()
-    assert json.loads((coexisting / "opencode.json").read_text())["plugin"]
+    assert json.loads((coexisting / "opencode.json").read_text())["plugins"]
     assert any((coexisting / ".opencode" / "skills").iterdir())
     assert (coexisting / "node_modules" / "@jaguilar87" / "gaia" / "package.json").is_file()
     manifest = _manifest.load(coexisting)

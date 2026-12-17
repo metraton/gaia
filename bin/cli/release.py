@@ -700,16 +700,17 @@ def run_live_smoke(version: str, workspace: Path | None) -> dict[str, Any]:
 def _opencode_surface_problems(package: Path, workspace: Path) -> list[str]:
     """Wire *package* into *workspace* as `gaia install --channel opencode` does and name what does not resolve.
 
-    Checked: opencode/plugin.ts and every relative reference it (or a module it
+    Checked: opencode/index.ts and every relative reference it (or a module it
     imports) resolves; every agent the inventory names, since the wiring skips a
-    missing one silently; opencode.json's plugin[] entry and each `{file:...}`
-    agent prompt; one .opencode/skills link per packaged skill.
+    missing one silently; opencode.json's plugins[] directory entry and each
+    `{file:...}` agent prompt; one .opencode/skills link per packaged skill.
     """
-    plugin = package / "opencode" / "plugin.ts"
-    if not plugin.is_file():
-        return ["opencode/plugin.ts is missing from the package"]
+    plugin_dir = package / "opencode"
+    entry = plugin_dir / "index.ts"
+    if not entry.is_file():
+        return ["opencode/index.ts is missing from the package"]
 
-    problems = _missing_plugin_references(package, plugin)
+    problems = _missing_plugin_references(package, entry)
     problems += [
         f"{source.relative_to(package).as_posix()} (named by the OpenCode agent inventory) is missing from the package"
         for source in _install_helpers._opencode_agent_sources(package)
@@ -721,8 +722,8 @@ def _opencode_surface_problems(package: Path, workspace: Path) -> list[str]:
         return [*problems, f"OpenCode install wiring failed: {wired['details']}"]
     config = json.loads((workspace / "opencode.json").read_text(encoding="utf-8"))
 
-    if not any(Path(entry).resolve() == plugin for entry in config.get("plugin", [])):
-        problems.append(f"opencode.json plugin[] does not point at the packaged opencode/plugin.ts: {config.get('plugin')}")
+    if not any(Path(item).resolve() == plugin_dir.resolve() for item in config.get("plugins", [])):
+        problems.append(f"opencode.json plugins[] does not point at the packaged opencode/ directory: {config.get('plugins')}")
     for agent, spec in config.get("agent", {}).items():
         prompt = spec.get("prompt", "")
         target = re.fullmatch(r"\{file:(.+)\}", prompt)
