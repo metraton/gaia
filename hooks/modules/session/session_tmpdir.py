@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 import shlex
-from pathlib import Path
+import sys
+from pathlib import Path, PureWindowsPath
 from typing import Optional
 
 logger = logging.getLogger(__name__)
@@ -33,11 +34,26 @@ def export_session_tmpdir(env_file: Optional[str], session_id: str) -> Optional[
     return folder
 
 
-def export_session_cli(env_file: Optional[str], bin_dir: Path) -> bool:
-    """Put *bin_dir* first on the session shell's PATH through *env_file*, so a bare ``gaia`` runs this install's CLI as OpenCode's shell.env does; False when skipped or failed."""
+def bash_path(directory, windows: Optional[bool] = None) -> str:
+    """*directory* as a bash PATH entry: Git Bash's ``/c/...`` form on Windows, where ``C:`` would split at the colon."""
+    windows = sys.platform == "win32" if windows is None else windows
+    if not windows:
+        return str(directory)
+    path = PureWindowsPath(directory)
+    if not path.drive.endswith(":"):
+        return path.as_posix()
+    return f"/{path.drive[0].lower()}/" + "/".join(path.parts[1:])
+
+
+def export_session_cli(env_file: Optional[str], bin_dir: Path, windows: Optional[bool] = None) -> bool:
+    """Put *bin_dir* first on the session shell's PATH through *env_file*; False when skipped or failed.
+
+    Must match OpenCode's ``shell.env`` in ``opencode/plugin.ts``, which puts the
+    same ``bin`` first: otherwise a bare ``gaia`` runs another install's CLI on one host.
+    """
     if not env_file or not (bin_dir / "gaia").is_file():
         return False
-    line = f'export PATH={shlex.quote(str(bin_dir))}:"$PATH"'
+    line = f'export PATH={shlex.quote(bash_path(bin_dir, windows))}:"$PATH"'
     target = Path(env_file)
     try:
         kept = [old for old in (target.read_text(encoding="utf-8").splitlines() if target.exists() else [])
