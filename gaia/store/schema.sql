@@ -2169,10 +2169,12 @@ END;
 -- min_code_version is the oldest code version that may still write to the
 -- database: each seal carries the previous value and only a migration marked
 -- `-- gaia-compat: breaking` raises it (scripts/migrations/README.md).
+-- checksum is the SHA-256 of the migration file the seal applied (v81).
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS schema_version (
     version          INTEGER PRIMARY KEY,
     applied_at       TEXT NOT NULL,
     description      TEXT,
-    min_code_version INTEGER
+    min_code_version INTEGER,
+    checksum         TEXT
 );

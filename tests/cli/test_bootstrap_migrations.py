@@ -32,6 +32,7 @@ What is covered here:
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import sqlite3
@@ -451,6 +452,36 @@ class TestSchemaDirectionGuard(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # Parser test for check_schema_ddl_consistency
 # ---------------------------------------------------------------------------
+
+class TestLedgerChecksum(unittest.TestCase):
+    """A seal records the migration file it applied, so a number another release line reused is refused, never skipped."""
+
+    def _checksums(self, db: Path) -> dict:
+        with sqlite3.connect(db) as con:
+            return dict(con.execute("SELECT version, checksum FROM schema_version"))
+
+    def test_each_seal_records_the_file_it_applied(self):
+        expected = _read_expected_version()
+        with tempfile.TemporaryDirectory() as tmp:
+            assert _run_bootstrap(Path(tmp)).returncode == 0
+            checksums = self._checksums(Path(tmp) / "tmp_gaia.db")
+        text = (_MIGRATIONS_DIR / f"v{expected - 1}_to_v{expected}.sql").read_text(encoding="utf-8")
+        assert checksums[expected] == hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    def test_a_sealed_number_whose_file_differs_is_refused(self):
+        expected = _read_expected_version()
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "tmp_gaia.db"
+            assert _run_bootstrap(Path(tmp)).returncode == 0
+            with sqlite3.connect(db) as con:
+                con.execute("UPDATE schema_version SET checksum = 'another line' WHERE version = ?", (expected - 1,))
+            before = self._checksums(db)
+            result = _run_bootstrap(Path(tmp))
+            after = self._checksums(db)
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert f"sealed v{expected - 1} from migration files that differ" in result.stderr
+        assert after == before
+
 
 class TestDdlCheckParser(unittest.TestCase):
     """Unit test the CHECK-extraction helper used by check_schema_ddl_consistency.
