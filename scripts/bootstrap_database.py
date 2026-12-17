@@ -280,7 +280,7 @@ def _migration_file(version: int) -> Path:
 
 
 def _diverged(con: sqlite3.Connection, expected: int) -> list[int]:
-    """Sealed versions up to *expected* whose recorded checksum differs from this build's file for that number."""
+    """Checksummed seals up to *expected* whose file this build lacks or ships with other content."""
     if "checksum" not in _ledger_columns(con):
         return []
     rows = con.execute(
@@ -288,31 +288,28 @@ def _diverged(con: sqlite3.Connection, expected: int) -> list[int]:
         (expected,),
     ).fetchall()
     return [version for version, recorded in rows
-            if _migration_file(version).is_file() and _migration_checksum(_migration_file(version)) != recorded]
+            if not _migration_file(version).is_file() or _migration_checksum(_migration_file(version)) != recorded]
 
 
 def _diverged_message(diverged: list[int]) -> str:
     sealed = ", ".join(f"v{n}" for n in diverged)
     return (
-        f"ERROR: {GAIA_DB} sealed {sealed} from migration files that differ from this build's "
-        "under the same number: another release line numbered its own migrations that way. "
+        f"ERROR: {GAIA_DB} sealed {sealed} from migration files that differ from this build's, or that it "
+        "lacks, under the same number: another release line numbered its own migrations that way. "
         "Refusing -- the DB is left untouched. Install a build of the line that sealed them, or "
         "one that has merged that line and numbers its own migrations after them."
     )
 
 
-def _fill_checksums(con: sqlite3.Connection, upto: int) -> None:
-    """Record this build's checksum on every seal up to *upto* that has none (sealed before v81)."""
+def _fill_checksums(con: sqlite3.Connection, chain: list[tuple[int, Path]]) -> None:
+    """Record the checksum of each seal *chain* just applied before the column existed; older seals stay NULL, unverified."""
     if "checksum" not in _ledger_columns(con):
         return
-    for (version,) in con.execute(
-        "SELECT version FROM schema_version WHERE checksum IS NULL AND version <= ?", (upto,)
-    ).fetchall():
-        if _migration_file(version).is_file():
-            con.execute(
-                "UPDATE schema_version SET checksum = ? WHERE version = ?",
-                (_migration_checksum(_migration_file(version)), version),
-            )
+    for version, mig_file in chain:
+        con.execute(
+            "UPDATE schema_version SET checksum = ? WHERE version = ? AND checksum IS NULL",
+            (_migration_checksum(mig_file), version),
+        )
 
 
 def _stamp(
@@ -595,7 +592,7 @@ def _apply_chain(
                 breaking=migration_guard.is_breaking(sql),
                 checksum=_migration_checksum(mig_file),
             )
-        _fill_checksums(con, chain[-1][0] if chain else start)
+        _fill_checksums(con, chain)
         con.execute("COMMIT" if commit else "ROLLBACK")
     except BaseException:
         if con.in_transaction:

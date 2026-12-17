@@ -56,13 +56,14 @@ def forget(folder: Path) -> bool:
 
 
 def folders() -> list[Path]:
-    """Every recorded folder that still exists, sorted; an unreadable record or a folder that is gone is skipped."""
+    """Every recorded folder that still exists, sorted; an unreadable record, another schema's or a folder that is gone is skipped."""
     found = set()
     for path in sorted(registry_dir().glob("*.json")):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if isinstance(data, dict) and isinstance(data.get("folder"), str) and Path(data["folder"]).is_dir():
+        if (isinstance(data, dict) and data.get("schema") == _SCHEMA
+                and isinstance(data.get("folder"), str) and Path(data["folder"]).is_dir()):
             found.add(Path(data["folder"]))
     return sorted(found)

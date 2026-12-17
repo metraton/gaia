@@ -482,6 +482,31 @@ class TestLedgerChecksum(unittest.TestCase):
         assert f"sealed v{expected - 1} from migration files that differ" in result.stderr
         assert after == before
 
+    def _ledger(self, *seals: tuple[int, str | None]):
+        if str(_BOOTSTRAP_PY.parent) not in sys.path:
+            sys.path.insert(0, str(_BOOTSTRAP_PY.parent))
+        import bootstrap_database
+
+        con = sqlite3.connect(":memory:")
+        con.execute("CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT, "
+                    "description TEXT, min_code_version INTEGER, checksum TEXT)")
+        con.executemany("INSERT INTO schema_version (version, checksum) VALUES (?, ?)", seals)
+        return bootstrap_database, con
+
+    def test_a_checksummed_seal_whose_file_this_build_lacks_is_reported(self):
+        engine, con = self._ledger((9998, None), (9999, "another line"))
+        assert engine._diverged(con, 9999) == [9999]
+
+    def test_only_the_seals_this_run_applied_get_a_checksum(self):
+        expected = _read_expected_version()
+        applied = _MIGRATIONS_DIR / f"v{expected - 1}_to_v{expected}.sql"
+        engine, con = self._ledger((expected - 1, None), (expected, None))
+
+        engine._fill_checksums(con, [(expected, applied)])
+
+        assert dict(con.execute("SELECT version, checksum FROM schema_version")) == {
+            expected - 1: None, expected: engine._migration_checksum(applied)}
+
 
 class TestDdlCheckParser(unittest.TestCase):
     """Unit test the CHECK-extraction helper used by check_schema_ddl_consistency.

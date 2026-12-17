@@ -27,6 +27,14 @@ def test_recorded_folders_are_listed_until_forgotten_and_gone_ones_are_skipped(t
     assert install_folders.folders() == [b.resolve()]
 
 
+def test_a_record_of_another_schema_is_skipped(tmp_path):
+    install_folders.record(tmp_path)
+    entry = next(install_folders.registry_dir().glob("*.json"))
+    entry.write_text(f'{{"schema": 2, "folder": "{tmp_path.resolve()}"}}', encoding="utf-8")
+
+    assert install_folders.folders() == []
+
+
 def test_the_machine_reads_the_recorded_folders(tmp_path):
     install_folders.record(tmp_path)
 

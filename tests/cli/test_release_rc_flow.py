@@ -190,6 +190,25 @@ def test_set_stable_refuses_another_version_or_main(release_branch, version, bra
     assert _git(release_branch.parent / "origin.git", "rev-parse", "main") == main_before
 
 
+def test_set_stable_reads_head_and_refuses_a_dirty_tree(release_branch):
+    (release_branch / "package.json").write_text(json.dumps({"name": "@jaguilar87/gaia", "version": "5.7.3-rc.1"}))
+
+    results = release.run_release_set_stable(release_branch)
+
+    assert results[0]["status"] == "FAIL" and "differs from HEAD (package.json)" in results[0]["detail"]
+    assert results[0]["stable"] == "5.7.2"
+    assert _origin_version(release_branch, "release/5.7.2") == "5.7.2-rc.1"
+
+
+@pytest.mark.parametrize("content", ["{not json", json.dumps({"name": "@jaguilar87/gaia"})])
+def test_an_unreadable_version_is_a_fail_not_a_crash(release_branch, content):
+    (release_branch / "package.json").write_text(content)
+    _git(release_branch, "commit", "-am", "broken version")
+
+    assert release.run_release_set_stable(release_branch)[0]["status"] == "FAIL"
+    assert "package.json at HEAD declares no readable version" in release._check_stable_at_main_tip(release_branch, "5.7.2")
+
+
 def test_set_stable_refuses_a_branch_not_at_a_candidate(release_branch):
     (release_branch / "package.json").write_text(json.dumps({"name": "@jaguilar87/gaia", "version": "5.7.2"}))
     _git(release_branch, "commit", "-am", "already stable")

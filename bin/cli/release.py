@@ -759,7 +759,6 @@ def _missing_plugin_references(package: Path, plugin: Path) -> list[str]:
     return problems
 
 
-
 def resolve_publish_version(repo_root: Path, version_arg: str) -> tuple[str | None, str | None]:
     """Resolve *version_arg* to a bare semver.
 
@@ -1072,16 +1071,18 @@ def step_git_tag(repo_root: Path, version: str, *, timeout: int = 30) -> dict[st
 
 
 def _push_command(version: str | None, branch: str | None) -> list[str]:
-    refs = [f"HEAD:refs/heads/{branch}"] if branch else []
-    refs += [f"refs/tags/v{version}"] if version else []
-    return ["git", "push", *(["--atomic"] if len(refs) > 1 else []), _PUSH_REMOTE, *refs]
+    if branch and version:
+        return ["git", "push", "--atomic", _PUSH_REMOTE, f"HEAD:refs/heads/{branch}", f"refs/tags/v{version}"]
+    if branch:
+        return ["git", "push", _PUSH_REMOTE, f"HEAD:refs/heads/{branch}"]
+    return ["git", "push", _PUSH_REMOTE, f"refs/tags/v{version}"]
 
 
 def step_git_push(repo_root: Path, version: str | None, branch: str | None, *, timeout: int = 180) -> dict[str, Any]:
-    """Step 7: push the release commit to origin's *branch* and tag
-    ``v<version>`` with it, both or neither; a stable names no branch and pushes only its tag. TIER 3.
+    """Push HEAD to origin's *branch*, tag ``v<version>``, or both atomically. TIER 3.
 
-    The refspec names the remote branch, so the local branch may be called
+    An RC publish pushes both, a stable publish only its tag, `set-stable` only
+    the branch. The refspec names the remote branch, so the local branch may be called
     anything (a Gaia worktree always sits on its own). It carries no `+` and no
     `--force`: git refuses a non-fast-forward.
     """
@@ -1120,7 +1121,7 @@ def step_gh_release_create(
 
 # Publish preconditions gate (T0, read-only). It runs before step 1 of
 # run_release_publish so a missing permission or dependency fails before any
-# step mutates. Nothing here mutates.
+# step mutates. Nothing here writes a ref or anything remote.
 
 def _check_gh_push_permission(
     repo_root: Path, *, gh: str = _DEFAULT_GH, repo: str = _PUBLISH_REPO, timeout: int = 30
@@ -1209,7 +1210,7 @@ def resolve_push_branch(
 
 def _check_push_fast_forward(repo_root: Path, branch: str, *, timeout: int = 30) -> str | None:
     """Return an actionable error unless origin's *branch* exists and HEAD
-    descends from its tip, so the never-forced push of step 7 is a fast-forward."""
+    descends from its tip, so the never-forced branch push is a fast-forward."""
     remote = _git_out(repo_root, ["ls-remote", _PUSH_REMOTE, f"refs/heads/{branch}"], timeout=timeout)
     if remote is None:
         return f"could not read {_PUSH_REMOTE}/{branch} (git ls-remote failed)"
@@ -1266,7 +1267,7 @@ def _check_release_branch(version: str, push_branch: str | None) -> str | None:
 
     A stable reaches `latest` everywhere, so it ships only what main holds; the
     marketplace serves main (`source: "."`, no ref) to every plugin user, so an
-    RC there reaches all of them. Reads the push target step 7 fast-forwards.
+    RC there reaches all of them. Reads the push target `resolve_push_branch` names.
     """
     if _is_prerelease(version):
         if push_branch != "main":
@@ -1287,26 +1288,34 @@ def _check_release_branch(version: str, push_branch: str | None) -> str | None:
     )
 
 
-def _declared_versions_at_head(repo_root: Path, *, timeout: int) -> dict[str, str]:
-    versions = {}
-    for path in ("package.json", ".claude-plugin/plugin.json", "pyproject.toml"):
-        text = _git_out(repo_root, ["show", f"HEAD:{path}"], timeout=timeout)
-        if text is None:
-            continue
+def _version_at_head(repo_root: Path, path: str, *, timeout: int = 30) -> tuple[str | None, str | None]:
+    """The version *path* declares in HEAD's tree: (version, None), (None, why it is unreadable), or (None, None) when absent."""
+    text = _git_out(repo_root, ["show", f"HEAD:{path}"], timeout=timeout)
+    if text is None:
+        return None, None
+    try:
         data = tomllib.loads(text)["project"] if path.endswith(".toml") else json.loads(text)
-        versions[path] = data["version"]
-    return versions
+        version = data["version"]
+    except (ValueError, KeyError, TypeError) as exc:
+        return None, f"{path} at HEAD declares no readable version ({type(exc).__name__}: {exc})"
+    if not isinstance(version, str):
+        return None, f"{path} at HEAD declares a version that is not a string: {version!r}"
+    return version, None
 
 
 def _check_stable_at_main_tip(repo_root: Path, version: str, *, timeout: int = 30) -> str | None:
     """Why stable *version* cannot be tagged on HEAD -- HEAD is not origin/main's tip, or does not declare it -- or None."""
     if _is_prerelease(version):
         return None
-    problems = [
-        f"{path} declares {declared}, not {version}"
-        for path, declared in _declared_versions_at_head(repo_root, timeout=timeout).items()
-        if declared != version
-    ]
+    problems = []
+    for path in ("package.json", ".claude-plugin/plugin.json", "pyproject.toml"):
+        declared, error = _version_at_head(repo_root, path, timeout=timeout)
+        if error:
+            problems.append(error)
+        elif declared is None and path == "package.json":
+            problems.append("package.json is missing from HEAD")
+        elif declared is not None and declared != version:
+            problems.append(f"{path} declares {declared}, not {version}")
     if problems:
         return (
             f"{'; '.join(problems)}: run `gaia release set-stable {version}` on release/{version}, "
@@ -1352,8 +1361,8 @@ def preflight_publish(
     """T0 read-only preconditions gate, run BEFORE step 1 of the publish
     sequence. Aggregates every definite blocker into ONE actionable FAIL so a
     release stops early -- before any mutation -- rather than mid-sequence.
-    Never mutates anything. The result carries ``push_branch``, the origin
-    branch step 7 pushes to.
+    It writes no ref and nothing remote; check 6 may fetch an RC's objects by
+    its tag. The result carries ``push_branch``, the origin branch it resolved.
 
     Checks:
       1. the account *gh* runs as has push/admin on ``metraton/gaia``;
@@ -1459,22 +1468,29 @@ def _run_until_failure(steps) -> list[dict[str, Any]]:
 def preflight_set_stable(
     repo_root: Path, version: str | None = None, *, branch: str | None = None, timeout: int = 30
 ) -> dict[str, Any]:
-    """Read-only gate of `set-stable`: HEAD's package.json declares an x.y.z-rc.N of *version*, and the push target is release/x.y.z."""
+    """Read-only gate of `set-stable`: a clean tree whose HEAD declares an x.y.z-rc.N of *version*, pushed to release/x.y.z."""
     t0 = _now_ms()
-    try:
-        current = json.loads((repo_root / "package.json").read_text())["version"]
-    except (OSError, json.JSONDecodeError, KeyError) as exc:
-        current = f"nothing readable ({exc})"
-    candidate = re.fullmatch(r"(\d+\.\d+\.\d+)-rc\.\d+", current)
+    current, error = _version_at_head(repo_root, "package.json", timeout=timeout)
+    candidate = re.fullmatch(r"(\d+\.\d+\.\d+)-rc\.\d+", current or "")
     stable = candidate.group(1) if candidate else None
     problems = []
-    if not stable:
+    if error or current is None:
+        problems.append(error or "package.json is missing from HEAD")
+    elif not stable:
         problems.append(
             f"package.json declares {current}, not an x.y.z-rc.N candidate: set-stable moves a release "
             f"branch from its candidate to the stable it promotes"
         )
     elif version and version != stable:
         problems.append(f"the branch holds candidates of {stable}, not {version}; name {stable} or none")
+    changed = _changed_paths(repo_root)
+    if changed is None:
+        problems.append("git status failed, so the tree cannot be shown to match HEAD")
+    elif changed:
+        problems.append(
+            f"the working tree differs from HEAD ({', '.join(changed[:5])}); the stable commit would "
+            f"carry it. Commit or remove it and re-run."
+        )
     push_branch, branch_error = resolve_push_branch(repo_root, branch, timeout=timeout)
     expected = f"release/{stable or '<x.y.z>'}"
     if branch_error:
@@ -1485,8 +1501,9 @@ def preflight_set_stable(
             f"through the release PR, never from this command"
         )
     elif stable:
-        problems.append(_check_push_fast_forward(repo_root, push_branch, timeout=timeout))
-    problems = [p for p in problems if p]
+        fast_forward_error = _check_push_fast_forward(repo_root, push_branch, timeout=timeout)
+        if fast_forward_error:
+            problems.append(fast_forward_error)
     status = "FAIL" if problems else "PASS"
     detail = "\n".join(f"  - {p}" for p in problems) or f"{current} on {_PUSH_REMOTE}/{push_branch} becomes {stable}"
     return {"name": "preconditions", "status": status, "detail": detail, "duration_ms": _now_ms() - t0,
@@ -1566,7 +1583,6 @@ def build_publish_plan(
     if prerelease:
         return plan
     return [step for step in plan if step["name"] not in ("release:prepare", "git commit")]
-
 
 
 def run_release_check(
@@ -1657,7 +1673,6 @@ def _report_publish_plan(
         "  This flow never runs npm's own registry-publish step directly -- that\n"
         "  happens in CI (.github/workflows/publish.yml), through npm trusted publishing (OIDC).\n"
     )
-
 
 
 def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
