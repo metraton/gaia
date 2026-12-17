@@ -258,7 +258,7 @@ EXPECTED_SCHEMA_VERSION = 80
 _INSTALL_ERROR_MARKER = Path("~/.gaia/last-install-error.json").expanduser()
 # The user-scoped session registry the SessionStart hook writes (a JSON file,
 # NOT a DB table).
-_SESSION_REGISTRY_PATH = Path("~/.claude/session_registry.json").expanduser()
+_SESSION_REGISTRY_PATH = Path("~/.gaia/session_registry.json").expanduser()
 # Claude Code's user settings: a plugin enabled or a hook registered here runs
 # in every workspace, so hook counting has to include it.
 _USER_SETTINGS_PATH = Path("~/.claude/settings.json").expanduser()

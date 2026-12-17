@@ -1,7 +1,7 @@
 """
 Session Registry — track active host sessions by their session id.
 
-Provides a user-scoped JSON registry at ~/.claude/session_registry.json that
+Provides a user-scoped JSON registry at <Gaia data home>/session_registry.json that
 records which sessions are currently alive. Liveness is heartbeat-only: the
 per-prompt hook calls ``touch_session()`` to refresh
 ``last_heartbeat``; sessions whose heartbeat is stale beyond
@@ -76,8 +76,17 @@ class SessionRegistryError(Exception):
 
 
 def _get_registry_path() -> Path:
-    """Return the path to session_registry.json under ~/.claude/."""
-    return Path.home() / ".claude" / "session_registry.json"
+    """The registry in Gaia's data home; a registry an older Gaia kept under ``~/.claude`` is moved there first."""
+    from ..core.paths import get_data_home
+
+    path = get_data_home() / "session_registry.json"
+    legacy = Path.home() / ".claude" / "session_registry.json"
+    if not path.exists() and legacy.is_file():
+        try:
+            os.replace(legacy, path)
+        except OSError as exc:
+            logger.warning("session_registry: could not move %s to %s (%s)", legacy, path, exc)
+    return path
 
 
 def _load_registry() -> dict:
