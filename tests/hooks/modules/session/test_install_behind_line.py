@@ -27,7 +27,7 @@ def test_the_marketplace_plugin_updates_through_claude(monkeypatch, tmp_path):
     root = tmp_path / ".claude" / "plugins" / "cache" / "gaia-marketplace" / "gaia" / "5.6.0"
     monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(root))
 
-    assert install_update_command(80) == "claude plugin update gaia@gaia-marketplace"
+    assert install_update_command(80) == "claude plugin update gaia@gaia-marketplace --scope local (from the install folder)"
 
 
 def test_a_workspace_package_updates_with_npm_into_that_workspace(monkeypatch, tmp_path):
@@ -44,10 +44,12 @@ def test_a_workspace_package_updates_with_npm_into_that_workspace(monkeypatch, t
     assert "`gaia doctor --target <version>` lists every step" in install_behind_line(80, 73, refused=True)
 
 
-def test_a_global_package_updates_with_npm_global(monkeypatch, tmp_path):
+def test_a_global_package_is_moved_into_each_folder_not_updated_globally(monkeypatch, tmp_path):
     _runs_from(monkeypatch, tmp_path / "prefix" / "lib" / "node_modules" / "@jaguilar87" / "gaia")
 
-    assert install_update_command(80) == "npm install -g @jaguilar87/gaia@<version>"
+    command = install_update_command(80)
+    assert command.startswith("npm uninstall -g @jaguilar87/gaia, then npm install @jaguilar87/gaia@<version>")
+    assert "npm install -g" not in command
 
 
 def test_an_unknown_channel_still_produces_a_line(monkeypatch, tmp_path):

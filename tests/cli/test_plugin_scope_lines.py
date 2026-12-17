@@ -1,7 +1,7 @@
-"""Every plugin install, marketplace add or enable Gaia prints or documents names its scope.
+"""Every install command Gaia prints or documents registers Gaia in one folder, never machine-wide.
 
-Claude Code defaults `claude plugin install` and `marketplace add` to user scope, which
-registers Gaia in every folder of the machine; Gaia is registered per folder only.
+Claude Code defaults `claude plugin install` and `marketplace add` to user scope, and
+`npm install -g` serves every folder; Gaia is registered per folder only.
 """
 
 import re
@@ -34,6 +34,19 @@ def _command_lines():
 def test_every_documented_or_printed_plugin_command_names_its_scope():
     unscoped = [where for where, line in _command_lines() if "--scope" not in line]
     assert not unscoped, f"plugin commands without --scope: {unscoped}"
+
+
+_GLOBAL_NPM = re.compile(r"npm (?:install|i|add) (?:-g|--global) @jaguilar87/gaia")
+
+
+def test_no_documented_or_printed_command_installs_gaia_globally():
+    hits = []
+    for pattern in _SOURCES:
+        for path in sorted(_ROOT.glob(pattern)):
+            text = path.read_text(encoding="utf-8")
+            hits += [f"{path.relative_to(_ROOT)}:{text.count(chr(10), 0, m.start()) + 1}"
+                     for m in _GLOBAL_NPM.finditer(text)]
+    assert not hits, f"global npm installs of Gaia: {hits}"
 
 
 @pytest.mark.parametrize("text", [

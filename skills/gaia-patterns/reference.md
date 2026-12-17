@@ -293,7 +293,7 @@ contract.
 
 ## 5. CLI Tools
 
-After `npm install -g @jaguilar87/gaia` (or via the local symlink) the dispatcher `gaia` is on PATH. Subcommands are discovered under `bin/cli/`.
+The dispatcher is each install's own `bin/gaia` (`node_modules/.bin/gaia` in a package install folder, the plugin's `bin/gaia` on the plugin channel); agents call it by the absolute path their birth block names. Subcommands are discovered under `bin/cli/`.
 
 | Command | Purpose | When to use |
 |---------|---------|-------------|

@@ -231,7 +231,7 @@ def channel_conflict(workspace: Path, channel: str) -> str | None:
 #           valid for BOTH a global (`-g`) and a local install, unlike the
 #           legacy POSIX shim's workspace-relative ``node_modules`` path.
 #
-# PATH precedence vs npm's own shim (Windows): `npm install -g @jaguilar87/gaia`
+# PATH precedence vs npm's own shim (Windows): a global npm install of Gaia
 # writes its own ``gaia.cmd`` into the npm global prefix (on PATH), and that
 # shim execs ``bin/gaia`` WITHOUT setting GAIA_WORKSPACE_PATH. Gaia's launcher
 # wins over it only when Gaia's own bin dir (default ``~/.local/bin``) precedes
@@ -937,7 +937,8 @@ def _run_bootstrap(db_path: str | None, verbose: bool, quiet: bool) -> dict:
 
 
 def _reinstall_command() -> str:
-    return f"npm install -g @jaguilar87/gaia@{_install_helpers._read_plugin_version(_PACKAGE_ROOT) or '<version>'}"
+    version = _install_helpers._read_plugin_version(_PACKAGE_ROOT) or "<version>"
+    return f"npm install @jaguilar87/gaia@{version} --save-exact (in the install folder)"
 
 
 def _bootstrap_next_step(db_path: str) -> str:

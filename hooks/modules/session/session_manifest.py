@@ -714,7 +714,7 @@ def install_update_command(live: int) -> Optional[str]:
     plugin = _plugin_root_in_use()
     if plugin is not None:
         if _is_marketplace_cache_entry(plugin):
-            return "claude plugin update gaia@gaia-marketplace"
+            return "claude plugin update gaia@gaia-marketplace --scope local (from the install folder)"
         return f"gaia dev (from a Gaia checkout at schema v{live} or newer)"
     own = _own_package_root()
     if own.parts[-len(_NPM_PACKAGE_SHAPE):] == _NPM_PACKAGE_SHAPE:
@@ -723,7 +723,8 @@ def install_update_command(live: int) -> Optional[str]:
             where = shlex.quote(str(holder))
             return (f"npm install --prefix {where} @jaguilar87/gaia@<version> --save-exact, "
                     f"then gaia update --workspace {where}")
-        return "npm install -g @jaguilar87/gaia@<version>"
+        return ("npm uninstall -g @jaguilar87/gaia, then npm install @jaguilar87/gaia@<version> --save-exact "
+                "and gaia install in each folder that runs Gaia")
     if (own / ".git").exists():
         return f"gaia dev (from a Gaia checkout at schema v{live} or newer; this install runs {own})"
     return None

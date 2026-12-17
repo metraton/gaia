@@ -336,11 +336,11 @@ When diagnose finds no automatic route, the database is left as it was. Keep the
 Moving from an older release, take it out cleanly and install the new one fresh. Your memory, briefs and plans live in the database and carry over.
 
 1. Keep a verified copy of the database: `gaia migrate backup` prints where it wrote it (`backup written and verified (...): <path>`). A Gaia older than this command has none: its next `gaia install` writes the `pre-migrate` backup in step 4 instead.
-2. In each folder Gaia is wired into, run `gaia uninstall`. Then remove the old package with `npm uninstall -g @jaguilar87/gaia` (or `npm uninstall @jaguilar87/gaia` in the folder where you installed it). On the plugin, run `claude plugin uninstall gaia@gaia-marketplace --scope local` from the folder instead.
-3. Install the new version, exactly: `npm install -g @jaguilar87/gaia@<version>`, or `claude plugin install gaia@gaia-marketplace --scope local` from the folder on the plugin with the marketplace pinned to `v<version>`.
+2. In each folder Gaia is wired into, run `gaia uninstall`. Then remove the old package with `npm uninstall @jaguilar87/gaia` in that folder (and `npm uninstall -g @jaguilar87/gaia` if an older guide had you install it globally). On the plugin, run `claude plugin uninstall gaia@gaia-marketplace --scope local` from the folder instead.
+3. Install the new version in each folder, exactly: `npm install @jaguilar87/gaia@<version> --save-exact`, or `claude plugin install gaia@gaia-marketplace --scope local` from the folder on the plugin with the marketplace pinned to `v<version>`.
 4. In each folder, run `gaia install`. It backs up the database, checks the backup, updates the database to the new version and prints where the backup is (`backup written and verified: <path>`).
 
-To go back, put the backup back while the new version is still installed: `gaia migrate restore --from <backup>` checks it with `integrity_check` and keeps the database it replaces as a verified `pre-restore` backup. Then install the old version exactly (`npm install -g @jaguilar87/gaia@<old version>`) and run `gaia install` in the folder. Never copy `gaia.db` by hand: live sessions hold it open, and `restore` copies under the database's lock.
+To go back, put the backup back while the new version is still installed: `gaia migrate restore --from <backup>` checks it with `integrity_check` and keeps the database it replaces as a verified `pre-restore` backup. Then install the old version exactly in the folder (`npm install @jaguilar87/gaia@<old version> --save-exact`) and run `gaia install` there. Never copy `gaia.db` by hand: live sessions hold it open, and `restore` copies under the database's lock.
 
 ---
 
