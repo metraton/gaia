@@ -627,12 +627,7 @@ def _plan_report(db_path: str) -> dict:
 
 
 def machine_wide(channels: list, workspace: str) -> "list[dict]":
-    """Every Gaia registration in *channels* outside *workspace*'s local scope, each with the ``move`` that puts it there.
-
-    User scope reaches every folder of the machine; project scope rides in the
-    folder's shared ``.claude/settings.json`` to everyone who clones it. Both are
-    the registrations `_plugin_steps` moves into local scope.
-    """
+    """Every Gaia registration in *channels* at user or project scope, each with the ``move`` into *workspace*'s local scope that `_plugin_steps` plans."""
     found = []
     for channel in channels:
         kind = channel["channel"]

@@ -46,11 +46,7 @@ def bash_path(directory, windows: Optional[bool] = None) -> str:
 
 
 def export_session_cli(env_file: Optional[str], bin_dir: Path, windows: Optional[bool] = None) -> bool:
-    """Put *bin_dir* first on the session shell's PATH through *env_file*; False when skipped or failed.
-
-    Must match OpenCode's ``shell.env`` in ``opencode/plugin.ts``, which puts the
-    same ``bin`` first: otherwise a bare ``gaia`` runs another install's CLI on one host.
-    """
+    """Put *bin_dir* first on the session shell's PATH through *env_file*, as OpenCode's ``shell.env`` in ``opencode/plugin.ts`` must too, or a bare ``gaia`` runs another install's CLI on one host; False when skipped or failed."""
     if not env_file or not (bin_dir / "gaia").is_file():
         return False
     line = f'export PATH={shlex.quote(bash_path(bin_dir, windows))}:"$PATH"'

@@ -83,12 +83,7 @@ def _legacy_registry_path() -> Path:
 
 
 def coexisting_legacy_registry() -> Optional[Path]:
-    """The ``~/.claude`` registry an older Gaia writes when it sits beside the data-home one; None otherwise.
-
-    The move into the data home runs only while the data-home file is absent,
-    so once both exist an older Gaia still running records its sessions where
-    this one never reads them.
-    """
+    """The ``~/.claude`` registry an older Gaia still writes, unseen here, when it sits beside the data-home one; None otherwise."""
     from ..core.paths import get_data_home
 
     legacy = _legacy_registry_path()

@@ -75,12 +75,9 @@ def installed_root(start: Path | None = None, *, database: Path | None = None) -
 
     A root recorded in the registry wins over the on-disk init marker, because a
     `.claude` seeded by an earlier cwd-anchored write carries the same marker.
-    No folder `machine_wide_target` refuses is ever returned, recorded or marked:
-    the home folder's `.claude` is Claude Code's user directory, so writing there
-    loads Gaia in every folder. When *start* itself is such a folder this raises
-    `MachineWideFolder`; inside a managed worktree it raises
-    `InsideManagedWorktree` instead of resolving to the workspace holding the
-    worktree, since writing there from a disposable checkout re-points the
+    A folder `machine_wide_target` refuses is never returned: *start* being one
+    raises `MachineWideFolder`, and inside a managed worktree `InsideManagedWorktree`
+    is raised, since writing there from a disposable checkout re-points the
     workspace's hooks at a tree that is later deleted.
     """
     here = (start or Path.cwd()).resolve()
