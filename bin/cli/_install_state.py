@@ -627,7 +627,12 @@ def _plan_report(db_path: str) -> dict:
 
 
 def machine_wide(channels: list, workspace: str) -> "list[dict]":
-    """Every Gaia registration in *channels* that reaches every folder of the machine, each with the ``move`` that puts it in *workspace* instead."""
+    """Every Gaia registration in *channels* outside *workspace*'s local scope, each with the ``move`` that puts it there.
+
+    User scope reaches every folder of the machine; project scope rides in the
+    folder's shared ``.claude/settings.json`` to everyone who clones it. Both are
+    the registrations `_plugin_steps` moves into local scope.
+    """
     found = []
     for channel in channels:
         kind = channel["channel"]
@@ -638,14 +643,27 @@ def machine_wide(channels: list, workspace: str) -> "list[dict]":
                               f"({channel['user_declared']}), so every folder loads it",
                               "move": f'remove extraKnownMarketplaces["{name}"] from that file, then from '
                                       f"{workspace} run claude plugin marketplace add <its source> --scope local"})
-            if any(install["scope"] == "user" for install in channel["installed"]):
-                found.append({"channel": "plugin", "detail": f"{key} is installed at user scope",
-                              "move": f"from {workspace} run claude plugin uninstall {key} --scope user, then "
-                                      f"claude plugin install {key} --scope local"})
+            declared = channel.get("declared")
+            if declared and declared["scope"] == "project":
+                found.append({"channel": "plugin", "detail": f"{name} is declared in project settings "
+                              f"({declared['file']})",
+                              "move": f'remove extraKnownMarketplaces["{name}"] from that file, then from '
+                                      f"{workspace} run claude plugin marketplace add <its source> --scope local"})
+            for scope in ("user", "project"):
+                if any(install["scope"] == scope and install["serves_workspace"] for install in channel["installed"]):
+                    found.append({"channel": "plugin", "detail": f"{key} is installed at {scope} scope",
+                                  "move": f"from {workspace} run claude plugin uninstall {key} --scope {scope}, then "
+                                          f"claude plugin install {key} --scope local"})
             if channel.get("user_enabled"):
                 found.append({"channel": "plugin", "detail": f"{key} is enabled in user settings "
                               f"({channel['user_enabled']})",
                               "move": f"from {workspace} run claude plugin disable {key} --scope user, then "
+                                      f"claude plugin enable {key} --scope local"})
+            enabled = channel.get("enabled")
+            if enabled and enabled["value"] and enabled["scope"] == "project":
+                found.append({"channel": "plugin", "detail": f"{key} is enabled in project settings "
+                              f"({enabled['file']})",
+                              "move": f"from {workspace} run claude plugin disable {key} --scope project, then "
                                       f"claude plugin enable {key} --scope local"})
         elif kind == "npm-global":
             found.append({"channel": "npm-global", "detail": f"a global npm copy of Gaia sits at {channel['path']}",

@@ -456,6 +456,25 @@ def test_doctor_warns_on_gaia_registered_for_every_folder_and_names_the_move(tmp
     assert "--scope local" in result["fix"]
 
 
+def test_plain_doctor_flags_a_plugin_installed_and_enabled_at_project_scope_with_its_move(tmp_path):
+    box = Box(tmp_path)
+    ref = {**GITHUB, "ref": "v5.8.0-rc.1"}
+    box.register(ref)
+    box.install_plugin("5.8.0-rc.1")
+    box.installed[f"gaia@{MKT}"][0]["scope"] = "project"
+    project_settings = box.ws / ".claude" / "settings.json"
+    _write(project_settings, {"extraKnownMarketplaces": {MKT: {"source": ref}},
+                              "enabledPlugins": box.settings["local"].pop("enabledPlugins")})
+
+    footprint = [f["detail"] for f in box.read()["findings"] if f["channel"] == "footprint"]
+
+    assert len(footprint) == 3, footprint
+    assert all("--scope local" in detail for detail in footprint)
+    assert any(f"claude plugin uninstall gaia@{MKT} --scope project" in detail for detail in footprint)
+    assert any(f"claude plugin disable gaia@{MKT} --scope project" in detail for detail in footprint)
+    assert any(str(project_settings) in detail for detail in footprint)
+
+
 def test_a_global_npm_copy_and_a_global_opencode_entry_are_flagged_with_their_move(tmp_path):
     box = Box(tmp_path)
     prefix = tmp_path / "npm-prefix"

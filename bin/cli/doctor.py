@@ -923,7 +923,7 @@ def check_channel_versions(project_root: Path) -> dict:
 
 @register_check("Machine-wide registration", order=38)
 def check_machine_wide_registration(project_root: Path) -> dict:
-    """Warn when Gaia is registered for every folder of the machine instead of in this one, naming each move."""
+    """Warn when Gaia is registered outside this folder's local scope -- user scope or the shared project settings -- naming each move."""
     from cli import _install_state  # noqa: PLC0415
 
     report = _install_report(project_root)
