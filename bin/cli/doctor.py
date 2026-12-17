@@ -975,6 +975,20 @@ def check_channel_versions(project_root: Path) -> dict:
     return result
 
 
+@register_check("Machine-wide registration", order=38)
+def check_machine_wide_registration(project_root: Path) -> dict:
+    """Warn when Gaia is registered for every folder of the machine instead of in this one, naming each move."""
+    from cli import _install_state  # noqa: PLC0415
+
+    report = _install_report(project_root)
+    found = _install_state.machine_wide(report["channels"], report["workspace"])
+    name = "Machine-wide registration"
+    if not found:
+        return _result(name, "pass", "Gaia is registered only in its install folders")
+    return _result(name, "warning", "; ".join(item["detail"] for item in found),
+                   "; ".join(item["move"] for item in found))
+
+
 @register_check("Plugin registered", order=40)
 def check_plugin_mode(project_root: Path) -> dict:
     """Check that the gaia plugin is registered: by Claude Code on the plugin channel, else in plugin-registry.json."""

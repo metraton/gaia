@@ -427,6 +427,22 @@ def test_a_plugin_registered_for_the_user_is_moved_into_the_folder_not_upgraded(
     assert remove["file"] == str(box.home / ".claude" / "settings.json") and "remove" in remove["detail"]
 
 
+def test_doctor_warns_on_gaia_registered_for_every_folder_and_names_the_move(tmp_path, monkeypatch):
+    box = Box(tmp_path)
+    ref = {**GITHUB, "ref": "v5.8.0-rc.1"}
+    box.register(ref)
+    box.install_plugin("5.8.0-rc.1")
+    monkeypatch.setattr(doctor_mod, "_install_report", lambda _root: box.read())
+    assert doctor_mod.check_machine_wide_registration(box.ws)["severity"] == "pass"
+
+    box.declare(ref, scope="user")
+    result = doctor_mod.check_machine_wide_registration(box.ws)
+
+    assert result["severity"] == "warning"
+    assert str(box.home / ".claude" / "settings.json") in result["detail"]
+    assert "--scope local" in result["fix"]
+
+
 def test_a_global_npm_copy_and_a_global_opencode_entry_are_flagged_with_their_move(tmp_path):
     box = Box(tmp_path)
     prefix = tmp_path / "npm-prefix"
