@@ -36,6 +36,7 @@ resume with execution.
 | `test_*.py` | Contract and gate tests that read `plugin.ts` or drive the bridge directly: the main session's birth block and start maintenance on its first message, its per-message heartbeat and notifications line, the skills a specialist is born naming, the contract summary and events digest a Task dispatch carries. |
 | `live/` | Opt-in smoke against a RUNNING `opencode serve`; stale, see below. |
 | `fixtures/v2/` | Payloads recorded from a real OpenCode 2.5.1 host by a probe plugin, the shapes V2 tests are written against; see its README. |
+| `fixtures/v2-2.6.1/` | The same probes re-run on OpenCode 2.6.1, the version Desktop runs, plus what 2.6.1 changed; see its README. |
 
 ## Known, not yet covered
 

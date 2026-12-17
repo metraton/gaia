@@ -57,5 +57,6 @@ What each recording shows:
 
 ## See also
 
+- [`../v2-2.6.1/`](../v2-2.6.1/) -- the 2.6.1 re-measurement; the answers here stand for 2.6.1 where its re-run showed the same shapes.
 - [`../../README.md`](../../README.md) -- the OpenCode 1 drivers these recordings are replacing.
 - [`../../../../opencode/`](../../../../opencode/) -- the plugin source these shapes are for.
