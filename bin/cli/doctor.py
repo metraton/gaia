@@ -1733,7 +1733,7 @@ def check_symlinks(project_root: Path) -> dict:
         missing = sorted(name for name in critical if not (plugin / name).is_dir())
         if missing:
             return _result("Symlinks", "error", f"plugin at {plugin} lacks {', '.join(missing)}",
-                           "`claude plugin update gaia` (or reinstall it)")
+                           "`claude plugin update gaia@gaia-marketplace --scope local` from this folder (or reinstall it)")
         return _result("Symlinks", "pass", f"agents, hooks, skills served by the plugin at {plugin}")
     valid = 0
     has_critical_missing = False

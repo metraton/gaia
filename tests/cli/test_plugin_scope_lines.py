@@ -14,9 +14,9 @@ for _p in (str(_ROOT / "bin"), str(_ROOT / "hooks")):
 from cli import doctor as doctor_mod  # noqa: E402
 from cli import install as install_mod  # noqa: E402
 
-_COMMAND = re.compile(r"(?:claude |/)plugin (?:install|marketplace add|enable) [\w$\"{]")
+_COMMAND = re.compile(r"(?:claude |/)plugin (?:install|update|marketplace add|enable) [\w$\"{]")
 _SOURCES = ("README.md", "INSTALL.md", "build/README.md", "agents/*.md", "skills/**/*.md",
-            "bin/**/*.py", "bin/*.sh", "gaia/**/*.py", "hooks/**/*.py")
+            "bin/**/*.py", "bin/*.sh", "gaia/**/*.py", "hooks/**/*.py", "scripts/*.py")
 
 
 def _command_lines():

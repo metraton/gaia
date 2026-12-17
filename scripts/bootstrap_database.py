@@ -108,9 +108,9 @@ def _reinstall_hint() -> str:
     except (OSError, ValueError, KeyError):
         version = "<version>"
     return (
-        f"This Gaia package at {_SCRIPT_DIR.parent} is incomplete. Reinstall it: "
-        f"`npm install -g @jaguilar87/gaia@{version}` (plugin: `claude plugin update gaia@gaia-marketplace`), "
-        "then run `gaia doctor`."
+        f"This Gaia package at {_SCRIPT_DIR.parent} is incomplete. Reinstall it from the install folder: "
+        f"`npm install @jaguilar87/gaia@{version} --save-exact` "
+        "(plugin: `claude plugin update gaia@gaia-marketplace --scope local`), then run `gaia doctor`."
     )
 
 
