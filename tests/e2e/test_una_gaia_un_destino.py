@@ -504,10 +504,9 @@ def test_removing_bs_install_leaves_a_working_and_the_database_untouched(one_hom
     _ok(_gaia(one_home.a.project, "memory", "add", "--name", "pa_fact", "--type", "project",
               "--kind", "fact", "--initiative", "pa", "--description", "Hecho: pa is written from A.",
               "--body", "pa is written from A", "--workspace", WS_A, "--json"))
-    _write_json(one_home.a.root / ".claude" / "settings.json",
-                {"enabledPlugins": {"gaia@gaia-marketplace": True}})
     _write_json(one_home.a.root / ".claude" / "settings.local.json",
-                {"permissions": {"allow": ["UserTool(x)"]}})
+                {"enabledPlugins": {"gaia@gaia-marketplace": True},
+                 "permissions": {"allow": ["UserTool(x)"]}})
     _npm_workspace(one_home.b.root)
     quiet = {"action": "noop", "details": ""}
     with patch.object(install, "_run_bootstrap", return_value={"rc": 0, "detail": ""}), \
