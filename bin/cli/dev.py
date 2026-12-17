@@ -295,6 +295,14 @@ def install_tarball(
     }
 
 
+def _forwarded_caller() -> list[str]:
+    """The ``--caller`` this process bound, for a gaia child that would otherwise be refused as an unnamed write."""
+    from gaia.agent_identity import CALLER_FLAG, bound_caller  # noqa: PLC0415
+
+    caller = bound_caller()
+    return [CALLER_FLAG, caller] if caller else []
+
+
 def wire_workspace_via_installed_gaia(
     workspace: Path,
     *,
@@ -324,6 +332,7 @@ def wire_workspace_via_installed_gaia(
         sys.executable or "python3",
         str(installed_gaia),
         "install",
+        *_forwarded_caller(),
         "--workspace",
         str(workspace),
         "--host",
@@ -891,7 +900,7 @@ def cmd_dev(args: argparse.Namespace) -> int:
             print(f"gaia dev: {exc}", file=sys.stderr)
             return 1
         if source != _PACKAGE_ROOT:
-            command = [sys.executable, str(source / "bin/gaia"), "dev",
+            command = [sys.executable, str(source / "bin/gaia"), "dev", *_forwarded_caller(),
                        "--workspace", str(workspace), "--ref", commit,
                        "--channel", channel]
             if quiet:
