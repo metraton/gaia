@@ -257,8 +257,8 @@ EXPECTED_SCHEMA_VERSION = 80
 # redirect them to a tmp path.
 _INSTALL_ERROR_MARKER = Path("~/.gaia/last-install-error.json").expanduser()
 # The user-scoped session registry the SessionStart hook writes (a JSON file,
-# NOT a DB table).
-_SESSION_REGISTRY_PATH = Path("~/.gaia/session_registry.json").expanduser()
+# NOT a DB table); None reads it from the data home, which GAIA_DATA_DIR moves.
+_SESSION_REGISTRY_PATH = None
 # Claude Code's user settings: a plugin enabled or a hook registered here runs
 # in every workspace, so hook counting has to include it.
 _USER_SETTINGS_PATH = Path("~/.claude/settings.json").expanduser()
@@ -761,15 +761,15 @@ def check_hook_python() -> dict:
     return _result("Hook Python", "error", "no Python 3 runs as python3, python or py -3 on PATH", fix)
 
 
-_LAUNCHER = Path("~/.local/bin/gaia")
+_LAUNCHER = None
 
 
 @register_check("Stale launcher", order=28)
 def check_stale_launcher() -> dict:
     """Warn on the machine-wide `gaia` launcher an earlier `gaia install --path` wrote: Gaia runs per folder, each session through its own CLI."""
-    from gaia.path_launcher import machine_launchers, removal_command  # noqa: PLC0415
+    from gaia.path_launcher import LAUNCHER, machine_launchers, removal_command  # noqa: PLC0415
 
-    found = machine_launchers(_LAUNCHER)
+    found = machine_launchers(_LAUNCHER or LAUNCHER)
     if not found:
         return _result("Stale launcher", "pass", "no machine-wide `gaia` launcher")
     runs = "; ".join(f"{item['path']} runs {item['runs'] or 'a Gaia copy that is gone'}" for item in found)
@@ -3297,7 +3297,10 @@ def check_hooks_active_fresh(project_root: Path) -> dict:
             f"cannot verify live freshness",
         )
 
-    registry = _read_json(_SESSION_REGISTRY_PATH) if _SESSION_REGISTRY_PATH.is_file() else None
+    from gaia.paths.resolver import data_dir  # noqa: PLC0415
+
+    registry_path = _SESSION_REGISTRY_PATH or data_dir() / "session_registry.json"
+    registry = _read_json(registry_path) if registry_path.is_file() else None
     entry = None
     if isinstance(registry, dict):
         entry = (registry.get("sessions") or {}).get(session_id)

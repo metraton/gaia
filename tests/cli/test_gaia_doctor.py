@@ -2228,6 +2228,19 @@ class TestCheckHooksActiveFresh:
         assert r["severity"] == "pass"
         assert "ACTIVE" in r["detail"]
 
+    def test_the_registry_is_read_from_the_data_home_gaia_data_dir_names(self, tmp_path, monkeypatch):
+        ws = tmp_path / "ws"
+        _mk_local_gaia_workspace(ws, wired_body="# build A\n", installed_body="# build A\n")
+        data = tmp_path / "moved-data"
+        data.mkdir()
+        monkeypatch.setenv("GAIA_DATA_DIR", str(data))
+        monkeypatch.setattr(doctor_mod, "_SESSION_REGISTRY_PATH", data / "session_registry.json")
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-moved")
+        self._write_registry("sess-moved", self._wired_hash(ws), (ws / ".claude" / "hooks").resolve())
+        monkeypatch.setattr(doctor_mod, "_SESSION_REGISTRY_PATH", None)
+
+        assert "ACTIVE" in doctor_mod.check_hooks_active_fresh(ws)["detail"]
+
     def test_stale_when_marker_differs_from_wired(self, tmp_path, monkeypatch):
         ws = tmp_path / "ws"
         # wired == installed (not misconfigured); only the pinned marker is old.
