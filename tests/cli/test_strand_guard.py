@@ -122,7 +122,8 @@ def test_a_5_6_global_copy_stops_the_update_before_the_database_or_links_change(
     global_root = machine.npm_prefix / "lib" / "node_modules" / "@jaguilar87" / "gaia"
     assert f"npm-global 5.6.3 ({global_root}) writes schema v67" in refusal
     assert f"gaia doctor --target {version}" in refusal
-    assert f"npm install -g @jaguilar87/gaia@{version}" in refusal
+    assert "npm uninstall -g @jaguilar87/gaia" in refusal
+    assert "npm install -g" not in refusal
     assert "--accept-stranding" in refusal
 
 
@@ -156,6 +157,6 @@ def test_doctor_target_upgrades_every_older_copy_before_the_step_that_migrates(t
     assert " update --workspace " in steps[first]["command"] and steps[first]["stranded"] == []
     commands = [step["command"] for step in steps]
     upgrades = [commands.index(command) for command in (
-        "npm install -g @jaguilar87/gaia@5.8.0", "npm install @jaguilar87/gaia@5.8.0 --save-exact",
+        "npm uninstall -g @jaguilar87/gaia", "npm install @jaguilar87/gaia@5.8.0 --save-exact",
         f"claude plugin update gaia@{MKT} --scope local")]
     assert max(upgrades) < first

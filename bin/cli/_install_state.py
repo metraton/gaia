@@ -195,6 +195,7 @@ def _settings(m: Machine) -> "list[tuple[str, Path]]":
 def _plugin_channels(m: Machine, findings: list) -> list:
     declared: dict = {}
     enabled: dict = {}
+    user_enabled: dict = {}
     for scope, path in _settings(m):
         data = _json(path) or {}
         markets = data.get("extraKnownMarketplaces")
@@ -205,11 +206,18 @@ def _plugin_channels(m: Machine, findings: list) -> list:
         for key, on in (plugins.items() if isinstance(plugins, dict) else ()):
             if key.split("@", 1)[0] == "gaia":
                 enabled.setdefault(key, {"value": on is True, "scope": scope, "file": str(path)})
+                if scope == "user" and on is True:
+                    user_enabled[key] = str(path)
     known = _json(m.plugins_dir / "known_marketplaces.json") or {}
     records = (_json(m.plugins_dir / "installed_plugins.json") or {}).get("plugins")
     records = records if isinstance(records, dict) else {}
     keys = sorted({key for key in records if key.split("@", 1)[0] == "gaia"} | set(enabled))
-    return [_plugin_channel(m, key, declared, enabled.get(key), known, records, findings) for key in keys]
+    channels = [_plugin_channel(m, key, declared, enabled.get(key), known, records, findings) for key in keys]
+    for channel in channels:
+        channel["user_enabled"] = user_enabled.get(channel["key"])
+        channel["user_declared"] = next((d["file"] for d in declared.get(channel["marketplace"], [])
+                                         if d["scope"] == "user"), None)
+    return channels
 
 
 def _dev_source_commit(m, directory: Path) -> "str | None":
@@ -475,6 +483,7 @@ def _opencode_entry(m: Machine, item: str, config: Path, plugins: list) -> "dict
     pinned = re.fullmatch(r"@jaguilar87/gaia(?:@(\S+))?", item.strip())
     if pinned:
         return {"entry": item, "config": str(config), "kind": "package", "version": pinned.group(1), "root": None,
+                "global": config.parent == m.opencode_global,
                 "exists": None, "orphaned": False, "recorded": None,
                 "origin": "npm package name: OpenCode installs it into its own cache"}
     if not _slashes(item).endswith(_OPENCODE_SUFFIX):
@@ -489,6 +498,7 @@ def _opencode_entry(m: Machine, item: str, config: Path, plugins: list) -> "dict
     kind = _origin_kind(m, root)
     recorded = any(same_path(i["path"], root, windows=m.windows) for i in _recorded_installs(plugins)) if cache else None
     return {"entry": item, "config": str(config), "kind": kind, "version": version, "root": str(root),
+            "global": config.parent == m.opencode_global,
             "exists": (root / "opencode" / "plugin.ts").is_file(), "orphaned": bool(cache) and (root / ".orphaned_at").exists(),
             "recorded": recorded, "origin": {"plugin-cache": f"Claude Code plugin cache {cache and cache[0]}",
                                              "npm-local": "the workspace's npm copy",
@@ -614,6 +624,44 @@ def _plan_report(db_path: str) -> dict:
     return plan_report(db_path)
 
 
+def machine_wide(channels: list, workspace: str) -> "list[dict]":
+    """Every Gaia registration in *channels* that reaches every folder of the machine, each with the ``move`` that puts it in *workspace* instead.
+
+    Gaia is registered per folder: a host opened outside an install folder loads nothing of it.
+    """
+    found = []
+    for channel in channels:
+        kind = channel["channel"]
+        if kind == "plugin":
+            key, name = channel["key"], channel["marketplace"]
+            if channel.get("user_declared"):
+                found.append({"channel": "plugin", "detail": f"{name} is declared in user settings "
+                              f"({channel['user_declared']}), so every folder loads it",
+                              "move": f'remove extraKnownMarketplaces["{name}"] from that file, then from '
+                                      f"{workspace} run claude plugin marketplace add <its source> --scope local"})
+            if any(install["scope"] == "user" for install in channel["installed"]):
+                found.append({"channel": "plugin", "detail": f"{key} is installed at user scope",
+                              "move": f"from {workspace} run claude plugin uninstall {key} --scope user, then "
+                                      f"claude plugin install {key} --scope local"})
+            if channel.get("user_enabled"):
+                found.append({"channel": "plugin", "detail": f"{key} is enabled in user settings "
+                              f"({channel['user_enabled']})",
+                              "move": f"from {workspace} run claude plugin disable {key} --scope user, then "
+                                      f"claude plugin enable {key} --scope local"})
+        elif kind == "npm-global":
+            found.append({"channel": "npm-global", "detail": f"a global npm copy of Gaia sits at {channel['path']}",
+                          "move": f"npm uninstall -g {PACKAGE}, then in {workspace} npm install "
+                                  f"{PACKAGE}@<version> --save-exact and node_modules/.bin/gaia install"})
+        elif kind == "opencode":
+            for entry in channel["entries"]:
+                if entry.get("global"):
+                    found.append({"channel": "opencode", "detail": f"{entry['config']} loads Gaia "
+                                  f"({entry['entry']}) in every folder",
+                                  "move": f'remove "{entry["entry"]}" from its plugin list, then in {workspace} '
+                                          "run gaia install --channel opencode"})
+    return found
+
+
 def read(m: Machine, store_plan=None) -> dict:
     """The install state of *m* (channels and the store), its splits as findings, and an install-scoped verdict; *store_plan* defaults to ``cli.migrate.plan_report``."""
     findings: list = []
@@ -626,6 +674,8 @@ def read(m: Machine, store_plan=None) -> dict:
     channels = [*plugins, _npm_local(m, findings), _npm_global(m), _opencode(m, plugins, findings),
                 _launcher(m, plugins, findings)]
     channels = [channel for channel in channels if channel]
+    for item in machine_wide(channels, str(m.workspace)):
+        _finding(findings, "warning", "footprint", f"{item['detail']}; move it into the folder: {item['move']}")
     live = _live_versions(channels)
     versions = sorted({version for _, version, _, _ in live})
     if len(versions) > 1:
@@ -674,30 +724,48 @@ def _step(steps: list, channel: str, kind: str, gap: str, *, command=None, cwd=N
                   "file": file, "detail": detail, "migrates": migrates, "stranded": []})
 
 
-def _plugin_steps(channel: dict, target: str, ref: str, steps: list) -> None:
+def _plugin_steps(channel: dict, target: str, ref: str, ws: str, steps: list) -> None:
+    """The steps that bring *channel* to *target*; a user-scope declaration or install is moved into *ws*, never upgraded in place."""
     key, decl, registered = channel["key"], channel["declared"], channel["registered"]
     source = (decl or registered or {}).get("source")
     if not isinstance(source, dict):
         return
-    if decl and source.get("ref") != ref:
+    out_of_rule = "out of rule, Gaia is registered per folder"
+    if decl and decl["scope"] == "user":
+        _step(steps, "plugin", "edit", f"{out_of_rule}: {channel['marketplace']} is declared in user settings",
+              file=decl["file"], detail=f'remove extraKnownMarketplaces["{channel["marketplace"]}"]; the add '
+                                        "below declares it in the folder instead")
+        decl = None
+    elif decl and source.get("ref") != ref:
         _step(steps, "plugin", "edit", f"{key} is declared at {source.get('ref') or 'no ref'}, not {ref}",
               file=decl["file"],
               detail=f'set extraKnownMarketplaces["{channel["marketplace"]}"].source.ref to "{ref}" and keep every '
                      "other field as written; the add below must match the declaration exactly")
     pinned = dict(source, ref=ref)
-    if not registered or _source_key(registered["source"]) != _source_key(pinned):
-        scope = decl["scope"] if decl else "user"
+    if channel.get("user_declared") or not registered or _source_key(registered["source"]) != _source_key(pinned):
+        scope = decl["scope"] if decl else "local"
         _step(steps, "plugin", "command",
               f"{key} is registered as {describe_source(registered and registered['source'])}",
-              command=f"claude plugin marketplace add {_arg(spelled_source(source, ref))} --scope {scope}",
+              command=f"claude plugin marketplace add {_arg(spelled_source(source, ref))} --scope {scope}", cwd=ws,
               detail="spelled as declared: a source typed in another form is refused or leaves the marketplace ignored")
     for install in channel["installed"]:
+        if install["scope"] == "user":
+            _step(steps, "plugin", "command", f"{out_of_rule}: {key} is installed at user scope",
+                  command=f"claude plugin uninstall {key} --scope user", cwd=ws)
+            _step(steps, "plugin", "command", f"{key} is not installed in {ws}",
+                  command=f"claude plugin install {key} --scope local", cwd=ws)
+            continue
         if install["version"] == target and install["exists"] and not install["orphaned"]:
             continue
-        cwd = install["project"] if install["scope"] in ("local", "project") else None
         _step(steps, "plugin", "command", f"the {install['scope']} install is {install['version'] or 'missing'}",
-              command=f"claude plugin update {key} --scope {install['scope']}", cwd=cwd,
+              command=f"claude plugin update {key} --scope {install['scope']}", cwd=install["project"],
               detail="run from the install's project folder; a later session or /reload-plugins loads it")
+    if channel.get("user_enabled"):
+        _step(steps, "plugin", "command", f"{out_of_rule}: {key} is enabled in user settings",
+              command=f"claude plugin disable {key} --scope user", cwd=ws)
+        if channel["enabled"]["scope"] == "user":
+            _step(steps, "plugin", "command", f"{key} is not enabled in {ws}",
+                  command=f"claude plugin enable {key} --scope local", cwd=ws)
 
 
 def _npm_steps(report: dict, channel, target: str, steps: list, windows: bool) -> None:
@@ -743,29 +811,34 @@ def plan(report: dict, target: str) -> dict:
     channels = report["channels"]
     plugins = [c for c in channels if c["channel"] == "plugin"]
     real = [c for c in plugins if not c["directory"]]
+    ws = report["workspace"]
     for channel in real:
-        _plugin_steps(channel, target, ref, steps)
+        _plugin_steps(channel, target, ref, ws, steps)
     for channel in plugins:
         if channel["directory"] and channel["enabled"] and channel["enabled"]["value"]:
             scope = channel["enabled"]["scope"]
             _step(steps, "plugin", "command", f"{channel['key']} (a dev build) is enabled",
-                  command=f"claude plugin disable {channel['key']} --scope {scope}")
+                  command=f"claude plugin disable {channel['key']} --scope {scope}", cwd=ws)
             for other in real:
                 if not (other["enabled"] and other["enabled"]["value"]):
                     _step(steps, "plugin", "command", f"{other['key']} is not enabled",
-                          command=f"claude plugin enable {other['key']} --scope {scope}")
+                          command=f"claude plugin enable {other['key']} --scope local", cwd=ws)
     by_kind = {c["channel"]: c for c in channels if c["channel"] != "plugin"}
     opencode = by_kind.get("opencode")
     if "npm-local" in by_kind or (opencode and any(e["kind"] == "npm-local" for e in opencode["entries"])):
         _npm_steps(report, by_kind.get("npm-local"), target, steps, windows)
     global_copy = by_kind.get("npm-global")
-    if global_copy and global_copy["installed"]["version"] != target:
-        _step(steps, "npm-global", "check", f"{target} must be served by the registry first",
-              command=f"npm view {PACKAGE}@{target} version")
-        _step(steps, "npm-global", "command", f"the global copy is {global_copy['installed']['version']}",
-              command=f"npm install -g {PACKAGE}@{target}")
+    if global_copy:
+        _step(steps, "npm-global", "command", "out of rule, Gaia is registered per folder: a global npm copy "
+              f"({global_copy['installed']['version']}) serves every folder", command=f"npm uninstall -g {PACKAGE}",
+              detail=f"install {PACKAGE}@{target} in each folder that runs Gaia instead")
     for entry in (opencode or {}).get("entries", []):
-        if entry["kind"] == "package" and entry["version"] != target:
+        if entry.get("global"):
+            _step(steps, "opencode", "edit", f"out of rule, Gaia is registered per folder: {entry['config']} "
+                  "loads Gaia in every folder", file=entry["config"],
+                  detail=f'remove "{entry["entry"]}" from plugin; `gaia install --channel opencode` in {ws} '
+                         "writes the folder's own opencode.json")
+        elif entry["kind"] == "package" and entry["version"] != target:
             _step(steps, "opencode", "edit", f"OpenCode pins {entry['entry']}", file=entry["config"],
                   detail=f'replace "{entry["entry"]}" with "{PACKAGE}@{target}" in plugin')
         elif entry["kind"] in ("plugin-cache", "path") or not entry["exists"]:
