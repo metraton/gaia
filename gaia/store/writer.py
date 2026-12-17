@@ -5138,20 +5138,26 @@ def propose_plan_change(
             "status": "proposed", "affected_tasks": [entry[0] for entry in affected]}
 
 
-def _failed_gates_in_change(con: sqlite3.Connection, change_id: int) -> list[int]:
-    failed = []
-    for row in con.execute(
+def _gates_reached(con: sqlite3.Connection, change_id: int, task_id: int) -> list[sqlite3.Row]:
+    """The gates a change reaches on one affected task: those it names, else all of the task's."""
+    scope = _change_gates(con, change_id, task_id)
+    return [
+        g for g in con.execute(
+            "SELECT id, status, stale_at FROM task_gates WHERE task_id = ? ORDER BY id", (task_id,)
+        )
+        if not scope or g["id"] in scope
+    ]
+
+
+def _failed_gates_reached(con: sqlite3.Connection, change_id: int) -> list[int]:
+    """Failed gates the change reaches; a stale fail counts, since only a new verdict replaces it."""
+    tasks = con.execute(
         "SELECT task_id FROM plan_change_tasks WHERE change_id = ?", (change_id,)
-    ).fetchall():
-        scope = _change_gates(con, change_id, row["task_id"])
-        failed += [
-            g["id"] for g in con.execute(
-                "SELECT id FROM task_gates WHERE task_id = ? AND status = 'fail'",
-                (row["task_id"],),
-            )
-            if not scope or g["id"] in scope
-        ]
-    return sorted(failed)
+    ).fetchall()
+    return sorted(
+        g["id"] for t in tasks for g in _gates_reached(con, change_id, t["task_id"])
+        if g["status"] == "fail"
+    )
 
 
 def approve_plan_change(
@@ -5166,19 +5172,20 @@ def approve_plan_change(
     try:
         plan = _plan_row(con, workspace, brief_name)
         _change_row(con, plan["id"], change_id, "proposed")
-        failed = _failed_gates_in_change(con, change_id)
+        failed = _failed_gates_reached(con, change_id)
         if failed and not rewrites_failed_gate:
             raise ValueError(
                 f"plan change #{change_id} rewrites gate(s) "
                 f"{', '.join(map(str, failed))}, whose latest verdict is fail; "
                 f"relaxing a failed check is the user's decision. Ask them, then "
                 f"run 'gaia plan change approve {brief_name} {change_id} "
-                f"--rewrites-failed-gate', which asks for their signature"
+                f"--workspace {workspace} --rewrites-failed-gate', which asks for "
+                f"their signature"
             )
         con.execute(
-            "UPDATE plan_changes SET status = 'approved', approved_at = ? "
-            "WHERE id = ?",
-            (_now_iso(), change_id),
+            "UPDATE plan_changes SET status = 'approved', approved_at = ?, "
+            "signed_failed_gates = ? WHERE id = ?",
+            (_now_iso(), ",".join(map(str, failed)) or None, change_id),
         )
         con.commit()
     finally:
@@ -5202,6 +5209,15 @@ def apply_plan_change(
     try:
         plan = _plan_row(con, workspace, brief_name)
         change = _change_row(con, plan["id"], change_id, "approved")
+        signed = (change["signed_failed_gates"] or "").split(",")
+        unsigned = [g for g in _failed_gates_reached(con, change_id) if str(g) not in signed]
+        if unsigned:
+            raise ValueError(
+                f"plan change #{change_id} reaches gate(s) {', '.join(map(str, unsigned))}, "
+                f"whose latest verdict is fail, and was not approved over them on the "
+                f"user's signature; the orchestrator withdraws it ('gaia plan change "
+                f"withdraw {brief_name} {change_id} --reason=...') and requests it again"
+            )
         version = _snapshot_plan_version(
             con, plan["id"],
             f"change #{change_id}: {change['justification']}", change_id,
@@ -5220,14 +5236,9 @@ def apply_plan_change(
         ).fetchall()
         staled = []
         for row in affected:
-            scope = _change_gates(con, change_id, row["task_id"])
             gate_ids = [
-                g["id"] for g in con.execute(
-                    "SELECT id FROM task_gates WHERE task_id = ? AND status != 'pending' "
-                    "AND stale_at IS NULL ORDER BY id",
-                    (row["task_id"],),
-                )
-                if not scope or g["id"] in scope
+                g["id"] for g in _gates_reached(con, change_id, row["task_id"])
+                if g["status"] != "pending" and g["stale_at"] is None
             ]
             for gate_id in gate_ids:
                 _mark_verdicts_stale(

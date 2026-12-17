@@ -566,6 +566,7 @@ CREATE TABLE IF NOT EXISTS plan_changes (
     applied_at    TEXT,
     withdrawn_at     TEXT,  -- v76: set when an open change is withdrawn; status keeps the state it was withdrawn from
     withdrawn_reason TEXT,  -- v76: why it was withdrawn
+    signed_failed_gates TEXT,  -- v80: comma-separated failed gates the approve was signed over (--rewrites-failed-gate); NULL = approved over none. apply refuses any other failed gate it reaches.
     FOREIGN KEY (plan_id) REFERENCES plans(id) ON DELETE CASCADE
 );
 

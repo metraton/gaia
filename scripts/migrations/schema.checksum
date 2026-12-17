@@ -4,5 +4,5 @@
 # corresponds to (EXPECTED_SCHEMA_VERSION in bin/cli/doctor.py).
 # Do NOT edit by hand: bump EXPECTED_SCHEMA_VERSION + add a migration,
 # then re-run the guard to refresh this file.
-version=79
-sha256=43d231c1908140ea04d9fd6755c98e3ce3bb93a232e5757c88167fc18ee1e1f5
+version=80
+sha256=ef00fbdb69bc7df1694bad72b94a972564c33871d7ddda9750e18000fd121495

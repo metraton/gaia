@@ -14,7 +14,7 @@ Subcommands:
     gaia plan history <brief-name> [--content]
     gaia plan change request <brief-name> --reason=...
     gaia plan change propose <brief-name> <id> --summary=... [--affects=N[/G,G]:WHY ...]
-    gaia plan change approve|apply <brief-name> <id> [--rewrites-failed-gate|--content-file=PATH]
+    gaia plan change approve <brief-name> <id> [--rewrites-failed-gate] | apply <brief-name> <id> [--content-file=PATH]
     gaia plan change withdraw <brief-name> <id> --reason=...
     gaia plan change list <brief-name>
 """
