@@ -1,7 +1,16 @@
-import { appendFileSync } from "node:fs"
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import { AsyncLocalStorage } from "node:async_hooks"
 
 const LOG = "/home/jorge/.gaia/scratch/ae737748e3e9f5630.22fcc3e48f74/probe.jsonl"
+const STATE = "/home/jorge/.gaia/scratch/ae737748e3e9f5630.22fcc3e48f74/probe-state.json"
+
+function readState(): Record<string, { mode?: string; systemPushed?: boolean }> {
+  return existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : {}
+}
+
+function writeState(state: Record<string, unknown>): void {
+  writeFileSync(STATE, JSON.stringify(state))
+}
 
 function cut(value: unknown, max = 600): unknown {
   if (typeof value === "string") return value.length > max ? `${value.slice(0, max)}...[${value.length}]` : value
@@ -93,6 +102,13 @@ export default {
       for (const mode of ["VARIANT_SYSTEM", "VARIANT_SYNTH", "FORM_REPLY", "FORM_CANCEL", "IDLE_HOLD"]) {
         if (text.includes(mode)) promptMode.set(e.sessionID, mode)
       }
+      if (promptMode.get(e.sessionID) === "VARIANT_SYSTEM") {
+        const state = readState()
+        if (!state[e.sessionID]) {
+          state[e.sessionID] = { mode: "VARIANT_SYSTEM", systemPushed: false }
+          writeState(state)
+        }
+      }
       if (promptMode.get(e.sessionID) === "VARIANT_SYNTH" && !birthDone.has(e.sessionID)) {
         birthDone.add(e.sessionID)
         try {
@@ -104,12 +120,16 @@ export default {
       }
     })
     await ctx.session.hook("context", async (e: any) => {
-      mark("session.context", { sessionID: e.sessionID, agent: e.agent, system: summarizeSystem(e.system), messages: summarizeMessages(e.messages), tools: Object.keys(e.tools ?? {}) })
-      if (promptMode.get(e.sessionID) === "VARIANT_SYSTEM" && !birthDone.has(e.sessionID)) {
-        birthDone.add(e.sessionID)
+      const state = readState()
+      const entry = state[e.sessionID]
+      let pushedNow = false
+      if (entry?.mode === "VARIANT_SYSTEM" && !entry.systemPushed) {
         e.system.push({ type: "text", text: "PROBE-BIRTH-SYSTEM: the codeword for this session is OKAPI-77." })
-        mark("birth.system.pushed", { sessionID: e.sessionID })
+        entry.systemPushed = true
+        writeState(state)
+        pushedNow = true
       }
+      mark("session.context", { sessionID: e.sessionID, agent: e.agent, persistedMode: entry?.mode ?? null, pushedNow, system: summarizeSystem(e.system), messages: summarizeMessages(e.messages), tools: Object.keys(e.tools ?? {}) })
     })
     await ctx.session.hook("experimental.idle", async (e: any) => {
       let record: any = null
@@ -130,7 +150,7 @@ export default {
       try {
         for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
           const type = event?.type ?? ""
-          if (!(type.startsWith("form.") || ["session.created", "session.idle", "session.synthetic", "session.tool.progress"].includes(type))) continue
+          if (!(type.startsWith("form.") || ["session.created", "session.idle", "session.synthetic", "session.tool.progress", "session.text.ended"].includes(type))) continue
           mark("event", { type, data: cut(JSON.stringify(event?.data ?? event), 1500) })
           if (type === "form.created") {
             const form = event.data?.form
