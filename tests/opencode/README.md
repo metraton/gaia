@@ -35,6 +35,7 @@ resume with execution.
 | `*.test.ts` + `test_*.py` collectors | Pure bun unit tests (`shell_env_delivery`, `binary_question_match`, `consent_retry_evaluate`, `second_root_attestation`, `session_birth`, `main_session_prompt`) collected into pytest by a wrapper each. |
 | `test_*.py` | Contract and gate tests that read `plugin.ts` or drive the bridge directly: the main session's birth block and start maintenance on its first message, its per-message heartbeat and notifications line, the skills a specialist is born naming, the contract summary and events digest a Task dispatch carries. |
 | `live/` | Opt-in smoke against a RUNNING `opencode serve`; stale, see below. |
+| `fixtures/v2/` | Payloads recorded from a real OpenCode 2.5.1 host by a probe plugin, the shapes V2 tests are written against; see its README. |
 
 ## Known, not yet covered
 
