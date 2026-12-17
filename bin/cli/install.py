@@ -13,6 +13,11 @@ first CLI use (for any subcommand outside `_LAZY_BOOTSTRAP_SKIP`: `install`,
 it, without npm or pnpm ever running a lifecycle script. Workspace `.claude/` config is applied on demand by
 running `gaia install` (this module) or by the SessionStart hook.
 
+Footprint: Gaia is registered per folder. Every write lands in the install
+folder, except the one database and data home every folder shares (`~/.gaia`);
+`gaia.install_root.machine_wide_target` refuses the home folder, its ancestors
+and the hosts' user configuration as an install folder.
+
 Responsibilities (in order):
   1. Run `gaia migrate apply --apply-after-backup` (`cli.migrate`, engine
      `scripts/bootstrap_database.py`): a verified backup stands in for the

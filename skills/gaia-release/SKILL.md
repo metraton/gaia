@@ -62,6 +62,8 @@ So Gaia's part is the instruments: the state of every channel, and the gaps betw
 
 The healthy result is `gaia-verify`'s principle of an installation: one version, from one declared source, in every channel present, all pointing at one database.
 
+**Every install is per folder.** Each `claude plugin` command runs from the install folder with `--scope local`, npm installs into the folder, never `-g`, and OpenCode is wired through the folder's `opencode.json`; only the database in `~/.gaia` is shared. A registration found at user or global scope is moved into the folder, never upgraded where it is: `gaia doctor` names it (Machine-wide registration) and `--target` lists the move (`bin/cli/_install_state.py::machine_wide`).
+
 ### The flow
 
 1. **Read the state.** Run `gaia doctor --channels --workspace <folder>` (`gaia-verify`, mode live). It shows which channels the machine has, the scope and project folder of each plugin install, and the source each marketplace is declared with. Note the verdict before changing anything, so a split you started from is not reported as one you caused.

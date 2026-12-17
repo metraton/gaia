@@ -124,6 +124,8 @@ claude plugin install gaia@gaia-marketplace --scope local
 
 That is the whole install, and it does not put `gaia` on your terminal's `PATH`. The first session merges Gaia's permission set into `.claude/settings.local.json`, and asks for `/reload-plugins` (or a restart); when the folder lies outside every declared workspace, the session says so and names the command that declares one. Auto-update is off for third-party marketplaces; see "Taking a new version" below.
 
+**Footprint.** Gaia is registered per folder: a host opened outside an install folder loads nothing of it, and installing into the home folder, above it, or into a host's user configuration is refused. Each install folder holds its own wiring (`.claude/`, `opencode.json`); every install folder shares the one database in `~/.gaia`; Claude Code keeps the plugin's clone and cache in its own `plugins/` folder. [INSTALL.md, Footprint](./INSTALL.md#footprint) has the full table.
+
 **Package and OpenCode.** From the folder you install in:
 
 ```bash

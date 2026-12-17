@@ -87,6 +87,18 @@ export OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true
 
 Without it subagents run in the foreground and resuming a subagent by `task_id` still works. `gaia install --channel opencode` prints the same line, and `gaia doctor` names it, without failing, while the variable is missing.
 
+### Footprint
+
+Gaia is registered per folder. A host opened in a folder where Gaia is not installed loads nothing of it, and `gaia install`, `gaia dev` and the plugin's first session refuse the home folder, any folder above it, and the hosts' own user configuration (`~/.claude`, `~/.config/opencode`, `~/.codex`).
+
+| Where | What | Who writes it |
+|---|---|---|
+| The install folder | `.claude/` links and `settings.local.json`, `.claude/gaia-manifest.json`, `opencode.json`, `.opencode/`, `node_modules/` | Gaia (`gaia uninstall` reverts it) |
+| Gaia's data home, `~/.gaia` | the one database every install folder shares, its backups, the install lock, the session registry, scratch, logs and caches | Gaia |
+| The host's own storage | Claude Code's `plugins/` folder (marketplace clones, plugin cache, `installed_plugins.json`) | Claude Code, for any scope |
+
+`gaia doctor` warns when Gaia is registered at user or global scope (a user-scope plugin or marketplace, a global npm copy, a Gaia entry in the global OpenCode config) and names the move into the folder; `gaia doctor --target` plans that move instead of upgrading the global registration.
+
 ### Declare a workspace, then scan it
 
 Installing wires the host; it declares no workspace and scans nothing, and neither does the plugin's first session. A workspace exists only when you declare it, and its projects are found by the scanner:
