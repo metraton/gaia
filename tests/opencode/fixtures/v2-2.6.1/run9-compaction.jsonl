@@ -1,4 +1,4 @@
-{"t":"2026-12-17T16:16:32.289Z","kind":"setup","version":"2.6.1","directory":"/home/jorge/.gaia/scratch/acb41528eebce2767.c879137e58b6/ws-measure","pid":243011,"argv":["bun","/$bunfs/root/opencode","serve","--stdio","--port","0"]}
+{"t":"2026-12-17T16:16:32.289Z","kind":"setup","version":"2.6.1","directory":"/home/user/.gaia/scratch/acb41528eebce2767.c879137e58b6/ws-measure","pid":243011,"argv":["bun","/$bunfs/root/opencode","serve","--stdio","--port","0"]}
 {"t":"2026-12-17T16:16:32.291Z","kind":"registered"}
 {"t":"2026-12-17T16:16:32.627Z","kind":"session.prompt","sessionID":"ses_d7b3586baffe1QsRB2bCa5gJeL","depth":0,"prompt":"{\"text\":\"Compaction probe turn 1. Remember the codeword KIWI-93 for later. Reply with the single word NOTED.\",\"files\":[]}"}
 {"t":"2026-12-17T16:16:32.634Z","kind":"event","type":"session.inbox.enqueued","data":"{\"sessionID\":\"ses_d7b3586baffe1QsRB2bCa5gJeL\",\"inboxID\":\"msg_284ca79880013CuUNhF12z7Rxn\",\"item\":{\"type\":\"user\",\"payload\":{\"text\":\"Compaction probe turn 1. Remember the codeword KIWI-93 for later. Reply with the single word NOTED.\",\"files\":[]},\"delivery\":\"steer\"}}"}
@@ -16,7 +16,7 @@
 {"t":"2026-12-17T16:16:35.141Z","kind":"event","type":"session.usage.updated","data":"{\"sessionID\":\"ses_d7b3586baffe1QsRB2bCa5gJeL\",\"cost\":0,\"tokens\":{\"input\":6828,\"output\":6,\"reasoning\":0,\"cache\":{\"read\":2304,\"write\":0}}}"}
 {"t":"2026-12-17T16:16:35.141Z","kind":"event","type":"session.execution.succeeded","data":"{\"sessionID\":\"ses_d7b3586baffe1QsRB2bCa5gJeL\"}"}
 {"t":"2026-12-17T16:16:35.191Z","kind":"cleanup","streamedCounts":{"session.text.delta":1,"session.step.streamed":1}}
-{"t":"2026-12-17T16:16:40.356Z","kind":"setup","version":"2.6.1","directory":"/home/jorge/.gaia/scratch/acb41528eebce2767.c879137e58b6/ws-measure","pid":243228,"argv":["bun","/$bunfs/root/opencode","serve","--stdio","--port","0"]}
+{"t":"2026-12-17T16:16:40.356Z","kind":"setup","version":"2.6.1","directory":"/home/user/.gaia/scratch/acb41528eebce2767.c879137e58b6/ws-measure","pid":243228,"argv":["bun","/$bunfs/root/opencode","serve","--stdio","--port","0"]}
 {"t":"2026-12-17T16:16:40.357Z","kind":"registered"}
 {"t":"2026-12-17T16:16:40.609Z","kind":"session.prompt","sessionID":"ses_d7b3586baffe1QsRB2bCa5gJeL","depth":0,"prompt":"{\"text\":\"COMPACT_NOW turn 2. What codeword did I ask you to remember? Answer with the codeword only, or NONE.\",\"files\":[]}"}
 {"t":"2026-12-17T16:16:40.618Z","kind":"compact.requested","sessionID":"ses_d7b3586baffe1QsRB2bCa5gJeL","out":{"id":"msg_284ca9ca20011ckAlK0LjW47xB","sessionID":"ses_d7b3586baffe1QsRB2bCa5gJeL","time":{"created":1797524200613},"type":"compaction","payload":{},"delivery":"steer"}}

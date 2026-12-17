@@ -49,10 +49,10 @@
         ]
       },
       {
-        "config": "<ws>/opencode.json {\"plugin\": [\"<ws>/node_modules/@jaguilar87/gaia/opencode/plugin.ts\"]} -- the file path Gaia registers today, read by an earlier server Desktop 2.6.1 started for /home/jorge/ws (run eaf70143, port 40773; start at opencode.log:132371)",
+        "config": "<ws>/opencode.json {\"plugin\": [\"<ws>/node_modules/@jaguilar87/gaia/opencode/plugin.ts\"]} -- the file path Gaia registers today, read by an earlier server Desktop 2.6.1 started for /home/user/ws (run eaf70143, port 40773; start at opencode.log:132371)",
         "setup_ran": false,
         "log": [
-          "opencode.log:132378 timestamp=2026-12-17T15:53:34.878Z level=WARN run=eaf70143 message=\"configured plugin path must be a directory\" target=/home/jorge/ws/node_modules/@jaguilar87/gaia/opencode/plugin.ts http.span=258 role=server"
+          "opencode.log:132378 timestamp=2026-12-17T15:53:34.878Z level=WARN run=eaf70143 message=\"configured plugin path must be a directory\" target=/home/user/ws/node_modules/@jaguilar87/gaia/opencode/plugin.ts http.span=258 role=server"
         ]
       }
     ],

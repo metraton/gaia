@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs"
 
-const LOG = "/home/jorge/.gaia/scratch/aff04681553485b6e.ff9230b7ae35/desktop-form.jsonl"
+const LOG = "/home/user/.gaia/scratch/aff04681553485b6e.ff9230b7ae35/desktop-form.jsonl"
 const TRIGGER = "GAIA_FORM_CHECK"
 const WAIT_MS = 5 * 60 * 1000
 

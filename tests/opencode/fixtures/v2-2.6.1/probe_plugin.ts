@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs"
 
-const LOG = process.env.GAIA_PROBE_LOG ?? "/home/jorge/.gaia/scratch/acb41528eebce2767.c879137e58b6/measure.jsonl"
+const LOG = process.env.GAIA_PROBE_LOG ?? "/home/user/.gaia/scratch/acb41528eebce2767.c879137e58b6/measure.jsonl"
 const MODES = ["IDLE_HOLD", "STEP_HOLD", "COMPACT_NOW"]
 
 function cut(value: unknown, max = 600): unknown {
