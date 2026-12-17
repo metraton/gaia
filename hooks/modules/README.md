@@ -35,7 +35,7 @@ modules/
 ├── __init__.py           # Package marker
 ├── core/                 # Shared utilities
 │   ├── paths.py          # find_claude_dir() - single source of truth
-│   ├── plugin_setup.py   # Plugin channel's session settings merge (allow list, empty ask list, no deny rule, hidden attribution, autoCompactEnabled when absent)
+│   ├── plugin_setup.py   # Plugin channel's session settings merge (allow list, no ask or deny rule, hidden attribution, autoCompactEnabled when absent)
 │   └── state.py          # Pre/post hook state sharing
 │
 ├── security/             # Classification, guards and approval

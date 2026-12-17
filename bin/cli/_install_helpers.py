@@ -8,7 +8,6 @@ must not corrupt or duplicate data.
 
 Public helpers exposed to install/update:
 
-  - configure_settings_json   Create or repair `.claude/settings.json`.
   - merge_local_permissions   Union gaia permissions into `settings.local.json`.
   - merge_local_hooks         Register Gaia's hooks in `settings.local.json` for the
                               workspace's channel (none under the plugin).
@@ -101,29 +100,6 @@ def _write_json(path: Path, data: dict) -> None:
     """Write JSON with indent=2 + trailing newline (matches gaia conventions)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-
-
-def configure_settings_json(workspace: Path, *, dry_run: bool = False) -> dict[str, Any]:
-    """Create .claude/settings.json if missing. Idempotent.
-
-    Non-invasive -- if the file already exists, we never overwrite it. Hooks
-    live in settings.local.json (see merge_local_hooks); settings.json stays
-    minimal.
-    """
-    claude_dir = workspace / ".claude"
-    settings_path = claude_dir / "settings.json"
-
-    if not claude_dir.exists():
-        return _result("skipped", settings_path, ".claude/ not found")
-
-    if settings_path.exists():
-        return _result("noop", settings_path, "settings.json already exists")
-
-    if dry_run:
-        return _result("created", settings_path, "would create empty settings.json")
-
-    settings_path.write_text("{}\n", encoding="utf-8")
-    return _result("created", settings_path, "created empty settings.json")
 
 
 def configure_opencode_plugin(
@@ -1245,7 +1221,6 @@ def register_plugin(
 
 __all__ = [
     "configure_opencode_plugin",
-    "configure_settings_json",
     "merge_local_permissions",
     "merge_local_hooks",
     "merge_worktree_settings",

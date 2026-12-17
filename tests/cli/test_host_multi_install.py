@@ -42,7 +42,6 @@ from cli.install import register as register_install  # noqa: E402
 
 # The claude_code helpers `_configure_host` drives, in the order it calls them.
 _CLAUDE_HELPERS = (
-    "configure_settings_json",
     "merge_local_permissions",
     "merge_local_hooks",
     "merge_worktree_settings",

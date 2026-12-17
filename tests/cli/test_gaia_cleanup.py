@@ -965,6 +965,27 @@ class TestCleanSettingsLocalJson(unittest.TestCase):
             data = json.loads(path.read_text())
             self.assertIn("hooks", data)
 
+    def test_cleanup_takes_back_every_key_install_writes_and_keeps_the_users(self):
+        """What merge_local_permissions and merge_worktree_settings write, and an old empty ask list, cleanup removes."""
+        from cli._install_helpers import merge_local_permissions, merge_worktree_settings
+
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            user = {"model": "opus", "attribution": {"extra": "mine"}, "permissions": {"allow": ["MyTool"]}}
+            path = self._write_local(workspace, user)
+            merge_local_permissions(workspace)
+            merge_worktree_settings(workspace)
+            installed = json.loads(path.read_text())
+            self.assertEqual(installed["worktree"], {"bgIsolation": "none"})
+            self.assertEqual(installed["permissions"]["defaultMode"], "acceptEdits")
+            installed["permissions"]["ask"] = []
+            path.write_text(json.dumps(installed))
+
+            result = _clean_settings_local_json(workspace, dry_run=False)
+
+            self.assertTrue(result["found"])
+            self.assertEqual(json.loads(path.read_text()), user)
+
     def test_install_then_uninstall_leaves_no_hooks_key(self):
         """End-to-end mirror: the REAL writer merge_local_hooks bakes the hooks
         key, and _clean_settings_local_json (what `gaia uninstall` calls) must

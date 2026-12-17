@@ -22,8 +22,9 @@ Responsibilities (in order):
      schema source is `gaia/store/schema.sql`. Then seed
      `agent_contract_permissions` and `surface_routing`; a seeding failure is
      reported and does not abort.
-  2. Configure workspace `.claude/settings.json` (create if missing).
-  3. Merge gaia permissions, env vars, agent identity and hidden attribution
+  2. Leave workspace `.claude/settings.json` to the user: Gaia neither creates
+     nor edits it (releases before 5.9.1 created an empty one).
+  3. Merge gaia permissions, env vars, agent identity, auto-compact and hidden attribution
      into `.claude/settings.local.json`; outside a git working tree, also
      force `worktree.bgIsolation: "none"` there.
   4. Register Gaia's hooks in `.claude/settings.local.json` through the single
@@ -1248,11 +1249,6 @@ def _configure_host(
                     file=sys.stderr,
                 )
             return False
-
-    settings_res = _install_helpers.configure_settings_json(workspace)
-    _report_step(name="settings.json", result=settings_res, quiet=quiet, verbose=verbose)
-    if strict and settings_res.get("action") not in ("created", "updated", "noop"):
-        return False
 
     perms_res = _install_helpers.merge_local_permissions(workspace)
     _report_step(name="permissions", result=perms_res, quiet=quiet, verbose=verbose)

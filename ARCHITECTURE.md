@@ -302,6 +302,16 @@ per key:
   `gaia uninstall` removes it; an install that predates the manifest is adopted
   by `cleanup.strip_gaia_local_settings`, which counts a `true` as Gaia's.
 
+`cleanup.strip_gaia_local_settings` is the one list of what Gaia owns there:
+`gaia cleanup` strips with it too (`_clean_settings_local_json`), and so does
+the adoption of a pre-manifest install, dropping every list or object it
+leaves empty -- the `permissions.ask: []` releases before 5.9.1 wrote included.
+The manifest records the value of every key Gaia adds, and `gaia uninstall`
+removes such a key only while it still holds that value, so a value the user
+changed after install stays (`_manifest.revert_json`). Gaia does not create
+`.claude/settings.json`; the empty one earlier releases created goes on
+uninstall or `gaia cleanup` while it is still empty.
+
 A value Gaia stops writing joins a frozen retired set rather than being
 dropped from the code, so a later install can still recognise and remove it.
 

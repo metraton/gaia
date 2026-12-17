@@ -203,7 +203,6 @@ PERMISSIONS = {
             "Edit",
             "Write",
         ],
-        "ask": [],
     }
 }
 
@@ -328,7 +327,6 @@ def merge_gaia_permissions(current: dict) -> dict:
         merged["deny"] = deny
     else:
         merged.pop("deny", None)
-    merged.setdefault("ask", [])
     return merged
 
 

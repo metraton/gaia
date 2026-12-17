@@ -7,7 +7,6 @@ exercised against tmp dirs.
 
 Parity coverage (cmd_install vs gaia-update.js fresh-install path):
   - bootstrap_database.py         -- mocked
-  - configure_settings_json       -- exercised + verified call order
   - merge_local_permissions       -- exercised + verified call order
   - merge_local_hooks             -- exercised + verified call order
   - manage_symlinks               -- exercised + verified call order
@@ -337,7 +336,7 @@ class TestCmdInstallOrchestration(unittest.TestCase):
     """Verify cmd_install invokes every helper in the documented order.
 
     These tests exercise the parity contract: install must invoke each of
-    the 5 workspace helpers (configure_settings_json, merge_local_permissions,
+    the 4 workspace helpers (merge_local_permissions,
     merge_local_hooks, manage_symlinks, register_plugin) in the documented
     order. Bootstrap is mocked.
     """
@@ -352,7 +351,7 @@ class TestCmdInstallOrchestration(unittest.TestCase):
         ns.skip_workspace = overrides.get("skip_workspace", False)
         return ns
 
-    def test_invokes_all_five_helpers_in_order(self):
+    def test_invokes_all_four_helpers_in_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
             (workspace / ".claude").mkdir()
@@ -367,9 +366,6 @@ class TestCmdInstallOrchestration(unittest.TestCase):
 
             with patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}):
                 with patch(
-                    "cli.install._install_helpers.configure_settings_json",
-                    side_effect=make_tracker("settings_json"),
-                ), patch(
                     "cli.install._install_helpers.merge_local_permissions",
                     side_effect=make_tracker("permissions"),
                 ), patch(
@@ -388,7 +384,7 @@ class TestCmdInstallOrchestration(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(
                 call_order,
-                ["settings_json", "permissions", "hooks", "symlinks", "registry"],
+                ["permissions", "hooks", "symlinks", "registry"],
             )
 
     def test_install_never_triggers_scan(self):
@@ -418,7 +414,7 @@ class TestCmdInstallOrchestration(unittest.TestCase):
 
             with patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}):
                 with patch(
-                    "cli.install._install_helpers.configure_settings_json",
+                    "cli.install._install_helpers.merge_local_permissions",
                     side_effect=tracker,
                 ):
                     with redirect_stdout(io.StringIO()):
@@ -445,11 +441,8 @@ class TestCmdInstallOrchestration(unittest.TestCase):
             with patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}):
                 with patch.dict("os.environ", {"INIT_CWD": str(workspace)}):
                     with patch(
-                        "cli.install._install_helpers.configure_settings_json",
-                        side_effect=fake_settings,
-                    ), patch(
                         "cli.install._install_helpers.merge_local_permissions",
-                        return_value={"action": "noop", "path": "x", "details": ""},
+                        side_effect=fake_settings,
                     ), patch(
                         "cli.install._install_helpers.merge_local_hooks",
                         return_value={"action": "noop", "path": "x", "details": ""},
@@ -469,11 +462,10 @@ class TestCmdInstallOrchestration(unittest.TestCase):
 class TestCmdInstallCreatesClaudeDir(unittest.TestCase):
     """Fix 2 regression coverage.
 
-    Before this fix, cmd_install invoked the four early-helpers
-    (configure_settings_json, merge_local_permissions, merge_local_hooks,
-    manage_symlinks) before any code path created `.claude/`. Each helper
-    early-returned "skipped" on a fresh workspace; only register_plugin
-    (the fifth helper) mkdir'd .claude/ -- too late. cmd_install must now
+    Before this fix, cmd_install invoked the early helpers
+    (merge_local_permissions, merge_local_hooks, manage_symlinks) before any
+    code path created `.claude/`. Each helper early-returned "skipped" on a
+    fresh workspace; only register_plugin (the last helper) mkdir'd .claude/ -- too late. cmd_install must now
     create .claude/ between bootstrap and the helpers so each helper sees a
     real directory to write into.
     """
@@ -510,9 +502,6 @@ class TestCmdInstallCreatesClaudeDir(unittest.TestCase):
 
             with patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}):
                 with patch(
-                    "cli.install._install_helpers.configure_settings_json",
-                    side_effect=make_tracker("settings_json"),
-                ), patch(
                     "cli.install._install_helpers.merge_local_permissions",
                     side_effect=make_tracker("permissions"),
                 ), patch(
@@ -529,8 +518,8 @@ class TestCmdInstallCreatesClaudeDir(unittest.TestCase):
                         rc = cmd_install(self._make_args(workspace))
 
             self.assertEqual(rc, 0)
-            # All five helpers must have seen .claude/ already present.
-            self.assertEqual(len(claude_seen), 5)
+            # Every helper must have seen .claude/ already present.
+            self.assertEqual(len(claude_seen), 4)
             for name, present in claude_seen:
                 self.assertTrue(
                     present,
@@ -552,8 +541,6 @@ class TestCmdInstallCreatesClaudeDir(unittest.TestCase):
             noop = {"action": "noop", "path": "x", "details": ""}
             patches = [
                 patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}),
-                patch("cli.install._install_helpers.configure_settings_json",
-                      return_value=noop),
                 patch("cli.install._install_helpers.merge_local_permissions",
                       return_value=noop),
                 patch("cli.install._install_helpers.merge_local_hooks",
@@ -968,7 +955,6 @@ class TestPersistWorkspaceEnv(unittest.TestCase):
                 patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}),
                 patch("cli.install._seed_contract_permissions", return_value=seed_ok),
                 patch("cli.install._seed_surface_routing", return_value=seed_ok),
-                patch("cli.install._install_helpers.configure_settings_json", return_value=noop),
                 patch("cli.install._install_helpers.merge_local_permissions", return_value=noop),
                 patch("cli.install._install_helpers.merge_local_hooks", return_value=noop),
                 patch("cli.install._install_helpers.manage_symlinks", return_value=noop),
@@ -1012,7 +998,6 @@ class TestPersistWorkspaceEnv(unittest.TestCase):
                 patch("cli.install._run_bootstrap", return_value={"rc": 0, "detail": ""}),
                 patch("cli.install._seed_contract_permissions", return_value=seed_ok),
                 patch("cli.install._seed_surface_routing", return_value=seed_ok),
-                patch("cli.install._install_helpers.configure_settings_json", return_value=noop),
                 patch("cli.install._install_helpers.merge_local_permissions", return_value=noop),
                 patch("cli.install._install_helpers.merge_local_hooks", return_value=noop),
                 patch("cli.install._install_helpers.manage_symlinks", return_value=noop),
@@ -1229,8 +1214,6 @@ class TestCmdInstallPathLauncher(unittest.TestCase):
     def _patch_helpers_noop(self):
         noop = {"action": "noop", "path": "x", "details": ""}
         return [
-            patch("cli.install._install_helpers.configure_settings_json",
-                  return_value=noop),
             patch("cli.install._install_helpers.merge_local_permissions",
                   return_value=noop),
             patch("cli.install._install_helpers.merge_local_hooks",
@@ -1399,7 +1382,6 @@ class TestInstallErrorMarker(unittest.TestCase):
     def _patch_helpers_noop(self):
         noop = {"action": "noop", "path": "x", "details": ""}
         return [
-            patch("cli.install._install_helpers.configure_settings_json", return_value=noop),
             patch("cli.install._install_helpers.merge_local_permissions", return_value=noop),
             patch("cli.install._install_helpers.merge_local_hooks", return_value=noop),
             patch("cli.install._install_helpers.manage_symlinks", return_value=noop),

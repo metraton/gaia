@@ -24,7 +24,7 @@ import gaia.hook_shell as hook_shell  # noqa: E402
 
 _WINDOWS_VARIABLES = ("CLAUDE_CODE_GIT_BASH_PATH", "ProgramFiles", "ProgramW6432", "ProgramFiles(x86)",
                       "LOCALAPPDATA")
-_CLAUDE_HELPERS = ("configure_settings_json", "merge_local_permissions", "merge_local_hooks",
+_CLAUDE_HELPERS = ("merge_local_permissions", "merge_local_hooks",
                    "merge_worktree_settings", "manage_symlinks", "register_plugin")
 
 

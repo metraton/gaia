@@ -116,7 +116,7 @@ def test_a_install_without_opt_in_writes_nothing_outside_and_records_every_write
     entries = {e["path"]: e for e in manifest["entries"]}
     assert manifest["channel"] == "npm"
     assert not any(Path(p).is_absolute() for p in entries)
-    for rel in (".claude", ".claude/settings.json", ".claude/settings.local.json", ".claude/agents", ".claude/hooks"):
+    for rel in (".claude", ".claude/settings.local.json", ".claude/agents", ".claude/hooks"):
         assert rel in entries, rel
     keys = {tuple(op["path"]) for op in entries[".claude/settings.local.json"]["json_ops"]}
     assert {("agent",), ("attribution",), ("autoCompactEnabled",), ("hooks",), ("permissions",)} <= keys
@@ -229,6 +229,44 @@ def test_e_plugin_session_round_trip_takes_back_only_gaia_keys(env, monkeypatch)
     assert json.loads(local_path.read_text()) == user
 
 
+def test_d_a_gaia_key_the_user_changed_survives_uninstall(env, stubbed_db):
+    _user_settings(env.workspace)
+    local_path = env.workspace / ".claude" / "settings.local.json"
+    user = json.loads(local_path.read_text())
+    assert _run_install(env.workspace) == 0
+    local = json.loads(local_path.read_text())
+    local["autoCompactEnabled"] = False
+    local_path.write_text(json.dumps(local, indent=2) + "\n")
+
+    _run_uninstall(env)
+
+    assert json.loads(local_path.read_text()) == {**user, "autoCompactEnabled": False}
+
+
+def test_d_install_writes_no_empty_ask_list_and_no_settings_json(env, stubbed_db, monkeypatch):
+    assert _run_install(env.workspace) == 0
+    plugin_setup = _plugin_setup(env, monkeypatch)
+    plugin_setup.setup_project_permissions()
+
+    assert not (env.workspace / ".claude" / "settings.json").exists()
+    local = json.loads((env.workspace / ".claude" / "settings.local.json").read_text())
+    assert "ask" not in local["permissions"]
+
+
+def test_d_uninstall_removes_the_empty_forms_an_older_install_wrote(env):
+    claude = env.workspace / ".claude"
+    claude.mkdir()
+    baseline = _manifest.capture(env.workspace)
+    (claude / "settings.json").write_text("{}\n")
+    (claude / "settings.local.json").write_text(json.dumps({"permissions": {"allow": ["Read"], "ask": []}}))
+    _manifest.record(env.workspace, baseline, channel="npm", version="5.9.0")
+
+    _run_uninstall(env)
+
+    assert not (claude / "settings.json").exists()
+    assert not (claude / "settings.local.json").exists()
+
+
 def test_d_local_auto_compact_false_survives_install_and_uninstall(env, stubbed_db):
     _user_settings(env.workspace)
     local_path = env.workspace / ".claude" / "settings.local.json"
@@ -334,3 +372,12 @@ def test_json_ops_revert_keeps_keys_the_user_added_later():
 
     assert _manifest.revert_json(after, ops) == before
     assert _manifest.revert_json(later, ops) == {"a": 1, "list": ["u"], "user": True, "new": {"mine": 2}}
+
+
+def test_json_ops_revert_keeps_an_added_key_the_user_changed_and_reads_older_manifests():
+    ops = _manifest.json_ops({}, {"flag": True})
+    older = [{k: v for k, v in op.items() if k != "value"} for op in ops]
+
+    assert _manifest.revert_json({"flag": False}, ops) == {"flag": False}
+    assert _manifest.revert_json({"flag": True}, ops) == {}
+    assert _manifest.revert_json({"flag": False}, older) == {}
