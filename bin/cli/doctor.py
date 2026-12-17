@@ -3259,6 +3259,21 @@ def check_memory_dirs(project_root: Path) -> dict:
     )
 
 
+@register_check("Session registry", order=149)
+def check_session_registry() -> dict:
+    """Warn when an older Gaia's registry under ``~/.claude`` sits beside the data-home one, whose sessions this Gaia never sees."""
+    from cli import _install_helpers  # noqa: F401, PLC0415 -- puts hooks/ on sys.path
+    from modules.session.session_registry import coexisting_legacy_registry  # noqa: PLC0415
+
+    legacy = coexisting_legacy_registry()
+    if legacy is None:
+        return _result("Session registry", "pass", "one session registry, in Gaia's data home")
+    return _result("Session registry", "warning",
+                   f"{legacy} sits beside the data-home registry: an older Gaia still running records its "
+                   "sessions there, unseen by this one",
+                   f"Close or update the older Gaia's sessions, then remove {legacy}")
+
+
 @register_check("Hooks active & fresh", order=150)
 def check_hooks_active_fresh(project_root: Path) -> dict:
     """Tell the user whether THIS running session's build is still the one on disk where it runs.

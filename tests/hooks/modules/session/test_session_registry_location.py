@@ -41,3 +41,23 @@ def test_a_registry_an_older_gaia_left_in_the_claude_folder_moves_to_the_data_ho
 
     assert set(json.loads((data / "session_registry.json").read_text())["sessions"]) == {"old", "s-2"}
     assert not legacy.exists()
+
+
+def test_a_claude_folder_registry_beside_the_data_home_one_is_reported_not_merged(machine, monkeypatch, caplog):
+    home, data = machine
+    legacy = home / ".claude" / "session_registry.json"
+    legacy.parent.mkdir()
+    legacy.write_text(json.dumps({"sessions": {"old": {"started_at": "x", "last_heartbeat": 1.0}}}))
+    data.mkdir()
+    (data / "session_registry.json").write_text(json.dumps({"sessions": {}}))
+    monkeypatch.setattr(session_registry, "_coexistence_logged", False)
+
+    session_registry.register_session("s-3")
+
+    assert session_registry.coexisting_legacy_registry() == legacy
+    assert legacy.exists() and str(legacy) in caplog.text
+    sys.path.insert(0, str(HOOKS_DIR.parent / "bin"))
+    from cli import doctor
+
+    result = doctor.check_session_registry()
+    assert result["severity"] == "warning" and str(legacy) in result["fix"]
