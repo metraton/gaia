@@ -18,7 +18,7 @@ gaia doctor --workspace <dev-install-folder>    # Install provenance: one line p
 ```
 `gaia dev` (`bin/cli/dev.py`) is what the manual sequence below collapses into. It runs `npm pack` (via the shared `_pack_helpers.pack_tarball` primitive) against the chosen source tree and serves that tarball through the channel. `npm` installs it into the install folder's `node_modules` (npm or pnpm, auto-detected from lockfile/workspace markers) and runs the freshly-installed copy's own `gaia install` for that channel; `opencode` does the same and wires OpenCode; `plugin` extracts it into a stable per-install-folder directory that is the local marketplace `gaia-dev`, installs `gaia@gaia-dev` at local scope and disables `gaia@gaia-marketplace` in that install folder (two enabled copies would register every `gaia:*` skill and every hook twice). The channel is required and there is no `all`: without `--channel` the command fails listing the three. `npm` and `plugin` refuse each other in one install folder, naming the channel found and the command that removes it; `opencode` joins either. There is no source-linking mode: the install folder, its `.claude/`, and every global alias only ever depend on the packed tarball. The folder that runs the published version (`<released-install-folder>`) is never a `gaia dev` target. Other flags: `--host` (alias of `--channel`), `--pack-dest <dir>`, `--quiet`, `--verbose` -- see `gaia dev --help`.
 
-`gaia dev` is **T3** (it installs into an install folder) and will block for approval before it runs; the `gaia` launcher and `python3 <path>/bin/gaia dev` classify identically. It runs **no tests** (the fast loop stays cheap; tests are Layer 2/3 + CI) and prints a **restart notice** on success -- restart Claude Code before testing, since the harness pins hook commands at session start (see `SKILL.md` -> "Reloading a change").
+`gaia dev` is **T3** (it installs into an install folder) and will block for approval before it runs; the installed `gaia` and `python3 <path>/bin/gaia dev` classify identically. It runs **no tests** (the fast loop stays cheap; tests are Layer 2/3 + CI) and prints a **restart notice** on success -- restart Claude Code before testing, since the harness pins hook commands at session start (see `SKILL.md` -> "Reloading a change").
 
 **What `gaia dev` wraps** (for diagnosing which step failed, or working entirely by hand):
 
@@ -31,7 +31,7 @@ pnpm add file:<gaia-source-checkout>/jaguilar87-gaia-<ver>.tgz
 pnpm exec gaia install --channel npm --workspace <TARGET>
 ```
 
-Making `gaia` itself available globally from source is a separate concern from wiring a consumer install folder: `pnpm link --global` was removed in modern pnpm, so use `pnpm link <path-to-this-repo>` from the target project, or `pnpm add -g .` from this repo, for a global CLI. `gaia dev` itself only ever wires a consumer install folder's tarball dependency -- there is no source-linking mode, so the tarball above is what any pre-release work should exercise.
+Gaia puts no `gaia` on the machine's `PATH` and takes no global install: each folder's sessions run that folder's own CLI, which agents call by the absolute path their birth block injects. `gaia dev` itself only ever wires a consumer install folder's tarball dependency -- there is no source-linking mode, so the tarball above is what any pre-release work should exercise.
 
 **npm equivalent (when the target is an npm project):**
 ```
@@ -56,7 +56,7 @@ bash bin/validate-sandbox.sh \
 **What `gaia install` does** (the wiring step -- there is no npm postinstall):
 1. Runs `gaia migrate apply` on `~/.gaia/gaia.db` (engine `scripts/bootstrap_database.py`; `bootstrap_database.sh` is a shell/test reference only) -- a fresh DB is built from `schema.sql`; an existing one is backed up to `<db dir>/backups/` and moved along its pending chain in one transaction; then `agent_permissions` seed, project registration, FTS5 backfill, invariant checks. A chain that reaches existing rows applies once the backup verifies (`--apply-after-backup`, D140); only `gaia migrate apply` on its own asks for `--consent-chain vA..vB`.
 2. Seeds `agent_contract_permissions` from agent frontmatters.
-3. Configures `.claude/settings.json` and merges gaia permissions + hook events into `.claude/settings.local.json` (npm-surface hooks path).
+3. Merges gaia permissions, hook events, the orchestrator agent and hidden attribution into `.claude/settings.local.json` (npm-surface hooks path); `.claude/settings.json` and the user's settings are never written.
 4. Creates/repairs the `.claude/{agents,tools,hooks,config,skills,opencode}` symlinks (+ a `CHANGELOG.md` link) pointing at the installed package.
 5. Writes `.claude/plugin-registry.json` with the installed version.
 
@@ -74,7 +74,7 @@ Under `--target local` the settings-preservation check is **skipped** (no pre-in
 
 No registry; the only network use is gate 4's read-only GitHub API lookup of the CI verdict. Proves the package, plugin and OpenCode surfaces and reproduces CI before any tag exists.
 
-`gaia release check` (and `gaia release publish`) validate what will be **PUBLISHED**, which lives only in the SOURCE checkout (the pre-publish validator needs devDependencies, the pack/dry-run gates need `build/gaia.manifest.json`, `npm test` needs `tests/` -- all excluded from the slim installed copy). They resolve the canonical source via `resolve_source_root` and **fail loud** if no source checkout is reachable rather than silently validating the slim installed copy. Run them **from the source checkout** (`python3 <checkout>/bin/gaia release check`) -- there is no env-var escape hatch; do not expect the bare launcher invoked from a consumer install folder to locate the source for you.
+`gaia release check` (and `gaia release publish`) validate what will be **PUBLISHED**, which lives only in the SOURCE checkout (the pre-publish validator needs devDependencies, the pack/dry-run gates need `build/gaia.manifest.json`, `npm test` needs `tests/` -- all excluded from the slim installed copy). They resolve the canonical source via `resolve_source_root` and **fail loud** if no source checkout is reachable rather than silently validating the slim installed copy. Run them **from the source checkout** (`python3 <checkout>/bin/gaia release check`) -- there is no env-var escape hatch; do not expect a consumer install folder's installed `gaia` to locate the source for you.
 
 **Primary path -- one command, all seven gates, always run:**
 ```
