@@ -974,8 +974,8 @@ def strip_gaia_local_settings(data: dict, workspace: Path) -> dict:
     """*data* (a settings.local.json object) without anything a Gaia install writes there.
 
     The pre-manifest footprint of install, key for key: agent identity, its
-    env value, managed permission entries and deny rules, the permission mode
-    and hidden attribution while they still hold Gaia's values, the worktree
+    env value, managed permission entries and deny rules, the permission mode,
+    auto-compact and hidden attribution while they still hold Gaia's values, the worktree
     isolation override, and the hooks the single ownership predicate claims.
     Containers left empty are dropped. Mutates and returns *data*.
     """
@@ -983,6 +983,9 @@ def strip_gaia_local_settings(data: dict, workspace: Path) -> dict:
 
     if data.get("agent") == "gaia-orchestrator":
         del data["agent"]
+    for key, value in helpers._AUTO_COMPACT.items():
+        if data.get(key) == value:
+            del data[key]
     owned_values = {
         "env": _GAIA_ENV_KEYS,
         "attribution": helpers._HIDDEN_ATTRIBUTION,

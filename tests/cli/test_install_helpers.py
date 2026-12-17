@@ -161,6 +161,35 @@ class TestMergeLocalPermissions(unittest.TestCase):
             data = json.loads(local.read_text())
             self.assertEqual(data["permissions"]["defaultMode"], "acceptEdits")
 
+    def test_adds_auto_compact_to_already_installed_workspace(self):
+        """An install that predates the key gets autoCompactEnabled true on `gaia update`."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            (workspace / ".claude").mkdir()
+            local = workspace / ".claude" / "settings.local.json"
+            helpers.merge_local_permissions(workspace)
+            pre_change = json.loads(local.read_text())
+            del pre_change["autoCompactEnabled"]
+            local.write_text(json.dumps(pre_change))
+
+            res = helpers.merge_local_permissions(workspace)
+
+            self.assertEqual(res["action"], "updated")
+            self.assertIs(json.loads(local.read_text())["autoCompactEnabled"], True)
+
+    def test_keeps_a_local_auto_compact_false(self):
+        """A false already in the workspace file is a local choice and survives."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            (workspace / ".claude").mkdir()
+            local = workspace / ".claude" / "settings.local.json"
+            local.write_text(json.dumps({"autoCompactEnabled": False}))
+
+            res = helpers.merge_local_permissions(workspace)
+
+            self.assertNotIn("autoCompactEnabled", res["details"])
+            self.assertIs(json.loads(local.read_text())["autoCompactEnabled"], False)
+
     def test_hides_claude_attribution(self):
         """Claude Code must add no commit trailer, PR footer, or session link."""
         with tempfile.TemporaryDirectory() as tmp:

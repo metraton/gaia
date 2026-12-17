@@ -294,6 +294,13 @@ per key:
   deny refuses a command before the hook can offer it for consent; destructive
   commands are refused or signed by the hook layer instead.
 - `hooks` -- by `plugin_setup.is_gaia_hook_command`.
+- `autoCompactEnabled` -- supplied only when the file lacks it: both writers add
+  `plugin_setup.AUTO_COMPACT` (`true`), so auto-compact is on in a Gaia
+  workspace even when the user's own `~/.claude/settings.json` turns it off,
+  since the local file outranks it. A value already in the file, `false`
+  included, is the user's and is kept. The install manifest records the add, so
+  `gaia uninstall` removes it; an install that predates the manifest is adopted
+  by `cleanup.strip_gaia_local_settings`, which counts a `true` as Gaia's.
 
 A value Gaia stops writing joins a frozen retired set rather than being
 dropped from the code, so a later install can still recognise and remove it.

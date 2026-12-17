@@ -119,7 +119,7 @@ def test_a_install_without_opt_in_writes_nothing_outside_and_records_every_write
     for rel in (".claude", ".claude/settings.json", ".claude/settings.local.json", ".claude/agents", ".claude/hooks"):
         assert rel in entries, rel
     keys = {tuple(op["path"]) for op in entries[".claude/settings.local.json"]["json_ops"]}
-    assert {("agent",), ("attribution",), ("hooks",), ("permissions",)} <= keys
+    assert {("agent",), ("attribution",), ("autoCompactEnabled",), ("hooks",), ("permissions",)} <= keys
     written = set(_tree(env.workspace)) - {".claude/gaia-manifest.json"}
     top_level = {p for p in written if p.count("/") <= 1 and not p.startswith(".claude/agents/")}
     assert top_level <= set(entries), top_level - set(entries)
@@ -175,18 +175,71 @@ def test_d_fresh_workspace_is_left_empty(env, stubbed_db):
     assert _tree(env.workspace) == {}
 
 
-def test_e_plugin_channel_writes_hidden_attribution(env, monkeypatch):
+def _plugin_setup(env, monkeypatch):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "hooks"))
     from modules.core import plugin_setup
 
     monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(Path(__file__).resolve().parents[2]))
     monkeypatch.chdir(env.workspace)
+    return plugin_setup
+
+
+def test_e_plugin_channel_writes_hidden_attribution_and_auto_compact(env, monkeypatch):
+    plugin_setup = _plugin_setup(env, monkeypatch)
+    local_path = env.workspace / ".claude" / "settings.local.json"
 
     assert plugin_setup.setup_project_permissions() is True
 
-    local = json.loads((env.workspace / ".claude" / "settings.local.json").read_text())
+    local = json.loads(local_path.read_text())
     assert local["attribution"] == {"commit": "", "pr": "", "sessionUrl": False}
+    assert local["autoCompactEnabled"] is True
     assert plugin_setup.setup_project_permissions() is False
+
+    del local["autoCompactEnabled"]
+    local_path.write_text(json.dumps(local))
+    assert plugin_setup.setup_project_permissions() is True
+    assert json.loads(local_path.read_text())["autoCompactEnabled"] is True
+
+
+def test_e_plugin_channel_keeps_a_local_auto_compact_false(env, monkeypatch):
+    plugin_setup = _plugin_setup(env, monkeypatch)
+    local_path = env.workspace / ".claude" / "settings.local.json"
+    plugin_setup.setup_project_permissions()
+    local = {**json.loads(local_path.read_text()), "autoCompactEnabled": False}
+    local_path.write_text(json.dumps(local))
+
+    assert plugin_setup.setup_project_permissions() is False
+    assert json.loads(local_path.read_text())["autoCompactEnabled"] is False
+
+
+def test_e_plugin_session_round_trip_takes_back_only_gaia_keys(env, monkeypatch):
+    plugin_setup = _plugin_setup(env, monkeypatch)
+    _user_settings(env.workspace)
+    local_path = env.workspace / ".claude" / "settings.local.json"
+    user = {**json.loads(local_path.read_text()), "enabledPlugins": {"gaia@gaia-dev": True}}
+    local_path.write_text(json.dumps(user, indent=2) + "\n")
+
+    tracked = _manifest.track(env.workspace, whole_claude_dir=False)
+    assert plugin_setup.setup_project_permissions() is True
+    manifest = _manifest.record_tracked(tracked, channel="plugin", version="0")
+    ops = {tuple(op["path"]) for e in manifest["entries"] for op in e.get("json_ops", [])}
+    assert {("autoCompactEnabled",), ("attribution",)} <= ops
+    _run_uninstall(env)
+
+    assert json.loads(local_path.read_text()) == user
+
+
+def test_d_local_auto_compact_false_survives_install_and_uninstall(env, stubbed_db):
+    _user_settings(env.workspace)
+    local_path = env.workspace / ".claude" / "settings.local.json"
+    user = {**json.loads(local_path.read_text()), "autoCompactEnabled": False}
+    local_path.write_text(json.dumps(user, indent=2) + "\n")
+
+    assert _run_install(env.workspace) == 0
+    assert json.loads(local_path.read_text())["autoCompactEnabled"] is False
+    _run_uninstall(env)
+
+    assert json.loads(local_path.read_text()) == user
 
 
 def test_f_install_without_manifest_is_adopted_and_uninstalls_to_pre_gaia_state(env, stubbed_db):

@@ -77,8 +77,10 @@ except Exception:  # noqa: BLE001
 _DEFAULT_PERMISSION_MODE = "acceptEdits"
 
 try:
+    from modules.core.plugin_setup import AUTO_COMPACT as _AUTO_COMPACT  # type: ignore  # noqa: E402
     from modules.core.plugin_setup import HIDDEN_ATTRIBUTION as _HIDDEN_ATTRIBUTION  # type: ignore  # noqa: E402
 except Exception:  # noqa: BLE001
+    _AUTO_COMPACT = {"autoCompactEnabled": True}
     _HIDDEN_ATTRIBUTION = {"commit": "", "pr": "", "sessionUrl": False}
 
 
@@ -582,7 +584,7 @@ def merge_local_permissions(
     *,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Merge gaia permissions, env vars, agent identity, and hidden attribution into settings.local.json.
+    """Merge gaia permissions, env vars, agent identity, auto-compact and hidden attribution into settings.local.json.
 
     Permissions go through ``plugin_setup.merge_gaia_permissions``, the merge
     the session setup runs: Gaia's allow entries are authoritative, and the
@@ -630,6 +632,11 @@ def merge_local_permissions(
     if "defaultMode" not in existing["permissions"]:
         existing["permissions"]["defaultMode"] = _DEFAULT_PERMISSION_MODE
         changed_fields.append("permissions.defaultMode")
+
+    for key, value in _AUTO_COMPACT.items():
+        if key not in existing:
+            existing[key] = value
+            changed_fields.append(key)
 
     # Enforced rather than supplied-when-absent: nothing Gaia publishes may
     # carry Claude attribution, and the Bash guard refuses it downstream, so a

@@ -1,6 +1,6 @@
 """Plugin setup for the SessionStart hook.
 
-On every session, merges gaia permissions and attribution into
+On every session, merges gaia permissions, attribution and auto-compact into
 .claude/settings.local.json; what that (or a registry landing in .claude/ when
 CLAUDE_PLUGIN_DATA is unset) writes into the workspace is recorded in the
 install manifest (recorded_in_manifest), so `gaia uninstall` reverts it. The
@@ -217,6 +217,10 @@ PERMISSIONS = {
 # removes the git status snapshot, which has nothing to do with attribution.
 HIDDEN_ATTRIBUTION = {"commit": "", "pr": "", "sessionUrl": False}
 
+# Supplied only when absent from the local file, which outranks a user-level false; a local
+# false is kept (code.claude.com/docs/en/settings-reference#autocompactenabled).
+AUTO_COMPACT = {"autoCompactEnabled": True}
+
 
 def marker_path() -> Path:
     """The init marker: one per data home, whichever channel launched the session."""
@@ -359,11 +363,13 @@ def setup_project_permissions() -> bool:
     attribution = existing.get("attribution")
     attribution = dict(attribution) if isinstance(attribution, dict) else {}
     attribution_current = all(attribution.get(k) == v for k, v in HIDDEN_ATTRIBUTION.items())
+    missing = {k: v for k, v in AUTO_COMPACT.items() if k not in existing}
 
-    if merged == perms and attribution_current:
+    if merged == perms and attribution_current and not missing:
         logger.info("Project permissions already include gaia rules, skipping")
         return False
 
+    existing.update(missing)
     existing["attribution"] = {**attribution, **HIDDEN_ATTRIBUTION}
     existing["permissions"] = merged
 

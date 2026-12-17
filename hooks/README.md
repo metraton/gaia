@@ -15,6 +15,10 @@ Session opens
         |
 [session_start.py] <- fires on SessionStart (matcher: startup|resume|clear|compact|fork)
         |  Creates or repairs the .claude/hooks link
+        |  Merges Gaia's permissions and hidden attribution into
+        |  .claude/settings.local.json and adds autoCompactEnabled: true when
+        |  the file lacks it (a local false is kept), recorded in the install
+        |  manifest (modules/core/plugin_setup.py::run_first_time_setup)
         |  Registers session in heartbeat-based session_registry
         |  Sweeps stale registry entries, marks expired approval grant rows
         |  EXPIRED in gaia.db (no grant files exist on disk), snapshots
