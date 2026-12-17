@@ -1,8 +1,8 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import { AsyncLocalStorage } from "node:async_hooks"
 
-const LOG = "/home/jorge/.gaia/scratch/ae737748e3e9f5630.22fcc3e48f74/probe.jsonl"
-const STATE = "/home/jorge/.gaia/scratch/ae737748e3e9f5630.22fcc3e48f74/probe-state.json"
+const LOG = "/home/user/.gaia/scratch/ae737748e3e9f5630.22fcc3e48f74/probe.jsonl"
+const STATE = "/home/user/.gaia/scratch/ae737748e3e9f5630.22fcc3e48f74/probe-state.json"
 
 function readState(): Record<string, { mode?: string; systemPushed?: boolean }> {
   return existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : {}

@@ -3,11 +3,11 @@
  "codex_version": "0.149.1",
  "event": "SessionEnd",
  "payload": {
-  "cwd": "/home/jorge/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.149.1/v_child_all_events/ws",
+  "cwd": "/home/user/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.149.1/v_child_all_events/ws",
   "hook_event_name": "SessionEnd",
   "reason": "other",
   "session_id": "01a2862a-6de0-7180-8424-abc6747a8fc7",
-  "transcript_path": "/home/jorge/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.149.1/v_child_all_events/codex_home/sessions/2026/12/17/rollout-2026-12-17T19-40-57-01a2862a-6de0-7180-8424-abc6747a8fc7.jsonl"
+  "transcript_path": "/home/user/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.149.1/v_child_all_events/codex_home/sessions/2026/12/17/rollout-2026-12-17T19-40-57-01a2862a-6de0-7180-8424-abc6747a8fc7.jsonl"
  },
  "platform": "Linux 6.6.114.1-microsoft-standard-WSL2 x86_64",
  "scenario": "v_child_all_events"

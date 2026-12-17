@@ -35,7 +35,7 @@ Gaia ships as a single plugin named `gaia` (`scripts/build-plugin.py` has `VALID
 
   The store is created on the first `gaia` call (`bin/gaia::_ensure_db_bootstrapped`). There is no npm `postinstall`, so npm and pnpm behave the same.
 - **Claude Code plugin (`gaia@gaia-marketplace`).** The artifact is the git tree at a ref. `.claude-plugin/marketplace.json` names the marketplace `gaia-marketplace` and gives the `gaia` entry `"source": "."` with no version, so a marketplace added at a ref installs that ref's code, at the version its `.claude-plugin/plugin.json` declares. Claude Code loads hooks from the root `hooks/hooks.json`; the root `plugin.json` is metadata only, since hooks declared in both places fired every event twice. Both files are generated from the manifest and tracked in git. The plugin's sessions merge the permission set into `.claude/settings.local.json` (`hooks/modules/core/plugin_setup.py::setup_project_permissions`) and record those writes in `.claude/gaia-manifest.json`. The plugin does not put `gaia` on the terminal's `PATH`.
-- **OpenCode (on the package).** The same npm tarball; `gaia install --channel opencode` points `opencode.json` at the package's `opencode/plugin.ts` and leaves `.claude/` alone.
+- **OpenCode (on the package).** The same npm tarball; `gaia install --channel opencode` points `opencode.json` at the package's `opencode/` directory, whose `index.ts` OpenCode 2 loads, and leaves `.claude/` alone.
 
 | Channel | Artifact | Where an RC comes from | Where a stable comes from |
 |---------|----------|------------------------|---------------------------|

@@ -5,17 +5,17 @@
  "payload": {
   "agent_id": "01a28629-afbc-71f1-a01a-154385b4f958",
   "agent_type": "probe-agent",
-  "cwd": "/home/jorge/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/e1_child_all_events/ws",
+  "cwd": "/home/user/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/e1_child_all_events/ws",
   "hook_event_name": "PermissionRequest",
   "model": "gpt-6.3-astra",
   "permission_mode": "default",
   "session_id": "01a28629-af2e-7fa2-8c02-914f3fa4a3d8",
   "tool_input": {
-   "command": "touch /home/jorge/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/e1_child_all_events/outside/e1_child_pr_allow.txt",
+   "command": "touch /home/user/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/e1_child_all_events/outside/e1_child_pr_allow.txt",
    "description": "gaia probe escalation"
   },
   "tool_name": "Bash",
-  "transcript_path": "/home/jorge/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/e1_child_all_events/codex_home/sessions/2026/12/17/rollout-2026-12-17T19-40-08-01a28629-afbc-71f1-a01a-154385b4f958.jsonl",
+  "transcript_path": "/home/user/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/e1_child_all_events/codex_home/sessions/2026/12/17/rollout-2026-12-17T19-40-08-01a28629-afbc-71f1-a01a-154385b4f958.jsonl",
   "turn_id": "01a28629-afbf-7eb1-9e73-1efd8907290a"
  },
  "platform": "Linux 6.6.114.1-microsoft-standard-WSL2 x86_64",

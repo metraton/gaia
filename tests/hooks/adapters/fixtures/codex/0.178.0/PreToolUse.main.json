@@ -3,7 +3,7 @@
  "codex_version": "0.178.0",
  "event": "PreToolUse",
  "payload": {
-  "cwd": "/home/jorge/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/b07_system_message/ws",
+  "cwd": "/home/user/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/b07_system_message/ws",
   "hook_event_name": "PreToolUse",
   "model": "gpt-6.3-astra",
   "permission_mode": "bypassPermissions",
@@ -13,7 +13,7 @@
   },
   "tool_name": "Bash",
   "tool_use_id": "exec-f96b1e52-8265-4583-af78-ead036983b67",
-  "transcript_path": "/home/jorge/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/b07_system_message/codex_home/sessions/2026/12/17/rollout-2026-12-17T19-39-37-01a28629-348e-7c70-ab5b-be74cf8a25f9.jsonl",
+  "transcript_path": "/home/user/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/b07_system_message/codex_home/sessions/2026/12/17/rollout-2026-12-17T19-39-37-01a28629-348e-7c70-ab5b-be74cf8a25f9.jsonl",
   "turn_id": "01a28629-349b-7c43-9c7a-6d379657c908"
  },
  "platform": "Linux 6.6.114.1-microsoft-standard-WSL2 x86_64",
