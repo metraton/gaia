@@ -526,7 +526,8 @@ class TestBuildSessionContext:
 
         result = build_session_context(alarms=["ALARM"])
 
-        assert result == "# Gaia session context (source: startup)\n\nALARM\n\nENV"
+        summarizer = session_manifest.build_summarizer_section()
+        assert result == f"# Gaia session context (source: startup)\n\nALARM\n\nENV\n\n{summarizer}"
         assert "\n\n\n" not in result
 
     def test_alarms_still_ship_when_assembling_the_rest_fails(self, monkeypatch):
@@ -537,10 +538,27 @@ class TestBuildSessionContext:
 
         assert build_session_context(alarms=["ALARM"]) == "ALARM"
 
-    def test_returns_empty_when_there_is_nothing_to_say(self, monkeypatch):
+    def test_a_full_block_shortens_due_before_it_drops_the_summary_instructions(self, monkeypatch):
+        items = [f"'reminder {i} {'x' * 400}'  id={i}" for i in range(20)]
+
+        def due(_workspace, limit=None):
+            return "\n".join(["## Due", f"overdue={len(items)}", *items[:limit]])
+
+        monkeypatch.setattr(session_manifest, "build_due_section", due)
+        monkeypatch.setattr(session_manifest, "projects_renderer", lambda: lambda _max: "")
+        monkeypatch.setattr(session_manifest, "build_environment_section", lambda session_id="": "ENV")
+
+        block = build_session_context()
+
+        assert len(block) <= session_manifest.BIRTH_BUDGET
+        assert session_manifest.build_summarizer_section() in block
+        assert "id=2" in block and "id=3" not in block
+
+    def test_with_nothing_else_to_say_the_block_still_carries_the_summary_instructions(self, monkeypatch):
         monkeypatch.setattr(session_manifest, "projects_renderer", lambda: lambda _max: "")
         monkeypatch.setattr(session_manifest, "build_environment_section", lambda session_id="": "")
 
-        assert build_session_context() == ""
+        summarizer = session_manifest.build_summarizer_section()
+        assert build_session_context() == f"# Gaia session context (source: startup)\n\n{summarizer}"
 
 

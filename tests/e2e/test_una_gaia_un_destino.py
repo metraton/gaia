@@ -586,7 +586,7 @@ def test_a_plugin_session_in_a_and_an_npm_session_in_b_are_born_with_the_same_us
 
     nothing_due = [h for h in session_manifest.BIRTH_SECTION_HEADERS if h != session_manifest.DUE_HEADER]
     for block in blocks:
-        assert re.findall(r"(?m)^## .+$", block) == nothing_due
+        assert re.findall(r"(?m)^## .+$", re.sub(r"(?s)```.*?```", "", block)) == nothing_due
         for sentence in (_FACT, *_PREFERENCES.values()):
             assert strip_kind_word(sentence) in block
         assert _ANCHOR not in block

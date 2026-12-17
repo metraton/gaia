@@ -123,7 +123,10 @@ ledger from the database -- its open contracts, its pending signatures, the
 memory it wrote, the worktrees its agents opened -- and the birth that follows
 renders it as `## Resume point`. The summary itself ends with two fixed
 sections
-(`hooks/modules/context/compact_context_builder.py::build_summary_instructions`):
+(`hooks/modules/context/compact_context_builder.py::build_summary_instructions`),
+asked of the summarizer by the compaction mod and again by every birth's
+`## For the summarizer` section, which reaches it where a host drops the mod's
+copy:
 
 - `## Backed changes not yet stored`: each thing the conversation changed or
   settled that no row, brief, plan or task holds, with its backing.

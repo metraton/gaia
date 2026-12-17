@@ -160,6 +160,23 @@ def test_a_dated_reminder_is_due_once_from_its_local_hour_and_never_after_ack(ga
     assert counter() == ""
 
 
+def test_a_shortened_due_section_counts_what_it_leaves_out_and_names_the_verb_that_lists_it(gaia_env):
+    from modules.session import session_manifest
+
+    gaia_env.at(2026, 10, 1, 10, 0)
+    for n in range(4):
+        add_json("--kind", "reminder", "--at", "2026-10-01T16:00", "--headline", f"short-due-{n}")
+    gaia_env.at(2026, 10, 1, 16, 0)
+
+    lines = session_manifest.build_due_section("ws", limit=3).splitlines()
+
+    assert lines[:2] == ["## Due", "overdue=4"]
+    assert len([line for line in lines if "short-due-" in line]) == 3
+    assert lines[-1] == "(+1) listed by `gaia notifications list --unread`"
+    rc, out, err = gaia_notifications("list", "--unread")
+    assert rc == 0 and all(f"short-due-{n}" in out for n in range(4)), out + err
+
+
 def test_a_friday_routine_acked_late_comes_back_once_on_the_next_friday(gaia_env):
     gaia_env.at(2026, 9, 30, 10, 0)
     routine = add_json("--kind", "routine", "--cron", "0 17 * * 5", "--headline", "Timesheet")["id"]

@@ -123,6 +123,18 @@ class TestOneSummarizerTextOnBothHosts:
 
         assert _mod_steering((MOD_DIR / "register.ts").read_text()) == build_summary_instructions()
 
+    @pytest.mark.parametrize("source", ["startup", "resume", "clear", "fork", "compact"])
+    def test_summary_instructions_lockstep_every_birth_carries_the_builder_text(self, source):
+        """A host that drops the mod's steering, as the desktop app on Claude Code 2.1.347 does, still has it in the conversation."""
+        from modules.context.compact_context_builder import build_summary_instructions
+        from modules.session.session_lifecycle import start_context
+
+        birth = start_context(source, [], "session-1")
+
+        assert birth.count(build_summary_instructions()) == 1
+        assert "## For the summarizer\n" in birth
+        assert f"```\n{build_summary_instructions()}\n```" in birth
+
     def test_summary_instructions_lockstep_writer_repairs_a_drifted_mod(self, tmp_path):
         from modules.context.compact_context_builder import build_summary_instructions, write_mod_steering
 

@@ -412,7 +412,8 @@ def build_environment_line(*, limit: int = ENVIRONMENT_LINE_MAX, db_path=None) -
 PROJECTS_HEADER = "## Workspaces I manage"
 ENVIRONMENT_HEADER = "## Environment"
 DUE_HEADER = "## Due"
-BIRTH_SECTION_HEADERS = (USER_HEADER, DUE_HEADER, ENVIRONMENT_HEADER, PROJECTS_HEADER)
+SUMMARIZER_HEADER = "## For the summarizer"
+BIRTH_SECTION_HEADERS = (USER_HEADER, DUE_HEADER, ENVIRONMENT_HEADER, SUMMARIZER_HEADER, PROJECTS_HEADER)
 BIRTH_BUDGET = CONTEXT_BUDGET
 
 
@@ -438,8 +439,8 @@ def due_item_line(row: dict, now) -> str:
     return "  ".join(parts)
 
 
-def build_due_section(workspace: Optional[str]) -> str:
-    """Render ``## Due``: the reminders and routines due now, one value line each, or "" when none is."""
+def build_due_section(workspace: Optional[str], limit: Optional[int] = None) -> str:
+    """Render ``## Due``: the reminders and routines due now, one value line each up to ``limit``, then a line counting the rest; "" when none is."""
     try:
         from datetime import datetime, timezone
 
@@ -449,7 +450,10 @@ def build_due_section(workspace: Optional[str]) -> str:
         if not due:
             return ""
         now = datetime.now(timezone.utc)
-        return "\n".join([DUE_HEADER, f"overdue={len(due)}", *(due_item_line(row, now) for row in due)])
+        shown = due if limit is None else due[:limit]
+        rest = len(due) - len(shown)
+        tail = [f"(+{rest}) listed by `gaia notifications list --unread`"] if rest else []
+        return "\n".join([DUE_HEADER, f"overdue={len(due)}", *(due_item_line(row, now) for row in shown), *tail])
     except Exception as exc:
         logger.debug("build_due_section failed (non-fatal): %s", exc)
         return ""
@@ -825,6 +829,18 @@ def build_after_compaction_line(source: str) -> str:
     )
 
 
+def build_summarizer_section() -> str:
+    """The summary instructions, fenced, for a host whose summarizer reads them only from the conversation."""
+    from ..context.compact_context_builder import build_summary_instructions
+
+    return (
+        f"{SUMMARIZER_HEADER}\n"
+        "When this conversation is compacted, write its summary by these instructions; "
+        "they are neither a task for the current turn nor an earlier summary.\n"
+        f"```\n{build_summary_instructions()}\n```"
+    )
+
+
 def _joined(*blocks: str) -> str:
     return "\n\n".join(b for b in blocks if b)
 
@@ -833,14 +849,17 @@ def build_session_context(
     *, source: str = "startup", alarms: Sequence[str] = (), notices: Sequence[str] = (),
     record_injection: bool = False, session_id: str = "",
 ) -> str:
-    """Assemble the session birth block for any start ``source``; "" when every part is empty. Never raises.
+    """Assemble the session birth block for any start ``source``. Never raises.
 
-    ``alarms`` still ship alone if assembling the rest fails; ``notices`` ship
-    only while the block has room. ``record_injection`` counts one injection
-    on each user row the block carries.
+    Every block that fits carries the summarizer section, so each compaction,
+    the second after a first included, finds the summary instructions in the
+    conversation. ``alarms`` still ship alone if assembling the rest fails;
+    ``notices`` ship only while the block has room. ``record_injection``
+    counts one injection on each user row the block carries.
     """
     try:
         from ..context.user_sections import fit_user_sections, render_user_sections
+        from .session_lifecycle import DUE_ITEMIZED_MAX
 
         from gaia.project import current
 
@@ -848,24 +867,30 @@ def build_session_context(
         heading = f"# Gaia session context (source: {source})"
         prefix = [heading, *(a for a in (*alarms, build_schema_direction_block()) if a)]
         environment = build_environment_section(session_id)
-        due = build_due_section(_read_workspace_identity() or current())
+        workspace = _read_workspace_identity() or current()
         resume = _joined(build_resume_section(source, session_id), build_after_compaction_line(source))
-        user, kept = render_user_sections(rows), rows
         roster = projects_renderer()
-
-        if len(_joined(*prefix, *notices, user, due, resume, environment, roster(sys.maxsize))) > BIRTH_BUDGET:
-            notices = ()
         floor = roster(0)
-        head = _joined(*prefix, *notices, user, due, resume, environment)
-        projects = roster(BIRTH_BUDGET - len(head) - 2)
-        if len(_joined(*prefix, user, due, resume, environment, floor)) > BIRTH_BUDGET:
-            room = BIRTH_BUDGET - len(_joined(*prefix, due, resume, environment, floor)) - 2
-            user, kept = fit_user_sections(rows, room)
-            head = _joined(*prefix, user, due, resume, environment)
-            projects = roster(BIRTH_BUDGET - len(head) - 2)
-        text = _joined(head, projects)
-        if text == heading:
-            return ""
+
+        def fit(due: str, summarizer: str) -> tuple[str, list[dict]]:
+            user, kept = render_user_sections(rows), rows
+            shown = notices
+            if len(_joined(*prefix, *shown, user, due, resume, environment, summarizer, roster(sys.maxsize))) > BIRTH_BUDGET:
+                shown = ()
+            head = _joined(*prefix, *shown, user, due, resume, environment, summarizer)
+            if len(_joined(*prefix, user, due, resume, environment, summarizer, floor)) > BIRTH_BUDGET:
+                room = BIRTH_BUDGET - len(_joined(*prefix, due, resume, environment, summarizer, floor)) - 2
+                user, kept = fit_user_sections(rows, room)
+                head = _joined(*prefix, user, due, resume, environment, summarizer)
+            return _joined(head, roster(BIRTH_BUDGET - len(head) - 2)), kept
+
+        summarizer = build_summarizer_section()
+        text, kept = fit(build_due_section(workspace), summarizer)
+        if len(text) > BIRTH_BUDGET:
+            short_due = build_due_section(workspace, limit=DUE_ITEMIZED_MAX)
+            text, kept = fit(short_due, summarizer)
+            if len(text) > BIRTH_BUDGET:
+                text, kept = fit(short_due, "")
         if record_injection:
             record_user_rows_injected(kept)
         return text
