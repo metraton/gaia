@@ -18,7 +18,7 @@ _IGNORED = {".git", ".venv", "node_modules", "__pycache__", ".pytest_cache"}
 # channel serves Claude Code from its own directory and keeps a second record,
 # because OpenCode on the package can stay installed beside the plugin.
 # `npm+opencode` is kept only to read records written before each channel was installed on its own.
-PACKAGE_CHANNELS = ("npm", "opencode", "npm+opencode")
+PACKAGE_CHANNELS = ("npm", "opencode", "codex", "npm+opencode")
 PLUGIN_CHANNEL = "plugin"
 
 

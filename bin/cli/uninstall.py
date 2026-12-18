@@ -40,7 +40,7 @@ Modes:
   --snapshot-dir DIR  Directory for the snapshot (default: the shared
                       gaia.paths.snapshot_dir())
   --workspace PATH    Restrict cleanup to PATH instead of auto-detected root
-  --channel NAME      Revert only npm, plugin or opencode; the other recorded
+  --channel NAME      Revert only npm, plugin, opencode or codex; the other recorded
                       channels keep their entries and the package they run from
   --dry-run           Print what would happen without modifying anything
   --quiet             Suppress non-error output
@@ -142,7 +142,7 @@ def register(subparsers):
     )
     p.add_argument(
         "--channel",
-        choices=("npm", "plugin", "opencode"),
+        choices=("npm", "plugin", "opencode", "codex"),
         default=None,
         help=(
             "Take back only what this channel wrote and keep the other channels "

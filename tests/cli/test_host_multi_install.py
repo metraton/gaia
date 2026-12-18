@@ -50,7 +50,8 @@ _CLAUDE_HELPERS = (
 )
 
 _GLOBAL_STEPS = ("_run_bootstrap", "_seed_contract_permissions", "_seed_surface_routing")
-_BOTH = ("npm", "opencode")
+_EVERY = ("npm", "opencode", "codex")
+_PACKAGE_HOST_STEPS = ("configure_opencode_plugin", "configure_codex")
 
 
 @pytest.fixture(autouse=True)
@@ -66,7 +67,7 @@ def isolated_host_policy(tmp_path, monkeypatch, _isolate_gaia_data_dir):
     monkeypatch.setattr("gaia.hook_shell.missing_hook_shell", lambda *_a: None)
 
 
-@pytest.mark.parametrize("host", ["codex", "unknown", "all"])
+@pytest.mark.parametrize("host", ["unknown", "all"])
 def test_internal_invalid_host_fails_before_bootstrap(host):
     with patch.object(install_mod, "_run_bootstrap") as bootstrap:
         with redirect_stderr(io.StringIO()):
@@ -75,7 +76,7 @@ def test_internal_invalid_host_fails_before_bootstrap(host):
 
 
 @pytest.mark.parametrize("register,name", [(register_dev, "dev"), (register_install, "install")])
-@pytest.mark.parametrize("host", ["codex", "unknown", "all"])
+@pytest.mark.parametrize("host", ["unknown", "all"])
 def test_both_parsers_reject_unknown_host(register, name, host):
     parser = argparse.ArgumentParser()
     register(parser.add_subparsers())
@@ -142,6 +143,8 @@ def _run_install(workspace, *, host=None, channels=None, postinstall=False, fail
                                  {"action": "created", "details": "ok"})),
         patch.object(install_mod._install_helpers, "configure_opencode_plugin",
                      helper("configure_opencode_plugin")),
+        patch.object(install_mod._codex_install, "configure_codex", helper("configure_codex")),
+        patch.object(install_mod._codex_install, "support_finding", lambda: None),
         patch.object(install_mod, "_clear_install_error_marker", lambda *a, **k: None),
         patch.object(install_mod.subprocess, "run", global_step("subprocess", None)),
         patch.dict(install_mod.os.environ, {"HOME": f"{workspace}-home"}),
@@ -168,7 +171,8 @@ def _run_install(workspace, *, host=None, channels=None, postinstall=False, fail
 
 
 @pytest.mark.parametrize("step,host", [*((s, "claude_code") for s in _CLAUDE_HELPERS),
-                                       ("configure_opencode_plugin", "opencode")])
+                                       ("configure_opencode_plugin", "opencode"),
+                                       ("configure_codex", "codex")])
 @pytest.mark.parametrize("action", ["error", "skipped"])
 def test_strict_wiring_propagates_each_helper_failure(tmp_path, step, host, action):
     rc, calls, out, _ = _run_install(
@@ -240,6 +244,16 @@ class TestSingleChannel(unittest.TestCase):
         self.assertIn("export OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true", out)
         self.assertIn("3. Run `gaia doctor` to verify the installation.", out)
 
+    def test_codex_alone_wires_only_codex(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rc, calls, out, _ = _run_install(Path(tmp), host="codex")
+
+        self.assertEqual(rc, 0)
+        self.assertEqual([c for c in calls if c in (*_CLAUDE_HELPERS, "configure_opencode_plugin")], [])
+        self.assertIn("configure_codex", calls)
+        self.assertIn("1. Run `gaia doctor` to verify the installation.", out)
+        self.assertIn("2. Open Codex in this folder and trust its project and its hooks", out)
+
     def test_a_lone_failing_channel_is_a_non_zero_exit(self):
         with tempfile.TemporaryDirectory() as tmp:
             rc, _, _, err = _run_install(
@@ -253,7 +267,7 @@ class TestSingleChannel(unittest.TestCase):
 class TestSeveralChannels(unittest.TestCase):
     def test_global_steps_run_exactly_once(self):
         with tempfile.TemporaryDirectory() as tmp:
-            rc, calls, _, _ = _run_install(Path(tmp), channels=_BOTH)
+            rc, calls, _, _ = _run_install(Path(tmp), channels=_EVERY)
 
         self.assertEqual(rc, 0)
         for step in _GLOBAL_STEPS:
@@ -261,55 +275,59 @@ class TestSeveralChannels(unittest.TestCase):
 
     def test_every_channel_is_wired(self):
         with tempfile.TemporaryDirectory() as tmp:
-            rc, calls, _, _ = _run_install(Path(tmp), channels=_BOTH)
+            rc, calls, _, _ = _run_install(Path(tmp), channels=_EVERY)
 
         self.assertEqual(rc, 0)
-        self.assertIn("configure_opencode_plugin", calls)
+        for step in _PACKAGE_HOST_STEPS:
+            self.assertIn(step, calls)
         self.assertEqual(
             [c for c in calls if c in _CLAUDE_HELPERS], list(_CLAUDE_HELPERS)
         )
 
     def test_global_steps_precede_every_channel(self):
         with tempfile.TemporaryDirectory() as tmp:
-            _, calls, _, _ = _run_install(Path(tmp), channels=_BOTH)
+            _, calls, _, _ = _run_install(Path(tmp), channels=_EVERY)
 
         last_global = max(calls.index(step) for step in _GLOBAL_STEPS)
         first_host = min(
             calls.index(name)
-            for name in (*_CLAUDE_HELPERS, "configure_opencode_plugin")
+            for name in (*_CLAUDE_HELPERS, *_PACKAGE_HOST_STEPS)
             if name in calls
         )
         self.assertLess(last_global, first_host)
 
     def test_next_steps_covers_every_wired_channel(self):
         with tempfile.TemporaryDirectory() as tmp:
-            _, _, out, _ = _run_install(Path(tmp), channels=_BOTH)
+            _, _, out, _ = _run_install(Path(tmp), channels=_EVERY)
 
         self.assertIn("Restart OpenCode to load the Gaia plugin.", out)
         self.assertIn("Open Claude Code in this workspace.", out)
+        self.assertIn("Open Codex in this folder", out)
         self.assertEqual(out.count("Run `gaia doctor` to verify the installation."), 1)
 
 
 class TestPartialChannelFailure(unittest.TestCase):
-    def test_a_failing_channel_does_not_stop_the_other(self):
+    def test_a_failing_channel_does_not_stop_the_others(self):
         with tempfile.TemporaryDirectory() as tmp:
             rc, calls, _, err = _run_install(
-                Path(tmp), channels=_BOTH, failing=("configure_opencode_plugin",)
+                Path(tmp), channels=_EVERY, failing=("configure_opencode_plugin",)
             )
 
         self.assertEqual(rc, 0, "one channel failing must not fail the run")
         self.assertEqual(
             [c for c in calls if c in _CLAUDE_HELPERS], list(_CLAUDE_HELPERS)
         )
+        self.assertIn("configure_codex", calls)
         self.assertIn("channel configuration failed: opencode", err)
 
     def test_a_failed_channel_gets_no_restart_instruction(self):
         with tempfile.TemporaryDirectory() as tmp:
             _, _, out, _ = _run_install(
-                Path(tmp), channels=_BOTH, failing=("configure_opencode_plugin",)
+                Path(tmp), channels=_EVERY, failing=("configure_opencode_plugin", "configure_codex")
             )
 
         self.assertNotIn("Restart OpenCode", out)
+        self.assertNotIn("Open Codex", out)
         self.assertIn("Open Claude Code in this workspace.", out)
 
     def test_every_channel_failing_is_non_zero(self):
@@ -326,7 +344,7 @@ class TestPartialChannelFailure(unittest.TestCase):
                               return_value={"action": "noop", "details": ""}), \
                  patch.object(install_mod, "_configure_host", return_value=False) as cfg:
                 with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                    rc = install_mod.install_channels(ns, _BOTH)
+                    rc = install_mod.install_channels(ns, _EVERY)
 
         self.assertEqual(rc, 1)
         # Every channel was still attempted -- the first failure does not abort.
@@ -353,6 +371,7 @@ class TestRestartWarning(unittest.TestCase):
             _restart_warning("opencode"),
             "  Restart OpenCode to activate the Gaia plugin and agent configuration.",
         )
+        self.assertIn("Start a new Codex session in this folder", _restart_warning("codex"))
 
 
 class TestRegistryParityTripwire(unittest.TestCase):
@@ -364,17 +383,25 @@ class TestRegistryParityTripwire(unittest.TestCase):
     5k-line adapter into every invocation. This test is the tripwire that
     stands in for that derivation -- registering a host adapter without adding
     it to `SUPPORTED_HOSTS` (or the reverse) fails here.
+
+    Codex is installed before its adapter is registered: its hooks run behind
+    the D392 launcher, which denies every gated call while ``GAIA_HOST=codex``
+    names no adapter. Registering it must empty ``_INSTALLED_WITHOUT_ADAPTER``.
     """
+
+    _INSTALLED_WITHOUT_ADAPTER = {"codex"}
 
     def test_supported_hosts_matches_the_adapter_registry(self):
         from adapters.registry import _REGISTRY
 
         self.assertEqual(
-            set(install_mod.SUPPORTED_HOSTS),
+            set(install_mod.SUPPORTED_HOSTS) - self._INSTALLED_WITHOUT_ADAPTER,
             set(_REGISTRY),
             "install.SUPPORTED_HOSTS and adapters.registry._REGISTRY diverged -- "
             "a host with an adapter but no --host value (or the reverse)",
         )
+        self.assertTrue(self._INSTALLED_WITHOUT_ADAPTER.isdisjoint(_REGISTRY),
+                        "a host now has an adapter: drop it from _INSTALLED_WITHOUT_ADAPTER")
 
     def test_every_package_channel_wires_a_supported_host(self):
         self.assertEqual(set(install_mod.PACKAGE_CHANNELS.values()), set(install_mod.SUPPORTED_HOSTS))

@@ -112,7 +112,7 @@ def configure_opencode_plugin(
     from cli._install_state import cache_entry  # noqa: PLC0415
 
     pkg_root = plugin_root or _PACKAGE_ROOT
-    config_root = _opencode_package_root(workspace, pkg_root)
+    config_root = stable_package_root(workspace, pkg_root)
     plugin_dir = config_root / "opencode"
     entry_path = plugin_dir / _OPENCODE_ENTRY
     policy_path = pkg_root / "opencode" / "agent-policy.json"
@@ -242,16 +242,17 @@ def without_gaia_opencode_plugins(config: dict, entry: str | None = None) -> dic
     return stripped
 
 
-def _opencode_package_root(workspace: Path, package_root: Path) -> Path:
+def stable_package_root(workspace: Path, package_root: Path) -> Path:
     """Prefer the workspace's stable package link over pnpm's versioned store.
 
     Python resolves the ``gaia`` executable's symlink before deriving
     ``_PACKAGE_ROOT``.  With pnpm that turns the package root into a transient
     ``node_modules/.pnpm/...`` directory which is removed on the next install.
-    OpenCode validates file references during startup, so persisting that
-    canonical path makes an otherwise valid configuration unloadable after an
-    upgrade.  The workspace dependency link is the package manager's stable
-    indirection and follows the currently installed package.
+    A host config that persists that canonical path (OpenCode's plugin and
+    prompt files, Codex's hook commands) breaks after an upgrade, and Codex
+    drops its hook trust when a command string changes.  The workspace
+    dependency link is the package manager's stable indirection and follows the
+    currently installed package.
     """
     workspace_package = workspace / "node_modules" / "@jaguilar87" / "gaia"
     try:
@@ -268,7 +269,12 @@ def _opencode_package_root(workspace: Path, package_root: Path) -> Path:
 def _link_opencode_skills(
     workspace: Path, package_root: Path, *, dry_run: bool = False
 ) -> tuple[list[str], bool] | None:
-    """Expose canonical skills to OpenCode and prune the ones a release retired.
+    """Expose canonical skills to OpenCode in ``.opencode/skills``; see ``link_skills``."""
+    return link_skills(package_root / "skills", workspace / ".opencode" / "skills", dry_run=dry_run)
+
+
+def link_skills(skills_root: Path, target_root: Path, *, dry_run: bool = False) -> tuple[list[str], bool] | None:
+    """Expose the skills in *skills_root* under *target_root* and prune the ones a release retired.
 
     Each skill is a symlink to the package; where symlinks are unavailable
     (Windows without the privilege) it is a copy marked with
@@ -277,8 +283,6 @@ def _link_opencode_skills(
     replace or prune; any other entry is the user's. Returns None when a
     shipped skill's name is taken by the user's entry.
     """
-    skills_root = package_root / "skills"
-    target_root = workspace / ".opencode" / "skills"
     if not skills_root.is_dir():
         raise OSError(f"skills source not found: {skills_root}")
     if not dry_run:
