@@ -85,6 +85,7 @@ class TestNoPendingSurfacingBuilderRemains:
         monkeypatch.setattr(session_manifest, "projects_renderer", lambda: lambda _max: "PROJ")
 
         result = session_manifest.build_session_context()
-        assert result == "# Gaia session context (source: startup)\n\nENV\n\nPROJ"
+        summarizer = session_manifest.build_summarizer_section()
+        assert result == f"# Gaia session context (source: startup)\n\nENV\n\n{summarizer}\n\nPROJ"
         assert "[ACTIONABLE]" not in result
         assert "PENDING-APPROVALS-VERIFIED" not in result

@@ -364,38 +364,6 @@ def test_approval_core_contract_protected_write_lives_in_the_core(db, tmp_path):
     assert core.protected_write_verdict(target, session_id=SESSION, agent_id="developer")["decision"] == "block"
 
 
-def test_approval_core_contract_request_set_under_opencode_seals_the_exported_session(tmp_path, monkeypatch, bootstrapped_db_template):
-    """PD6: the OpenCode plugin exports the session to the shell; request-set reads it."""
-    import os
-    import subprocess
-    import sys
-
-    from tests.integration import test_opencode_consent_retry_e2e as e2e
-
-    env, db_path = e2e._isolated_env(tmp_path / "state", bootstrapped_db_template)
-    monkeypatch.chdir(env["WORKSPACE"])
-    driven = e2e._drive(env, [
-        e2e._before("read", "git status"),
-        {"kind": "shell-env", "label": "identity", "sessionID": e2e.SESSION_ID, "callID": e2e.CALL_ID},
-    ])
-    exported = next(step for step in driven["steps"] if step["label"] == "identity")["env"]
-
-    shell = {k: v for k, v in {**env, **exported}.items() if not k.startswith("CLAUDE")}
-    result = subprocess.run(
-        [sys.executable, str(e2e.GAIA_CLI), "approvals", "request-set", "--command", COMMANDS[0],
-         "--cwd", env["WORKSPACE"], "--what", "Publish the branch", "--question", QUESTION,
-         "--does", DOES, "--impact", IMPACT, "--rollback", ROLLBACK, "--verification", OWED["verification"],
-         "--shared-state", OWED["shared_state"], "--caller", exported["GAIA_DISPATCH_TURN"], "--json"],
-        cwd=env["WORKSPACE"], env=shell, capture_output=True, text=True, timeout=180,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    approval_id = json.loads(result.stdout.strip().splitlines()[-1])["approval_id"]
-    assert _payload(db_path, approval_id)["requested_by"] == {
-        "session_id": e2e.SESSION_ID, "agent_id": exported["GAIA_DISPATCH_AGENT"],
-    }
-    assert os.environ.get("CLAUDE_CODE_SESSION_ID") is None
-
-
 def test_approval_core_contract_orchestrator_reject_all_flag_is_denied_like_reject_all(monkeypatch):
     from modules.security import gaia_cli_only_guard as guard
 

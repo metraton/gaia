@@ -1,0 +1,16 @@
+{
+ "actor": "main",
+ "codex_version": "0.178.0",
+ "event": "PreCompact",
+ "payload": {
+  "cwd": "C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.178.0\\w_compaction_main\\ws",
+  "hook_event_name": "PreCompact",
+  "model": "gpt-6.3-astra",
+  "session_id": "01a28a83-6041-7ad3-b50c-a3d456c6c2b5",
+  "transcript_path": "C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.178.0\\w_compaction_main\\codex_home\\sessions\\2026\\12\\18\\rollout-2026-12-18T15-56-35-01a28a83-6041-7ad3-b50c-a3d456c6c2b5.jsonl",
+  "trigger": "auto",
+  "turn_id": "01a28a83-6067-7980-bb61-9e155ed95439"
+ },
+ "platform": "Windows 10.0.26300 AMD64",
+ "scenario": "w_compaction_main"
+}

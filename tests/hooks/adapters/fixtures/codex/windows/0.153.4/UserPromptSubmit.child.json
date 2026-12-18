@@ -1,0 +1,19 @@
+{
+ "actor": "child",
+ "codex_version": "0.153.4",
+ "event": "UserPromptSubmit",
+ "payload": {
+  "agent_id": "01a28a98-791d-7560-ae28-b019436f48a6",
+  "agent_type": "probe-agent",
+  "cwd": "C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.153.4\\r2_w_child_all_events_sandboxed\\ws",
+  "hook_event_name": "UserPromptSubmit",
+  "model": "gpt-6.3-astra",
+  "permission_mode": "bypassPermissions",
+  "prompt": "GAIA_PROBE_CHILD_TASK_A run the probe command",
+  "session_id": "01a28a98-74d1-7643-b105-e09e2448323b",
+  "transcript_path": "C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.153.4\\r2_w_child_all_events_sandboxed\\codex_home\\sessions\\2026\\12\\18\\rollout-2026-12-18T16-19-38-01a28a98-791d-7560-ae28-b019436f48a6.jsonl",
+  "turn_id": "01a28a98-794d-7982-94ab-c43b107a0891"
+ },
+ "platform": "Windows 10.0.26300 AMD64",
+ "scenario": "r2_w_child_all_events_sandboxed"
+}

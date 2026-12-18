@@ -165,7 +165,7 @@ def json_ops(before: Any, after: Any, path: tuple = ()) -> list[dict]:
             elif isinstance(value, list):
                 ops += [{"op": "mklist", "path": list(child)}, *json_ops([], value, child)]
             else:
-                ops.append({"op": "add", "path": list(child)})
+                ops.append({"op": "add", "path": list(child), "value": value})
         for key, value in before.items():
             if key not in after:
                 ops.append({"op": "remove", "path": [*path, key], "prior": value})
@@ -188,7 +188,10 @@ def _parent(doc: Any, path: list) -> Any:
 
 
 def revert_json(doc: Any, ops: list[dict]) -> Any:
-    """*doc* with *ops* undone; keys the user changed or added since are kept."""
+    """*doc* with *ops* undone; keys the user changed or added since are kept.
+
+    An ``add`` recorded before its value was (older manifests) is undone whatever the key holds now.
+    """
     doc = copy.deepcopy(doc)
     for op in reversed(ops):
         path = op["path"]
@@ -203,7 +206,8 @@ def revert_json(doc: Any, ops: list[dict]) -> Any:
             continue
         key, kind = path[-1], op["op"]
         if kind == "add":
-            parent.pop(key, None)
+            if "value" not in op or parent.get(key) == op["value"]:
+                parent.pop(key, None)
         elif kind in ("mkdict", "mklist"):
             if key in parent and not parent[key]:
                 del parent[key]
@@ -404,15 +408,19 @@ def is_unmanifested_install(workspace: Path) -> bool:
 
 
 def _gaia_opencode_root(item: object) -> str | None:
-    """The Gaia package root an opencode.json ``plugin`` item loads, or None for a foreign plugin."""
+    """The Gaia package root an opencode.json plugin item loads -- its directory or the V1 file -- or None."""
     if not isinstance(item, str):
         return None
     path = Path(item.replace("\\", "/"))
-    if path.parts[-2:] != ("opencode", "plugin.ts"):
+    if path.parts[-2:] == ("opencode", "plugin.ts"):
+        root = path.parents[1]
+    elif path.name == "opencode":
+        root = path.parent
+    else:
         return None
-    package = _json_or_none(_read_bytes(path.parents[1] / "package.json"))
+    package = _json_or_none(_read_bytes(root / "package.json"))
     named = isinstance(package, dict) and package.get("name") == "@jaguilar87/gaia"
-    return str(path.parents[1]) if named or path.as_posix().endswith("/@jaguilar87/gaia/opencode/plugin.ts") else None
+    return str(root) if named or root.as_posix().endswith("/@jaguilar87/gaia") else None
 
 
 def _as_path(text: str) -> PurePath:
@@ -441,11 +449,17 @@ def _strip_opencode(workspace: Path, current: dict[str, dict]) -> dict[str, dict
     from cli import _install_helpers as helpers  # noqa: PLC0415
 
     config = _json_or_none(current.get("opencode.json", {}).get("bytes", b""))
-    plugins = config.get("plugin") if isinstance(config, dict) else None
-    roots = {root for root in map(_gaia_opencode_root, plugins or []) if root}
+    if not isinstance(config, dict):
+        return {}
+    roots = set()
+    doc = dict(config)
+    for key in ("plugin", "plugins"):
+        items = config.get(key)
+        if isinstance(items, list):
+            roots.update(root for root in map(_gaia_opencode_root, items) if root)
+            doc[key] = [item for item in items if not _gaia_opencode_root(item)]
     if not roots:
         return {}
-    doc = {**config, "plugin": [item for item in plugins if not _gaia_opencode_root(item)]}
     agents = doc.get("agent")
     if isinstance(agents, dict):
         doc["agent"] = {

@@ -850,24 +850,10 @@ def _strip_gaia_hooks(hooks: dict, workspace: Path) -> bool:
 
 
 def _clean_settings_local_json(root: Path, dry_run: bool) -> dict:
-    """Remove only Gaia-injected keys from settings.local.json; preserve user config.
+    """Remove from settings.local.json exactly what ``strip_gaia_local_settings`` claims as Gaia's; keep the rest.
 
-    Mirrors merge_local_permissions and the hook writers:
-      - agent: removed only if it equals "gaia-orchestrator".
-      - env: removes the Gaia key (``_GAIA_ENV_KEYS``) only when its value
-        matches what install set (a user override of the value is preserved).
-      - permissions.allow: drops entries whose tool name Gaia manages
-        (install's merge had already replaced user variants such as
-        ``Edit(/tmp/*)`` with ``Edit``; those are not restored).
-      - permissions.deny: drops Gaia's deny rules.
-      - hooks: drops hook commands Gaia injected, as the single ownership
-        predicate of ``plugin_setup`` decides; the ``hooks`` key is removed when Gaia was its
-        sole owner, so no orphan block referencing deleted symlinks survives.
-      - Empty containers (env / permissions / allow / deny / hooks) are pruned
-        so the file does not retain hollow Gaia scaffolding.
-
-    If nothing Gaia-owned remains and the file becomes ``{}``, it is removed.
-    Idempotent: a file with no Gaia keys returns found=False.
+    The file is removed when nothing is left. Idempotent: a file with no Gaia
+    key returns found=False.
     """
     path = root / ".claude" / "settings.local.json"
     if not path.exists():
@@ -877,77 +863,11 @@ def _clean_settings_local_json(root: Path, dry_run: bool) -> dict:
     if not isinstance(data, dict):
         return {"found": False, "skipped": "settings.local.json not a JSON object"}
 
-    removed_fields: list[str] = []
-
-    # agent identity
-    if data.get("agent") == "gaia-orchestrator":
-        removed_fields.append("agent")
-        if not dry_run:
-            del data["agent"]
-
-    # env vars (only when value still matches what install set)
-    env = data.get("env")
-    if isinstance(env, dict):
-        for key, expected in _GAIA_ENV_KEYS.items():
-            if env.get(key) == expected:
-                removed_fields.append(f"env.{key}")
-                if not dry_run:
-                    del env[key]
-        if not dry_run and not env:
-            del data["env"]
-
-    # permissions
-    perms = data.get("permissions")
-    if isinstance(perms, dict):
-        managed_names, gaia_deny = _gaia_managed_permission_sets()
-
-        allow = perms.get("allow")
-        if isinstance(allow, list):
-            kept_allow = [e for e in allow if _perm_tool_name(e) not in managed_names]
-            if len(kept_allow) != len(allow):
-                removed_fields.append("permissions.allow")
-                if not dry_run:
-                    if kept_allow:
-                        perms["allow"] = kept_allow
-                    else:
-                        del perms["allow"]
-
-        deny = perms.get("deny")
-        if isinstance(deny, list):
-            kept_deny = [e for e in deny if e not in gaia_deny]
-            if len(kept_deny) != len(deny):
-                removed_fields.append("permissions.deny")
-                if not dry_run:
-                    if kept_deny:
-                        perms["deny"] = kept_deny
-                    else:
-                        del perms["deny"]
-
-        # Drop hollow empty lists (ask/allow/deny) and an empty permissions
-        # block -- these are Gaia scaffolding, not user data.
-        if not dry_run:
-            for empty_key in ("ask", "allow", "deny"):
-                if perms.get(empty_key) == []:
-                    del perms[empty_key]
-            if not perms:
-                del data["permissions"]
-
-    # hooks (Gaia-injected event commands resolving into .claude/hooks/).
-    # This is the mirror of plugin_setup.sync_workspace_hooks: removing
-    # them here prevents an orphan `hooks` block (pointing at deleted symlinks)
-    # from surviving uninstall and double-registering if the Claude Code plugin
-    # is later mounted.
-    hooks = data.get("hooks")
-    if isinstance(hooks, dict):
-        # Detect on a copy so dry-run never mutates; apply in place otherwise.
-        probe = copy.deepcopy(hooks) if dry_run else hooks
-        if _strip_gaia_hooks(probe, root):
-            removed_fields.append("hooks")
-        if not dry_run and not hooks:
-            del data["hooks"]
-
+    stripped = strip_gaia_local_settings(copy.deepcopy(data), root)
+    removed_fields = _removed_fields(data, stripped)
     if not removed_fields:
         return {"found": False}
+    data = stripped
 
     result = {
         "found": True,
@@ -970,12 +890,24 @@ def _clean_settings_local_json(root: Path, dry_run: bool) -> dict:
     return result
 
 
+def _removed_fields(before: dict, after: dict) -> list[str]:
+    """Keys of *before* that *after* dropped or changed, one level into each section; ``hooks`` whole."""
+    fields = []
+    for key, value in before.items():
+        kept = after.get(key)
+        if key != "hooks" and isinstance(value, dict) and isinstance(kept, dict):
+            fields += [f"{key}.{k}" for k, v in value.items() if k not in kept or kept[k] != v]
+        elif key not in after or kept != value:
+            fields.append(key)
+    return fields
+
+
 def strip_gaia_local_settings(data: dict, workspace: Path) -> dict:
     """*data* (a settings.local.json object) without anything a Gaia install writes there.
 
     The pre-manifest footprint of install, key for key: agent identity, its
-    env value, managed permission entries and deny rules, the permission mode
-    and hidden attribution while they still hold Gaia's values, the worktree
+    env value, managed permission entries and deny rules, the permission mode,
+    auto-compact and hidden attribution while they still hold Gaia's values, the worktree
     isolation override, and the hooks the single ownership predicate claims.
     Containers left empty are dropped. Mutates and returns *data*.
     """
@@ -983,6 +915,9 @@ def strip_gaia_local_settings(data: dict, workspace: Path) -> dict:
 
     if data.get("agent") == "gaia-orchestrator":
         del data["agent"]
+    for key, value in helpers._AUTO_COMPACT.items():
+        if data.get(key) == value:
+            del data[key]
     owned_values = {
         "env": _GAIA_ENV_KEYS,
         "attribution": helpers._HIDDEN_ATTRIBUTION,

@@ -13,14 +13,15 @@ import json
 import subprocess
 import sys
 
-from tests.approvals.test_approval_live_fixes_orchestrator_presents import _rendered, _shown
-from tests.integration.test_opencode_consent_retry_e2e import (  # noqa: F401 (db_env is a fixture)
+from tests.integration.opencode_consent_support import (  # noqa: F401 (db_env is a fixture)
     AGENT_ID,
     FIRST_COMMAND,
     GAIA_CLI,
     SECOND_COMMAND,
     SESSION_ID,
+    _rendered,
     _request_set,
+    _shown,
     db_env,
 )
 

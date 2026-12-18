@@ -1,0 +1,16 @@
+{
+ "actor": "main",
+ "codex_version": "0.149.1",
+ "event": "PreCompact",
+ "payload": {
+  "cwd": "/home/user/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.149.1/v_compaction/ws",
+  "hook_event_name": "PreCompact",
+  "model": "gpt-6.3-astra",
+  "session_id": "01a2862a-79c7-7c62-87a1-4b57567fe7c0",
+  "transcript_path": "/home/user/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.149.1/v_compaction/codex_home/sessions/2026/12/17/rollout-2026-12-17T19-41-00-01a2862a-79c7-7c62-87a1-4b57567fe7c0.jsonl",
+  "trigger": "auto",
+  "turn_id": "01a2862a-79e5-7d53-a0c9-5a36d031475e"
+ },
+ "platform": "Linux 6.6.114.1-microsoft-standard-WSL2 x86_64",
+ "scenario": "v_compaction"
+}

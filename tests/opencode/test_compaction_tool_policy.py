@@ -5,7 +5,6 @@ The bridge runs in process against a temporary HOME, GAIA_DATA_DIR and GAIA_DB.
 
 from __future__ import annotations
 
-import subprocess
 import sys
 from pathlib import Path
 
@@ -50,14 +49,6 @@ def test_the_plugins_compaction_tool_is_allowed_for_the_main_session(isolated):
     response = _call("gaia_compact_when_idle")
 
     assert response["action"] == "allow", response
-
-
-def test_the_plugin_reads_an_unseen_sessions_agent_back_with_the_hosts_v1_request_shape():
-    result = subprocess.run(
-        ["bun", "test", str(_ROOT / "tests/opencode/host_agent_lookup.test.ts")],
-        cwd=_ROOT, capture_output=True, text=True, timeout=60,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_allowing_the_compaction_tool_does_not_open_other_unknown_tools(isolated):

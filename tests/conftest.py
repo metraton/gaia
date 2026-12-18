@@ -161,8 +161,6 @@ def _no_npm_pack_in_the_repository(monkeypatch):
 # inside it. Why each entry is out:
 #   - layer2_llm_evaluation spends LLM tokens.
 #   - layer3_e2e drives a live Claude Code session.
-#   - the exhaustive opencode alias matrix outruns its bun driver's subprocess
-#     timeout; nightly.yml runs it by node id.
 #   - NIGHTLY_ONLY: the *_mutants.py files pin the branch direction of concrete
 #     cosmic-ray mutants rather than an observable behavior, and the tests/evals
 #     files test the LLM eval harness, not Gaia. nightly.yml imports this tuple
@@ -191,8 +189,6 @@ NIGHTLY_ONLY = (
     "tests/evals/test_skill_injection_dispatch_reality.py",
     "tests/hooks/modules/security/test_gh_active_account_slot.py::test_account_slot_counterfactual_without_the_anchor",
     "tests/hooks/modules/security/test_gh_active_account_slot.py::test_free_forms_are_free_without_the_anchors_too",
-    "tests/integration/test_opencode_consent_retry_e2e.py",
-    "tests/integration/test_opencode_early_child_attestation.py",
     "tests/cli/test_pre_publish_dry_run_representative.py",
     "tools/scan/tests/test_integration.py",
 )
@@ -200,8 +196,6 @@ NIGHTLY_ONLY = (
 LAYER1_EXCLUDED = (
     "tests/layer2_llm_evaluation",
     "tests/layer3_e2e",
-    "tests/integration/test_opencode_protected_edit_bootstrap.py"
-    "::test_exhaustive_file_alias_payload_and_path_matrix_reaches_real_bridge",
     "tests/test_notifications_old_install.py",
     *NIGHTLY_ONLY,
 )

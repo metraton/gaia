@@ -24,7 +24,7 @@ import gaia.hook_shell as hook_shell  # noqa: E402
 
 _WINDOWS_VARIABLES = ("CLAUDE_CODE_GIT_BASH_PATH", "ProgramFiles", "ProgramW6432", "ProgramFiles(x86)",
                       "LOCALAPPDATA")
-_CLAUDE_HELPERS = ("configure_settings_json", "merge_local_permissions", "merge_local_hooks",
+_CLAUDE_HELPERS = ("merge_local_permissions", "merge_local_hooks",
                    "merge_worktree_settings", "manage_symlinks", "register_plugin")
 
 
@@ -105,7 +105,6 @@ def _update(workspace: Path, channels: tuple[str, ...]) -> tuple[int, str, str, 
         patch.object(install_mod._install_helpers, "configure_opencode_plugin", step("opencode", done)),
         patch.object(install_mod, "_clear_install_error_marker", lambda *a, **k: None),
         patch.object(install_mod, "_write_install_error_marker", lambda *a, **k: None),
-        patch.object(install_mod, "_is_windows", lambda: True),
         patch.object(install_mod.subprocess, "run", lambda *a, **k: pytest.fail("unexpected external runner")),
         patch("gaia.hook_shell.claude_code_version_finding", lambda: None),
         *(patch.object(install_mod._install_helpers, name, step(name, done)) for name in _CLAUDE_HELPERS),

@@ -1,0 +1,21 @@
+{
+ "actor": "child",
+ "codex_version": "0.178.0",
+ "event": "SubagentStop",
+ "payload": {
+  "agent_id": "01a28a95-3f46-7f10-bc97-656958b7f833",
+  "agent_transcript_path": "C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.178.0\\r2_w_child_all_events_sandboxed\\codex_home\\sessions\\2026\\12\\18\\rollout-2026-12-18T16-16-06-01a28a95-3f46-7f10-bc97-656958b7f833.jsonl",
+  "agent_type": "probe-agent",
+  "cwd": "C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.178.0\\r2_w_child_all_events_sandboxed\\ws",
+  "hook_event_name": "SubagentStop",
+  "last_assistant_message": "GAIA_PROBE_DONE childA",
+  "model": "gpt-6.3-astra",
+  "permission_mode": "default",
+  "session_id": "01a28a95-3aa9-7441-a833-6cad51166a7c",
+  "stop_hook_active": false,
+  "transcript_path": "C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.178.0\\r2_w_child_all_events_sandboxed\\codex_home\\sessions\\2026\\12\\18\\rollout-2026-12-18T16-16-05-01a28a95-3aa9-7441-a833-6cad51166a7c.jsonl",
+  "turn_id": "01a28a95-3f5b-7491-b665-d9674e611eb0"
+ },
+ "platform": "Windows 10.0.26300 AMD64",
+ "scenario": "r2_w_child_all_events_sandboxed"
+}

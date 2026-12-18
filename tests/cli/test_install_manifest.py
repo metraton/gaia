@@ -57,7 +57,7 @@ def _install_args(workspace: Path, **overrides) -> argparse.Namespace:
     ns = argparse.Namespace(
         postinstall=False, quiet=True, verbose=False, db_path=None,
         workspace=str(workspace), host="claude_code", skip_workspace=False,
-        path=False, no_path=False, strict_wiring=False,
+        strict_wiring=False,
     )
     for key, value in overrides.items():
         setattr(ns, key, value)
@@ -116,28 +116,25 @@ def test_a_install_without_opt_in_writes_nothing_outside_and_records_every_write
     entries = {e["path"]: e for e in manifest["entries"]}
     assert manifest["channel"] == "npm"
     assert not any(Path(p).is_absolute() for p in entries)
-    for rel in (".claude", ".claude/settings.json", ".claude/settings.local.json", ".claude/agents", ".claude/hooks"):
+    for rel in (".claude", ".claude/settings.local.json", ".claude/agents", ".claude/hooks"):
         assert rel in entries, rel
     keys = {tuple(op["path"]) for op in entries[".claude/settings.local.json"]["json_ops"]}
-    assert {("agent",), ("attribution",), ("hooks",), ("permissions",)} <= keys
+    assert {("agent",), ("attribution",), ("autoCompactEnabled",), ("hooks",), ("permissions",)} <= keys
     written = set(_tree(env.workspace)) - {".claude/gaia-manifest.json"}
     top_level = {p for p in written if p.count("/") <= 1 and not p.startswith(".claude/agents/")}
     assert top_level <= set(entries), top_level - set(entries)
 
 
-def test_b_launcher_opt_in_is_recorded_and_reverted(env, stubbed_db):
+def test_b_a_launcher_an_earlier_install_left_is_taken_back_by_uninstall(env, stubbed_db):
+    launcher = env.home / ".local" / "bin" / "gaia"
+    launcher.parent.mkdir(parents=True)
     home_before = _tree(env.home)
 
-    # The PATH-shadow advisory asks npm for its prefix, and npm logs into
-    # ~/.npm on its own; that probe is not a Gaia write, so it is held out.
-    with patch.object(install, "_warn_launcher_shadowed", return_value=None), \
-         patch.object(install, "_warn_launcher_dir_absent", return_value=None):
-        assert _run_install(env.workspace, path=True) == 0
-
-    launcher = env.home / ".local" / "bin" / "gaia"
-    assert launcher.is_symlink()
+    assert _run_install(env.workspace) == 0
+    assert _tree(env.home) == home_before
+    launcher.symlink_to(env.home.parent / "gone" / "bin" / "gaia")
     paths = {e["path"] for e in _manifest.load(env.workspace)["entries"]}
-    assert str(launcher) in paths
+    assert str(launcher) not in paths
     _run_uninstall(env)
     assert _tree(env.home) == home_before
 
@@ -175,18 +172,109 @@ def test_d_fresh_workspace_is_left_empty(env, stubbed_db):
     assert _tree(env.workspace) == {}
 
 
-def test_e_plugin_channel_writes_hidden_attribution(env, monkeypatch):
+def _plugin_setup(env, monkeypatch):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "hooks"))
     from modules.core import plugin_setup
 
     monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(Path(__file__).resolve().parents[2]))
     monkeypatch.chdir(env.workspace)
+    return plugin_setup
+
+
+def test_e_plugin_channel_writes_hidden_attribution_and_auto_compact(env, monkeypatch):
+    plugin_setup = _plugin_setup(env, monkeypatch)
+    local_path = env.workspace / ".claude" / "settings.local.json"
 
     assert plugin_setup.setup_project_permissions() is True
 
-    local = json.loads((env.workspace / ".claude" / "settings.local.json").read_text())
+    local = json.loads(local_path.read_text())
     assert local["attribution"] == {"commit": "", "pr": "", "sessionUrl": False}
+    assert local["autoCompactEnabled"] is True
     assert plugin_setup.setup_project_permissions() is False
+
+    del local["autoCompactEnabled"]
+    local_path.write_text(json.dumps(local))
+    assert plugin_setup.setup_project_permissions() is True
+    assert json.loads(local_path.read_text())["autoCompactEnabled"] is True
+
+
+def test_e_plugin_channel_keeps_a_local_auto_compact_false(env, monkeypatch):
+    plugin_setup = _plugin_setup(env, monkeypatch)
+    local_path = env.workspace / ".claude" / "settings.local.json"
+    plugin_setup.setup_project_permissions()
+    local = {**json.loads(local_path.read_text()), "autoCompactEnabled": False}
+    local_path.write_text(json.dumps(local))
+
+    assert plugin_setup.setup_project_permissions() is False
+    assert json.loads(local_path.read_text())["autoCompactEnabled"] is False
+
+
+def test_e_plugin_session_round_trip_takes_back_only_gaia_keys(env, monkeypatch):
+    plugin_setup = _plugin_setup(env, monkeypatch)
+    _user_settings(env.workspace)
+    local_path = env.workspace / ".claude" / "settings.local.json"
+    user = {**json.loads(local_path.read_text()), "enabledPlugins": {"gaia@gaia-dev": True}}
+    local_path.write_text(json.dumps(user, indent=2) + "\n")
+
+    tracked = _manifest.track(env.workspace, whole_claude_dir=False)
+    assert plugin_setup.setup_project_permissions() is True
+    manifest = _manifest.record_tracked(tracked, channel="plugin", version="0")
+    ops = {tuple(op["path"]) for e in manifest["entries"] for op in e.get("json_ops", [])}
+    assert {("autoCompactEnabled",), ("attribution",)} <= ops
+    _run_uninstall(env)
+
+    assert json.loads(local_path.read_text()) == user
+
+
+def test_d_a_gaia_key_the_user_changed_survives_uninstall(env, stubbed_db):
+    _user_settings(env.workspace)
+    local_path = env.workspace / ".claude" / "settings.local.json"
+    user = json.loads(local_path.read_text())
+    assert _run_install(env.workspace) == 0
+    local = json.loads(local_path.read_text())
+    local["autoCompactEnabled"] = False
+    local_path.write_text(json.dumps(local, indent=2) + "\n")
+
+    _run_uninstall(env)
+
+    assert json.loads(local_path.read_text()) == {**user, "autoCompactEnabled": False}
+
+
+def test_d_install_writes_no_empty_ask_list_and_no_settings_json(env, stubbed_db, monkeypatch):
+    assert _run_install(env.workspace) == 0
+    plugin_setup = _plugin_setup(env, monkeypatch)
+    plugin_setup.setup_project_permissions()
+
+    assert not (env.workspace / ".claude" / "settings.json").exists()
+    local = json.loads((env.workspace / ".claude" / "settings.local.json").read_text())
+    assert "ask" not in local["permissions"]
+
+
+def test_d_uninstall_removes_the_empty_forms_an_older_install_wrote(env):
+    claude = env.workspace / ".claude"
+    claude.mkdir()
+    baseline = _manifest.capture(env.workspace)
+    (claude / "settings.json").write_text("{}\n")
+    (claude / "settings.local.json").write_text(json.dumps({"permissions": {"allow": ["Read"], "ask": []}}))
+    _manifest.record(env.workspace, baseline, channel="npm", version="5.9.0")
+
+    _run_uninstall(env)
+
+    assert not (claude / "settings.json").exists()
+    assert not (claude / "settings.local.json").exists()
+
+
+def test_d_local_auto_compact_false_survives_install_and_uninstall(env, stubbed_db):
+    _user_settings(env.workspace)
+    local_path = env.workspace / ".claude" / "settings.local.json"
+    user = {**json.loads(local_path.read_text()), "autoCompactEnabled": False}
+    local_path.write_text(json.dumps(user, indent=2) + "\n")
+
+    assert _run_install(env.workspace) == 0
+    assert json.loads(local_path.read_text())["autoCompactEnabled"] is False
+    _run_uninstall(env)
+
+    assert json.loads(local_path.read_text()) == user
 
 
 def test_f_install_without_manifest_is_adopted_and_uninstalls_to_pre_gaia_state(env, stubbed_db):
@@ -281,3 +369,12 @@ def test_json_ops_revert_keeps_keys_the_user_added_later():
 
     assert _manifest.revert_json(after, ops) == before
     assert _manifest.revert_json(later, ops) == {"a": 1, "list": ["u"], "user": True, "new": {"mine": 2}}
+
+
+def test_json_ops_revert_keeps_an_added_key_the_user_changed_and_reads_older_manifests():
+    ops = _manifest.json_ops({}, {"flag": True})
+    older = [{k: v for k, v in op.items() if k != "value"} for op in ops]
+
+    assert _manifest.revert_json({"flag": False}, ops) == {"flag": False}
+    assert _manifest.revert_json({"flag": True}, ops) == {}
+    assert _manifest.revert_json({"flag": False}, older) == {}

@@ -18,7 +18,6 @@ from cli.update import (
     _find_project_root,
     _read_package_version,
     _detect_versions,
-    _check_settings_json,
     _check_symlinks,
     _run_verification,
     register,
@@ -63,38 +62,6 @@ class TestDetectVersions(unittest.TestCase):
             result = _detect_versions(cwd, pkg_root)
             self.assertEqual(result["current"], "5.3.0")
             self.assertIsNone(result["previous"])
-
-
-class TestCheckSettingsJson(unittest.TestCase):
-    def test_skipped_when_no_claude_dir(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            claude_dir = Path(tmp) / ".claude"
-            result = _check_settings_json(claude_dir, dry_run=False)
-            self.assertEqual(result["status"], "skipped")
-
-    def test_ok_when_exists(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            claude_dir = Path(tmp) / ".claude"
-            claude_dir.mkdir()
-            (claude_dir / "settings.json").write_text("{}\n")
-            result = _check_settings_json(claude_dir, dry_run=False)
-            self.assertEqual(result["status"], "ok")
-
-    def test_creates_when_missing(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            claude_dir = Path(tmp) / ".claude"
-            claude_dir.mkdir()
-            result = _check_settings_json(claude_dir, dry_run=False)
-            self.assertEqual(result["status"], "created")
-            self.assertTrue((claude_dir / "settings.json").exists())
-
-    def test_dry_run_does_not_create(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            claude_dir = Path(tmp) / ".claude"
-            claude_dir.mkdir()
-            result = _check_settings_json(claude_dir, dry_run=True)
-            self.assertEqual(result["status"], "created")
-            self.assertFalse((claude_dir / "settings.json").exists())
 
 
 class TestCheckSymlinks(unittest.TestCase):
@@ -293,7 +260,7 @@ class TestCmdUpdate(unittest.TestCase):
             self.assertEqual(rc, 0)
             data = json.loads(output)
             self.assertTrue(data["dry_run"])
-            self.assertIn("settings_json", data)
+            self.assertNotIn("settings_json", data)
             self.assertIn("symlinks", data)
             self.assertIn("verification", data)
 
@@ -318,7 +285,7 @@ class TestCmdUpdate(unittest.TestCase):
 class TestCmdUpdateOrchestration(unittest.TestCase):
     """Verify cmd_update invokes every helper in the documented order.
 
-    Parity check: update must invoke each of the 5 workspace helpers in the
+    Parity check: update must invoke each of the 4 workspace helpers in the
     same order install does, so npm postinstall (which calls install) and
     `gaia update` (which calls update) end with the same workspace state.
     """
@@ -333,7 +300,7 @@ class TestCmdUpdateOrchestration(unittest.TestCase):
         ns.workspace = str(workspace) if workspace else None
         return ns
 
-    def test_invokes_all_five_helpers_in_order(self):
+    def test_invokes_all_four_helpers_in_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".claude").mkdir()
@@ -351,9 +318,6 @@ class TestCmdUpdateOrchestration(unittest.TestCase):
 
             with patch("cli.update._find_package_root", return_value=pkg_root):
                 with patch(
-                    "cli.update._install_helpers.configure_settings_json",
-                    side_effect=make_tracker("settings_json"),
-                ), patch(
                     "cli.update._install_helpers.merge_local_permissions",
                     side_effect=make_tracker("permissions"),
                 ), patch(
@@ -374,7 +338,7 @@ class TestCmdUpdateOrchestration(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(
                 call_order,
-                ["settings_json", "permissions", "hooks", "symlinks", "registry"],
+                ["permissions", "hooks", "symlinks", "registry"],
             )
 
     def test_dry_run_propagates_to_helpers(self):
@@ -393,8 +357,6 @@ class TestCmdUpdateOrchestration(unittest.TestCase):
 
             with patch("cli.update._find_package_root", return_value=pkg_root):
                 with patch(
-                    "cli.update._install_helpers.configure_settings_json", side_effect=fake,
-                ), patch(
                     "cli.update._install_helpers.merge_local_permissions", side_effect=fake,
                 ), patch(
                     "cli.update._install_helpers.merge_local_hooks", side_effect=fake,

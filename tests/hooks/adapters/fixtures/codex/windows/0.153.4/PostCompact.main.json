@@ -1,0 +1,16 @@
+{
+ "actor": "main",
+ "codex_version": "0.153.4",
+ "event": "PostCompact",
+ "payload": {
+  "cwd": "C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.153.4\\w_compaction_main\\ws",
+  "hook_event_name": "PostCompact",
+  "model": "gpt-6.3-astra",
+  "session_id": "01a28a88-1ab7-7882-ad4d-1e55d6971a59",
+  "transcript_path": "C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.153.4\\w_compaction_main\\codex_home\\sessions\\2026\\12\\18\\rollout-2026-12-18T16-01-45-01a28a88-1ab7-7882-ad4d-1e55d6971a59.jsonl",
+  "trigger": "auto",
+  "turn_id": "01a28a88-1adf-7010-b2a0-00d55a560a54"
+ },
+ "platform": "Windows 10.0.26300 AMD64",
+ "scenario": "w_compaction_main"
+}

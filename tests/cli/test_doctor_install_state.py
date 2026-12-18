@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 from argparse import Namespace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,7 @@ def _package(root: Path, version: str, schema: int = 75) -> Path:
     _write(root / "package.json", {"name": "@jaguilar87/gaia", "version": version})
     _write(root / "bin" / "cli" / "doctor.py", f"EXPECTED_SCHEMA_VERSION = {schema}\n")
     _write(root / "opencode" / "plugin.ts", "export const GaiaOpenCodePlugin = async () => ({})\n")
+    _write(root / "opencode" / "index.ts", 'export default { id: "gaia", async setup() {} }\n')
     return root
 
 
@@ -66,7 +68,7 @@ class Box:
     def read(self) -> dict:
         return state.read(self.machine(), store_plan=self.store_plan)
 
-    def declare(self, source: dict, scope: str = "user", name: str = MKT) -> None:
+    def declare(self, source: dict, scope: str = "local", name: str = MKT) -> None:
         self.settings[scope].setdefault("extraKnownMarketplaces", {})[name] = {"source": source}
 
     def register(self, source: dict, name: str = MKT, location: "Path | None" = None) -> None:
@@ -96,7 +98,7 @@ class Box:
         _write(self.ws / "opencode.json", {"plugin": [str(entry) for entry in entries]})
 
     def npm_entry(self) -> Path:
-        return self.ws / "node_modules" / "@jaguilar87" / "gaia" / "opencode" / "plugin.ts"
+        return self.ws / "node_modules" / "@jaguilar87" / "gaia" / "opencode"
 
     def machine(self) -> "state.Machine":
         _write(self.home / ".claude" / "settings.json", self.settings["user"])
@@ -106,7 +108,7 @@ class Box:
         return state.Machine(
             workspace=self.ws, user_settings=self.home / ".claude" / "settings.json",
             plugins_dir=self.plugins, opencode_global=self.home / ".config" / "opencode",
-            npm_prefix=None, path_gaia=None, plugin_root=None, windows=False, db_path=self.home / ".gaia" / "gaia.db")
+            npm_prefix=None, launcher=None, plugin_root=None, windows=False, db_path=self.home / ".gaia" / "gaia.db")
 
 
 def _errors(report: dict) -> "list[str]":
@@ -173,7 +175,7 @@ def test_a_declared_git_url_against_a_registered_github_ref_is_a_split_named_on_
     assert any("git https://github.com/metraton/gaia.git ref v5.8.0-rc.2" in e
                and "github metraton/gaia ref v5.8.0-rc.1" in e for e in _errors(report))
     commands = _commands(plan)
-    assert "claude plugin marketplace add https://github.com/metraton/gaia.git#v5.8.0-rc.2 --scope user" in commands
+    assert "claude plugin marketplace add https://github.com/metraton/gaia.git#v5.8.0-rc.2 --scope local" in commands
     assert not any("metraton/gaia#" in c for c in commands)
     update = next(s for s in plan["steps"] if s.get("command") == "claude plugin update gaia@gaia-marketplace --scope local")
     assert update["cwd"] == str(box.ws)
@@ -292,7 +294,7 @@ def test_the_store_is_one_more_row_and_a_copy_it_refuses_is_a_split(tmp_path):
     assert (verdicts["plugin gaia@gaia-marketplace"], verdicts["npm-local"]) == ("migrates", "writes-ahead")
 
 
-def test_a_launcher_on_an_older_plugin_cache_folder_is_moved_by_the_new_copy(tmp_path):
+def test_a_launcher_on_an_older_plugin_cache_folder_is_removed_not_moved(tmp_path):
     box = Box(tmp_path)
     ref = {**GITHUB, "ref": "v5.8.0"}
     box.declare(ref)
@@ -303,22 +305,35 @@ def test_a_launcher_on_an_older_plugin_cache_folder_is_moved_by_the_new_copy(tmp
     link.parent.mkdir(parents=True)
     link.symlink_to(_write(old / "bin" / "gaia", "#!/usr/bin/env python3\n"))
 
-    report = state.read(dataclasses.replace(box.machine(), path_gaia=link), store_plan=box.store_plan)
+    report = state.read(dataclasses.replace(box.machine(), launcher=link), store_plan=box.store_plan)
     plan = state.plan(report, "5.8.0")
 
     assert any(str(old) in e and "stale" in e for e in _errors(report))
-    new_gaia = box.plugins / "cache" / MKT / "gaia" / "5.8.0" / "bin" / "gaia"
-    assert f"python3 {new_gaia} install --path --workspace {box.ws}" in _commands(plan)
+    assert f"rm {link}" in _commands(plan)
+    assert not any("--path" in command for command in _commands(plan))
 
 
-def test_the_launcher_step_on_windows_runs_the_extensionless_gaia_through_python():
+def test_a_launcher_at_the_target_version_is_still_out_of_rule_and_removed(tmp_path):
+    box = Box(tmp_path)
+    current = _package(tmp_path / "npm-global" / "lib" / "node_modules" / "@jaguilar87" / "gaia", "5.8.0")
+    link = box.home / ".local" / "bin" / "gaia"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(_write(current / "bin" / "gaia", "#!/usr/bin/env python3\n"))
+
+    report = state.read(dataclasses.replace(box.machine(), launcher=link), store_plan=box.store_plan)
+
+    assert f"rm {link}" in _commands(state.plan(report, "5.8.0"))
+
+
+def test_the_launcher_step_on_windows_removes_each_launcher_file():
     cache = "C:\\Users\\j\\.claude\\plugins\\cache\\gaia-marketplace\\gaia\\"
     report = {"workspace": "C:\\Users\\j\\ws", "windows": True, "errors": 1, "channels": [
         {"channel": "launcher", "kind": "plugin-cache",
-         "running": {"version": "5.8.0-rc.3", "root": cache + "5.8.0-rc.3"}}]}
+         "running": {"version": "5.8.0-rc.3", "path": "C:\\Users\\j\\.local\\bin\\gaia.cmd",
+                     "root": cache + "5.8.0-rc.3"}}]}
 
     assert _commands(state.plan(report, "5.8.0")) == [
-        f'python "{cache}5.8.0\\bin\\gaia" install --path --workspace "C:\\Users\\j\\ws"']
+        "Remove-Item -LiteralPath 'C:\\Users\\j\\.local\\bin\\gaia.cmd'"]
 
 
 def test_a_report_with_an_error_no_step_closes_never_reads_as_nothing_to_change(tmp_path):
@@ -393,7 +408,156 @@ def test_doctor_target_prints_the_plan_and_runs_nothing(tmp_path, monkeypatch, c
     plan = out["plan"]
 
     assert (code, plan["target"]) == (0, "5.8.0-rc.2")
-    assert "claude plugin marketplace add metraton/gaia#v5.8.0-rc.2 --scope user" in _commands(plan)
+    assert "claude plugin marketplace add metraton/gaia#v5.8.0-rc.2 --scope local" in _commands(plan)
     edit = next(s for s in plan["steps"] if s["kind"] == "edit")
-    assert edit["file"] == str(box.home / ".claude" / "settings.json") and "v5.8.0-rc.2" in edit["detail"]
+    assert edit["file"] == str(box.ws / ".claude" / "settings.local.json") and "v5.8.0-rc.2" in edit["detail"]
     assert _snapshot(tmp_path) == before
+
+
+def test_a_plugin_registered_for_the_user_is_moved_into_the_folder_not_upgraded(tmp_path):
+    box = Box(tmp_path)
+    ref = {**GITHUB, "ref": "v5.8.0-rc.1"}
+    box.declare(ref, scope="user")
+    box.register(ref)
+    box.install_plugin("5.8.0-rc.1")
+    box.installed[f"gaia@{MKT}"][0]["scope"] = "user"
+    box.settings["user"]["enabledPlugins"] = box.settings["local"].pop("enabledPlugins")
+
+    report = box.read()
+    plan = state.plan(report, "5.8.0-rc.2")
+    commands = _commands(plan)
+
+    footprint = [f["detail"] for f in report["findings"] if f["channel"] == "footprint"]
+    assert len(footprint) == 3 and all("--scope local" in detail for detail in footprint)
+    assert not any("--scope user" in c and ("add" in c or "update" in c) for c in commands)
+    assert [c for c in commands if c.startswith("claude plugin")] == [
+        "claude plugin marketplace add metraton/gaia#v5.8.0-rc.2 --scope local",
+        f"claude plugin uninstall gaia@{MKT} --scope user",
+        f"claude plugin install gaia@{MKT} --scope local",
+        f"claude plugin disable gaia@{MKT} --scope user",
+        f"claude plugin enable gaia@{MKT} --scope local",
+    ]
+    assert all(s["cwd"] == str(box.ws) for s in plan["steps"] if (s["command"] or "").startswith("claude plugin"))
+    remove = next(s for s in plan["steps"] if s["kind"] == "edit")
+    assert remove["file"] == str(box.home / ".claude" / "settings.json") and "remove" in remove["detail"]
+
+
+def test_doctor_warns_on_gaia_registered_for_every_folder_and_names_the_move(tmp_path, monkeypatch):
+    box = Box(tmp_path)
+    ref = {**GITHUB, "ref": "v5.8.0-rc.1"}
+    box.register(ref)
+    box.install_plugin("5.8.0-rc.1")
+    monkeypatch.setattr(doctor_mod, "_install_report", lambda _root: box.read())
+    assert doctor_mod.check_machine_wide_registration(box.ws)["severity"] == "pass"
+
+    box.declare(ref, scope="user")
+    result = doctor_mod.check_machine_wide_registration(box.ws)
+
+    assert result["severity"] == "warning"
+    assert str(box.home / ".claude" / "settings.json") in result["detail"]
+    assert "--scope local" in result["fix"]
+
+
+def test_plain_doctor_flags_a_plugin_installed_and_enabled_at_project_scope_with_its_move(tmp_path):
+    box = Box(tmp_path)
+    ref = {**GITHUB, "ref": "v5.8.0-rc.1"}
+    box.register(ref)
+    box.install_plugin("5.8.0-rc.1")
+    box.installed[f"gaia@{MKT}"][0]["scope"] = "project"
+    project_settings = box.ws / ".claude" / "settings.json"
+    _write(project_settings, {"extraKnownMarketplaces": {MKT: {"source": ref}},
+                              "enabledPlugins": box.settings["local"].pop("enabledPlugins")})
+
+    footprint = [f["detail"] for f in box.read()["findings"] if f["channel"] == "footprint"]
+
+    assert len(footprint) == 3, footprint
+    assert all("--scope local" in detail for detail in footprint)
+    assert any(f"claude plugin uninstall gaia@{MKT} --scope project" in detail for detail in footprint)
+    assert any(f"claude plugin disable gaia@{MKT} --scope project" in detail for detail in footprint)
+    assert any(str(project_settings) in detail for detail in footprint)
+
+
+def test_a_global_npm_copy_and_a_global_opencode_entry_are_flagged_with_their_move(tmp_path):
+    box = Box(tmp_path)
+    prefix = tmp_path / "npm-prefix"
+    global_root = _package(prefix / "lib" / "node_modules" / "@jaguilar87" / "gaia", "5.8.0-rc.1")
+    _write(box.home / ".config" / "opencode" / "opencode.json",
+           {"plugin": [str(global_root / "opencode" / "plugin.ts")]})
+    (global_root / "opencode").mkdir(exist_ok=True)
+    (global_root / "opencode" / "plugin.ts").write_text("")
+    machine = dataclasses.replace(box.machine(), npm_prefix=prefix)
+
+    report = state.read(machine, store_plan=box.store_plan)
+    plan = state.plan(report, "5.8.0-rc.2")
+
+    assert {f["channel"] for f in report["findings"] if f["severity"] == "warning"} >= {"footprint"}
+    assert f"npm uninstall -g {state.PACKAGE}" in _commands(plan)
+    assert not any(c.startswith("npm install -g") for c in _commands(plan))
+    edit = next(s for s in plan["steps"] if s["kind"] == "edit" and s["channel"] == "opencode")
+    assert edit["file"] == str(box.home / ".config" / "opencode" / "opencode.json")
+    assert "gaia install --channel opencode" in edit["detail"]
+
+
+def _server_run(run: str, plugin_dir: Path, when: datetime, *lines: str, level: str = "info") -> "list[str]":
+    """An OpenCode 2.6.1 server run as its log spells it; *lines* are (kind) loaded or failed."""
+    stamp = when.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    out = [f'timestamp={stamp} level=INFO run={run} message="cli starting" version=2.6.1 channel=latest '
+           f'local=false args="[\\"--log-level\\",\\"{level}\\",\\"serve\\"]" role=cli']
+    for kind in lines:
+        if kind == "loaded":
+            out.append(f'timestamp={stamp} level=INFO run={run} msg="loading plugin" id={plugin_dir} '
+                       f'entrypoint=file://{plugin_dir}/index.ts http.span=110 role=server')
+        else:
+            out.append(f'timestamp={stamp} level=WARN run={run} message="failed to load plugin" target={plugin_dir} '
+                       'ref=err_1 cause="Cause([Die(Error: no default export)])" role=server')
+    return out
+
+
+def _opencode_box(tmp_path, *runs) -> "tuple[Box, state.Machine]":
+    box = Box(tmp_path)
+    box.npm_local("5.10.0")
+    _write(box.ws / "opencode.json", {"plugins": [str(box.npm_entry())]})
+    log = _write(tmp_path / "opencode.log", "\n".join(line for run in runs for line in run(box.npm_entry())) + "\n")
+    return box, dataclasses.replace(box.machine(), opencode_log=log)
+
+
+_LATER = datetime.now(timezone.utc) + timedelta(minutes=5)
+_EARLIER = datetime.now(timezone.utc) - timedelta(days=1)
+
+
+def test_doctor_reads_the_server_log_load_line_with_the_host_version(tmp_path, monkeypatch):
+    box, machine = _opencode_box(tmp_path, lambda d: _server_run("47fbae96", d, _LATER, "loaded"))
+
+    report = state.read(machine, store_plan=box.store_plan)
+
+    host = next(c for c in report["channels"] if c["channel"] == "opencode")["entries"][0]["host"]
+    assert host["state"] == "loaded" and host["host_version"] == "2.6.1"
+    printed = "\n".join(state.format_report(report))
+    assert 'msg="loading plugin"' in printed and f"entrypoint=file://{box.npm_entry()}/index.ts" in printed
+    assert "not observable" not in printed
+    monkeypatch.setattr(doctor_mod, "_install_report", lambda root: report)
+    check = doctor_mod.check_opencode_plugin_load(box.ws)
+    assert check["severity"] == "pass" and "OpenCode 2.6.1" in check["detail"]
+
+
+def test_a_load_failure_after_the_load_line_is_an_error(tmp_path):
+    box, machine = _opencode_box(tmp_path, lambda d: _server_run("2ccfe3ae", d, _LATER, "loaded", "failed"))
+
+    report = state.read(machine, store_plan=box.store_plan)
+
+    assert any("failed to load Gaia" in e and "run 2ccfe3ae" in e for e in _errors(report))
+
+
+@pytest.mark.parametrize("runs", [
+    [lambda d: _server_run("bb388a69", d, _LATER, level="warn")],
+    [lambda d: _server_run("old00001", d, _EARLIER, "loaded")],
+], ids=["desktop-warn-server", "line-older-than-the-copy"])
+def test_no_load_line_for_this_copy_is_reported_unlogged_never_loaded(tmp_path, monkeypatch, runs):
+    box, machine = _opencode_box(tmp_path, *runs)
+
+    report = state.read(machine, store_plan=box.store_plan)
+
+    host = next(c for c in report["channels"] if c["channel"] == "opencode")["entries"][0]["host"]
+    assert host["state"] == "unlogged" and "--log-level warn" in host["detail"]
+    monkeypatch.setattr(doctor_mod, "_install_report", lambda root: report)
+    assert doctor_mod.check_opencode_plugin_load(box.ws)["severity"] == "info"

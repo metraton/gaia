@@ -115,11 +115,12 @@ if __name__ == "__main__":
             event_data = {}
 
         from modules.core.state import resolve_session_id
-        from modules.session.session_tmpdir import export_session_tmpdir
+        from modules.session.session_tmpdir import export_session_cli, export_session_tmpdir
 
         session_id = resolve_session_id(event_data)
         if session_id != "default":
             export_session_tmpdir(os.environ.get("CLAUDE_ENV_FILE"), session_id)
+        export_session_cli(os.environ.get("CLAUDE_ENV_FILE"), Path(__file__).resolve().parent.parent / "bin")
 
         outcome = start_session(SessionStart(
             session_id=session_id,

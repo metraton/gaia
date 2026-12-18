@@ -8,7 +8,6 @@ prevent was proven only against a hand-built dict no adapter ever emitted.
 from __future__ import annotations
 
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -272,15 +271,10 @@ def test_no_unattested_payload_ever_classifies_as_the_control_plane(spelling, cl
     assert classify_session_role(payload) is not SessionRole.ORCHESTRATOR
 
 
-_PLUGIN_SOURCE = (
-    Path(__file__).resolve().parents[3] / "opencode" / "plugin.ts"
-).read_text()
-
-# The runtime state a control-plane turn holds when tool.execute.before fires:
-# the primary session is in agentBySession (a NAME) and in no dispatch map, and
-# roleContext() attests it. agentID is absent because JSON.stringify drops the
-# undefined a dispatch-map miss returns.
-PLUGIN_CONTROL_PLANE_EVENT = {
+# A control-plane turn at tool.execute.before: the primary session carries an
+# agent NAME and an attested roleContext, and no agentID because it is no
+# dispatched child.
+CONTROL_PLANE_EVENT = {
     "event": "tool.execute.before",
     "sessionID": "ses-1",
     "callID": "call-1",
@@ -291,53 +285,10 @@ PLUGIN_CONTROL_PLANE_EVENT = {
 }
 
 
-def _bridge_call_fields(event_name):
-    """Map each field of one plugin.ts bridge call to its source expression."""
-    start = _PLUGIN_SOURCE.index(f'event: "{event_name}"')
-    depth = 1
-    body = ""
-    for offset in range(start, len(_PLUGIN_SOURCE)):
-        if _PLUGIN_SOURCE[offset] == "{":
-            depth += 1
-        elif _PLUGIN_SOURCE[offset] == "}":
-            depth -= 1
-            if depth == 0:
-                body = _PLUGIN_SOURCE[start:offset]
-                break
-    fields = {}
-    for line in body.splitlines():
-        match = re.match(r"\s*(\w+)(?::\s*(.+?))?,\s*$", line)
-        if match:
-            fields[match.group(1)] = match.group(2) or match.group(1)
-    return fields
-
-
-def test_the_event_plugin_ts_emits_reaches_the_attested_control_plane_lane(
+def test_an_attested_primary_session_event_reaches_the_control_plane_lane(
     attested_orchestrator,
 ):
-    """Clause 2 over the host's own shape, read from plugin.ts, not restated.
-
-    A tripwire on the source text, kept beside the executed-plugin coverage in
-    test_opencode_attestation_provenance.py: this one fails on a renamed or
-    reformatted field, that one fails on a plugin whose behaviour changed.
-    """
-    fields = _bridge_call_fields("tool.execute.before")
-
-    assert set(fields) == set(PLUGIN_CONTROL_PLANE_EVENT) | {
-        "agentID", "identityGap", "cwd", "worktree", "originalTool", "originalArgs", "consentRetry",
-    }
-    assert fields["agent"] == "agent"
-    # Any truthy agent_id classifies SUBAGENT before classify_session_role
-    # consults the attested context, so a role name here makes this lane
-    # unreachable end to end however well-formed the attestation is.
-    assert fields["agentID"] != fields["agent"]
-    assert fields["agentID"] == "dispatchHandle(call.sessionID)", (
-        f"agentID is not the single dispatch predicate: {fields['agentID']}"
-    )
-    # Both bridge calls must ask the same predicate.
-    assert _PLUGIN_SOURCE.count("agentID: dispatchHandle(call.sessionID)") == 2
-
-    attested = dict(PLUGIN_CONTROL_PLANE_EVENT, roleContext=attested_orchestrator)
+    attested = dict(CONTROL_PLANE_EVENT, roleContext=attested_orchestrator)
     payload = OpenCodeAdapter().build_policy_payload(
         OpenCodeAdapter().parse_event(json.dumps(attested))
     )
@@ -354,9 +305,9 @@ def test_a_dispatched_child_session_still_classifies_as_a_subagent():
     """Correcting the conflation must not hand the lane to a real subagent."""
     payload = OpenCodeAdapter().build_policy_payload(
         OpenCodeAdapter().parse_event(
-            json.dumps(dict(PLUGIN_CONTROL_PLANE_EVENT, agentID="call-1"))
+            json.dumps(dict(CONTROL_PLANE_EVENT, agentID="call-1"))
         )
     )
 
-    assert payload["agent_id"] == PLUGIN_CONTROL_PLANE_EVENT["sessionID"]
+    assert payload["agent_id"] == CONTROL_PLANE_EVENT["sessionID"]
     assert classify_session_role(payload) is SessionRole.SUBAGENT

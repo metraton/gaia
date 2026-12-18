@@ -1,10 +1,10 @@
 """AC-9: a specialist dispatched in OpenCode is born naming the skills its definition preloads.
 
-OpenCode 1.18.32 preloads no skill: a child sees only the per-request
-``<available_skills>`` list and gets a body only by calling the ``skill`` tool.
-So the Task prompt the adapter rewrites must carry each skill the agent's
-``skills:`` frontmatter names, within the kernel budget, while Claude Code's
-kernel, whose host preloads the bodies itself, stays as it was.
+OpenCode preloads no skill: a child sees only the skill catalog in its system
+prompt and gets a body only by calling the ``skill`` tool. So the kernel its
+first prompt receives must carry each skill the agent's ``skills:``
+frontmatter names, within the kernel budget, while Claude Code's kernel, whose
+host preloads the bodies itself, stays as it was.
 """
 
 from __future__ import annotations
@@ -19,11 +19,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "hooks"))
 
 from adapters.opencode import CLOSING_RULES_KERNEL, OpenCodeAdapter
-from adapters.opencode_parity import CAPABILITIES, PENDING_GAPS
-from adapters.tool_policy import PolicyVerdict, ToolPolicy
 from modules.context import kernel_builder
 from tools.scan.seed_contract_permissions import _parse_frontmatter
 
+CHILD = "ses-child"
 AGENTS_DIR = REPO_ROOT / "agents"
 SKILLS_DIR = REPO_ROOT / "skills"
 
@@ -57,19 +56,12 @@ def _row(prompt: str) -> dict:
 
 
 def _dispatched_prompt(monkeypatch, agent: str, prompt: str = "do the thing") -> str:
-    monkeypatch.setattr(
-        OpenCodeAdapter, "_is_attested_control_plane", classmethod(lambda cls, event: True),
-    )
-    monkeypatch.setattr(ToolPolicy, "pre_tool_verdict", lambda _self, event, **_kw: PolicyVerdict())
+    """The kernel OpenCode 2's child receives from its first prompt, the row's claim and bind stubbed."""
     monkeypatch.setattr("gaia.store.writer.claim_dispatch_row", lambda **kwargs: _row(prompt))
-    event = OpenCodeAdapter().parse_event(json.dumps({
-        "event": "tool.execute.before",
-        "sessionID": "ses-parent",
-        "callID": "call-task-1",
-        "tool": "task",
-        "args": {"description": f"dispatch {agent}", "prompt": prompt, "subagent_type": agent},
-    }))
-    return OpenCodeAdapter().adapt_pre_tool_use(event).output["updated_input"]["prompt"]
+    monkeypatch.setattr("gaia.store.writer.bind_harness_child_session", lambda **kwargs: {"status": "applied"})
+    monkeypatch.setattr(OpenCodeAdapter, "_link_resumed_row", staticmethod(lambda row, session: None))
+    start = {"event": "subagent.start", "session_id": CHILD, "callID": "call-task-1", "agent": agent}
+    return OpenCodeAdapter().adapt_subagent_start(start).additional_context
 
 
 def test_specialist_skills_shipped_agents_preload_skills():
@@ -139,14 +131,14 @@ def _headers(text: str) -> list[str]:
     return [line for line in text.splitlines() if line.startswith("# ")]
 
 
-def test_specialist_skills_task_prompt_carries_the_claude_code_kernel(monkeypatch):
+def test_specialist_skills_child_kernel_carries_the_claude_code_kernel(monkeypatch):
     monkeypatch.setattr(
         kernel_builder, "_read_scope_memory",
         lambda *_a, **_kw: kernel_builder._ScopeMemory(label="me", pointer="facts 1 — not preloaded"),
     )
     prompt = _dispatched_prompt(monkeypatch, "gaia-system")
 
-    assert kernel_builder.build_kernel_context(_row("do the thing"), agent_name="gaia-system") in prompt
+    assert kernel_builder.build_kernel_context(_row("do the thing"), agent_name="gaia-system", caller=CHILD) in prompt
     assert _headers(prompt) == [
         kernel_builder.KERNEL_HEADING,
         f"{kernel_builder.MEMORY_HEADING}: me",
@@ -174,9 +166,3 @@ def test_specialist_skills_survive_child_compaction(monkeypatch):
         kernel_builder.KERNEL_HEADING, kernel_builder.PROJECT_CONTEXT_HEADING, kernel_builder.ENVIRONMENT_HEADING,
     ]
 
-
-def test_specialist_skills_parity_alarm_no_longer_holds_the_gap():
-    capability = next(c for c in CAPABILITIES if c.name == "skills at birth")
-
-    assert "skills at birth" not in PENDING_GAPS
-    assert capability.opencode_event == "tool.execute.before"

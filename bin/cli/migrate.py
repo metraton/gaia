@@ -222,7 +222,8 @@ def cmd_migrate(args) -> int:
         except (OSError, ValueError, KeyError):
             version = "<version>"
         print(f"gaia migrate: engine not found at {ENGINE}; this Gaia package is incomplete. Reinstall it: "
-              f"`npm install -g @jaguilar87/gaia@{version}`, then run `gaia doctor`.", file=sys.stderr)
+              f"`npm install @jaguilar87/gaia@{version} --save-exact` in the install folder, then run "
+              "`gaia doctor`.", file=sys.stderr)
         return 1
     return run(
         args.migrate_action,

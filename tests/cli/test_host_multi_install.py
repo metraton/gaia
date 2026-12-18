@@ -42,7 +42,6 @@ from cli.install import register as register_install  # noqa: E402
 
 # The claude_code helpers `_configure_host` drives, in the order it calls them.
 _CLAUDE_HELPERS = (
-    "configure_settings_json",
     "merge_local_permissions",
     "merge_local_hooks",
     "merge_worktree_settings",
@@ -84,19 +83,18 @@ def test_both_parsers_reject_unknown_host(register, name, host):
         parser.parse_args([name, "--host", host])
 
 
-def test_claude_code_host_without_path_skips_windows_persistence(tmp_path):
-    rc, calls, _, _ = _run_install(tmp_path, host="claude_code", windows=True)
+def test_claude_code_install_writes_no_launcher_and_no_user_environment(tmp_path):
+    rc, calls, _, _ = _run_install(tmp_path, host="claude_code")
     assert rc == 0
     assert all(step in calls for step in _GLOBAL_STEPS)
     assert "configure_opencode_plugin" not in calls
     assert all(name in calls for name in _CLAUDE_HELPERS)
-    # --no-path suppresses machine-level launchers and Windows user environment,
-    # not the requested workspace bootstrap, seeds, or host wiring above.
-    assert "launcher" not in calls
-    assert "workspace_env" not in calls
+    # Nothing outside the folder: no ~/.local/bin launcher, no setx (no external command at all).
+    assert not Path(f"{tmp_path}-home", ".local").exists()
+    assert "subprocess" not in calls
 
 
-def _run_install(workspace, *, host=None, channels=None, postinstall=False, failing=(), windows=False,
+def _run_install(workspace, *, host=None, channels=None, postinstall=False, failing=(),
                  strict=False, failure_action="error"):
     """Run `cmd_install` for *host*, or `install_channels` for *channels*, with every side effect mocked.
 
@@ -145,9 +143,8 @@ def _run_install(workspace, *, host=None, channels=None, postinstall=False, fail
         patch.object(install_mod._install_helpers, "configure_opencode_plugin",
                      helper("configure_opencode_plugin")),
         patch.object(install_mod, "_clear_install_error_marker", lambda *a, **k: None),
-        patch.object(install_mod, "_is_windows", lambda: windows),
-        patch.object(install_mod, "_install_path_launcher", helper("launcher")),
-        patch.object(install_mod, "_persist_workspace_env", helper("workspace_env")),
+        patch.object(install_mod.subprocess, "run", global_step("subprocess", None)),
+        patch.dict(install_mod.os.environ, {"HOME": f"{workspace}-home"}),
         patch.object(install_mod, "_write_install_error_marker", lambda *a, **k: None),
     ]
     patches += [
@@ -180,8 +177,7 @@ def test_strict_wiring_propagates_each_helper_failure(tmp_path, step, host, acti
     assert rc == 1
     assert step in calls
     assert "Gaia ready" not in out
-    assert "launcher" not in calls
-    assert "workspace_env" not in calls
+    assert "subprocess" not in calls
     if step in _CLAUDE_HELPERS:
         assert not any(name in calls for name in _CLAUDE_HELPERS[_CLAUDE_HELPERS.index(step) + 1:])
 

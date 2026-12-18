@@ -1,9 +1,8 @@
-"""What a Task dispatch carries in OpenCode: the contract summary back to the orchestrator, the events digest out to the specialist."""
+"""What a Task dispatch's result carries back to the orchestrator in OpenCode: the contract summary line."""
 
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -14,7 +13,7 @@ for _path in (str(_ROOT), str(_ROOT / "hooks")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from adapters.opencode import CLOSING_RULES_KERNEL, OpenCodeAdapter
+from adapters.opencode import OpenCodeAdapter
 from adapters.tool_policy import ToolPolicy
 from gaia.store.writer import (
     bind_harness_child_session,
@@ -23,10 +22,8 @@ from gaia.store.writer import (
 )
 from tests.fixtures.agent_ids import valid_agent_id
 
-PLUGIN = _ROOT / "opencode" / "plugin.ts"
 PARENT_SESSION = "ses-parent-t8"
 CHILD_SESSION = "ses-child-t8"
-DIGEST = "# Recent Session Events (last 24h)\n- [T3_BLOCKED] git push refused 2h ago"
 
 
 @pytest.fixture(autouse=True)
@@ -93,7 +90,7 @@ def test_contract_summary_of_a_background_launch_records_no_cut(tmp_path, monkey
 
     response = OpenCodeAdapter().adapt_post_tool_use(_task_after(
         "call-t8-background",
-        metadata={"sessionId": CHILD_SESSION, "background": True, "jobId": "job-t8"},
+        metadata={"sessionID": CHILD_SESSION, "status": "running"},
     ))
 
     assert cuts == [None]
@@ -104,84 +101,3 @@ def test_contract_summary_is_absent_when_the_task_result_names_no_child():
     response = OpenCodeAdapter().adapt_post_tool_use(_task_after("call-t8-orphan", metadata={}))
 
     assert response.output == {"action": "allow"}
-
-
-def _plugin_after(bridge_after: dict) -> dict:
-    script = f'''
-      const {{ GaiaOpenCodePlugin }} = await import({json.dumps(str(PLUGIN))})
-      const gaiaBridge = async (event) => {{
-        if (event.event === "identity.attest") return {{ action: "allow", attestation: "attested" }}
-        if (event.event === "tool.execute.after") return {json.dumps(bridge_after)}
-        return {{ action: "allow" }}
-      }}
-      const hooks = await GaiaOpenCodePlugin({{
-        gaiaBridge,
-        client: {{ session: {{ messages: async () => ({{ data: [] }}) }} }},
-      }})
-      await hooks.event({{ event: {{
-        type: "message.updated",
-        properties: {{ info: {{ role: "assistant", sessionID: "root", agent: "gaia-orchestrator" }} }},
-      }} }})
-      const args = {{ subagent_type: "gaia-system", prompt: "p" }}
-      await hooks["tool.execute.before"]({{ sessionID: "root", callID: "task-call", tool: "task" }}, {{ args }})
-      const output = {{ output: "child finished\\n", metadata: {{ sessionId: "ses-child" }} }}
-      await hooks["tool.execute.after"]({{ sessionID: "root", callID: "task-call", tool: "task", args }}, output)
-      console.log(JSON.stringify(output))
-    '''
-    result = subprocess.run(["bun", "-e", script], text=True, capture_output=True)
-    assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout)
-
-
-def test_contract_summary_from_the_bridge_is_appended_to_the_task_output():
-    line = "Contract a1.tok: launched, not finalized yet -- gaia contract view a1.tok"
-
-    output = _plugin_after({"action": "allow", "additional_context": line})
-
-    assert output["output"] == f"child finished\n{line}\n"
-    assert output["output"].count(line) == 1
-
-
-def test_contract_summary_absent_leaves_the_task_output_untouched():
-    output = _plugin_after({"action": "allow"})
-
-    assert output["output"] == "child finished\n"
-
-
-def _task_before(prompt: str):
-    return OpenCodeAdapter().parse_event(json.dumps({
-        "event": "tool.execute.before",
-        "sessionID": PARENT_SESSION,
-        "callID": "call-t8-birth",
-        "tool": "task",
-        "args": {"description": "dispatch gaia-system", "prompt": prompt, "subagent_type": "gaia-system"},
-    }))
-
-
-def _dispatch_with_digest(monkeypatch, digest):
-    monkeypatch.setattr(
-        OpenCodeAdapter, "_is_attested_control_plane", classmethod(lambda cls, event: True),
-    )
-    monkeypatch.setattr(
-        "modules.session.session_event_injector.build_session_events", lambda parameters: digest,
-    )
-    return OpenCodeAdapter().adapt_pre_tool_use(_task_before("OBJECTIVE_T8_DIGEST project=gaia"))
-
-
-def test_events_digest_rides_the_task_prompt_ahead_of_the_kernel(monkeypatch):
-    response = _dispatch_with_digest(monkeypatch, DIGEST)
-
-    prompt = response.output["updated_input"]["prompt"]
-    assert prompt.count(DIGEST) == 1
-    assert prompt.count("# Your Contract") == 1
-    assert prompt.index(DIGEST) < prompt.index("# Your Contract")
-    assert prompt.count("OBJECTIVE_T8_DIGEST") == 1
-    assert prompt.endswith(CLOSING_RULES_KERNEL)
-
-
-def test_events_digest_absent_leaves_only_the_kernel(monkeypatch):
-    response = _dispatch_with_digest(monkeypatch, None)
-
-    prompt = response.output["updated_input"]["prompt"]
-    assert prompt.startswith("# Your Contract")
-    assert "# Recent Session Events" not in prompt

@@ -69,7 +69,7 @@ WRITE_VERBS = frozenset({
     "notifications ack", "notifications add", "notifications cancel", "notifications snooze",
     "plan change apply", "plan change approve", "plan change propose", "plan change request",
     "plan change withdraw", "plan delete", "plan pause", "plan resume", "plan save", "plan set-status",
-    "project move", "release check", "release publish", "release smoke", "session resume-point set",
+    "project move", "release check", "release publish", "release set-stable", "release smoke", "session resume-point set",
     "task add", "task cover", "task depend", "task edit", "task remove", "task reorder", "task set-status",
     "task gate add", "task gate edit", "task gate remove", "task gate reverify", "task gate set-status",
     "usage ingest", "workspace curate", "workspace declare", "workspace merge", "workspace retire",

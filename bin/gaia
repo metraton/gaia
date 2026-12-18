@@ -281,6 +281,8 @@ WRITE the orchestrator owns -- coordination state, in bounded shapes.
                  steer the plan without judging or authoring it: the planner
                  proposes and applies a change, a verifier records verdicts;
                  withdraw drops an open change that will not be applied.
+                 approve of a change over a failed gate takes
+                 --rewrites-failed-gate and is T3: the user decides and signs.
   task           set-status (no --override) | gate reverify
   session        resume-point set
   notifications  ack | add | snooze | cancel

@@ -1,0 +1,16 @@
+{
+ "actor": "main",
+ "codex_version": "0.178.0",
+ "event": "SessionStart",
+ "payload": {
+  "cwd": "/home/user/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/b07_system_message/ws",
+  "hook_event_name": "SessionStart",
+  "model": "gpt-6.3-astra",
+  "permission_mode": "bypassPermissions",
+  "session_id": "01a28629-348e-7c70-ab5b-be74cf8a25f9",
+  "source": "startup",
+  "transcript_path": "/home/user/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/b07_system_message/codex_home/sessions/2026/12/17/rollout-2026-12-17T19-39-37-01a28629-348e-7c70-ab5b-be74cf8a25f9.jsonl"
+ },
+ "platform": "Linux 6.6.114.1-microsoft-standard-WSL2 x86_64",
+ "scenario": "b07_system_message"
+}

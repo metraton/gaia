@@ -295,12 +295,14 @@ _SKILL_DIR = _REPO_ROOT / "skills" / "gaia-release"
 _RELEASE_COMMAND_LINE = re.compile(
     r'^(?:\w+=(?:"[^"]*"|\S+) +)*(?:python3 \S+/bin/)?gaia release (?:publish|check)\b[^\n#`]*', re.M
 )
+_WORKTREE_PLACEHOLDER = re.compile(r"<(?:[a-z]+-)?worktree>")
+_BY_PATH_LAUNCHER = re.compile(r"^python3 \S+/bin/gaia ")
 
 
 def _release_commands_in(text):
     found = _RELEASE_COMMAND_LINE.findall(text)
-    return [cmd.strip().replace("<version>", "5.5.0-rc.4").replace("<worktree>", str(_REPO_ROOT))
-            .replace("<wrapper>", "ghx") for cmd in found]
+    return [_WORKTREE_PLACEHOLDER.sub(str(_REPO_ROOT), cmd.strip()).replace("<version>", "5.5.0-rc.4")
+            .replace("<branch>", "release/5.5.0").replace("<wrapper>", "ghx") for cmd in found]
 
 
 def _documented_release_commands():
@@ -313,11 +315,13 @@ def test_every_documented_release_command_passes_validate_request_set():
     publish = [cmd for cmd in commands if "gaia release publish" in cmd]
     assert any("--gh" in cmd.split() for cmd in publish), "no documented `gaia release publish ... --gh` line"
     for command in commands:
-        # A dry-run mutates nothing, so it must clear every atomicity check and fail only for lacking a T3 command.
+        # A dry-run mutates nothing, so it must clear every atomicity check and fail only for lacking a T3 command;
+        # a checkout's bin/gaia run by path still signs, since its import path can hold edited code.
         if "--dry-run" in command.split():
             with pytest.raises(CommandSetValidationError, match="at least one command classified T3"):
-                validate_request_set([command])
-            continue
+                validate_request_set([_BY_PATH_LAUNCHER.sub("gaia ", command)])
+            if not _BY_PATH_LAUNCHER.match(command):
+                continue
         [item] = validate_request_set([command])
         assert item["signed"] is True, command
 

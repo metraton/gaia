@@ -157,9 +157,7 @@ class TestSessionStartManifest:
             f"session_start.py exited non-zero: stderr={proc.stderr!r}"
         )
 
-        # The registry lives under $HOME/.claude/session_registry.json
-        # (HOME was redirected by the fixture to a tmp path).
-        registry_path = Path(env["HOME"]) / ".claude" / "session_registry.json"
+        registry_path = Path(env.get("GAIA_DATA_DIR") or Path(env["HOME"]) / ".gaia") / "session_registry.json"
         assert registry_path.exists(), (
             "session_registry.json must be created when SessionStart fires. "
             "If this fails, register_session() silently no-op'd because the "
