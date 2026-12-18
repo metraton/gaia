@@ -68,6 +68,7 @@ bin/
     ├── _brief_scope.py        # Shared brief lookup by name across workspaces (private)
     ├── _converge.py           # Shared drift-free convergence primitives for dev/release (private, no register())
     ├── _install_state.py      # Read-only install state per channel (declared/registered/installed/running), splits, and the --target plan; backs `gaia doctor --channels` (private)
+    ├── _opencode_load.py      # OpenCode 2's server-log record of loading Gaia: read by doctor, and a server started in an isolated home for release check's opencode:load gate (private)
     ├── _pack_helpers.py       # shared `npm pack` primitive for dev/release (private, no register())
     ├── ac.py                  # gaia ac         — acceptance criteria for briefs (DB-canonical)
     ├── approvals.py           # gaia approvals  — list/pending/show/question/request-set/request-file-write/approve/revoke/reject/reject-all/history/replay/clean/stats/audit-secrets T3 grants
