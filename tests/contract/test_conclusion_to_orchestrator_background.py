@@ -72,7 +72,7 @@ def test_claude_code_sync_close_is_not_repeated_on_the_next_prompt(db):
     assert [json.dumps(out).count(CONCLUSION) for out in outputs] == [0, 1, 0]
 
 
-def test_opencode_background_close_reaches_the_next_prompt_once(db, monkeypatch):
+def test_opencode_background_close_reaches_the_parent_once(db, monkeypatch):
     import bridge
 
     monkeypatch.setenv("GAIA_HOST", "opencode")
@@ -97,4 +97,5 @@ def test_opencode_background_close_reaches_the_next_prompt_once(db, monkeypatch)
 
     assert CONCLUSION not in (stop.get("user_message") or "")
     carried = [(out.get("additional_context") or "").count(CONCLUSION) for out in (after, *prompts)]
-    assert carried == [0, 1, 0]
+    assert (stop.get("parent_line") or "").count(CONCLUSION) == 1, stop
+    assert carried == [0, 0, 0]

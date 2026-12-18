@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 STARTUP = "startup"
 COMPACT = "compact"
 RESUME = "resume"
+FORK = "fork"
 
 
 def _path(session_id: str) -> Path:
@@ -40,11 +41,14 @@ def _write(session_id: str, state: dict) -> None:
         logger.warning("OpenCode birth cursor not written for %s: %s", session_id, exc)
 
 
-def take(session_id: str, server: str) -> Optional[str]:
-    """Record and return the birth source of this message on *server*, or None when the session already has its birth."""
+def take(session_id: str, server: str, *, forked: bool = False) -> Optional[str]:
+    """Record and return the birth source of this message on *server*, or None when the session already has its birth.
+
+    A fork's first message gets ``fork``: its history, birth included, is a copy of the session it forked from.
+    """
     state = _read(session_id)
     if state is None:
-        source = STARTUP
+        source = FORK if forked else STARTUP
     elif state.get("compacted"):
         source = COMPACT
     elif server and state.get("server") != server:

@@ -9,6 +9,10 @@ export type BridgeResponse = {
   additional_context?: string
   birth?: string
   user_message?: string
+  attestation?: string
+  contract_valid?: boolean
+  repair_prompt?: string
+  parent_line?: string
 }
 
 const bridgePath = fileURLToPath(new URL("./bridge.py", import.meta.url))
