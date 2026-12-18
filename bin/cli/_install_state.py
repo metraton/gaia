@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from pathlib import Path
 
 PACKAGE = "@jaguilar87/gaia"
@@ -42,10 +43,12 @@ class Machine:
     windows: bool
     db_path: "Path | None" = None
     install_folders: "tuple[Path, ...]" = ()
+    opencode_log: "Path | None" = None
 
     @classmethod
     def current(cls, workspace: Path, user_settings: Path, plugins_dir: Path) -> "Machine":
         """This machine, with ``CLAUDE_CODE_PLUGIN_CACHE_DIR`` moving the plugins root when set."""
+        from cli._opencode_load import default_log_path  # noqa: PLC0415
         from cli.install import _npm_config_prefix_posix  # noqa: PLC0415
         from gaia.install_folders import folders  # noqa: PLC0415
         from gaia.path_launcher import machine_launchers  # noqa: PLC0415
@@ -69,6 +72,7 @@ class Machine:
             windows=windows,
             db_path=db_path(),
             install_folders=tuple(folders()),
+            opencode_log=default_log_path(),
         )
 
 
@@ -474,11 +478,51 @@ def _opencode(m: Machine, plugins: list, findings: list) -> "dict | None":
         return None
     for entry in entries:
         _opencode_findings(entry, findings)
+        entry["host"] = _opencode_host_record(m, entry, findings)
     if len(entries) > 1:
         _finding(findings, "error", "opencode", f"OpenCode loads {len(entries)} Gaia plugins: " + "; ".join(
             f"{e['entry']} ({e['version'] or '?'}) in {e['config']}" for e in entries))
-    return {"channel": "opencode", "entries": entries, "declared": None, "registered": None, "running": None,
+    running = next(({"version": e["host"]["host_version"], "path": e["root"], "origin": e["host"]["detail"]}
+                    for e in entries if e["host"] and e["host"]["state"] == "loaded"), None)
+    return {"channel": "opencode", "entries": entries, "declared": None, "registered": None, "running": running,
             "installed": [{"version": e["version"], "path": e["root"], "origin": e["origin"]} for e in entries]}
+
+
+def _installed_at(root: Path) -> "datetime | None":
+    """When this copy's plugin entry was laid down: the inode change time, since npm stamps every file's mtime 1985-10-26."""
+    try:
+        return datetime.fromtimestamp((root / "opencode" / "index.ts").stat().st_ctime, tz=timezone.utc)
+    except OSError:
+        return None
+
+
+def _opencode_host_record(m: Machine, entry: dict, findings: list) -> "dict | None":
+    """What OpenCode's server log says about this copy since it was installed: ``loaded``, ``failed`` or ``unlogged``."""
+    from cli._opencode_load import log_events  # noqa: PLC0415
+
+    if entry["kind"] == "package" or entry.get("form") != "directory" or not entry["exists"]:
+        return None
+    plugin_dir = Path(entry["root"]) / "opencode"
+    installed = _installed_at(Path(entry["root"]))
+    logged = log_events(m.opencode_log, plugin_dir) if m.opencode_log is not None else []
+    events = [e for e in logged if installed is None or (e.when() is not None and e.when() >= installed)]
+    since = f"since this copy was installed ({installed:%Y-%m-%dT%H:%M:%SZ})" if installed else "in it"
+    if not events:
+        return {"state": "unlogged", "host_version": None, "log": str(m.opencode_log),
+                "detail": f"no server logged loading {plugin_dir}/index.ts in {m.opencode_log} {since}: a server "
+                          "at --log-level warn, as OpenCode Desktop starts its sidecar, logs no load and only "
+                          "failures, and none is logged; a server started at info level in "
+                          f"{m.workspace} logs the 'loading plugin' line"}
+    last = events[-1]
+    where = f"{m.opencode_log}:{last.line_no}, server run {last.run}"
+    if last.kind == "failed":
+        _finding(findings, "error", "opencode", f"OpenCode {last.host_version or '?'} failed to load Gaia from "
+                 f"{plugin_dir} at {last.timestamp} ({where}): {last.text}")
+        return {"state": "failed", "host_version": last.host_version, "log": str(m.opencode_log),
+                "detail": f"load failed at {last.timestamp} ({where})", "line": last.text}
+    return {"state": "loaded", "host_version": last.host_version, "log": str(m.opencode_log),
+            "detail": f"loaded by OpenCode {last.host_version or '?'} at {last.timestamp} ({where}): {last.text}",
+            "line": last.text}
 
 
 def _opencode_entry(m: Machine, item: str, config: Path, plugins: list) -> "dict | None":
@@ -950,7 +994,10 @@ def format_report(report: dict) -> "list[str]":
             for entry in channel["entries"]:
                 lines.append(f"      {'declared':<11} {entry['entry']}  ({entry['config']})")
                 lines.append(f"      {'installed':<11} {entry['version'] or '?'}  {entry['origin']}")
-            lines.append(f"      {'running':<11} not observable: OpenCode logs no plugin load")
+                host = entry.get("host")
+                unread = ("a package name: OpenCode installs and loads its own copy" if entry["kind"] == "package"
+                          else "not read: this registration cannot load (the finding below names why)")
+                lines.append(f"      {'running':<11} " + (f"{host['state']}: {host['detail']}" if host else unread))
         elif kind == "store":
             lines.append("    store")
             lines += _stage("installed", channel["installed"])

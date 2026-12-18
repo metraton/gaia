@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 from argparse import Namespace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -495,3 +496,68 @@ def test_a_global_npm_copy_and_a_global_opencode_entry_are_flagged_with_their_mo
     edit = next(s for s in plan["steps"] if s["kind"] == "edit" and s["channel"] == "opencode")
     assert edit["file"] == str(box.home / ".config" / "opencode" / "opencode.json")
     assert "gaia install --channel opencode" in edit["detail"]
+
+
+def _server_run(run: str, plugin_dir: Path, when: datetime, *lines: str, level: str = "info") -> "list[str]":
+    """An OpenCode 2.6.1 server run as its log spells it; *lines* are (kind) loaded or failed."""
+    stamp = when.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    out = [f'timestamp={stamp} level=INFO run={run} message="cli starting" version=2.6.1 channel=latest '
+           f'local=false args="[\\"--log-level\\",\\"{level}\\",\\"serve\\"]" role=cli']
+    for kind in lines:
+        if kind == "loaded":
+            out.append(f'timestamp={stamp} level=INFO run={run} msg="loading plugin" id={plugin_dir} '
+                       f'entrypoint=file://{plugin_dir}/index.ts http.span=110 role=server')
+        else:
+            out.append(f'timestamp={stamp} level=WARN run={run} message="failed to load plugin" target={plugin_dir} '
+                       'ref=err_1 cause="Cause([Die(Error: no default export)])" role=server')
+    return out
+
+
+def _opencode_box(tmp_path, *runs) -> "tuple[Box, state.Machine]":
+    box = Box(tmp_path)
+    box.npm_local("5.10.0")
+    _write(box.ws / "opencode.json", {"plugins": [str(box.npm_entry())]})
+    log = _write(tmp_path / "opencode.log", "\n".join(line for run in runs for line in run(box.npm_entry())) + "\n")
+    return box, dataclasses.replace(box.machine(), opencode_log=log)
+
+
+_LATER = datetime.now(timezone.utc) + timedelta(minutes=5)
+_EARLIER = datetime.now(timezone.utc) - timedelta(days=1)
+
+
+def test_doctor_reads_the_server_log_load_line_with_the_host_version(tmp_path, monkeypatch):
+    box, machine = _opencode_box(tmp_path, lambda d: _server_run("47fbae96", d, _LATER, "loaded"))
+
+    report = state.read(machine, store_plan=box.store_plan)
+
+    host = next(c for c in report["channels"] if c["channel"] == "opencode")["entries"][0]["host"]
+    assert host["state"] == "loaded" and host["host_version"] == "2.6.1"
+    printed = "\n".join(state.format_report(report))
+    assert 'msg="loading plugin"' in printed and f"entrypoint=file://{box.npm_entry()}/index.ts" in printed
+    assert "not observable" not in printed
+    monkeypatch.setattr(doctor_mod, "_install_report", lambda root: report)
+    check = doctor_mod.check_opencode_plugin_load(box.ws)
+    assert check["severity"] == "pass" and "OpenCode 2.6.1" in check["detail"]
+
+
+def test_a_load_failure_after_the_load_line_is_an_error(tmp_path):
+    box, machine = _opencode_box(tmp_path, lambda d: _server_run("2ccfe3ae", d, _LATER, "loaded", "failed"))
+
+    report = state.read(machine, store_plan=box.store_plan)
+
+    assert any("failed to load Gaia" in e and "run 2ccfe3ae" in e for e in _errors(report))
+
+
+@pytest.mark.parametrize("runs", [
+    [lambda d: _server_run("bb388a69", d, _LATER, level="warn")],
+    [lambda d: _server_run("old00001", d, _EARLIER, "loaded")],
+], ids=["desktop-warn-server", "line-older-than-the-copy"])
+def test_no_load_line_for_this_copy_is_reported_unlogged_never_loaded(tmp_path, monkeypatch, runs):
+    box, machine = _opencode_box(tmp_path, *runs)
+
+    report = state.read(machine, store_plan=box.store_plan)
+
+    host = next(c for c in report["channels"] if c["channel"] == "opencode")["entries"][0]["host"]
+    assert host["state"] == "unlogged" and "--log-level warn" in host["detail"]
+    monkeypatch.setattr(doctor_mod, "_install_report", lambda root: report)
+    assert doctor_mod.check_opencode_plugin_load(box.ws)["severity"] == "info"

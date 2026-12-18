@@ -589,7 +589,7 @@ class TestGateConvergence(unittest.TestCase):
 class TestRunReleaseCheckOrchestration(unittest.TestCase):
     _GATES = (
         "gate_pre_publish_validate", "gate_npm_sandbox", "gate_plugin_dryrun",
-        "gate_tests", "gate_convergence", "gate_opencode_surface", "gate_install_smoke",
+        "gate_tests", "gate_convergence", "gate_opencode_surface", "gate_install_smoke", "gate_opencode_load",
     )
 
     def _run_check(self, gates, **kwargs):
@@ -609,12 +609,12 @@ class TestRunReleaseCheckOrchestration(unittest.TestCase):
             return _gate
         return {name: make_gate(name) for name in self._GATES}
 
-    def test_runs_all_seven_gates_in_order(self):
+    def test_runs_all_eight_gates_in_order(self):
         call_order = []
         results = self._run_check(self._recording_gates(call_order))
 
         self.assertEqual([name for name, _, _ in call_order], list(self._GATES))
-        self.assertEqual(len(results), 7)
+        self.assertEqual(len(results), 8)
 
     def test_release_check_runs_the_pack_gates_on_the_shared_pack(self):
         call_order = []

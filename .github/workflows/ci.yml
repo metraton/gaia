@@ -535,6 +535,42 @@ jobs:
           path: pack-out/*.tgz
           retention-days: 7
 
+  opencode2-load:
+    name: OpenCode 2 load (pinned 2.6.1)
+    needs: [decide, pack]
+    if: ${{ needs.decide.outputs.reusable != 'true' && needs.decide.outputs.follow_run == '' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: pack-out
+
+      - name: Install OpenCode 2.6.1
+        run: |
+          npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/opencode2" @opencode/cli-linux-x64@2.6.1
+          bin="$RUNNER_TEMP/opencode2/node_modules/@opencode/cli-linux-x64/bin/opencode"
+          "$bin" --version | grep -x 'opencode v2.6.1'
+          echo "GAIA_OPENCODE2_BIN=$bin" >> "$GITHUB_ENV"
+
+      - name: Load test and release gate against the packed tarball
+        env:
+          GAIA_REQUIRE_OPENCODE2: "1"
+        run: |
+          pip install pytest==8.3.5 pytest-xdist
+          export GAIA_OPENCODE2_TARBALL="$(ls "$PWD"/pack-out/*.tgz)"
+          python -m pytest -q -n0 --tb=short tests/integration/test_opencode2_load.py tests/cli/test_release_opencode2_gate.py
+
   # Every published database base (the dumps under
   # tests/fixtures/published_bases, one per release that changed the schema)
   # upgraded by `gaia migrate` from the installed tarball, then both install
@@ -601,6 +637,7 @@ jobs:
       - windows-security
       - pack
       - upgrade
+      - opencode2-load
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     steps:

@@ -935,6 +935,21 @@ def check_machine_wide_registration(project_root: Path) -> dict:
                    "; ".join(item["move"] for item in found))
 
 
+@register_check("OpenCode plugin load", order=39)
+def check_opencode_plugin_load(project_root: Path) -> dict:
+    """Report what OpenCode's own server log says about loading this workspace's Gaia plugin since the copy was installed."""
+    name = "OpenCode plugin load"
+    report = _install_report(project_root)
+    channel = next((c for c in report["channels"] if c["channel"] == "opencode"), None)
+    hosts = [entry["host"] for entry in (channel or {}).get("entries", []) if entry.get("host")]
+    if not hosts:
+        return _result(name, "info", "OpenCode loads no Gaia plugin directory in this workspace")
+    host = next((h for h in hosts if h["state"] == "failed"), None) or hosts[0]
+    severity = {"loaded": "pass", "failed": "error"}.get(host["state"], "info")
+    return _result(name, severity, f"{host['state']}: {host['detail']}",
+                   "`gaia doctor --channels` shows the registration; `gaia install --channel opencode` rewires it")
+
+
 @register_check("Plugin registered", order=40)
 def check_plugin_mode(project_root: Path) -> dict:
     """Check that the gaia plugin is registered: by Claude Code on the plugin channel, else in plugin-registry.json."""
@@ -2542,10 +2557,9 @@ def _load_host_attestation():
 def check_opencode_host_liveness() -> dict:
     """Report whether the CURRENT host run has a recorded identity attestation.
 
-    OpenCode never logs a successful plugin load -- the absence of a failure
-    proves nothing about whether a host is actually alive. So this check does
-    not infer liveness from anything indirect; it reads the ONE positive
-    signal Gaia has, ``modules.security.host_attestation``'s per-host-run
+    Whether OpenCode loaded the plugin is the "OpenCode plugin load" check's
+    question; this one asks whether the host run is alive, and it reads the
+    one signal Gaia has for that, ``modules.security.host_attestation``'s per-host-run
     ledger (``hooks/modules/security/host_attestation.py``), scoped to
     ``host_run_id()`` -- the namespace of the process that is the PARENT of
     ``gaia doctor`` itself, exactly as every attestation issuer and resolver
@@ -2578,8 +2592,7 @@ def check_opencode_host_liveness() -> dict:
         return _result(
             name, "info",
             f"no attestation ledger for the current host run ({host_run}) -- "
-            "ABSENCE, not a failure: OpenCode never logs a successful load, so "
-            "no record here means liveness is unconfirmed, never a false OK",
+            "ABSENCE, not a failure: no record here means liveness is unconfirmed, never a false OK",
         )
 
     data = _read_json(path)
