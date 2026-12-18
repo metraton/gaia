@@ -1,0 +1,22 @@
+{
+ "actor": "main",
+ "codex_version": "0.178.0",
+ "event": "PostToolUse",
+ "payload": {
+  "cwd": "C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.178.0\\l1_repo_junction\\ws\\repo",
+  "hook_event_name": "PostToolUse",
+  "model": "gpt-6.3-astra",
+  "permission_mode": "bypassPermissions",
+  "session_id": "01a28a84-975c-7c21-b369-cbe9a0abcf01",
+  "tool_input": {
+   "command": "echo ran > nested_ran.txt"
+  },
+  "tool_name": "Bash",
+  "tool_response": "out-file : Access to the path 'C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\nested_ran.txt' is denied.\r\nAt line:2 char:1\r\n+ echo ran > nested_ran.txt\r\n+ ~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : OpenError: (:) [Out-File], UnauthorizedAccessException\r\n    + FullyQualifiedErrorId : FileOpenFailure,Microsoft.PowerShell.Commands.OutFileCommand\r\n \r\n",
+  "tool_use_id": "exec-f1c41e94-1da0-4ef0-a99c-82f8276f6692",
+  "transcript_path": "C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.178.0\\l1_repo_junction\\codex_home\\sessions\\2026\\12\\18\\rollout-2026-12-18T15-57-55-01a28a84-975c-7c21-b369-cbe9a0abcf01.jsonl",
+  "turn_id": "01a28a84-980a-7923-bdc6-6f26fb592b02"
+ },
+ "platform": "Windows 10.0.26300 AMD64",
+ "scenario": "l1_repo_junction"
+}

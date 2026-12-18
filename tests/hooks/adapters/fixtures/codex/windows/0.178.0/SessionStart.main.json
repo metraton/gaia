@@ -1,0 +1,16 @@
+{
+ "actor": "main",
+ "codex_version": "0.178.0",
+ "event": "SessionStart",
+ "payload": {
+  "cwd": "C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.178.0\\l1_repo_junction\\ws\\repo",
+  "hook_event_name": "SessionStart",
+  "model": "gpt-6.3-astra",
+  "permission_mode": "bypassPermissions",
+  "session_id": "01a28a84-975c-7c21-b369-cbe9a0abcf01",
+  "source": "startup",
+  "transcript_path": "C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.178.0\\l1_repo_junction\\codex_home\\sessions\\2026\\12\\18\\rollout-2026-12-18T15-57-55-01a28a84-975c-7c21-b369-cbe9a0abcf01.jsonl"
+ },
+ "platform": "Windows 10.0.26300 AMD64",
+ "scenario": "l1_repo_junction"
+}
