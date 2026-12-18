@@ -58,3 +58,11 @@ def take(session_id: str, server: str) -> Optional[str]:
 def mark_compacted(session_id: str) -> None:
     """Make the next message of *session_id* carry the birth after a compaction."""
     _write(session_id, {**(_read(session_id) or {}), "compacted": True})
+
+
+def forget(session_id: str) -> None:
+    """Drop the cursor of a removed session."""
+    try:
+        _path(session_id).unlink(missing_ok=True)
+    except OSError as exc:
+        logger.warning("OpenCode birth cursor not removed for %s: %s", session_id, exc)

@@ -1463,7 +1463,11 @@ class OpenCodeAdapter(HookAdapter):
         if outcome.get("status") == "no_row":
             from modules.session.session_lifecycle import end_session
 
+            from .opencode_birth import forget
+
             end_session(event.session_id)
+            if event.session_id:
+                forget(event.session_id)
         return HookResponse(output={"contract_valid": True, "closed": outcome})
 
     @staticmethod

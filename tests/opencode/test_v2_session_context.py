@@ -82,6 +82,17 @@ def test_a_session_reopened_on_a_new_server_gets_only_its_resume_point_once(isol
     assert "birth" not in again
 
 
+def test_a_removed_session_leaves_no_birth_cursor(isolated):
+    import bridge
+    from adapters.opencode_birth import _path
+
+    _prompt()
+    assert _path(MAIN).exists()
+    bridge.handle({"event": "session.deleted", "sessionID": MAIN})
+
+    assert not _path(MAIN).exists()
+
+
 def test_a_message_not_marked_main_never_carries_a_birth(isolated):
     import bridge
 
