@@ -9367,9 +9367,9 @@ def insert_semantic_grant(
     """
     from datetime import datetime, timezone, timedelta
 
-    expires_at = (
-        datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes)
-    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = datetime.now(timezone.utc)
+    created_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    expires_at = (now + timedelta(minutes=ttl_minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     from gaia.approvals.command_set import command_fingerprint
 
@@ -9399,7 +9399,7 @@ def insert_semantic_grant(
                     agent_id,
                     session_id,
                     _json.dumps(grant_data),
-                    _now_iso(),
+                    created_at,
                     expires_at,
                 ),
             )
@@ -9692,9 +9692,9 @@ def insert_file_path_grant(
     """
     from datetime import datetime, timezone, timedelta
 
-    expires_at = (
-        datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes)
-    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = datetime.now(timezone.utc)
+    created_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    expires_at = (now + timedelta(minutes=ttl_minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     grant_data = {
         "file_path": file_path,
@@ -9720,7 +9720,7 @@ def insert_file_path_grant(
                     agent_id,
                     session_id,
                     _json.dumps(grant_data),
-                    _now_iso(),
+                    created_at,
                     expires_at,
                 ),
             )
