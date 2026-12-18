@@ -105,12 +105,12 @@ CAPABILITIES: Tuple[Capability, ...] = (
     Capability(
         name="memory skill load",
         claude_code=_registrations("PostToolUse", "Skill"),
-        planned_hook="tool.execute.after",
+        opencode_hook="tool.execute.after",
     ),
     Capability(
         name="child compaction kernel",
         claude_code=_registrations("PreCompact"),
-        planned_hook="session.compaction",
+        opencode_hook="session.compaction",
     ),
     Capability(
         name="dispatch row close",
@@ -130,7 +130,7 @@ CAPABILITIES: Tuple[Capability, ...] = (
     Capability(
         name="session birth block",
         claude_code=_registrations("SessionStart", "startup", "resume", "clear", "fork"),
-        planned_hook="session.prompt",
+        opencode_hook="session.prompt",
     ),
     Capability(
         name="startup maintenance",
@@ -140,17 +140,17 @@ CAPABILITIES: Tuple[Capability, ...] = (
     Capability(
         name="session end and turn-end heartbeat",
         claude_code=_registrations("SessionEnd") | _registrations("Stop"),
-        planned_hook="session.experimental.idle",
+        opencode_hook="session.experimental.idle",
     ),
     Capability(
         name="per-message heartbeat and notifications",
         claude_code=_registrations("UserPromptSubmit"),
-        planned_hook="session.prompt",
+        opencode_hook="session.prompt",
     ),
     Capability(
         name="primary compaction refresh",
         claude_code=_registrations("SessionStart", "compact") | _registrations("PostCompact"),
-        planned_hook="session.compaction",
+        opencode_hook="session.compaction",
     ),
     Capability(
         name="contract summary after dispatch",
@@ -177,17 +177,10 @@ CAPABILITIES: Tuple[Capability, ...] = (
 
 # Every capability opencode/index.ts does not carry yet, with the plan task
 # that closes it (plan 107, brief gaia-on-opencode-2).
-_TASK_5 = "plan 107 task 5: main session lifecycle (birth, per-prompt lines, heartbeat, compaction, skill load)"
 _TASK_6 = "plan 107 task 6: dispatch lifecycle (kernel, events digest, skills at birth, contract close)"
 _TASK_7 = "plan 107 task 7: tool, shell, file and web gate, signature question, post-tool audit"
 
 PENDING_GAPS: Dict[str, str] = {
-    "session birth block": _TASK_5,
-    "per-message heartbeat and notifications": _TASK_5,
-    "session end and turn-end heartbeat": _TASK_5,
-    "primary compaction refresh": _TASK_5,
-    "child compaction kernel": _TASK_5,
-    "memory skill load": _TASK_5,
     "dispatch kernel": _TASK_6,
     "session events digest": _TASK_6,
     "skills at birth": _TASK_6,

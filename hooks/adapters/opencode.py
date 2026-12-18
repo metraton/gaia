@@ -85,6 +85,25 @@ _EVENT_TYPES = {
     "session.compacting": HookEventType.PRE_COMPACT,
 }
 
+_V2_TOOL_IDS = {"patch": "apply_patch", "subagent": "task"}
+_V2_INPUT_KEYS = {
+    "read": {"path": "filePath"},
+    "skill": {"id": "name"},
+    "subagent": {"agent": "subagent_type", "sessionID": "task_id"},
+}
+
+
+def _v1_call(tool: object, tool_input: object) -> tuple[str, object]:
+    """Name an OpenCode 2 call by the V1 tool id and input keys this adapter reads, keeping its own keys."""
+    name = str(tool or "")
+    if isinstance(tool_input, dict):
+        tool_input = dict(tool_input)
+        for source, target in _V2_INPUT_KEYS.get(name.lower(), {}).items():
+            if source in tool_input and target not in tool_input:
+                tool_input[target] = tool_input[source]
+    return _V2_TOOL_IDS.get(name.lower(), name), tool_input
+
+
 _PATCH_PATH_MARKER = re.compile(
     r"^\*\*\* (Add File|Update File|Delete File|Move to): (.+)$"
 )
@@ -226,11 +245,18 @@ class OpenCodeAdapter(HookAdapter):
             raise ValueError("Missing required field: sessionID")
 
         payload = dict(raw)
+        tool_name, tool_input = _v1_call(
+            raw.get("tool_name", raw.get("tool", "")),
+            raw.get("tool_input", raw.get("args", raw.get("input", {}))),
+        )
         payload.setdefault("hook_event_name", event_type.value)
         payload.setdefault("session_id", session_id)
-        payload.setdefault("tool_name", raw.get("tool", ""))
-        payload.setdefault("tool_input", raw.get("args", {}))
+        payload["tool_name"] = tool_name
+        payload["tool_input"] = tool_input
         payload.setdefault("tool_response", raw.get("result", {}))
+        call_id = raw.get("callID") or raw.get("call_id")
+        if not call_id and str(event_name).startswith("tool."):
+            call_id = raw.get("id")
 
         return HookEvent(
             event_type=event_type,
@@ -241,7 +267,7 @@ class OpenCodeAdapter(HookAdapter):
             dispatch_id=raw.get("dispatchID") or raw.get("dispatch_id"),
             parent_dispatch_id=raw.get("parentDispatchID")
             or raw.get("parent_dispatch_id"),
-            call_id=raw.get("callID") or raw.get("call_id"),
+            call_id=call_id,
             role_context=self._parse_role_context(raw),
         )
 
@@ -369,18 +395,12 @@ class OpenCodeAdapter(HookAdapter):
         )
 
     def adapt_session_start(self, raw: dict) -> BootstrapResult:
-        """Run Claude Code's start maintenance for a main session, then build its birth block.
-
-        The plugin forwards ``chat.message`` once per session it or the host
-        records as parentless, so every call here is a start or a resume, and
-        again with ``source: compact`` on the first message after that
-        session's compaction. The bridge runs from the session's workspace
-        directory, which is the directory Claude Code's start sweeps too.
-        """
+        """Run start maintenance for a main session; ``startup`` and ``compact`` return the birth block, ``resume`` only ``## Resume point``."""
         from modules.session import session_lifecycle
-        from modules.session.session_lifecycle import SessionStart, start_context
+        from modules.session.session_lifecycle import SessionStart
+        from modules.session.session_manifest import build_resume_section
 
-        source = "compact" if raw.get("source") == "compact" else "startup"
+        source = raw.get("source") if raw.get("source") in ("compact", "resume") else "startup"
         session_id = str(raw.get("session_id") or "")
         session_lifecycle.run_start_maintenance(SessionStart(
             session_id=session_id,
@@ -389,26 +409,32 @@ class OpenCodeAdapter(HookAdapter):
             pinned_build=None,
             workspace_dir=Path.cwd(),
         ))
-        return BootstrapResult(session_type=source, additional_context=start_context(source, [], session_id))
+        if source == "resume":
+            context = build_resume_section(source, session_id)
+        else:
+            notices = session_lifecycle.reading_notices(Path.cwd())
+            context = session_lifecycle.birth_context(source, session_id, notices)
+        return BootstrapResult(session_type=source, additional_context=context)
 
     def adapt_user_prompt_submit(self, event: HookEvent) -> HookResponse:
-        """Run Claude Code's per-prompt core for one main-session message: heartbeat, then the due-notifications line.
-
-        The plugin forwards ``chat.prompt`` only for a main session's own
-        messages, and the bridge runs from that session's workspace directory,
-        the workspace Claude Code's UserPromptSubmit counts notifications for.
-        """
+        """One main-session message: the birth ``opencode_birth.take`` owes it when marked ``main``, then heartbeat and per-prompt lines."""
         from gaia.project import current
         from modules.session.session_lifecycle import prompt_context
 
+        from .opencode_birth import take
+
+        output: Dict[str, Any] = {"action": "allow"}
+        if event.payload.get("main") is True:
+            source = take(event.session_id, str(event.payload.get("server") or ""))
+            if source:
+                start = {"session_id": event.session_id, "source": source}
+                output["birth"] = self.adapt_session_start(start).additional_context or ""
         try:
             workspace = current() or None
         except Exception:
             workspace = None
-        return HookResponse(output={
-            "action": "allow",
-            "additional_context": prompt_context(event.session_id, workspace),
-        })
+        output["additional_context"] = prompt_context(event.session_id, workspace)
+        return HookResponse(output=output)
 
     def format_bootstrap_response(self, result: BootstrapResult) -> HookResponse:
         return HookResponse(
@@ -1178,7 +1204,7 @@ class OpenCodeAdapter(HookAdapter):
         names = {
             "bash": "Bash", "shell": "Bash", "task": "Task", "write": "Write", "edit": "Edit",
             "apply_patch": "Edit", "read": "Read", "glob": "Glob", "grep": "Grep",
-            "list": "LS",
+            "list": "LS", "question": "AskUserQuestion",
         }
         return names.get(str(tool_name).lower(), str(tool_name))
 
@@ -1451,17 +1477,8 @@ class OpenCodeAdapter(HookAdapter):
     def adapt_pre_compact(self, event: HookEvent) -> HookResponse:
         """Return what OpenCode's compaction must carry forward: a bound child's kernel, or a main session's summary instructions.
 
-        Answers the experimental ``experimental.session.compacting`` hook,
-        whose context survives the summary that discards the session's prior
-        messages. A dispatched child gets back the kernel its row was born
-        with. A session the plugin marks ``main`` gets
-        only the instructions that steer the summary, and its session ledger is
-        written here, as Claude Code's PreCompact writes it; the ledger reaches the
-        next turn through adapt_session_start's refresh, so it is never
-        paraphrased by the summarizer nor delivered twice.
-        Both travel as ``context`` entries, which the host appends to its own
-        summary prompt; replacing the prompt (``output.prompt``) would discard
-        the host's summary template, which Gaia has no stake in owning.
+        A ``main`` session's ledger is written here, as Claude Code's PreCompact
+        writes it, and reaches the next message through the ``compact`` birth.
         """
         kernel = self._bound_child_kernel(event.session_id, str(event.payload.get("agent") or ""))
         if kernel:
@@ -1471,12 +1488,15 @@ class OpenCodeAdapter(HookAdapter):
         if event.payload.get("main") is True:
             from modules.context.compact_context_builder import build_summary_instructions
 
+            from .opencode_birth import mark_compacted
+
             try:
                 from gaia.session_ledger import write_ledger
 
                 write_ledger(event.session_id)
             except Exception:
                 logger.warning("PreCompact: session ledger not written", exc_info=True)
+            mark_compacted(event.session_id)
 
             return HookResponse(
                 output={"action": "allow", "updated_input": {"context": [build_summary_instructions()]}}

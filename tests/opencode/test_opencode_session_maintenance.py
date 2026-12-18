@@ -37,7 +37,7 @@ def db(tmp_path, monkeypatch):
     monkeypatch.setenv("GAIA_DB", str(tmp_path / "data" / "gaia.db"))
     monkeypatch.setenv("GAIA_HOST", "opencode")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("modules.session.session_lifecycle.start_context", lambda source, alarms, session_id="": "birth")
+    monkeypatch.setattr("modules.session.session_lifecycle.start_context", lambda source, alarms, session_id="", notices=(): "birth")
     return tmp_path / "data" / "gaia.db"
 
 

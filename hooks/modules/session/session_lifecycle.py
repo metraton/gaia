@@ -54,19 +54,32 @@ def start_session(start: SessionStart) -> StartOutcome:
         "## Database upgrade": upgrade_notice,
         "## Data home": data_home_notice,
         "## Workspace": workspace_notice,
-        "## Install integrity": _install_integrity_notice(),
-        "## Temp space": _temp_space_notice(),
-        "## Leftover sweep": _first_sweep_notice(),
-        "## Leftovers": _leftovers_notice(start.workspace_dir),
+        **reading_notices(start.workspace_dir),
     }
     shown = {title: text for title, text in notices.items() if text}
-    alarms = [f"{title}\n{text}" for title, text in shown.items() if title != "## Leftovers"]
-    leftovers = [f"{title}\n{text}" for title, text in shown.items() if title == "## Leftovers"]
     return StartOutcome(
         setup_message=setup_message,
         notices=shown,
-        context=start_context(start.source, alarms, start.session_id, notices=leftovers),
+        context=birth_context(start.source, start.session_id, shown),
     )
+
+
+def reading_notices(workspace_dir: Path) -> dict:
+    """The start notices that only read the install and the disk, by title; an empty text means none."""
+    return {
+        "## Install integrity": _install_integrity_notice(),
+        "## Temp space": _temp_space_notice(),
+        "## Leftover sweep": _first_sweep_notice(),
+        "## Leftovers": _leftovers_notice(workspace_dir),
+    }
+
+
+def birth_context(source: str, session_id: str, notices: dict) -> str:
+    """The birth block for ``source`` with ``notices`` as its alarms, leftovers last as the block's room allows."""
+    shown = {title: text for title, text in notices.items() if text}
+    alarms = [f"{title}\n{text}" for title, text in shown.items() if title != "## Leftovers"]
+    leftovers = [f"{title}\n{text}" for title, text in shown.items() if title == "## Leftovers"]
+    return start_context(source, alarms, session_id, notices=leftovers)
 
 
 _SAME_HOST_SOURCES = frozenset({"compact", "resume"})

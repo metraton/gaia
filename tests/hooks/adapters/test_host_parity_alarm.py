@@ -93,7 +93,9 @@ def test_host_parity_alarm_holds_every_open_gap_on_a_named_task():
 
 
 def test_host_parity_alarm_reads_the_hooks_the_v2_plugin_registers():
-    assert plugin_hooks() == {"session.prompt"}
+    assert plugin_hooks() == {
+        "session.prompt", "session.compaction", "session.experimental.idle", "tool.execute.after",
+    }
 
 
 def test_host_parity_alarm_names_a_capability_with_no_transport_or_exclusion():
@@ -135,13 +137,13 @@ def test_host_parity_alarm_refuses_a_transport_the_plugin_does_not_register():
 def test_host_parity_alarm_refuses_a_v1_event_name():
     capabilities = tuple(
         Capability(name=c.name, claude_code=c.claude_code, planned_hook="chat.message")
-        if c.name == "session birth block" else c
+        if c.name == "dispatch kernel" else c
         for c in CAPABILITIES
     )
 
     failures = parity_failures(claude_code_registrations(), capabilities, plugin_hooks(), PENDING_GAPS)
 
-    assert failures == ["session birth block: 'chat.message' is not an OpenCode 2 hook"]
+    assert failures == ["dispatch kernel: 'chat.message' is not an OpenCode 2 hook"]
 
 
 def test_host_parity_alarm_refuses_a_pending_entry_for_a_transported_capability():

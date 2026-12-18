@@ -7,6 +7,7 @@ export type BridgeResponse = {
   presentable?: boolean
   updated_input?: Record<string, unknown>
   additional_context?: string
+  birth?: string
   user_message?: string
 }
 

@@ -15,9 +15,10 @@ with the task that closes it.
 
 | File | Role |
 |------|------|
-| `index_entry.test.ts` | The OpenCode 2 entry: the default export OpenCode loads, the one hook setup registers, a child session that never reaches the bridge, a failed lookup reported on stderr. CI's bun job runs `bun test ./tests/opencode`. |
+| `index_entry.test.ts` | The OpenCode 2 entry against a stubbed bridge: the hooks and the compaction tool setup registers, the birth and lines sent as synthetic messages, compaction steering added to the summarizer's system parts, skill loads, a child session that never reaches the bridge, a failure reported on stderr. CI's bun job runs `bun test ./tests/opencode`. |
 | `isolated_bridge.py` | Asserts the private workspace before running `bridge.py` in process. |
-| `test_*.py` | Bridge and adapter tests in process: the main session's birth block and start maintenance, its per-message lines, compaction, the skills a specialist is born naming, the contract summary and events digest a dispatch carries, the SubagentStop close, the identity refusal audit. |
+| `test_v2_session_context.py`, `test_v2_prompt_lines.py` | The main session on OpenCode 2 through the bridge: the birth once per session, once after a compaction and only the resume point on a new server; the V2 tool ids and input keys; AC-8's per-prompt lines, each news line once. |
+| `test_*.py` | Bridge and adapter tests in process: start maintenance, compaction, the skills a specialist is born naming, the contract summary and events digest a dispatch carries, the SubagentStop close, the identity refusal audit. |
 | `live/` | Opt-in smoke against a running OpenCode 1 `opencode serve`; stale, see below. |
 | `fixtures/v2/` | Payloads recorded from a real OpenCode 2.5.1 host by a probe plugin, the shapes V2 tests are written against; see its README. |
 | `fixtures/v2-2.6.1/` | The same probes re-run on OpenCode 2.6.1, the version Desktop runs, plus what 2.6.1 changed; see its README. |
