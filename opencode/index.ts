@@ -47,11 +47,13 @@ export default {
       return (await info(sessionID))?.main === true
     }
 
-    function resultOf(event: any): { output: string; exitCode: number } {
+    /** The metadata rides along because a subagent result names its child session only there. */
+    function resultOf(event: any): { output: string; exitCode: number; metadata: unknown } {
       const parts = Array.isArray(event?.result?.content) ? event.result.content : []
       const output = parts.map((part: any) => (typeof part?.text === "string" ? part.text : "")).join("")
-      const exit = event?.result?.metadata?.exit
-      return { output, exitCode: typeof exit === "number" ? exit : event?.status === "completed" ? 0 : 1 }
+      const metadata = event?.result?.metadata ?? {}
+      const exit = metadata?.exit
+      return { output, exitCode: typeof exit === "number" ? exit : event?.status === "completed" ? 0 : 1, metadata }
     }
 
     /**

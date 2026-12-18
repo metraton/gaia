@@ -138,12 +138,16 @@ test("a main session's skill load is recorded without its content, its shell cal
   await after({ tool: "shell", sessionID: "ses-main", id: "call-3", input: { command: "ls" }, status: "completed" })
   await after({ tool: "shell", sessionID: "ses-child", id: "call-4", input: { command: "ls" }, status: "completed",
     result: { content: [{ type: "text", text: "a\n" }], metadata: { exit: 2 } } })
+  await after({ tool: "subagent", sessionID: "ses-main", id: "call-6", input: { agent: "developer" }, status: "completed",
+    result: { content: [{ type: "text", text: "working" }], metadata: { sessionID: "ses-child", status: "running" } } })
 
   expect(sent).toEqual([
     { event: "tool.execute.after", sessionID: "ses-main", tool: "skill", input: { id: "human-register" }, id: "call-1",
-      result: { output: "", exitCode: 0 } },
+      result: { output: "", exitCode: 0, metadata: {} } },
     { event: "tool.execute.after", sessionID: "ses-child", tool: "shell", input: { command: "ls" }, id: "call-4",
-      result: { output: "a\n", exitCode: 2 }, agent: "developer", agentID: "ses-child" },
+      result: { output: "a\n", exitCode: 2, metadata: { exit: 2 } }, agent: "developer", agentID: "ses-child" },
+    { event: "tool.execute.after", sessionID: "ses-main", tool: "subagent", input: { agent: "developer" }, id: "call-6",
+      result: { output: "working", exitCode: 0, metadata: { sessionID: "ses-child", status: "running" } } },
   ])
 })
 
