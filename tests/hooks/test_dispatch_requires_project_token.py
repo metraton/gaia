@@ -159,7 +159,7 @@ def test_opencode_is_refused_and_allowed_by_the_same_rule(tmp_path):
         assert form in refused.output["reason"]
     assert _born(tmp_path, "call-refused") == []
     assert allowed.output["action"] == "allow", allowed.output
-    assert "# Your Contract" in allowed.output["updated_input"]["prompt"]
+    assert "updated_input" not in allowed.output
     assert _born(tmp_path, "call-allowed") == [f"{PROJECT} (/repos/{PROJECT})"]
 
 

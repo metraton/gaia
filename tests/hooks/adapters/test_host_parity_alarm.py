@@ -137,13 +137,13 @@ def test_host_parity_alarm_refuses_a_transport_the_plugin_does_not_register():
 def test_host_parity_alarm_refuses_a_v1_event_name():
     capabilities = tuple(
         Capability(name=c.name, claude_code=c.claude_code, planned_hook="chat.message")
-        if c.name == "dispatch kernel" else c
+        if c.name == "web tool policy" else c
         for c in CAPABILITIES
     )
 
     failures = parity_failures(claude_code_registrations(), capabilities, plugin_hooks(), PENDING_GAPS)
 
-    assert failures == ["dispatch kernel: 'chat.message' is not an OpenCode 2 hook"]
+    assert failures == ["web tool policy: 'chat.message' is not an OpenCode 2 hook"]
 
 
 def test_host_parity_alarm_refuses_a_pending_entry_for_a_transported_capability():

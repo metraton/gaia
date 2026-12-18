@@ -87,7 +87,7 @@ CAPABILITIES: Tuple[Capability, ...] = (
         name="dispatch kernel",
         claude_code=_registrations("PreToolUse", "Task", "Agent")
         | _registrations("SubagentStart", "*"),
-        planned_hook="session.prompt",
+        opencode_hook="session.prompt",
     ),
     Capability(
         name="signature question",
@@ -115,7 +115,7 @@ CAPABILITIES: Tuple[Capability, ...] = (
     Capability(
         name="dispatch row close",
         claude_code=_registrations("SubagentStop", "*"),
-        planned_hook="session.experimental.idle",
+        opencode_hook="session.experimental.idle",
     ),
     Capability(
         name="SendMessage resume",
@@ -155,38 +155,31 @@ CAPABILITIES: Tuple[Capability, ...] = (
     Capability(
         name="contract summary after dispatch",
         claude_code=_registrations("PostToolUse", "Task"),
-        planned_hook="tool.execute.after",
+        opencode_hook="tool.execute.after",
     ),
     Capability(
         name="session events digest",
         claude_code=_registrations("PreToolUse", "Task", "Agent")
         | _registrations("SubagentStart", "*"),
-        planned_hook="session.prompt",
+        exclusion="modules/session/session_event_injector.py::build_session_events returns no digest on any host.",
     ),
     Capability(
         name="SubagentStop gate and relay",
         claude_code=_registrations("SubagentStop", "*"),
-        planned_hook="session.experimental.idle",
+        opencode_hook="session.experimental.idle",
     ),
     Capability(
         name="skills at birth",
         claude_code=_registrations("SubagentStart", "*"),
-        planned_hook="session.prompt",
+        opencode_hook="session.prompt",
     ),
 )
 
 # Every capability opencode/index.ts does not carry yet, with the plan task
 # that closes it (plan 107, brief gaia-on-opencode-2).
-_TASK_6 = "plan 107 task 6: dispatch lifecycle (kernel, events digest, skills at birth, contract close)"
 _TASK_7 = "plan 107 task 7: tool, shell, file and web gate, signature question, post-tool audit"
 
 PENDING_GAPS: Dict[str, str] = {
-    "dispatch kernel": _TASK_6,
-    "session events digest": _TASK_6,
-    "skills at birth": _TASK_6,
-    "dispatch row close": _TASK_6,
-    "SubagentStop gate and relay": _TASK_6,
-    "contract summary after dispatch": _TASK_6,
     "tool policy": _TASK_7,
     "web tool policy": _TASK_7,
     "signature question": _TASK_7,
