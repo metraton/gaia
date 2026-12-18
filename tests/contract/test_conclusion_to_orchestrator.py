@@ -173,10 +173,10 @@ def test_opencode_task_result_carries_the_conclusion_once(db, monkeypatch):
     }))).output
 
     assert stop["contract_valid"] is True, stop
-    parent_notices = [stop.get("orchestrator_notice"), stop.get("user_message")]
+    parent_notices = [stop.get("parent_line"), stop.get("orchestrator_notice"), stop.get("user_message")]
     appended = "\n".join([after.get("additional_context") or "", *filter(None, parent_notices)])
     assert appended.count(CONCLUSION) == 1, appended
-    assert f"conclusion: {CONCLUSION}" in after["additional_context"]
+    assert f"conclusion: {CONCLUSION}" in stop["parent_line"]
 
 
 def _cli(args: list) -> subprocess.CompletedProcess:
