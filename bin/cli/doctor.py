@@ -947,7 +947,8 @@ def check_opencode_plugin_load(project_root: Path) -> dict:
     host = next((h for h in hosts if h["state"] == "failed"), None) or hosts[0]
     severity = {"loaded": "pass", "failed": "error"}.get(host["state"], "info")
     return _result(name, severity, f"{host['state']}: {host['detail']}",
-                   "`gaia doctor --channels` shows the registration; `gaia install --channel opencode` rewires it")
+                   "`gaia doctor --channels` shows the registration; "
+                   f"`gaia install --workspace {command_arg(str(project_root))}` rewires it")
 
 
 @register_check("Plugin registered", order=40)
