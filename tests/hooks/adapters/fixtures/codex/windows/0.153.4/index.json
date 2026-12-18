@@ -1,0 +1,289 @@
+{
+ "codex_version": "0.153.4",
+ "events": {
+  "PermissionRequest": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   }
+  },
+  "PostCompact": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "PostCompact.main.json",
+    "scenarios": [
+     "w_compaction_main"
+    ]
+   }
+  },
+  "PostToolUse": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "PostToolUse.main.json",
+    "scenarios": [
+     "l1_repo_junction",
+     "l7_repo_real_dir_hardlink_junctions",
+     "l8_repo_copied_codex",
+     "r2_l1_repo_junction",
+     "r2_l7_repo_real_dir_hardlink_junctions",
+     "r2_l8_repo_copied_codex",
+     "r2_w_child_all_events_sandboxed",
+     "r2_w_events_full_access",
+     "r2_w_floor_launcher2",
+     "r2_w_sandbox_control",
+     "w0_preflight_full_access",
+     "w0_preflight_unelevated",
+     "w_child_all_events",
+     "w_command_windows_only",
+     "w_compaction_main",
+     "w_events_main",
+     "w_floor_launcher",
+     "w_pretool_failure_control"
+    ]
+   }
+  },
+  "PreCompact": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "PreCompact.main.json",
+    "scenarios": [
+     "w_compaction_main"
+    ]
+   }
+  },
+  "PreToolUse": {
+   "child": {
+    "fired": true,
+    "fixture": "PreToolUse.child.json",
+    "scenarios": [
+     "r2_w_child_all_events_sandboxed",
+     "w_child_all_events"
+    ]
+   },
+   "main": {
+    "fired": true,
+    "fixture": "PreToolUse.main.json",
+    "scenarios": [
+     "l1_repo_junction",
+     "l7_repo_real_dir_hardlink_junctions",
+     "l8_repo_copied_codex",
+     "r2_l1_repo_junction",
+     "r2_l7_repo_real_dir_hardlink_junctions",
+     "r2_l8_repo_copied_codex",
+     "r2_w_child_all_events_sandboxed",
+     "r2_w_events_full_access",
+     "r2_w_floor_launcher2",
+     "r2_w_permission_failure",
+     "r2_w_permission_request",
+     "r2_w_sandbox_control",
+     "w0_preflight_full_access",
+     "w0_preflight_unelevated",
+     "w_child_all_events",
+     "w_command_windows_only",
+     "w_compaction_main",
+     "w_events_main",
+     "w_floor_launcher",
+     "w_permission_failure",
+     "w_permission_request",
+     "w_pretool_failure_control"
+    ]
+   }
+  },
+  "SessionEnd": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "SessionEnd.main.json",
+    "scenarios": [
+     "l1_repo_junction",
+     "l7_repo_real_dir_hardlink_junctions",
+     "l8_repo_copied_codex",
+     "r2_l1_repo_junction",
+     "r2_l7_repo_real_dir_hardlink_junctions",
+     "r2_l8_repo_copied_codex",
+     "r2_w_child_all_events_sandboxed",
+     "r2_w_events_full_access",
+     "r2_w_floor_launcher2",
+     "r2_w_permission_failure",
+     "r2_w_permission_request",
+     "r2_w_sandbox_control",
+     "w0_preflight_full_access",
+     "w0_preflight_unelevated",
+     "w_child_all_events",
+     "w_command_windows_only",
+     "w_compaction_main",
+     "w_events_main",
+     "w_floor_launcher",
+     "w_floor_python_missing",
+     "w_permission_failure",
+     "w_permission_request",
+     "w_pretool_failure_control"
+    ]
+   }
+  },
+  "SessionStart": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "SessionStart.main.json",
+    "scenarios": [
+     "l1_repo_junction",
+     "l7_repo_real_dir_hardlink_junctions",
+     "l8_repo_copied_codex",
+     "r2_l1_repo_junction",
+     "r2_l7_repo_real_dir_hardlink_junctions",
+     "r2_l8_repo_copied_codex",
+     "r2_w_child_all_events_sandboxed",
+     "r2_w_events_full_access",
+     "r2_w_floor_launcher2",
+     "r2_w_permission_failure",
+     "r2_w_permission_request",
+     "r2_w_sandbox_control",
+     "w0_preflight_full_access",
+     "w0_preflight_unelevated",
+     "w_child_all_events",
+     "w_command_windows_only",
+     "w_compaction_main",
+     "w_events_main",
+     "w_floor_launcher",
+     "w_floor_python_missing",
+     "w_permission_failure",
+     "w_permission_request",
+     "w_pretool_failure_control"
+    ]
+   }
+  },
+  "Stop": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "Stop.main.json",
+    "scenarios": [
+     "l1_repo_junction",
+     "l7_repo_real_dir_hardlink_junctions",
+     "l8_repo_copied_codex",
+     "r2_l1_repo_junction",
+     "r2_l7_repo_real_dir_hardlink_junctions",
+     "r2_l8_repo_copied_codex",
+     "r2_w_child_all_events_sandboxed",
+     "r2_w_events_full_access",
+     "r2_w_floor_launcher2",
+     "r2_w_permission_failure",
+     "r2_w_permission_request",
+     "r2_w_sandbox_control",
+     "w0_preflight_full_access",
+     "w0_preflight_unelevated",
+     "w_child_all_events",
+     "w_command_windows_only",
+     "w_compaction_main",
+     "w_events_main",
+     "w_floor_launcher",
+     "w_floor_python_missing",
+     "w_permission_failure",
+     "w_permission_request",
+     "w_pretool_failure_control"
+    ]
+   }
+  },
+  "SubagentStart": {
+   "child": {
+    "fired": true,
+    "fixture": "SubagentStart.child.json",
+    "scenarios": [
+     "r2_w_child_all_events_sandboxed",
+     "w_child_all_events"
+    ]
+   },
+   "main": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   }
+  },
+  "SubagentStop": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   }
+  },
+  "UserPromptSubmit": {
+   "child": {
+    "fired": true,
+    "fixture": "UserPromptSubmit.child.json",
+    "scenarios": [
+     "r2_w_child_all_events_sandboxed",
+     "w_child_all_events"
+    ]
+   },
+   "main": {
+    "fired": true,
+    "fixture": "UserPromptSubmit.main.json",
+    "scenarios": [
+     "l1_repo_junction",
+     "l7_repo_real_dir_hardlink_junctions",
+     "l8_repo_copied_codex",
+     "r2_l1_repo_junction",
+     "r2_l7_repo_real_dir_hardlink_junctions",
+     "r2_l8_repo_copied_codex",
+     "r2_w_child_all_events_sandboxed",
+     "r2_w_events_full_access",
+     "r2_w_floor_launcher2",
+     "r2_w_permission_failure",
+     "r2_w_permission_request",
+     "r2_w_sandbox_control",
+     "w0_preflight_full_access",
+     "w0_preflight_unelevated",
+     "w_child_all_events",
+     "w_command_windows_only",
+     "w_compaction_main",
+     "w_events_main",
+     "w_floor_launcher",
+     "w_floor_python_missing",
+     "w_permission_failure",
+     "w_permission_request",
+     "w_pretool_failure_control"
+    ]
+   }
+  }
+ },
+ "platform": "Windows 10.0.26300 AMD64"
+}

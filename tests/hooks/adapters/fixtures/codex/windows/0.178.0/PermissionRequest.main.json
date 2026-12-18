@@ -1,0 +1,21 @@
+{
+ "actor": "main",
+ "codex_version": "0.178.0",
+ "event": "PermissionRequest",
+ "payload": {
+  "cwd": "C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.178.0\\r2_w_permission_failure\\ws",
+  "hook_event_name": "PermissionRequest",
+  "model": "gpt-6.3-astra",
+  "permission_mode": "default",
+  "session_id": "01a28a94-fbc1-78d3-b824-af4447d4fbc7",
+  "tool_input": {
+   "command": "echo ran > C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.178.0\\r2_w_permission_failure\\outside\\prfail_crash.txt",
+   "description": "gaia probe escalation"
+  },
+  "tool_name": "Bash",
+  "transcript_path": "C:\\Users\\jorge\\.gaia\\scratch\\aaa295d6b7facfb33.ad2192c3ccd2\\probe\\run\\0.178.0\\r2_w_permission_failure\\codex_home\\sessions\\2026\\12\\18\\rollout-2026-12-18T16-15-49-01a28a94-fbc1-78d3-b824-af4447d4fbc7.jsonl",
+  "turn_id": "01a28a94-fbe6-7d02-808f-6e10c59fd809"
+ },
+ "platform": "Windows 10.0.26300 AMD64",
+ "scenario": "r2_w_permission_failure"
+}
