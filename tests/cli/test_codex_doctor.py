@@ -1,0 +1,89 @@
+"""`gaia doctor` reports a folder's Codex wiring: the codex version, the hook events registered, and Codex's own trust records."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+_REPO = Path(__file__).resolve().parents[2]
+for _path in (_REPO / "bin", _REPO / "hooks"):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
+from cli import _codex_install, doctor  # noqa: E402
+
+
+@pytest.fixture
+def workspace(tmp_path, monkeypatch):
+    """A folder whose .codex/hooks.json is Gaia's, an isolated CODEX_HOME, and a codex at the minimum version."""
+    folder = tmp_path / "ws"
+    (folder / ".codex").mkdir(parents=True)
+    (folder / ".codex" / "hooks.json").write_text(json.dumps(_codex_install.hooks_document(tmp_path / "pkg")))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex_home"))
+    (tmp_path / "codex_home").mkdir()
+    monkeypatch.setattr(_codex_install, "codex_version", lambda binary=None: _codex_install.MIN_VERSION)
+    return folder
+
+
+def _trust(workspace: Path, *, project: bool, hooks: bool) -> None:
+    lines = []
+    if project:
+        lines += [f"[projects.{json.dumps(str(workspace))}]", 'trust_level = "trusted"', ""]
+    if hooks:
+        key = json.dumps(f"{workspace / '.codex' / 'hooks.json'}:pre_tool_use:0:0")
+        lines += [f"[hooks.state.{key}]", 'trusted_hash = "sha256:abc"', ""]
+    (Path(os.environ["CODEX_HOME"]) / "config.toml").write_text("\n".join(lines))
+
+
+def test_a_folder_without_codex_reports_nothing_wired(tmp_path):
+    result = doctor.check_codex(tmp_path)
+
+    assert result["severity"] == "info"
+    assert "no .codex folder" in result["detail"]
+
+
+def test_a_trusted_folder_reports_version_hooks_and_trust(workspace):
+    _trust(workspace, project=True, hooks=True)
+
+    result = doctor.check_codex(workspace)
+
+    assert result["severity"] == "pass", result
+    assert "codex 0.178.0" in result["detail"]
+    assert f"hooks registered for {len(_codex_install.HOOK_ENTRIES)} events" in result["detail"]
+    assert "project trust trusted" in result["detail"]
+    assert "1 hook trust entries name this folder" in result["detail"]
+
+
+def test_an_untrusted_folder_warns_that_no_hook_runs(workspace):
+    _trust(workspace, project=False, hooks=False)
+
+    result = doctor.check_codex(workspace)
+
+    assert result["severity"] == "warning"
+    assert "project trust not recorded" in result["detail"]
+    assert "no Gaia hook runs" in result["fix"]
+
+
+def test_a_hooks_file_missing_an_event_is_an_error(workspace):
+    document = json.loads((workspace / ".codex" / "hooks.json").read_text())
+    del document["hooks"]["PreToolUse"]
+    (workspace / ".codex" / "hooks.json").write_text(json.dumps(document))
+
+    result = doctor.check_codex(workspace)
+
+    assert result["severity"] == "error"
+    assert "PreToolUse missing" in result["detail"]
+
+
+def test_a_codex_below_the_minimum_warns(workspace, monkeypatch):
+    _trust(workspace, project=True, hooks=True)
+    monkeypatch.setattr(_codex_install, "codex_version", lambda binary=None: (0, 149, 1))
+
+    result = doctor.check_codex(workspace)
+
+    assert result["severity"] == "warning"
+    assert "codex 0.149.1" in result["detail"]

@@ -951,6 +951,37 @@ def check_opencode_plugin_load(project_root: Path) -> dict:
                    f"`gaia install --workspace {command_arg(str(project_root))}` rewires it")
 
 
+@register_check("Codex", order=41)
+def check_codex(project_root: Path) -> dict:
+    """Report this folder's Codex wiring: the codex version, the hook events `.codex/hooks.json` registers, and Codex's trust records."""
+    from cli import _codex_install  # noqa: PLC0415
+
+    name = "Codex"
+    state = _codex_install.codex_state(project_root)
+    if state is None:
+        return _result(name, "info", "no .codex folder: Codex is not wired here")
+    rewire = f"`gaia install --channel codex --workspace {command_arg(str(project_root))}` rewrites it"
+    if not state["gaia_hooks"] or state["missing_events"]:
+        missing = ", ".join(state["missing_events"]) or "every event"
+        return _result(name, "error", f".codex/hooks.json does not register Gaia's hooks ({missing} missing)", rewire)
+    minimum = ".".join(map(str, _codex_install.MIN_VERSION))
+    trust = state["trust"]
+    parts = [
+        f"codex {state['version'] or 'not on PATH'}",
+        f"hooks registered for {len(state['events'])} events",
+        f"project trust {trust['project'] or 'not recorded'}",
+        f"{trust['hooks_trusted'] if trust['hooks_trusted'] is not None else '?'} hook trust entries name this folder",
+        "Codex with Gaia opens only from this folder",
+    ]
+    detail = "; ".join(parts) + (f" ({trust['problem']})" if trust.get("problem") else "")
+    if state["below_minimum"] or state["version"] is None:
+        return _result(name, "warning", detail, f"install Codex {minimum} or later")
+    if trust["project"] != "trusted" or not trust["hooks_trusted"]:
+        return _result(name, "warning", detail,
+                       "open Codex in this folder and trust the project and its hooks; until then no Gaia hook runs")
+    return _result(name, "pass", detail)
+
+
 @register_check("Plugin registered", order=40)
 def check_plugin_mode(project_root: Path) -> dict:
     """Check that the gaia plugin is registered: by Claude Code on the plugin channel, else in plugin-registry.json."""
