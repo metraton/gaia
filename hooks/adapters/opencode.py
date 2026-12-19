@@ -638,7 +638,7 @@ class OpenCodeAdapter(HookAdapter):
         approval id -- and returns before the bridge, so any signature-shaped
         question arriving is a model's copy, whose answer would decide nothing.
         """
-        if tool_name not in {"askuserquestion", "question"} or not isinstance(tool_input, dict):
+        if tool_name != "question" or not isinstance(tool_input, dict):
             return None
         from gaia.approvals.surface import looks_like_signature
 

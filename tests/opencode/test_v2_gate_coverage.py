@@ -10,6 +10,7 @@ from tests.opencode.test_v2_consent_identity import _bind, _claim
 from tests.opencode.test_v2_dispatch import CHILD, MAIN, ORCHESTRATOR, _bridge, isolated  # noqa: F401
 
 _ROOT = Path(__file__).resolve().parents[2]
+_GAIA = _ROOT / "bin" / "gaia"
 
 
 def _main_claim(role: str = ORCHESTRATOR) -> dict:
@@ -80,11 +81,11 @@ def test_an_ordinary_file_and_the_web_tools_pass(isolated):
 
 
 def test_a_main_session_t3_is_denied_with_its_caller_main_request_line(isolated):
-    refused = _main_call("shell", {"command": "gaia memory declare --binary ghq --effect read --caller main"})
+    refused = _main_call("shell", {"command": f"{_GAIA} memory declare --binary ghq --effect read --caller main"})
     assert refused["action"] == "deny" and refused.get("approval_id"), refused
     assert "--caller main" in refused["reason"]
 
 
 def test_the_orchestrator_cannot_chain_a_mutation_behind_a_gaia_call(isolated):
-    refused = _main_call("shell", {"command": "gaia memory list; rm -rf /tmp/gaia-chain-probe"})
+    refused = _main_call("shell", {"command": f"{_GAIA} memory list; rm -rf /tmp/gaia-chain-probe"})
     assert refused["action"] == "deny"

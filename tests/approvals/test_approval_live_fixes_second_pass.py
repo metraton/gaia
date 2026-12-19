@@ -155,7 +155,7 @@ def _opencode_pre_question(questions):
     adapter = OpenCodeAdapter()
     return adapter.adapt_pre_tool_use(adapter.parse_event(json.dumps({
         "event": "tool.execute.before", "sessionID": "ses-orchestrator", "callID": "call-q",
-        "agent": "gaia-orchestrator", "tool": "AskUserQuestion",
+        "agent": "gaia-orchestrator", "tool": "question",
         "args": {"questions": questions},
     }))).output
 
