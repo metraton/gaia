@@ -179,7 +179,8 @@ def check_tarball(tarball: Path, *, binary: "str | None" = None, prepare=None, t
     if not binary:
         minimum = ".".join(map(str, _codex_install.MIN_VERSION))
         return {"loaded": False, "problems": [f"no Codex {minimum} or later: set GAIA_CODEX_BIN or put codex on PATH"]}
-    with tempfile.TemporaryDirectory(prefix="gaia-codex-load-") as tmp:
+    # A codex helper can still be filling CODEX_HOME/plugins when exec returns; removal then races it.
+    with tempfile.TemporaryDirectory(prefix="gaia-codex-load-", ignore_cleanup_errors=True) as tmp:
         root = Path(tmp).resolve()
         workspace = root / "ws"
         workspace.mkdir()

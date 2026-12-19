@@ -336,6 +336,7 @@ class TestReleaseCheckReusesCiVerdict(unittest.TestCase):
             for gate in (
                 "gate_pre_publish_validate", "gate_npm_sandbox", "gate_plugin_dryrun",
                 "gate_convergence", "gate_opencode_surface", "gate_install_smoke", "gate_opencode_load",
+                "gate_codex_load",
             ):
                 stack.enter_context(patch(f"cli.release.{gate}", return_value=_PASS))
             npm_test = stack.enter_context(patch("cli.release.gate_npm_test", return_value=_SUITE_PASS))
