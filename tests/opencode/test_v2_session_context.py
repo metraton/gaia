@@ -73,6 +73,25 @@ def test_a_message_after_a_compaction_carries_the_environment_and_resume_point_o
     assert "birth" not in next_one
 
 
+def test_a_specialist_compacted_mid_turn_is_told_to_keep_its_contract_id(monkeypatch):
+    from adapters.opencode import OpenCodeAdapter
+
+    contract = "a0123456789abcdef.beefcafe0123"
+    row = {"contract_id": contract, "agent_id": "a0123456789abcdef", "dispatch_prompt": "do the thing",
+           "kernel_sections": json.dumps({"role": "primary"}), "claimed_at": "2026-12-19T00:00:00Z"}
+    monkeypatch.setattr("gaia.store.writer.find_dispatch_row_by_harness_agent_id", lambda session_id, **_kw: row)
+    event = OpenCodeAdapter().parse_event(json.dumps(
+        {"event": "session.compacting", "sessionID": "ses-child", "main": False, "agent": "developer"},
+    ))
+
+    kernel, brief = OpenCodeAdapter().adapt_pre_compact(event).output["updated_input"]["context"]
+
+    assert kernel.startswith("# Your Contract")
+    assert brief.startswith("# Compaction Instructions")
+    assert f"Begin with this line verbatim: contract_id: {contract}\n" in brief
+    assert f"--draft-id {contract}" in brief
+
+
 def test_a_session_reopened_on_a_new_server_gets_only_its_resume_point_once(isolated):
     _prompt()
     reopened, again = _prompt("server-run-2"), _prompt("server-run-2")

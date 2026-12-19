@@ -166,6 +166,7 @@ def test_primary_compaction_leaves_the_child_kernel_reinjection_as_is(isolated):
         find_dispatch_row_by_harness_agent_id,
         insert_dispatched_handoff,
     )
+    from modules.context.compact_context_builder import build_specialist_summary_instructions
     from modules.context.kernel_builder import build_kernel_context
 
     agent_id = valid_agent_id("at7child")
@@ -183,4 +184,5 @@ def test_primary_compaction_leaves_the_child_kernel_reinjection_as_is(isolated):
 
     response = bridge.handle({"event": "session.compacting", "sessionID": CHILD_SESSION, "main": False})
 
-    assert response == {"action": "allow", "updated_input": {"context": [kernel]}}
+    brief = build_specialist_summary_instructions(f"{agent_id}.t7cafe")
+    assert response == {"action": "allow", "updated_input": {"context": [kernel, brief]}}

@@ -1495,16 +1495,20 @@ class OpenCodeAdapter(HookAdapter):
         ) or {"status": "error"}
 
     def adapt_pre_compact(self, event: HookEvent) -> HookResponse:
-        """Return what OpenCode's compaction must carry forward: a bound child's kernel, or a main session's summary instructions.
+        """Return what OpenCode's compaction must carry forward: a bound child's kernel and brief, or a main session's summary instructions.
 
-        A ``main`` session's ledger is written here, as Claude Code's PreCompact
+        A child's kernel reached it as a message the compaction replaces, so its
+        brief has the summary name the contract the turn still writes to. A
+        ``main`` session's ledger is written here, as Claude Code's PreCompact
         writes it, and reaches the next message through the ``compact`` birth.
         """
-        kernel = self._bound_child_kernel(event.session_id, str(event.payload.get("agent") or ""))
-        if kernel:
-            return HookResponse(
-                output={"action": "allow", "updated_input": {"context": [kernel]}}
-            )
+        bound = self._bound_child_kernel(event.session_id, str(event.payload.get("agent") or ""))
+        if bound:
+            from modules.context.compact_context_builder import build_specialist_summary_instructions
+
+            kernel, contract_id = bound
+            context = [kernel, build_specialist_summary_instructions(contract_id)]
+            return HookResponse(output={"action": "allow", "updated_input": {"context": context}})
         if event.payload.get("main") is True:
             from modules.context.compact_context_builder import build_summary_instructions
 
@@ -1539,8 +1543,8 @@ class OpenCodeAdapter(HookAdapter):
         )
 
     @classmethod
-    def _bound_child_kernel(cls, session_id: str, agent_name: str) -> str | None:
-        """The kernel of the claimed dispatch row bound to this child session, or None.
+    def _bound_child_kernel(cls, session_id: str, agent_name: str) -> tuple[str, str] | None:
+        """The kernel and contract id of the claimed dispatch row bound to this child session, or None.
 
         The session id is the harness_agent_id bind_harness_child_session
         stamped on the child's row, so the lookup needs no correlation ladder.
@@ -1551,6 +1555,7 @@ class OpenCodeAdapter(HookAdapter):
             row = find_dispatch_row_by_harness_agent_id(str(session_id)) if session_id else None
             if row is None or not row.get("claimed_at"):
                 return None
-            return cls._child_kernel(row, agent_name, session_id)
+            kernel = cls._child_kernel(row, agent_name, session_id)
+            return (kernel, str(row["contract_id"])) if kernel else None
         except Exception:
             return None

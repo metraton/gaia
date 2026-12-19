@@ -45,6 +45,21 @@ def build_summary_instructions() -> str:
     )
 
 
+def build_specialist_summary_instructions(contract_id: str) -> str:
+    """The brief for a specialist's session compacted mid-turn: the summary is all the turn keeps of its kernel."""
+    return (
+        "# Compaction Instructions\n\n"
+        "This session is a Gaia specialist's turn that goes on after this summary, and the "
+        "summary is all it keeps of the dispatch kernel above. Write it so the turn resumes "
+        "without re-deriving anything:\n"
+        f"- Begin with this line verbatim: contract_id: {contract_id}\n"
+        f"- Every `gaia contract` command the turn still runs carries `--draft-id {contract_id}`.\n"
+        "- State the goal, what is done, what is left and the exact next action.\n"
+        "- Carry durable work as coordinates, never its body: approval ids, commit SHAs, "
+        "file paths, memory slugs."
+    )
+
+
 def write_mod_steering(path: Path = MOD_PATH) -> bool:
     """Rewrites the Claude Code mod's STEERING declaration as build_summary_instructions; True when the file changed."""
     source = path.read_text()
