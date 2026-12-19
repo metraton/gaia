@@ -1,9 +1,4 @@
-"""The Codex adapter: Codex 0.178.0 hook payloads and responses mirror Claude Code's, so this subclass declares only what differs.
-
-`.codex/hooks.json` runs every entry with ``GAIA_HOST=codex`` (``hooks/codex_launch.sh``), which selects this adapter.
-What `hooks/adapters/codex_parity.py` names per capability is the Codex hook that carries it; the tool names below are
-the ones a code-mode session sends to PreToolUse, measured in plan 108 task 1.
-"""
+"""The Codex adapter: Codex 0.178.0 hook payloads mirror Claude Code's; tool names measured in plan 108 task 1."""
 
 from __future__ import annotations
 
@@ -43,11 +38,7 @@ def is_codex_tool(tool_name: str) -> bool:
 
 
 class CodexAdapter(ClaudeCodeAdapter):
-    """Claude Code's adapter with Codex's host name, distribution, capabilities and tool vocabulary.
-
-    The payload is marked ``_gaia_host = "codex"``, which delegate mode reads to judge the main session with Codex's
-    tool names. Codex has no native consent prompt that Gaia may answer and no updatedInput, so neither is declared.
-    """
+    """Claude Code's adapter; Codex has no consent prompt Gaia may answer and no updatedInput, so neither is declared."""
 
     PRIMARY_AGENT_TYPE = "codex-primary"
     HOST_NAME = HOST

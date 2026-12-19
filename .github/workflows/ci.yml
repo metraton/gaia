@@ -571,10 +571,6 @@ jobs:
           export GAIA_OPENCODE2_TARBALL="$(ls "$PWD"/pack-out/*.tgz)"
           python -m pytest -q -n0 --tb=short tests/integration/test_opencode2_load.py tests/cli/test_release_opencode2_gate.py
 
-  # The packed tarball installed with --channel codex, one `codex exec` turn
-  # against a loopback scripted model, then the folder's Gaia store must hold
-  # a host-codex session row and a SessionStart hook trace line. The same test
-  # runs on Windows, where the launcher is hooks/codex_launch.ps1.
   codex-load:
     name: Codex load (pinned 0.178.0, ${{ matrix.os }})
     needs: [decide, pack]
@@ -608,7 +604,6 @@ jobs:
           npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/codex" @openai/codex@0.178.0
           bin="$RUNNER_TEMP/codex/node_modules/.bin/codex"
           if [ "$RUNNER_OS" = "Windows" ]; then bin="$(cygpath -w "$bin.cmd")"; fi
-          # Python launches it in the tests, so Python checks the pin through the same path.
           GAIA_CODEX_BIN="$bin" python -c 'import os, subprocess; out = subprocess.run([os.environ["GAIA_CODEX_BIN"], "--version"], capture_output=True, text=True).stdout.strip(); print(out); assert out == "codex-cli 0.178.0", out'
           echo "GAIA_CODEX_BIN=$bin" >> "$GITHUB_ENV"
 

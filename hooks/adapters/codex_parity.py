@@ -1,12 +1,4 @@
-"""How Codex answers for each Gaia capability a Claude Code hook registration carries (map row R08).
-
-A capability is transported when it names the Codex hook event that carries it, and excluded when it states why Codex
-has no counterpart. ``tests/hooks/adapters/test_codex_parity_alarm.py`` reads Claude Code's registrations from
-``build/gaia.manifest.json`` and the events `gaia install --channel codex` wires from
-``bin/cli/_codex_install.py::HOOK_ENTRIES``, and fails on a registration no capability claims, a capability with
-neither or both answers, or a transport the installer does not wire. A transport names where the capability travels;
-the adapter's handling of it is built by plan 108 tasks 7 to 10. ``row`` is the capability's row in the Codex map.
-"""
+"""Per Claude Code hook capability, the Codex event that carries it or why none does; plan 108 tasks 7-10 build the rest."""
 
 from __future__ import annotations
 

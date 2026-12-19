@@ -657,10 +657,7 @@ def gate_opencode_load(pack: dict[str, Any]) -> dict[str, Any]:
 
 
 def gate_codex_load(pack: dict[str, Any]) -> dict[str, Any]:
-    """Gate 9: gate 2's tarball installed for Codex runs one turn whose session row names host codex and whose SessionStart left a hook trace line (`_codex_load.check_tarball`).
-
-    SKIPs only when no Codex at the pinned minimum is found (``GAIA_CODEX_BIN`` or ``codex`` on PATH).
-    """
+    """Gate 9: gate 2's tarball loads in a real Codex (`_codex_load.check_tarball`); SKIPs only with no Codex binary."""
     t0 = _now_ms()
     name = "codex:load"
     if pack.get("action") == "error":
