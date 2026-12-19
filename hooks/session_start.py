@@ -72,6 +72,7 @@ def _detect_headless(proc_root: Optional[Path] = None) -> bool:
     return False
 
 from modules.core.stdin import has_stdin_data
+from modules.core.hook_trace import record_hook_invocation
 from modules.core.logging_setup import configure_hook_logging
 from modules.session.session_lifecycle import SessionStart, start_session
 
@@ -105,6 +106,7 @@ if __name__ == "__main__":
     if not has_stdin_data():
         sys.exit(0)
 
+    event_data = {}
     try:
         _raw_stdin = sys.stdin.read()
         try:
@@ -143,9 +145,11 @@ if __name__ == "__main__":
             logger.info("SessionStart context injected (%d chars)", len(outcome.context))
 
         print(json.dumps(response))
+        record_hook_invocation("session_start", payload=event_data)
         sys.exit(0)
 
     except Exception as e:
         logger.error("SessionStart error (non-fatal): %s", e)
         print(json.dumps({}))
+        record_hook_invocation("session_start", payload=event_data, extra={"error": type(e).__name__})
         sys.exit(0)

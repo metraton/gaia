@@ -94,7 +94,13 @@ def test_start_maintenance_runs_in_order_on_the_explicit_inputs(calls, tmp_path)
     assert by_name["reconcile_plugin_install"] == ((tmp_path / "root",), {})
 
 
-def test_registration_uses_the_given_session_and_stores_no_identity(calls, tmp_path):
+@pytest.mark.parametrize("host_env, host", [(None, "claude_code"), ("codex", "codex")])
+def test_registration_uses_the_given_session_under_the_active_host(calls, tmp_path, monkeypatch, host_env, host):
+    if host_env is None:
+        monkeypatch.delenv("GAIA_HOST", raising=False)
+    else:
+        monkeypatch.setenv("GAIA_HOST", host_env)
+
     session_lifecycle.start_session(_start(tmp_path))
 
     register = [kwargs for name, _, kwargs in calls if name == "register_session"]
@@ -102,6 +108,7 @@ def test_registration_uses_the_given_session_and_stores_no_identity(calls, tmp_p
         "session_id": "explicit-sid",
         "is_headless": True,
         "pinned_build": {"hooks_path": "/h", "hooks_hash": "abc"},
+        "host": host,
     }]
 
 

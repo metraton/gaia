@@ -62,7 +62,8 @@ bin/
 └── cli/                       # Subcommand modules (one file per subcommand)
     ├── __init__.py            # Package marker; discovery lives in bin/gaia
     ├── _install_helpers.py    # Shared helpers for install/update (private, leading _)
-    ├── _codex_install.py      # The Codex row of the install host table: .codex/hooks.json behind the launcher, config.toml, agents, skills; refuses Codex below 0.178.0 (private)
+    ├── _codex_install.py      # The Codex row of the install host table: .codex/hooks.json behind the launcher, config.toml, agents, skills; refuses Codex below 0.178.0; also the version, hook and trust state gaia doctor's Codex check reports (private)
+    ├── _codex_load.py         # A packed tarball installed for Codex in an isolated home, one codex exec turn against a loopback scripted model, judged by its host-codex session row and hook trace; backs release check's codex:load gate (private)
     ├── _legacy_cleanup.py     # What install removes of a 5.3 or 5.4 workspace: .claude runtime data and approval grant files; a launcher an earlier install put on PATH is left for gaia doctor to name (private)
     ├── _manifest.py           # The install manifest (.claude/gaia-manifest.json): record on install, revert on uninstall, per-channel ownership (private)
     ├── _leftovers.py          # What uninstall removes or lists as left beyond the manifest: package lines, gaia dev caches (private)

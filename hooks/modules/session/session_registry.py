@@ -21,6 +21,7 @@ Storage format:
                 "started_at": "<ISO-8601 string>",
                 "is_headless": <bool>,
                 "last_heartbeat": <float epoch seconds>,
+                "host": "<adapter host key: claude_code, opencode, codex>",  # optional
                 "pinned_build": {              # optional; added by session_start
                     "hooks_path": "<realpath of the running .claude/hooks>",
                     "hooks_hash": "<8-hex content digest of that hooks tree>",
@@ -172,8 +173,9 @@ def register_session(
     started_at: Optional[str] = None,
     is_headless: bool = False,
     pinned_build: Optional[dict] = None,
+    host: Optional[str] = None,
 ) -> None:
-    """Register a session as active in the user-scoped registry.
+    """Register a session as active in the user-scoped registry, under the host key that started it when given.
 
     Heartbeat-only liveness: PID is not tracked. The new entry's
     ``last_heartbeat`` is initialised to the current time so the session is
@@ -209,6 +211,8 @@ def register_session(
         "is_headless": bool(is_headless),
         "last_heartbeat": time.time(),
     }
+    if host:
+        entry["host"] = host
     # Only persist a well-formed marker; a malformed value must not shadow the
     # UNKNOWN-vs-match distinction doctor relies on.
     if isinstance(pinned_build, dict) and pinned_build.get("hooks_hash"):

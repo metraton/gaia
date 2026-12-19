@@ -149,6 +149,7 @@ from cli import _install_helpers  # type: ignore  # noqa: E402
 from cli import _install_state  # type: ignore  # noqa: E402
 from cli import _install_smoke  # type: ignore  # noqa: E402
 from cli import _opencode_load  # type: ignore  # noqa: E402
+from cli import _codex_load  # type: ignore  # noqa: E402
 from cli import _pack_helpers  # type: ignore  # noqa: E402
 from cli._pack_helpers import _is_source_checkout  # type: ignore  # noqa: E402
 
@@ -651,6 +652,28 @@ def gate_opencode_load(pack: dict[str, Any]) -> dict[str, Any]:
     loads = [e for e in result["events"] if e.kind == "loaded"]
     detail = ("\n".join(result["problems"]) if not result["loaded"]
               else f"OpenCode {loads[-1].host_version or '?'} logged: {loads[-1].text}")
+    return {"name": name, "status": "PASS" if result["loaded"] else "FAIL", "detail": detail,
+            "duration_ms": _now_ms() - t0}
+
+
+def gate_codex_load(pack: dict[str, Any]) -> dict[str, Any]:
+    """Gate 9: gate 2's tarball loads in a real Codex (`_codex_load.check_tarball`); SKIPs only with no Codex binary."""
+    t0 = _now_ms()
+    name = "codex:load"
+    if pack.get("action") == "error":
+        return {"name": name, "status": "FAIL", "detail": f"npm pack failed: {pack.get('details')}", "duration_ms": _now_ms() - t0}
+    binary = _codex_load.find_binary()
+    if binary is None:
+        return {"name": name, "status": "SKIP", "duration_ms": _now_ms() - t0,
+                "detail": "no Codex binary (GAIA_CODEX_BIN or codex on PATH); the load is unchecked"}
+    try:
+        result = _codex_load.check_tarball(Path(pack["tarball"]), binary=binary)
+    except (OSError, tarfile.TarError) as exc:
+        return {"name": name, "status": "FAIL", "detail": f"cannot install {pack['tarball']}: {exc}",
+                "duration_ms": _now_ms() - t0}
+    hooks = sorted({line.get("hook") for line in result.get("trace", []) if line.get("session") == result.get("thread")})
+    detail = ("\n".join(result["problems"]) if not result["loaded"]
+              else f"session {result['thread']} registered with host codex; traced hooks: {', '.join(hooks)}")
     return {"name": name, "status": "PASS" if result["loaded"] else "FAIL", "detail": detail,
             "duration_ms": _now_ms() - t0}
 
@@ -1645,6 +1668,7 @@ def run_release_check(
             gate_opencode_surface(pack),
             gate_install_smoke(pack),
             gate_opencode_load(pack),
+            gate_codex_load(pack),
         ]
     return results
 
@@ -1760,6 +1784,12 @@ def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
             "                                    on its log's 'loading plugin' line for\n"
             "                                    opencode/index.ts with no load failure; SKIPs\n"
             "                                    with no OpenCode 2 (GAIA_OPENCODE2_BIN or PATH)\n"
+            "  9. codex:load                  -- gate 2's tarball installed with --channel codex\n"
+            "                                    in an isolated home, one codex exec turn against\n"
+            "                                    a loopback scripted model: PASS when its session\n"
+            "                                    row names host codex and SessionStart left a\n"
+            "                                    hook trace line; SKIPs with no Codex\n"
+            "                                    (GAIA_CODEX_BIN or PATH)\n"
             "\n"
             "No npm publish and no external repo. Gate 4 reads the GitHub API; the\n"
             "other gates reach only what npm pack/install already reach for.\n"
