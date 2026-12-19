@@ -960,7 +960,7 @@ def check_codex(project_root: Path) -> dict:
     state = _codex_install.codex_state(project_root)
     if state is None:
         return _result(name, "info", "no .codex folder: Codex is not wired here")
-    rewire = f"`gaia install --channel codex --workspace {command_arg(str(project_root))}` rewrites it"
+    rewire = f"`gaia install --workspace {command_arg(str(project_root))}` rewrites it"
     if not state["gaia_hooks"] or state["missing_events"]:
         missing = ", ".join(state["missing_events"]) or "every event"
         return _result(name, "error", f".codex/hooks.json does not register Gaia's hooks ({missing} missing)", rewire)
