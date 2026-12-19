@@ -86,6 +86,29 @@ def test_an_attested_parent_cannot_mint_an_attested_control_plane_child():
         )
 
 
+def test_concurrent_issuance_keeps_every_claim(ledger):
+    """The host fires tool calls in parallel and each bridge call is its own process; no mint may be lost or fail."""
+    script = (
+        "import sys; sys.path.insert(0, sys.argv[1]);"
+        "from modules.security.host_attestation import issue;"
+        "print(issue(host_run='run-parallel', session_id=sys.argv[2], role='developer', issuer='opencode-runtime').token)"
+    )
+    runs = [
+        subprocess.Popen([sys.executable, "-c", script, str(_HOOKS_DIR), f"ses-{index}"],
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=dict(os.environ))
+        for index in range(8)
+    ]
+    tokens = {}
+    for index, run in enumerate(runs):
+        out, err = run.communicate(timeout=60)
+        assert run.returncode == 0, err
+        tokens[f"ses-{index}"] = out.strip()
+
+    for session_id, token in tokens.items():
+        assert resolve(host_run="run-parallel", token=token, session_id=session_id,
+                       role="developer", issuer=_ISSUER) is not None, session_id
+
+
 def test_the_ledger_attests_each_parentless_control_plane_session_once():
     """A serve hosts every root the user opens; each gets its own depth-0 claim, once."""
     first = issue(

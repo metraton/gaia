@@ -35,7 +35,7 @@ export default {
     const launches = new Map<string, Launch>()
     const compactRequested = new Set<string>()
     const undelivered = new Map<string, string>()
-    const attestations = new Map<string, string>()
+    const attestations = new Map<string, Promise<string>>()
     const shellCalls = new AsyncLocalStorage<ShellCall>()
     const shellEnvs = new Map<string, NonNullable<BridgeResponse["shell_env"]>>()
     const signatures = new Map<string, Signature>()
@@ -96,21 +96,26 @@ export default {
     /** A child's claim is granted by its parent's, so a child can never hold a claim of the control plane. */
     async function roleContext(sessionID: string, role: unknown): Promise<Record<string, unknown> | undefined> {
       if (typeof role !== "string" || !role) return undefined
-      let token = attestations.get(sessionID)
-      if (!token) {
-        const where = await info(sessionID)
-        let parentAttestation: string | undefined
-        if (where && !where.main) {
-          const parent = where.parentID ? await roleContext(where.parentID, (await info(where.parentID))?.agent) : undefined
-          parentAttestation = parent?.attestation as string | undefined
-          if (!parentAttestation) throw new Error(`Gaia could not attest session ${sessionID}: its parent session presents no identity`)
-        }
-        const claim = await bridge({ event: "identity.attest", sessionID, role, issuer: ROLE_ISSUER, parentAttestation }, workspace)
-        if (claim.action !== "allow" || !claim.attestation) throw new Error(claim.reason ?? "Gaia could not attest this session")
-        token = claim.attestation
-        attestations.set(sessionID, token)
+      let pending = attestations.get(sessionID)
+      if (!pending) {
+        pending = attest(sessionID, role)
+        attestations.set(sessionID, pending)
+        pending.catch(() => attestations.delete(sessionID))
       }
-      return { role, capabilities: [], issuer: ROLE_ISSUER, attestation: token, verified: true }
+      return { role, capabilities: [], issuer: ROLE_ISSUER, attestation: await pending, verified: true }
+    }
+
+    async function attest(sessionID: string, role: string): Promise<string> {
+      const where = await info(sessionID)
+      let parentAttestation: string | undefined
+      if (where && !where.main) {
+        const parent = where.parentID ? await roleContext(where.parentID, (await info(where.parentID))?.agent) : undefined
+        parentAttestation = parent?.attestation as string | undefined
+        if (!parentAttestation) throw new Error(`Gaia could not attest session ${sessionID}: its parent session presents no identity`)
+      }
+      const claim = await bridge({ event: "identity.attest", sessionID, role, issuer: ROLE_ISSUER, parentAttestation }, workspace)
+      if (claim.action !== "allow" || !claim.attestation) throw new Error(claim.reason ?? "Gaia could not attest this session")
+      return claim.attestation
     }
 
     async function rootOf(sessionID: string): Promise<string> {
