@@ -7,10 +7,12 @@ Hook commands name the stable package link, so the strings Codex trusts by hash 
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Callable
 
@@ -53,10 +55,13 @@ def codex_version() -> tuple[int, ...] | None:
     binary = shutil.which("codex")
     if binary is None:
         return None
+    # Any codex run leaves its arg0 helpers under CODEX_HOME/tmp; the probe gets a throwaway one instead.
     try:
-        printed = subprocess.run(
-            [binary, "--version"], capture_output=True, text=True, timeout=30, check=False
-        ).stdout
+        with tempfile.TemporaryDirectory() as scratch_home:
+            printed = subprocess.run(
+                [binary, "--version"], capture_output=True, text=True, timeout=30, check=False,
+                env={**os.environ, "CODEX_HOME": scratch_home},
+            ).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     match = re.search(r"(\d+)\.(\d+)\.(\d+)", printed)

@@ -250,6 +250,21 @@ def test_a_linked_codex_folder_is_refused(machine, tmp_path):
     assert list(elsewhere.iterdir()) == []
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake codex is a POSIX shell script")
+def test_the_version_probe_leaves_the_users_codex_home_untouched(tmp_path, monkeypatch):
+    bin_dir, codex_home = tmp_path / "bin", tmp_path / "codex_home"
+    bin_dir.mkdir()
+    codex_home.mkdir()
+    fake = bin_dir / "codex"
+    fake.write_text('#!/bin/sh\nmkdir -p "$CODEX_HOME/tmp/arg0" && echo "codex-cli 0.178.0"\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("CODEX_HOME", str(codex_home))
+
+    assert _codex_install.codex_version() == (0, 178, 0)
+    assert list(codex_home.iterdir()) == []
+
+
 @pytest.mark.parametrize("root,posix,windows", [
     ("/home/u/ws/node_modules/@jaguilar87/gaia",
      "sh '/home/u/ws/node_modules/@jaguilar87/gaia/hooks/codex_launch.sh' PreToolUse hooks/pre_tool_use.py",
