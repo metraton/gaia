@@ -76,12 +76,12 @@ CAPABILITIES: Tuple[Capability, ...] = (
             "PreToolUse", COMMAND_GATE_MATCHER,
             "Read", "Edit", "Write", "Glob", "Grep", "NotebookEdit",
         ),
-        planned_hook="tool.execute.before",
+        opencode_hook="tool.execute.before",
     ),
     Capability(
         name="web tool policy",
         claude_code=_registrations("PreToolUse", "WebSearch", "WebFetch"),
-        planned_hook="tool.execute.before",
+        opencode_hook="tool.execute.before",
     ),
     Capability(
         name="dispatch kernel",
@@ -93,14 +93,14 @@ CAPABILITIES: Tuple[Capability, ...] = (
         name="signature question",
         claude_code=_registrations("PreToolUse", "AskUserQuestion")
         | _registrations("PostToolUse", "AskUserQuestion"),
-        planned_hook="tool.execute.before",
+        opencode_hook="tool.execute.before",
     ),
     Capability(
         name="post-tool audit",
         claude_code=_registrations("PostToolUse", "Bash", "PowerShell", "Monitor")
         | _registrations("PostToolUseFailure", "Bash", "PowerShell", "Monitor")
         | _registrations("PermissionDenied", "Bash", "PowerShell", "Monitor"),
-        planned_hook="tool.execute.after",
+        opencode_hook="tool.execute.after",
     ),
     Capability(
         name="memory skill load",
@@ -177,11 +177,4 @@ CAPABILITIES: Tuple[Capability, ...] = (
 
 # Every capability opencode/index.ts does not carry yet, with the plan task
 # that closes it (plan 107, brief gaia-on-opencode-2).
-_TASK_7 = "plan 107 task 7: tool, shell, file and web gate, signature question, post-tool audit"
-
-PENDING_GAPS: Dict[str, str] = {
-    "tool policy": _TASK_7,
-    "web tool policy": _TASK_7,
-    "signature question": _TASK_7,
-    "post-tool audit": _TASK_7,
-}
+PENDING_GAPS: Dict[str, str] = {}

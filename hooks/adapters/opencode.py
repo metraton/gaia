@@ -76,6 +76,13 @@ _EVENT_TYPES = {
 }
 
 _V2_TOOL_IDS = {"patch": "apply_patch", "subagent": "task"}
+
+_NAMED_TOOLS = frozenset({
+    "shell", "bash", "apply_patch", "write", "edit", "read", "glob", "grep", "list",
+    "webfetch", "websearch", "skill", "question", "task", "todowrite", "gaia_compact_when_idle",
+})
+
+_HOST_REFUSAL_PREFIX = "Permission denied:"
 _V2_INPUT_KEYS = {
     "read": {"path": "filePath"},
     "skill": {"id": "name"},
@@ -345,7 +352,10 @@ class OpenCodeAdapter(HookAdapter):
             exit_code = 1
         if isinstance(result, dict) and (result.get("is_error") or result.get("isError")) and exit_code == 0:
             exit_code = 1
+        error = result.get("error") if isinstance(result, dict) else None
+        refused_by_host = isinstance(error, str) and error.startswith(_HOST_REFUSAL_PREFIX)
         return ToolResult(
+            ran=not refused_by_host,
             tool_name=raw.get("tool_name") or raw.get("tool") or "",
             command=tool_input.get("command", ""),
             output=output,
@@ -527,6 +537,8 @@ class OpenCodeAdapter(HookAdapter):
         """
         payload = dict(event.payload)
         original_tool = str(payload.get("tool_name", "")).lower()
+        if original_tool not in _NAMED_TOOLS:
+            return HookResponse(output={"action": "deny", "reason": self._unnamed_tool_refusal(original_tool)}, exit_code=2)
         lookalike = self._signature_lookalike_refusal(original_tool, payload.get("tool_input"))
         if lookalike is not None:
             return HookResponse(output={"action": "deny", "reason": lookalike}, exit_code=2)
@@ -596,8 +608,26 @@ class OpenCodeAdapter(HookAdapter):
                 "call_id": event.call_id,
                 "agent_type": env_identity.role,
                 "turn": payload["agent_id"],
+                "tmpdir": self._session_tmpdir(str(payload.get("rootSessionID") or event.session_id)),
+                "bin": str(Path(__file__).resolve().parents[2] / "bin"),
             }
         return translated
+
+    @staticmethod
+    def _unnamed_tool_refusal(tool: str) -> str:
+        return (
+            f"[UNGATED_TOOL] Gaia does not name the OpenCode tool {tool!r}, so it is refused before it runs, "
+            "from code mode too. Use a tool Gaia judges: shell, patch, read, glob, grep, webfetch, websearch, "
+            "skill, question."
+        )
+
+    @staticmethod
+    def _session_tmpdir(root_session_id: str) -> str:
+        from gaia.paths.resolver import session_tmp_dir
+
+        directory = session_tmp_dir(root_session_id)
+        directory.mkdir(parents=True, exist_ok=True)
+        return str(directory)
 
     @staticmethod
     def _signature_lookalike_refusal(tool_name: str, tool_input: object) -> str | None:
@@ -1185,7 +1215,8 @@ class OpenCodeAdapter(HookAdapter):
         names = {
             "bash": "Bash", "shell": "Bash", "task": "Task", "write": "Write", "edit": "Edit",
             "apply_patch": "Edit", "read": "Read", "glob": "Glob", "grep": "Grep",
-            "list": "LS", "question": "AskUserQuestion",
+            "list": "LS", "question": "AskUserQuestion", "webfetch": "WebFetch", "websearch": "WebSearch",
+            "skill": "Skill", "todowrite": "TodoWrite",
         }
         return names.get(str(tool_name).lower(), str(tool_name))
 

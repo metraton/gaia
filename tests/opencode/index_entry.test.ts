@@ -27,13 +27,34 @@ function host(parentOf: (sessionID: string) => string | undefined = () => undefi
       return { content: [{ type: "text", text: "working in the background" }], metadata: { sessionID: "ses-child", status: "running" } }
     },
   }
+  const shell = {
+    execute: async (input: any, _context: any) => {
+      const created = { command: input.command, cwd: "/workspace", env: { PATH: "/usr/bin" } as Record<string, string> }
+      await hooks.get("shell.create.before")!(created)
+      return created
+    },
+  }
+  const forms: any[] = []
+  const pending: any[] = []
+  let wake: (() => void) | undefined
+  const emit = (event: any) => {
+    pending.push(event)
+    wake?.()
+  }
   const hook = (namespace: string) => async (name: string, handler: (event: any) => Promise<void>) => {
     hooks.set(`${namespace}.${name}`, handler)
   }
   const ctx = {
     location: { directory: "/workspace" },
+    shell: { hook: hook("shell") },
     session: {
       hook: hook("session"),
+      form: {
+        create: async (form: any) => {
+          forms.push(form)
+          return { id: `frm-${forms.length}`, ...form }
+        },
+      },
       get: async ({ sessionID }: { sessionID: string }) => {
         lookups.push(sessionID)
         return { id: sessionID, parentID: parentOf(sessionID), ...extra(sessionID) }
@@ -50,13 +71,23 @@ function host(parentOf: (sessionID: string) => string | undefined = () => undefi
       transform: async (edit: (editor: any) => void) =>
         edit({
           add: (tool: any) => tools.push(tool),
-          update: (name: string, change: (tool: any) => void) => (name === "subagent" ? change(subagent) : undefined),
+          update: (name: string, change: (tool: any) => void) =>
+            name === "subagent" ? change(subagent) : name === "shell" ? change(shell) : undefined,
         }),
     },
-    event: { subscribe: async function* () {} },
+    event: {
+      subscribe: async function* ({ signal }: { signal: AbortSignal }) {
+        while (!signal.aborted) {
+          while (pending.length) yield pending.shift()
+          await new Promise<void>((resolve) => (wake = resolve))
+        }
+      },
+    },
   }
-  return { ctx, hooks, tools, synthetics, compacted, lookups, subagent, launched }
+  return { ctx, hooks, tools, synthetics, compacted, lookups, subagent, launched, shell, forms, emit }
 }
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 test("the default export is the gaia plugin OpenCode 2 loads", () => {
   expect(plugin.id).toBe("gaia")
@@ -69,7 +100,7 @@ test("setup registers the session, compaction, idle and skill hooks, the compact
   const cleanup = await plugin.setup(ctx)
 
   expect([...hooks.keys()].sort()).toEqual(
-    ["session.compaction", "session.experimental.idle", "session.prompt", "tool.execute.after"],
+    ["session.compaction", "session.experimental.idle", "session.prompt", "shell.create.before", "tool.execute.after", "tool.execute.before"],
   )
   expect(tools.map((tool) => tool.name)).toEqual(["gaia_compact_when_idle"])
   expect(typeof cleanup).toBe("function")
@@ -129,7 +160,7 @@ test("a compaction adds the bridge's context to the summarizer's system parts", 
   expect(event.system).toEqual([{ type: "text", text: "host" }, { type: "text", text: "## Backed changes not yet stored" }])
 })
 
-test("a main session's skill load is recorded without its content, its shell call is not, and every child call is", async () => {
+test("a main session's skill load and shell call are recorded without their content, and every child call is", async () => {
   const { ctx, hooks } = host((id) => (id === "ses-child" ? "ses-main" : undefined), (id) => (id === "ses-child" ? { agent: "developer" } : {}))
   await plugin.setup(ctx)
   const after = hooks.get("tool.execute.after")!
@@ -143,6 +174,8 @@ test("a main session's skill load is recorded without its content, its shell cal
 
   expect(sent).toEqual([
     { event: "tool.execute.after", sessionID: "ses-main", tool: "skill", input: { id: "human-register" }, id: "call-1",
+      result: { output: "", exitCode: 0, metadata: {} } },
+    { event: "tool.execute.after", sessionID: "ses-main", tool: "shell", input: { command: "ls" }, id: "call-3",
       result: { output: "", exitCode: 0, metadata: {} } },
     { event: "tool.execute.after", sessionID: "ses-child", tool: "shell", input: { command: "ls" }, id: "call-4",
       result: { output: "a\n", exitCode: 2, metadata: { exit: 2 } }, agent: "developer", agentID: "ses-child" },
@@ -189,7 +222,8 @@ test("a main session's dispatch is attested, gated and sent as written, and its 
 
 test("a refused dispatch throws before the child exists, and a child of another session cannot be continued", async () => {
   const { ctx, subagent, launched } = host((id) => (id === "ses-other-child" ? "ses-other" : undefined))
-  answer = (event) => (event.event === "tool.execute.before" ? { action: "deny", reason: "no project= token" } : { action: "allow" })
+  answer = (event) =>
+    event.event === "tool.execute.before" ? { action: "deny", reason: "no project= token" } : { action: "allow", attestation: "tok" }
   await plugin.setup(ctx)
   const context = { sessionID: "ses-main", agent: "gaia-orchestrator", id: "call-1", progress: async () => {} }
 
@@ -262,4 +296,74 @@ test("a failed bridge call is reported, not thrown into the host", async () => {
   }
 
   expect(written.join("")).toContain("the prompt context failed for ses-main")
+})
+
+const childOfMain = (id: string) => (id === "ses-child" ? "ses-main" : undefined)
+const agents = (id: string) => ({ agent: id === "ses-child" ? "developer" : "gaia-orchestrator" })
+
+test("every tool call is judged before it runs, a child's claim granted by its parent's, and a refusal throws", async () => {
+  const { ctx, hooks } = host(childOfMain, agents)
+  answer = (event) =>
+    event.event === "identity.attest" ? { action: "allow", attestation: `tok-${event.sessionID}` }
+    : event.tool === "opencode_worktree_remove" ? { action: "deny", reason: "[UNGATED_TOOL] refused" }
+    : { action: "allow" }
+  await plugin.setup(ctx)
+  const before = hooks.get("tool.execute.before")!
+
+  await before({ tool: "read", sessionID: "ses-child", id: "call-1", agent: "developer", input: { path: "/w/a" }, codemode: true })
+  await expect(before({ tool: "opencode_worktree_remove", sessionID: "ses-child", id: "call-2", agent: "developer", input: {} }))
+    .rejects.toThrow("[UNGATED_TOOL] refused")
+
+  expect(sent.filter((event) => event.event === "identity.attest")).toEqual([
+    { event: "identity.attest", sessionID: "ses-main", role: "gaia-orchestrator", issuer: "opencode-runtime", parentAttestation: undefined },
+    { event: "identity.attest", sessionID: "ses-child", role: "developer", issuer: "opencode-runtime", parentAttestation: "tok-ses-main" },
+  ])
+  expect(sent.find((event) => event.id === "call-1")).toMatchObject({
+    event: "tool.execute.before", tool: "read", input: { path: "/w/a" }, agentID: "ses-child", codemode: true,
+    rootSessionID: "ses-main", roleContext: { role: "developer", attestation: "tok-ses-child" },
+  })
+})
+
+test("an allowed shell starts with the child's session, agent, turn and temporaries, its command untouched", async () => {
+  const { ctx, hooks, shell } = host(childOfMain, agents)
+  answer = (event) =>
+    event.event === "identity.attest" ? { action: "allow", attestation: "tok" }
+    : { action: "allow", shell_env: { session_id: "ses-child", call_id: "call-7", agent_type: "developer", turn: "ses-child",
+        tmpdir: "/home/u/.gaia/tmp/s-abc", bin: "/gaia/bin" } }
+  await plugin.setup(ctx)
+
+  await hooks.get("tool.execute.before")!({ tool: "shell", sessionID: "ses-child", id: "call-7", agent: "developer", input: { command: "ls" } })
+  const created = await shell.execute({ command: "ls" }, { sessionID: "ses-child", id: "call-7" })
+
+  expect(created.command).toBe("ls")
+  expect(created.env).toEqual({
+    PATH: "/gaia/bin:/usr/bin", GAIA_HOST_SESSION_ID: "ses-child", TMPDIR: "/home/u/.gaia/tmp/s-abc",
+    GAIA_DISPATCH_AGENT: "developer", GAIA_DISPATCH_TURN: "ses-child",
+  })
+  await expect(shell.execute({ command: "ls" }, { sessionID: "ses-child", id: "call-8" })).rejects.toThrow("no verdict")
+})
+
+test("the orchestrator's signature question opens Gaia's form, and the answer is applied and reported", async () => {
+  const { ctx, hooks, forms, emit, synthetics } = host(childOfMain, agents)
+  const approvalID = `P-${"a".repeat(32)}`
+  const form = { title: `Gaia signature ${approvalID}`, fields: [{ key: "q1", options: [{ value: "Approve" }] }] }
+  answer = (event) =>
+    event.event === "signature.present" ? { action: "allow", requesterSessionID: "ses-child", form, detailsForm: form }
+    : event.event === "signature.decide" ? { action: "allow", reply: "once", status: "approved", notice: `approved ${approvalID}` }
+    : { action: "allow" }
+  await plugin.setup(ctx)
+
+  await expect(hooks.get("tool.execute.before")!({
+    tool: "question", sessionID: "ses-main", id: "call-q", agent: "gaia-orchestrator",
+    input: { questions: [{ question: approvalID, header: "Gaia", options: [{ label: "OK" }] }] },
+  })).rejects.toThrow(`Gaia opened its own signature form for ${approvalID}`)
+  emit({ type: "form.replied", data: { id: "frm-1", sessionID: "ses-main", answer: { q1: "Approve" } } })
+  await settled()
+
+  expect(forms).toEqual([{ sessionID: "ses-main", title: form.title, metadata: { source: "gaia", approvalID }, fields: form.fields }])
+  expect(sent.find((event) => event.event === "signature.decide")).toMatchObject({
+    approvalID, requesterSessionID: "ses-child", callID: "call-q", answer: { q1: "Approve" },
+  })
+  expect(synthetics).toEqual([{ sessionID: "ses-main", text: `approved ${approvalID}`, description: "Gaia signature" }])
+  expect(sent.some((event) => event.event === "tool.execute.before")).toBe(false)
 })

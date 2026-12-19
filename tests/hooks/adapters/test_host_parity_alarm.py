@@ -94,7 +94,8 @@ def test_host_parity_alarm_holds_every_open_gap_on_a_named_task():
 
 def test_host_parity_alarm_reads_the_hooks_the_v2_plugin_registers():
     assert plugin_hooks() == {
-        "session.prompt", "session.compaction", "session.experimental.idle", "tool.execute.after",
+        "session.prompt", "session.compaction", "session.experimental.idle", "tool.execute.before",
+        "tool.execute.after", "shell.create.before",
     }
 
 
@@ -121,22 +122,21 @@ def test_host_parity_alarm_names_a_claude_code_registration_no_capability_claims
 
 def test_host_parity_alarm_refuses_a_transport_the_plugin_does_not_register():
     capabilities = tuple(
-        Capability(name=c.name, claude_code=c.claude_code, opencode_hook="tool.execute.before")
+        Capability(name=c.name, claude_code=c.claude_code, opencode_hook="session.fork")
         if c.name == "tool policy" else c
         for c in CAPABILITIES
     )
-    pending = {name: task for name, task in PENDING_GAPS.items() if name != "tool policy"}
 
-    failures = parity_failures(claude_code_registrations(), capabilities, plugin_hooks(), pending)
+    failures = parity_failures(claude_code_registrations(), capabilities, plugin_hooks(), PENDING_GAPS)
 
     assert failures == [
-        "tool policy: transport 'tool.execute.before' is not registered by opencode/index.ts"
+        "tool policy: transport 'session.fork' is not registered by opencode/index.ts"
     ]
 
 
 def test_host_parity_alarm_refuses_a_v1_event_name():
     capabilities = tuple(
-        Capability(name=c.name, claude_code=c.claude_code, planned_hook="chat.message")
+        Capability(name=c.name, claude_code=c.claude_code, opencode_hook=c.opencode_hook, planned_hook="chat.message")
         if c.name == "web tool policy" else c
         for c in CAPABILITIES
     )

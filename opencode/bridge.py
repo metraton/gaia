@@ -224,6 +224,112 @@ def _record_consent_retry_refused(raw: dict[str, object]) -> dict[str, object]:
     return _ack()
 
 
+_SIGNATURE_PRESENT_EVENT = "signature.present"
+_SIGNATURE_DECIDE_EVENT = "signature.decide"
+
+
+def _approvals_cli():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("gaia_cli_approvals", _ROOT / "bin" / "cli" / "approvals.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _run_approvals_verb(handler: str, **fields: object) -> dict[str, object]:
+    import argparse
+    import contextlib
+    import io
+
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        code = getattr(_approvals_cli(), handler)(argparse.Namespace(json=True, **fields))
+    lines = printed.getvalue().strip().splitlines()
+    emitted = json.loads(lines[-1]) if lines else {}
+    if code != 0:
+        raise ValueError(emitted.get("error") or f"{handler} refused the approval")
+    return emitted
+
+
+def _form(title: str, questions: object) -> dict[str, object]:
+    fields = []
+    for index, question in enumerate(questions if isinstance(questions, list) else []):
+        fields.append({
+            "key": f"q{index + 1}",
+            "type": "string",
+            "title": str(question.get("header") or title),
+            "description": str(question.get("question") or ""),
+            "options": [
+                {"value": option["label"], "label": f"{option['label']}: {option.get('description', '')}".rstrip(": ")}
+                for option in question.get("options") or ()
+            ],
+            "custom": False,
+        })
+    if not fields:
+        raise ValueError("the signature has no question to ask")
+    return {"title": title, "fields": fields}
+
+
+def _signature_present(raw: dict[str, object]) -> dict[str, object]:
+    """Record SHOWN and return the signature and its Details as forms; the requester comes from the row, never the event."""
+    from gaia.approvals.store import get_by_id
+
+    approval_id = str(raw.get("approvalID") or "")
+    approval = get_by_id(approval_id) or {}
+    requester = str(approval.get("session_id") or "")
+    try:
+        shown = _run_approvals_verb(
+            "cmd_opencode_present",
+            approval_id=approval_id, session_id=requester, call_id=str(raw.get("callID") or ""),
+            token=str(raw.get("token") or ""), agent_id=str(approval.get("agent_id") or ""),
+            presenter_session_id=str(raw.get("sessionID") or ""), signature=None, preview=False,
+        )
+        if "presentation_error" in shown:
+            raise ValueError(shown["presentation_error"])
+        signature = shown.get("signature") or {}
+        title = f"Gaia signature {approval_id}"
+        return {
+            "action": "allow",
+            "requesterSessionID": requester,
+            "form": _form(title, signature.get("questions")),
+            "detailsForm": _form(f"{title} (details)", signature.get("details_questions")),
+        }
+    except Exception as exc:
+        return _deny(f"Gaia could not present {approval_id}: {exc}")
+
+
+def _signature_decide(raw: dict[str, object]) -> dict[str, object]:
+    answer = raw.get("answer") if isinstance(raw.get("answer"), dict) else {}
+    picks = [str(value) for value in answer.values()]
+    if not picks:
+        return _deny("the signature form came back with no answer")
+    if "Reject" in picks:
+        reply = "reject"
+    elif all(pick == "Approve" for pick in picks):
+        reply = "once"
+    else:
+        return {"action": "allow", "reply": "details"}
+    approval_id = str(raw.get("approvalID") or "")
+    requester = str(raw.get("requesterSessionID") or "")
+    try:
+        decided = _run_approvals_verb(
+            "cmd_opencode_decide",
+            approval_id=approval_id, session_id=requester, call_id=str(raw.get("callID") or ""),
+            token=str(raw.get("token") or ""), reply=reply, decision_lane="preferred",
+        )
+    except Exception as exc:
+        return _deny(f"Gaia did not apply the answer to {approval_id}: {exc}")
+    if decided.get("status") == "approved":
+        notice = (
+            f"Gaia: the user approved {approval_id}. Resume the specialist in its child session "
+            f"(subagent with sessionID {requester}); its exact command now runs once, in that session only."
+        )
+    else:
+        notice = f"Gaia: the user rejected {approval_id}; nothing runs. Tell the specialist it was rejected."
+    return {"action": "allow", "reply": reply, "status": decided.get("status"), "notice": notice}
+
+
 def handle(raw: dict[str, object], *, shell_env_transport: bool = False) -> dict[str, object]:
     """Evaluate one OpenCode event with GAIA_HOST=opencode scoped to this call only."""
     previous_host = os.environ.get("GAIA_HOST")
@@ -251,6 +357,10 @@ def _handle(raw: dict[str, object], *, shell_env_transport: bool) -> dict[str, o
         return _record_decision_applied(raw)
     if raw.get("event") == _CONSENT_RETRY_REFUSED_EVENT:
         return _record_consent_retry_refused(raw)
+    if raw.get("event") == _SIGNATURE_PRESENT_EVENT:
+        return _signature_present(raw)
+    if raw.get("event") == _SIGNATURE_DECIDE_EVENT:
+        return _signature_decide(raw)
     from adapters.registry import get_adapter
 
     adapter = get_adapter("opencode")

@@ -13,7 +13,15 @@ export type BridgeResponse = {
   contract_valid?: boolean
   repair_prompt?: string
   parent_line?: string
+  shell_env?: { session_id: string; call_id: string; agent_type: string; turn?: string; tmpdir?: string; bin?: string }
+  form?: SignatureForm
+  detailsForm?: SignatureForm
+  requesterSessionID?: string
+  reply?: "once" | "reject" | "details"
+  notice?: string
 }
+
+export type SignatureForm = { title: string; fields: unknown[] }
 
 const bridgePath = fileURLToPath(new URL("./bridge.py", import.meta.url))
 

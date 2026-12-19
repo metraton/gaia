@@ -81,6 +81,8 @@ _PLUGIN_CACHE_DIRS = (_PLUGINS_DIR, "cache")
 _PLUGIN_MANIFEST_DIR = ".claude-plugin"
 
 _SETTINGS_BASENAMES = frozenset({"settings.json", "settings.local.json"})
+_OPENCODE_CONFIG_BASENAMES = frozenset({"opencode.json", "opencode.jsonc"})
+_OPENCODE_DIR = ".opencode"
 # Long names an 8.3 alias may stand for (``CLAUDE~1``, ``SETTIN~1.JSO``).
 _PROTECTED_SHORT_NAMES = (_HARNESS_DIR, "settings.json", "settings.local.json")
 
@@ -363,7 +365,7 @@ def is_protected_hook_path(path_str: str) -> bool:
     Returns:
         True when the path is inside an installed Gaia root (other than a
         ``hooks/`` ``.md``) or a ``.claude`` hook tree (other than a ``.md``),
-        or when it is a ``.claude`` settings file. A Gaia
+        or a ``.claude`` settings file, ``opencode.json`` or ``.opencode/plugins`` file. A Gaia
         source checkout is never matched by this predicate -- see the module
         docstring.
     """
@@ -387,5 +389,16 @@ def is_protected_hook_path(path_str: str) -> bool:
     for candidate in candidates:
         if candidate.name in _SETTINGS_BASENAMES and _HARNESS_DIR in candidate.parts:
             return True
+        if _is_opencode_registration(candidate.parts):
+            return True
 
     return False
+
+
+def _is_opencode_registration(parts: Tuple[str, ...]) -> bool:
+    if parts and parts[-1] in _OPENCODE_CONFIG_BASENAMES:
+        return True
+    return any(
+        part == _OPENCODE_DIR and parts[index + 1:index + 2] == (_PLUGINS_DIR,)
+        for index, part in enumerate(parts[:-1])
+    )
