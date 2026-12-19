@@ -79,6 +79,20 @@ def test_a_hooks_file_missing_an_event_is_an_error(workspace):
     assert "PreToolUse missing" in result["detail"]
 
 
+def test_the_rewire_hint_is_a_bare_install_that_picks_codex_up_from_the_folder(workspace, monkeypatch):
+    from cli import install  # noqa: PLC0415
+
+    document = json.loads((workspace / ".codex" / "hooks.json").read_text())
+    del document["hooks"]["PreToolUse"]
+    (workspace / ".codex" / "hooks.json").write_text(json.dumps(document))
+    monkeypatch.setattr(install, "recorded_channels", lambda _ws: ("npm",))
+
+    result = doctor.check_codex(workspace)
+
+    assert result["fix"].startswith(f"`gaia install --workspace {workspace}`"), result["fix"]
+    assert "codex" in install.detect_channels(workspace)
+
+
 def test_a_codex_below_the_minimum_warns(workspace, monkeypatch):
     _trust(workspace, project=True, hooks=True)
     monkeypatch.setattr(_codex_install, "codex_version", lambda binary=None: (0, 149, 1))
