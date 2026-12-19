@@ -59,6 +59,15 @@ def isolated_registry(tmp_path, monkeypatch):
     yield registry_file
 
 
+def test_a_session_registered_with_a_host_records_it(isolated_registry):
+    register_session("with-host", host="codex")
+    register_session("without-host")
+
+    sessions = json.loads(isolated_registry.read_text())["sessions"]
+    assert sessions["with-host"]["host"] == "codex"
+    assert "host" not in sessions["without-host"]
+
+
 # ---------------------------------------------------------------------------
 # register_session
 # ---------------------------------------------------------------------------

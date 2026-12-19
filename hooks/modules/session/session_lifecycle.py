@@ -119,10 +119,13 @@ def run_start_maintenance(start: SessionStart) -> None:
 
     try:
         if start.session_id and start.session_id != "default":
+            from adapters.registry import active_host
+
             register_session(
                 session_id=start.session_id,
                 is_headless=start.is_headless,
                 pinned_build=start.pinned_build,
+                host=active_host(),
             )
     except SessionRegistryError as exc:
         logger.warning("session_registry register failed (non-fatal): %s", exc)
