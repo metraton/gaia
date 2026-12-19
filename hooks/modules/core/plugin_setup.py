@@ -761,6 +761,10 @@ def run_first_time_setup() -> str | None:
     from gaia import install_folders
     from gaia.install_root import InsideManagedWorktree, MachineWideFolder, installed_root
 
+    from .workspace_bootstrap import wires_claude_code
+
+    if not wires_claude_code():
+        return None
     try:
         install_folders.record(installed_root())
     except MachineWideFolder:

@@ -37,7 +37,7 @@ The manifest's keys:
 - `modules` -- the Python hook-module directories; `"all"` resolves to `ALL_RESOLUTION["modules"]` in `scripts/build-plugin.py`. Not the same thing as `host_mods`.
 - `agents` -- an explicit list of agent files, also the OpenCode inventory.
 - `skills`, `tools`, `config` -- `"all"` (the whole directory) or a list of paths.
-- `bin`, `include` -- the CLI and the runtime support it imports (`gaia/`, the database bootstrap scripts, `opencode/`).
+- `bin`, `include` -- the CLI and the runtime support it imports (`gaia/`, the database bootstrap scripts, `opencode/`, and the Codex launchers, floor and MCP server under `hooks/codex_*`).
 - `version` -- always `"from:package.json"`.
 
 ## Conventions

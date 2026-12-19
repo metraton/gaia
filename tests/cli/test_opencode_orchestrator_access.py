@@ -121,7 +121,7 @@ def test_stable_package_link_and_quoted_paths_survive_generation(tmp_path):
     stable = tmp_path / "workspace with spaces" / "node_modules" / "@jaguilar87" / "gaia"
     stable.parent.mkdir(parents=True)
     stable.symlink_to(ROOT, target_is_directory=True)
-    selected = _install_helpers._opencode_package_root(stable.parents[2], ROOT)
+    selected = _install_helpers.stable_package_root(stable.parents[2], ROOT)
     assert selected == stable
     permissions = _permissions(selected)
     command = f"{shlex.quote(str(stable / 'bin' / 'gaia'))} --help"

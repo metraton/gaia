@@ -143,3 +143,17 @@ class TestNonPluginLaunch:
         plugin_setup.run_first_time_setup()
 
         assert "hooks" not in _settings(workspace)
+
+
+def test_a_codex_session_writes_no_claude_code_wiring(workspace, monkeypatch):
+    from modules.core.workspace_bootstrap import ensure_workspace_hooks_link
+
+    (workspace / "node_modules" / "@jaguilar87" / "gaia" / "hooks").mkdir(parents=True)
+    monkeypatch.setattr(plugin_setup, "_installed_under_node_modules", lambda: True)
+    monkeypatch.setenv("GAIA_HOST", "codex")
+
+    ensure_workspace_hooks_link()
+    message = plugin_setup.run_first_time_setup()
+
+    assert message is None
+    assert list((workspace / ".claude").iterdir()) == []

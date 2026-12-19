@@ -67,12 +67,9 @@ Flags:
                      bootstrapper explicitly.
   --workspace PATH   Workspace where settings/symlinks/registry are
                      written (default: $INIT_CWD when npm sets it, else cwd).
-  --channel CHANNEL  npm wires Claude Code through this package, opencode
-                     wires OpenCode. Without it the workspace decides
-                     (`detect_channels`). An explicit npm refuses while the
-                     Claude Code plugin is enabled for the workspace;
-                     opencode joins either. `--host claude_code|opencode` is
-                     the older alias.
+  --channel CHANNEL  npm (Claude Code), opencode, or codex (the folder's `.codex/`);
+                     without it the workspace decides. An explicit npm refuses while
+                     the Claude Code plugin is enabled; `--host` is the older alias.
   --skip-workspace   Bootstrap the DB only; skip workspace configuration.
                      Useful when running install just to refresh the DB
                      schema from a non-Gaia directory.
@@ -97,7 +94,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 # bin/cli/install.py -> bin/cli -> bin -> gaia/
 _PACKAGE_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -108,6 +105,7 @@ if str(_PACKAGE_ROOT) not in sys.path:
 # Helpers shared with `gaia update`. Module-relative import works when run
 # via `python bin/gaia install` because bin/ is on sys.path.
 from cli import _install_helpers  # type: ignore  # noqa: E402
+from cli import _codex_install  # type: ignore  # noqa: E402
 from cli import migrate  # type: ignore  # noqa: E402
 from cli import _manifest  # type: ignore  # noqa: E402
 from cli import _legacy_cleanup  # type: ignore  # noqa: E402
@@ -119,31 +117,14 @@ _SEED_CONTRACT_PERMS = _PACKAGE_ROOT / "tools" / "scan" / "seed_contract_permiss
 _SEED_SURFACE_ROUTING = _PACKAGE_ROOT / "tools" / "scan" / "seed_surface_routing.py"
 
 # ---------------------------------------------------------------------------
-# Channel selection
+# Channel selection (the host table, HOSTS, follows the wirers below)
 # ---------------------------------------------------------------------------
-#
-# The hosts the package channels wire. One point of truth for this parser AND
-# `gaia dev`'s, which imports these names rather than repeating them.
-#
-# Deliberately NOT derived from `hooks/adapters/registry.py::_REGISTRY` at
-# runtime, for two reasons that hold at import time:
-#   * `hooks/` ships no `__init__.py`, so it is not an importable package from
-#     the source root; only tests reach it, via the sys.path insert in
-#     `tests/conftest.py`.
-#   * `bin/gaia` imports ONLY the single plugin module argv names, precisely so
-#     an invocation does not pay for unrelated modules. Reaching the registry
-#     would pull `hooks/adapters/claude_code.py` (1,800+ lines) into every
-#     `gaia install --help`.
-# The divergence that duplication invites is caught instead by the parity
-# tripwire in `tests/cli/test_host_multi_install.py`, which does import the
-# registry and fails if the two sets stop matching.
-SUPPORTED_HOSTS = ("claude_code", "opencode")
-PACKAGE_CHANNELS = {"npm": "claude_code", "opencode": "opencode"}
-HOST_ALIASES = {host: channel for channel, host in PACKAGE_CHANNELS.items()}
+
 CHANNEL_SUMMARIES = {
     "npm": "Claude Code, wired through this package into .claude/",
     "plugin": "Claude Code plugin gaia@gaia-dev, served from this build into the workspace",
     "opencode": "OpenCode, wired through this package into opencode.json; joins either Claude Code channel",
+    "codex": "Codex, wired through this package into .codex/; joins any other channel",
 }
 _PLUGIN_SCOPES = {"settings.local.json": "local", "settings.json": "project", "user settings": "user"}
 
@@ -598,13 +579,33 @@ def _configure_host(
     several hosts requested one host's failure must not decide the command's
     outcome.
     """
-    if host == "opencode":
-        opencode_res = _install_helpers.configure_opencode_plugin(workspace)
-        _report_step(name="OpenCode plugin", result=opencode_res, quiet=quiet, verbose=verbose)
-        if strict:
-            return opencode_res.get("action") in ("created", "updated", "noop")
-        return opencode_res.get("action") != "error"
+    return HOSTS[host].wire(workspace=workspace, postinstall=postinstall, quiet=quiet, verbose=verbose,
+                            strict=strict)
 
+
+def _wired(result: dict, strict: bool) -> bool:
+    if strict:
+        return result.get("action") in ("created", "updated", "noop")
+    return result.get("action") != "error"
+
+
+def _wire_opencode(*, workspace: Path, quiet: bool, verbose: bool, strict: bool, **_: object) -> bool:
+    opencode_res = _install_helpers.configure_opencode_plugin(workspace)
+    _report_step(name="OpenCode plugin", result=opencode_res, quiet=quiet, verbose=verbose)
+    return _wired(opencode_res, strict)
+
+
+def _wire_codex(*, workspace: Path, quiet: bool, verbose: bool, strict: bool, **_: object) -> bool:
+    codex_res = _codex_install.configure_codex(workspace)
+    _report_step(name="Codex", result=codex_res, quiet=quiet, verbose=verbose)
+    if codex_res.get("action") != "error":
+        (workspace / ".claude").mkdir(exist_ok=True)
+    return _wired(codex_res, strict)
+
+
+def _wire_claude_code(
+    *, workspace: Path, postinstall: bool, quiet: bool, verbose: bool, strict: bool = False
+) -> bool:
     identity_res = _install_helpers.verify_orchestrator_artifact()
     if identity_res["action"] == "error":
         print(f"gaia install: {identity_res['details']}. Reinstall the package: `{_reinstall_command()}`, "
@@ -654,6 +655,27 @@ def _configure_host(
     return True
 
 
+@dataclasses.dataclass(frozen=True)
+class HostRow:
+    """One host the package channels wire: its channel name, its wirer, and what a bare install detects it by."""
+
+    channel: str
+    wire: Callable[..., bool]
+    detect: Callable[[Path], bool] | None = None
+
+
+# The hosts the package channels wire; `gaia dev` imports these names. Not read from the adapter registry at
+# runtime, which would load an adapter into every --help; tests/cli/test_host_multi_install.py pins the parity.
+HOSTS = {
+    "claude_code": HostRow("npm", _wire_claude_code),
+    "opencode": HostRow("opencode", _wire_opencode, detect=lambda workspace: (workspace / "opencode.json").is_file()),
+    "codex": HostRow("codex", _wire_codex, detect=lambda workspace: (workspace / ".codex").is_dir()),
+}
+SUPPORTED_HOSTS = tuple(HOSTS)
+PACKAGE_CHANNELS = {row.channel: host for host, row in HOSTS.items()}
+HOST_ALIASES = {host: channel for channel, host in PACKAGE_CHANNELS.items()}
+
+
 def _print_next_steps(
     *,
     quiet: bool,
@@ -671,6 +693,12 @@ def _print_next_steps(
             open_steps.append(
                 "To let OpenCode run subagents in the background, add this line to "
                 f"your shell profile: {_manifest.OPENCODE_BACKGROUND_SUBAGENTS_EXPORT}")
+        elif host == "codex":
+            unsupported = _codex_install.support_finding()
+            open_steps.append(
+                f"Codex is not supported on this machine yet: {unsupported}." if unsupported else
+                "Open Codex in this folder and trust its project and its hooks when Codex asks; "
+                "Codex runs with Gaia only when opened here, not from a folder inside it.")
         elif postinstall:
             restart_steps.append("Restart Claude Code to pick up new hooks/agents.")
         else:
@@ -780,8 +808,9 @@ def add_install_arguments(p: argparse.ArgumentParser) -> None:
         default=None,
         help=(
             "Channel to wire, overriding the choice a bare install makes: npm wires Claude Code through "
-            "this package, opencode wires OpenCode. npm refuses while the Claude Code plugin is "
-            "enabled for the workspace and names how to remove it; opencode joins "
+            "this package, opencode wires OpenCode, codex writes this folder's .codex/ for Codex "
+            f"{'.'.join(map(str, _codex_install.MIN_VERSION))} or later. npm refuses while the Claude Code "
+            "plugin is enabled for the workspace and names how to remove it; opencode and codex join "
             "either. The Claude Code plugin itself is installed with `claude plugin "
             "install gaia@gaia-marketplace`."
         ),
@@ -790,7 +819,8 @@ def add_install_arguments(p: argparse.ArgumentParser) -> None:
         "--host",
         choices=SUPPORTED_HOSTS,
         default=None,
-        help="Alias kept for compatibility: claude_code = --channel npm, opencode = --channel opencode",
+        help="Alias kept for compatibility: claude_code = --channel npm, opencode = --channel opencode, "
+             "codex = --channel codex",
     )
     p.add_argument(
         "--skip-workspace",
@@ -830,13 +860,12 @@ def detect_channels(workspace: Path) -> tuple[str, ...]:
 
     The recorded channels are reused; an enabled Gaia plugin owns Claude Code,
     so npm is dropped there; a workspace with nothing recorded gets npm; a
-    workspace carrying an opencode.json also gets opencode.
+    host's own trace (an opencode.json, a .codex folder) adds that host.
     """
     from modules.core.plugin_setup import enabled_gaia_plugins  # type: ignore
 
     channels = set(recorded_channels(workspace)) or {"npm"}
-    if (workspace / "opencode.json").is_file():
-        channels.add("opencode")
+    channels.update(row.channel for row in HOSTS.values() if row.detect and row.detect(workspace))
     if enabled_gaia_plugins(workspace):
         channels.discard("npm")
     return tuple(channel for channel in PACKAGE_CHANNELS if channel in channels)

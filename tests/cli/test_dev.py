@@ -74,7 +74,7 @@ from tests.conftest import copy_package_tree, require_tool
 
 @pytest.mark.usefixtures("isolated_dev_policy")
 class TestSimpleDevPolicy:
-    @pytest.mark.parametrize("host", ["codex", "unknown"])
+    @pytest.mark.parametrize("host", ["unknown", "all"])
     def test_internal_helpers_validate_host_before_effects(self, tmp_path, host):
         with patch.object(dev_mod._pack_helpers, "pack_tarball") as pack:
             with pytest.raises(ValueError):
@@ -84,7 +84,7 @@ class TestSimpleDevPolicy:
                 wire_workspace_via_installed_gaia(tmp_path, host=host)
         pack.assert_not_called()
 
-    @pytest.mark.parametrize("overrides", [{"host": "codex"}, {"host": "unknown"}, {"host": None}])
+    @pytest.mark.parametrize("overrides", [{"host": "all"}, {"host": "unknown"}, {"host": None}])
     def test_invalid_host_has_no_pack_effects(self, tmp_path, overrides):
         args = argparse.Namespace(workspace=str(tmp_path), **overrides)
         with patch.object(dev_mod, "_run_pack_mode") as pack:
@@ -1454,7 +1454,7 @@ def test_channel_help_documents_channel_and_host_alias():
     with redirect_stdout(io.StringIO()) as out, pytest.raises(SystemExit):
         parser.parse_args(["dev", "--help"])
     text = out.getvalue()
-    assert "--channel {npm,plugin,opencode}" in text and "no `all`" in text
+    assert "--channel {npm,plugin,opencode,codex}" in text and "no `all`" in text
     assert "/reload-plugins" in text and "Alias kept for compatibility" in text
 
 

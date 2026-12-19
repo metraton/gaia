@@ -163,6 +163,10 @@ To add a new hook entry point: create `hooks/<event_name>.py`, register it in `b
 ```
 hooks/
 ├── launch.sh              # Launcher every registered command runs through; exports GAIA_STORE_ENTRY_POINT, then picks the first Python 3 of python3, python, py -3
+├── codex_launch.sh        # Codex launcher (hooks.json `command`): sets GAIA_HOST=codex; PreToolUse runs under a 55 s deadline behind the D392 floor
+├── codex_launch.ps1       # The same launcher for Windows (hooks.json `commandWindows`), stdin and stdout copied as raw bytes
+├── codex_floor.py         # The floor's rule: a pass stays a pass, every other PreToolUse outcome (exit 2 included) becomes a JSON deny
+├── codex_mcp.py           # Gaia's MCP server for Codex ([mcp_servers.gaia]); offers no tool yet
 ├── user_prompt_submit.py  # Sparse notices + heartbeat refresh
 ├── pre_tool_use.py        # Security gate + context injection (PreToolUse)
 ├── post_tool_use.py       # Audit logging (PostToolUse, PostToolUseFailure, PermissionDenied)

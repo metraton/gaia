@@ -71,7 +71,7 @@ from gaia.install_root import machine_wide_target
 
 _NPM_PACKAGE_NAME = "@jaguilar87/gaia"
 
-CHANNEL_CHOICES = ("npm", "plugin", "opencode")
+CHANNEL_CHOICES = ("npm", "plugin", "opencode", "codex")
 
 
 def _restart_warning(host: str) -> str:
@@ -83,6 +83,9 @@ def _restart_warning(host: str) -> str:
     """
     if host == "opencode":
         return "  Restart OpenCode to activate the Gaia plugin and agent configuration."
+    if host == "codex":
+        return ("  Start a new Codex session in this folder to load the new hooks; Codex asks to trust\n"
+                "     them again when hooks.json changed.")
     return (
         "  ⚠  Restart your Claude Code session to activate the new hooks.\n"
         "     The harness pins hook commands at session start (no hot-reload),\n"
@@ -768,14 +771,16 @@ def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
             "\n"
             "Channels (--channel): `npm` installs the package and wires Claude\n"
             "Code through it; `opencode` installs the package and wires OpenCode;\n"
+            "`codex` installs the package and writes the folder's .codex/ for Codex;\n"
             "`plugin` extracts the tarball into a stable per-workspace directory\n"
             "that is a local marketplace `gaia-dev`, installs gaia@gaia-dev at\n"
             "local scope in the workspace, disables gaia@gaia-marketplace there\n"
             "and applies with /reload-plugins, no restart. A channel is required;\n"
             "there is no default and no `all`. npm and plugin exclude each other:\n"
             "either refuses while the other is present in the workspace and names\n"
-            "how to remove it. opencode joins either. --host is kept as an alias:\n"
-            "claude_code is --channel npm, opencode is --channel opencode.\n"
+            "how to remove it. opencode and codex join either. --host is kept as an\n"
+            "alias: claude_code is --channel npm, opencode is --channel opencode,\n"
+            "codex is --channel codex.\n"
             "No global npm link, PATH launcher or user-scope setting is changed\n"
             "by dev.\n"
         ),
@@ -793,13 +798,14 @@ def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
         "--channel",
         choices=CHANNEL_CHOICES,
         default=None,
-        help="Channel to serve the build through, required: npm, plugin or opencode",
+        help="Channel to serve the build through, required: npm, plugin, opencode or codex",
     )
     selection.add_argument(
         "--host",
         choices=install_mod.SUPPORTED_HOSTS,
         default=None,
-        help="Alias kept for compatibility: claude_code = --channel npm, opencode = --channel opencode",
+        help="Alias kept for compatibility: claude_code = --channel npm, opencode = --channel opencode, "
+             "codex = --channel codex",
     )
     p.add_argument("--from-worktree", help="Use this resolved Gaia checkout instead of the running copy")
     p.add_argument("--ref", help="Require HEAD to equal this full commit SHA; dirty changes remain included")

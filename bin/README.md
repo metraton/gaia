@@ -27,8 +27,9 @@ npm install @jaguilar87/gaia@<version> --save-exact   (or: pnpm add @jaguilar87/
         |
 First `gaia <cmd>` -> _ensure_db_bootstrapped() seeds ~/.gaia/gaia.db (lazy)
         |
-gaia install [--channel npm|opencode] -> backup + migrate, merges permissions/hooks,
+gaia install [--channel npm|opencode|codex] -> backup + migrate, merges permissions/hooks,
                                        recreates symlinks, writes registry + .claude/gaia-manifest.json
+                                       (codex: writes only the folder's real .codex/)
 ```
 
 The one lifecycle script that remains is `preuninstall`:
@@ -61,6 +62,7 @@ bin/
 └── cli/                       # Subcommand modules (one file per subcommand)
     ├── __init__.py            # Package marker; discovery lives in bin/gaia
     ├── _install_helpers.py    # Shared helpers for install/update (private, leading _)
+    ├── _codex_install.py      # The Codex row of the install host table: .codex/hooks.json behind the launcher, config.toml, agents, skills; refuses Codex below 0.178.0 (private)
     ├── _legacy_cleanup.py     # What install removes of a 5.3 or 5.4 workspace: .claude runtime data and approval grant files; a launcher an earlier install put on PATH is left for gaia doctor to name (private)
     ├── _manifest.py           # The install manifest (.claude/gaia-manifest.json): record on install, revert on uninstall, per-channel ownership (private)
     ├── _leftovers.py          # What uninstall removes or lists as left beyond the manifest: package lines, gaia dev caches (private)

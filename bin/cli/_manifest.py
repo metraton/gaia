@@ -62,14 +62,18 @@ OPENCODE_CHANNEL = "opencode"
 # config key, and Gaia never edits a shell profile, so install and doctor print
 # this line for the user to add.
 OPENCODE_BACKGROUND_SUBAGENTS_EXPORT = "export OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true"
+CODEX_CHANNEL = "codex"
 CLAUDE_CODE_CHANNELS = ("npm", "plugin")
-_PACKAGE_COPY_CHANNELS = ("npm", OPENCODE_CHANNEL)
+_PACKAGE_COPY_CHANNELS = ("npm", OPENCODE_CHANNEL, CODEX_CHANNEL)
 
-# Workspace-root entries a Gaia channel may write (OpenCode config; CLAUDE.md
-# and AGENTS.md so an adopted legacy footprint is visible, never claimed).
+# Workspace-root entries a Gaia channel may write (OpenCode and Codex config;
+# CLAUDE.md and AGENTS.md so an adopted legacy footprint is visible, never claimed).
 _OPENCODE_ROOTS = ("opencode.json", ".opencode")
-_ROOT_CANDIDATES = (*_OPENCODE_ROOTS, "AGENTS.md", "CLAUDE.md")
+_CODEX_ROOT = ".codex"
+_ROOT_CANDIDATES = (*_OPENCODE_ROOTS, _CODEX_ROOT, "AGENTS.md", "CLAUDE.md")
 _OPENCODE_SKILLS = Path(".opencode") / "skills"
+# The .codex folders whose entries Gaia writes one by one.
+_CODEX_ENTRY_DIRS = ("agents", "skills")
 
 
 class ChannelNotRecorded(ValueError):
@@ -140,15 +144,21 @@ def _abs(workspace: Path, key: str) -> Path:
 
 
 def capture(workspace: Path, extra: Iterable[Path] = ()) -> dict[str, dict]:
-    """State of ``.claude`` and its direct entries, the root candidates, OpenCode's skill links, and *extra* paths."""
+    """State of ``.claude`` and its direct entries, the root candidates, OpenCode's skill links, Codex's folder, and *extra* paths."""
     claude_dir = workspace / ".claude"
     opencode_skills = workspace / _OPENCODE_SKILLS
+    codex_dir = workspace / _CODEX_ROOT
     paths = [claude_dir, *(workspace / name for name in _ROOT_CANDIDATES), *extra]
     if claude_dir.is_dir() and not claude_dir.is_symlink():
         paths.extend(p for p in claude_dir.iterdir() if p.name != MANIFEST_NAME)
     if opencode_skills.is_dir() and not opencode_skills.is_symlink():
         paths.append(opencode_skills)
         paths.extend(opencode_skills.iterdir())
+    if codex_dir.is_dir() and not codex_dir.is_symlink():
+        paths.extend(codex_dir.iterdir())
+        for name in _CODEX_ENTRY_DIRS:
+            if (codex_dir / name).is_dir() and not (codex_dir / name).is_symlink():
+                paths.extend((codex_dir / name).iterdir())
     return {_key(workspace, p): _state_of(p) for p in paths}
 
 
@@ -394,8 +404,8 @@ def _holds_only(directory: Path, removed: set[Path]) -> bool:
 
 
 def _is_gaia_copy(workspace: Path, path: Path) -> bool:
-    """A directory Gaia's install copied in place of a link: under a Gaia name in .claude/, or one of OpenCode's skills."""
-    if path.parent == workspace / _OPENCODE_SKILLS:
+    """A directory Gaia's install copied in place of a link: under a Gaia name in .claude/, or one of OpenCode's or Codex's skills."""
+    if path.parent in (workspace / _OPENCODE_SKILLS, workspace / _CODEX_ROOT / "skills"):
         return True
     return path.parent == workspace / ".claude" and path.name in _GAIA_LINK_NAMES
 
@@ -693,7 +703,10 @@ def entry_channel(manifest: dict, key: str) -> str | None:
     """
     if key == ".claude" or Path(key).is_absolute():
         return None
-    return OPENCODE_CHANNEL if Path(key).parts[0] in _OPENCODE_ROOTS else manifest.get("channel")
+    root = Path(key).parts[0]
+    if root == _CODEX_ROOT:
+        return CODEX_CHANNEL
+    return OPENCODE_CHANNEL if root in _OPENCODE_ROOTS else manifest.get("channel")
 
 
 def _uninstall_channel(workspace: Path, manifest: dict, channel: str, remaining: list[str], *,
