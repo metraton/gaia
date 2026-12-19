@@ -21,6 +21,7 @@ from typing import Dict, Iterable, Optional, Type
 
 from .base import HookAdapter
 from .claude_code import ClaudeCodeAdapter
+from .codex import CodexAdapter
 from .opencode import OpenCodeAdapter
 
 DEFAULT_HOST = "claude_code"
@@ -114,6 +115,7 @@ register_adapter(
     )["mechanism_names"],
     surface_names=("opencode",),
 )
+register_adapter("codex", CodexAdapter, surface_names=("codex",))
 
 
 def active_host() -> str:

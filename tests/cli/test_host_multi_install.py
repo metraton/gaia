@@ -383,25 +383,17 @@ class TestRegistryParityTripwire(unittest.TestCase):
     5k-line adapter into every invocation. This test is the tripwire that
     stands in for that derivation -- registering a host adapter without adding
     it to `SUPPORTED_HOSTS` (or the reverse) fails here.
-
-    Codex is installed before its adapter is registered: its hooks run behind
-    the D392 launcher, which denies every gated call while ``GAIA_HOST=codex``
-    names no adapter. Registering it must empty ``_INSTALLED_WITHOUT_ADAPTER``.
     """
-
-    _INSTALLED_WITHOUT_ADAPTER = {"codex"}
 
     def test_supported_hosts_matches_the_adapter_registry(self):
         from adapters.registry import _REGISTRY
 
         self.assertEqual(
-            set(install_mod.SUPPORTED_HOSTS) - self._INSTALLED_WITHOUT_ADAPTER,
+            set(install_mod.SUPPORTED_HOSTS),
             set(_REGISTRY),
             "install.SUPPORTED_HOSTS and adapters.registry._REGISTRY diverged -- "
             "a host with an adapter but no --host value (or the reverse)",
         )
-        self.assertTrue(self._INSTALLED_WITHOUT_ADAPTER.isdisjoint(_REGISTRY),
-                        "a host now has an adapter: drop it from _INSTALLED_WITHOUT_ADAPTER")
 
     def test_every_package_channel_wires_a_supported_host(self):
         self.assertEqual(set(install_mod.PACKAGE_CHANNELS.values()), set(install_mod.SUPPORTED_HOSTS))
