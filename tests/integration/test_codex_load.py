@@ -1,0 +1,70 @@
+"""The packed tarball, installed with `gaia install --channel codex`, loads in a real Codex: one `codex exec` turn against a loopback scripted model leaves a host-codex session row and a SessionStart hook trace line in the folder's own Gaia store; with its hooks unregistered it leaves neither."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+if str(REPO / "bin") not in sys.path:
+    sys.path.insert(0, str(REPO / "bin"))
+
+from cli import _codex_load  # noqa: E402
+
+# The CI jobs that install the pinned Codex set this, so a missing binary fails there instead of skipping.
+REQUIRED = os.environ.get("GAIA_REQUIRE_CODEX") == "1"
+
+
+@pytest.fixture(scope="module")
+def binary():
+    found = _codex_load.find_binary()
+    if found is None:
+        if REQUIRED:
+            pytest.fail("GAIA_REQUIRE_CODEX=1 but no Codex 0.178.0 or later (GAIA_CODEX_BIN or codex on PATH)")
+        pytest.skip("no Codex 0.178.0 or later; CI's codex-load jobs run this with a pinned 0.178.0")
+    return found
+
+
+@pytest.fixture(scope="module")
+def tarball(tmp_path_factory) -> Path:
+    """GAIA_CODEX_TARBALL when CI hands its packed artifact, else this tree packed without lifecycle scripts, which would rewrite the checkout."""
+    given = os.environ.get("GAIA_CODEX_TARBALL")
+    if given:
+        return Path(given)
+    out = tmp_path_factory.mktemp("pack")
+    packed = subprocess.run(["npm", "pack", "--ignore-scripts", "--silent", "--pack-destination", str(out), str(REPO)],
+                            capture_output=True, text=True, timeout=300, check=False, shell=sys.platform == "win32")
+    assert packed.returncode == 0, packed.stderr
+    return next(out.glob("*.tgz"))
+
+
+def test_the_packed_tarball_loads_in_codex(binary, tarball):
+    result = _codex_load.check_tarball(tarball, binary=binary)
+    print(json.dumps({"thread": result.get("thread"), "sessions": result.get("sessions"),
+                      "trace": result.get("trace")}, indent=1))
+
+    assert result["loaded"], (result["problems"], result.get("run", {}).get("stderr", "")[-2000:])
+    assert result["sessions"][result["thread"]]["host"] == "codex"
+    starts = [line for line in result["trace"] if line.get("hook") == "session_start"]
+    assert starts and starts[0]["event"] == "SessionStart", result["trace"]
+    pre_tool = [line for line in result["trace"] if line.get("hook") == "pre_tool_use"]
+    assert result["shell_sent"], (result["tools"], result["requests"])
+    assert pre_tool and not any(line.get("fail_open") for line in pre_tool), (result["trace"],
+                                                                              result["run"]["stdout"][-3000:])
+
+
+def _unregister_hooks(workspace: Path) -> None:
+    (workspace / ".codex" / "hooks.json").unlink()
+
+
+def test_with_hooks_unregistered_the_load_check_fails(binary, tarball):
+    result = _codex_load.check_tarball(tarball, binary=binary, prepare=_unregister_hooks)
+
+    assert not result["loaded"], result
+    assert result["thread"] and not result["trace"], result
+    assert any("no host-codex row" in problem for problem in result["problems"]), result["problems"]
