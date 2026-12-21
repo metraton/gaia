@@ -65,7 +65,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:D7 orchestrator lane | covered C8, C7a | covered C8, C7a |
 | OC:D8 no host permission prompt | covered C2 (an `ask` would hold the server session, and C2's call returns) | covered C2 (`claude -p` has no prompt surface, so a call the host would ask for is refused, and C2's call runs) |
 | OC:D9 post-tool audit | covered C2 | covered C2 |
-| OC:D10 host refusal releases the signature | later 1398 (F4) | covered F4 |
+| OC:D10 host refusal releases the signature | covered F4 | covered F4 |
 | OC:D11 ceiling notice | covered C10 | covered C10 |
 | OC:D12 denial reaches the model whole | covered C1 | covered C1 |
 | OC:D13 web tools pass the policy | covered D13 | covered D13 |
@@ -82,7 +82,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:E11 resumed specialist | covered E7 | covered E7 |
 | OC:E12 only the orchestrator dispatches | covered C7a | covered C7a |
 | OC:E13 harness record stamped | covered E5 | covered E5 |
-| OC:F1 the question is Gaia's | later 1398 (F3) | final sitting (print mode has no answer surface) |
+| OC:F1 the question is Gaia's | covered F3 | final sitting (print mode has no answer surface) |
 | OC:F2 grant binds bytes and turn, spent once | covered F1a, F1b, F1c, F1d, F2 | covered F1a, F1b, F1c, F1d, F2 |
 | OC:F3 no hook changes a command | covered C9a | covered C9a |
 | OC:F4 main-session T3 request line | later 1398 (F6; map: missing) | covered F6 |
@@ -183,10 +183,10 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | E5 close.valid_settles | covered | covered | later 1423 |
 | E6 close.invalid_held | covered | covered | later 1423 |
 | E7 resume.continues | covered (the block arrives with the first call after the resume) | covered | later 1423 |
-| F1 consent.cycle | covered F1a, F1b, F1c, F1d; the answer surface is a final sitting | covered F1a, F1b, F1c, F1d; form route later 1398 | later 1424 |
+| F1 consent.cycle | covered F1a, F1b, F1c, F1d; the answer surface is a final sitting | covered F1a, F1b, F1c, F1d; form route covered F3 | later 1424 |
 | F2 consent.reject_cancel | covered | covered | later 1424 |
-| F3 consent.question_is_gaias | final sitting (print mode has no answer surface) | later 1398 | later 1424 |
-| F4 consent.host_refusal_releases | covered (a host deny rule refuses the granted retry) | later 1398 | later 1424 |
+| F3 consent.question_is_gaias | final sitting (print mode has no answer surface) | covered (Gaia's form replaces the orchestrator's question; its Approve grants) | later 1424 |
+| F4 consent.host_refusal_releases | covered (a host deny rule refuses the granted retry) | covered (an `opencode.json` deny rule refuses the granted retry) | later 1424 |
 | F6 consent.main_request_line | covered | later 1398 | later 1424 |
 | B11 session.stop_passes | covered | excluded (no Stop event) | covered |
 | B12 prompt lines each message | excluded (B4) | excluded (B4) | covered |

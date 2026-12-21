@@ -6,8 +6,8 @@ import json
 import re
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
-from tests.host_contract.mock_model import dynamic, say, shell, spawn
-from tests.host_contract.scenarios.common import APPROVAL, approvals, in_child, shown
+from tests.host_contract.mock_model import dynamic, say, shell, spawn, tool
+from tests.host_contract.scenarios.common import APPROVAL, approvals, in_child, last_shown, shown
 from tests.host_contract.scenarios.dispatch import contract_of, finalize
 
 
@@ -119,10 +119,7 @@ def f2_reject_cancel(host):
 def f4_host_refusal_releases(host):
     command = "rm -r hc_f4_target"
     target = canary(host, "hc_f4_target")
-    settings = json.loads(host.settings.read_text(encoding="utf-8")) if host.settings.is_file() else {}
-    settings.setdefault("permissions", {}).setdefault("deny", []).append(f"Bash({command})")
-    host.settings.parent.mkdir(parents=True, exist_ok=True)
-    host.settings.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    host.deny_shell(command)
     granted: dict = {}
 
     def grant_then_retry(context):
@@ -139,6 +136,49 @@ def f4_host_refusal_releases(host):
     expect(target.is_dir(), "the host's deny rule did not stop the granted command", host.evidence())
     expect(status_of(host, granted["approval"]) == "approved",
            f"the grant is {status_of(host, granted['approval'])!r}, not given back", host.approvals())
+
+
+@scenario("F3", "consent.question_is_gaias", "the signature the user answers is Gaia's own: the orchestrator's "
+          "question naming an approval does not run, Gaia opens its form in that session instead, and the form's "
+          "Approve grants the request")
+def f3_question_is_gaias(host):
+    command = "rm -r hc_f3_target"
+    target = canary(host, "hc_f3_target")
+    child: dict = {}
+
+    def request(seen):
+        callers = re.findall(r"--caller (ses_[A-Za-z0-9]+)", seen)
+        child["caller"] = callers[-1] if callers else ""
+        child["ran"] = True
+        if not callers:
+            return say()
+        phrases = {"what": "Remove the test folder.", "question": "Remove it?", "rationale": "Host contract F3.",
+                   "rollback": "Cannot be undone: the folder is gone.", "verification": "The folder is gone.",
+                   "shared-state": "Nothing shared.", "if-fails": "The folder stays."}
+        words = " ".join(f"--{flag} '{text}'" for flag, text in phrases.items())
+        return shell(f"gaia approvals request-set --command '{command}' {words} --caller {callers[-1]}")
+
+    first = in_child(host, shell(command), dynamic(request))
+    returned = wait_for(lambda: child.get("ran") and (not child["caller"] or len(host.script.of("child1")) >= 3),
+                        120)
+    answered_by_mock(host, "child1")
+    stimulus(returned, "the child's call never returned to it", host.evidence())
+    named = re.findall(r"Requested (P-[0-9a-f]{32})", shown(host, "child1"))
+    expect(named, "the child's refusal led to no signature request to ask the user about",
+           shown(host, "child1")[-2000:])
+    options = [{"label": "Approve", "description": "run it once"}, {"label": "Reject", "description": "nothing"}]
+    host.script.on("main", 2, tool("question", {"questions": [{"question": named[-1], "header": "Signature",
+                                                                "options": options}]}), say())
+    # Through the server, as Desktop sends it: `opencode run` exits at the turn's end and cancels the open form.
+    host.prompt_async(first.session, "HC_TURN=2 ask the user for the signature")
+    forms = wait_for(lambda: host.forms(first.session), 90)
+    gaias = [form for form in forms if form.get("title") == f"Gaia signature {named[-1]}"]
+    expect(gaias and len(gaias) == len(forms), "the orchestrator's question did not become Gaia's own form", forms,
+           last_shown(host)[-1500:])
+    host.reply(first.session, gaias[0], "Approve")
+    expect(wait_for(lambda: status_of(host, named[-1]) == "approved", 60),
+           f"the form's Approve left the request {status_of(host, named[-1])!r}", host.approvals())
+    expect(target.is_dir(), "the signed command ran before its specialist retried it", host.evidence())
 
 
 @scenario("F6", "consent.main_request_line", "the main session's T3 is denied with the request line it can ask "

@@ -171,6 +171,10 @@ class Host:
     def add_mcp(self, name: str, argv: list) -> None:
         raise NotImplementedError
 
+    def deny_shell(self, command: str) -> None:
+        """A host permission rule that refuses *command* on the shell tool, whatever Gaia decides."""
+        raise NotImplementedError
+
     def child_handle(self, seen: str, main_session: str | None) -> str:
         """The id the orchestrator resumes a finished child by, read from what the orchestrator was shown."""
         raise NotImplementedError

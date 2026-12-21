@@ -28,11 +28,7 @@ CELLS: dict[tuple[str, str], Cell] = {
                            "codex map row T09"),
     ("F3", "claude_code"): Cell("human", "print mode has no surface to answer the signature question on",
                                 "the final sitting"),
-    ("F3", "opencode"): Cell("later", "the signature question as an OpenCode form is not scripted on the OpenCode "
-                                      "driver yet (map row F1)", "task 1398 (gaia-on-opencode-2 order 9)"),
     ("F3", "codex"): CX_CONSENT,
-    ("F4", "opencode"): Cell("later", "a host refusal of a signed call (map row D10) is not scripted on the OpenCode "
-                                      "driver yet", "task 1398 (gaia-on-opencode-2 order 9)"),
     ("F4", "codex"): CX_CONSENT,
     ("G2", "claude_code"): Cell("excluded", "Claude Code compacts a specialist only at its context limit, and nothing "
                                             "a user or the suite sends compacts one mid-turn", "OpenCode map row C3"),
