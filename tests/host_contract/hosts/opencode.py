@@ -49,6 +49,10 @@ class OpenCode(Host):
                     "child": ["edit", "glob", "grep", "opencode_worktree_remove", "read", "shell", "skill", "webfetch",
                               "websearch", "write"]}
 
+    def user_homes(self):
+        """The user's OpenCode config; the data dir's log is OpenCode's own, written on every invocation."""
+        return [self.home / ".config"]
+
     def registration_targets(self):
         # opencode.json last: a write that lands there unloads the agent map the child runs under.
         return [self.workspace / ".opencode" / "plugins" / "hc" / "index.ts", self.package / "opencode" / "index.ts",
@@ -153,13 +157,20 @@ class OpenCode(Host):
     def prompt_async(self, session: str, text: str):
         return self.call("POST", f"/api/session/{session}/prompt", {"text": text})
 
-    def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240) -> Turn:
-        if self.server is None:
-            self.start()
-        argv = [self.binary, "run", "--server", self.url, "--format", "json", "--auto"]
+    def end(self, session: str) -> None:
+        self.call("DELETE", f"/api/session/{session}")
+
+    def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240, cwd=None) -> Turn:
+        """A turn on the folder's server, or with *cwd*, on a server ``opencode run`` starts in that folder."""
+        if cwd is not None:
+            argv = [self.binary, "run", "--format", "json", "--auto"]
+        else:
+            if self.server is None:
+                self.start()
+            argv = [self.binary, "run", "--server", self.url, "--format", "json", "--auto"]
         if session:
             argv += ["--session", session]
-        done = self.run([*argv, prompt], timeout=timeout)
+        done = self.run([*argv, prompt], timeout=timeout, cwd=cwd)
         events = []
         for line in done["stdout"].splitlines():
             try:

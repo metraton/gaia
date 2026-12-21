@@ -144,6 +144,21 @@ def e5_valid_settles(host):
            "the parent was never told the child closed BLOCKED", host.evidence())
 
 
+@scenario("E2", "dispatch.refusals", "a dispatch to the host's own general agent, which closes no Gaia contract, is "
+          "refused before a child starts, and the refusal names the agent")
+def e2_dispatch_refusals(host):
+    host.script.on("main", 1, spawn(host.native_agent, "HC_ACTOR=child1 HC_TURN=1 project=gaia run"), say())
+    host.script.on("child1", 1, say("HC_E2_CHILD"))
+    host.turn("HC_TURN=1 dispatch the host's own agent")
+    answered_by_mock(host)
+    stimulus(host.script.issued("main"), "the mock issued no dispatch", host.evidence())
+    stimulus(len(host.script.of("main")) >= 2, "the dispatch's outcome never returned to the model", host.evidence())
+    seen = shown(host)
+    expect(f"Dispatch to '{host.native_agent}' refused" in seen or f"Unknown agent: '{host.native_agent}'" in seen,
+           "the model was shown no refusal naming the agent", host.evidence())
+    expect(not host.script.of("child1"), "a child started under the refused agent", host.evidence())
+
+
 @scenario("E6", "close.invalid_held", "a child that ends without finalizing is held: its next request is Gaia's "
           "repair prompt naming its contract, and the parent is not told it completed")
 def e6_invalid_held(host):

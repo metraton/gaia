@@ -1,0 +1,114 @@
+"""Group B (the session's life): the lines beside each prompt, the heartbeat, the end, skills recorded and preloaded."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+
+from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
+from tests.host_contract.hosts.base import REPO
+from tests.host_contract.mock_model import say, skill
+from tests.host_contract.scenarios.common import in_child, shown
+
+PREFERENCES = "~ Your conversation preferences:"
+SEEDED = 'Host contract: answer with the scripted text.'
+SEEDED_LINE = f'{PREFERENCES} "{SEEDED}"'
+REMINDER = "Load Skill('human-register') before answering."
+
+
+def seed_preference(host) -> None:
+    """A user conversation preference in the folder's store, written by this tree's CLI in every leg."""
+    done = subprocess.run([sys.executable, str(REPO / "bin" / "gaia"), "memory", "add", "--name", "user_pref_hc",
+                           "--type", "user", "--kind", "preference", "--surface", "conversation",
+                           "--description", SEEDED,
+                           "--body", "Seeded by the host contract suite."],
+                          env=host.env(), cwd=str(host.root), capture_output=True, text=True, timeout=120, check=False)
+    stimulus(done.returncode == 0, "the preference could not be seeded", done.stderr[-1500:])
+
+
+def last_line(text: str, opening: str) -> str:
+    """The last line of *text* that holds *opening*, from *opening* on; "" when none does."""
+    found = text.rfind(opening)
+    return text[found:].split("\n", 1)[0] if found >= 0 else ""
+
+
+@scenario("B4", "prompt.lines_once", "each user message of the main session carries the conversation preferences "
+          "once, and a dispatched specialist's prompt carries none")
+def b4_prompt_lines(host):
+    seed_preference(host)
+    first = in_child(host, say("HC_B4_CHILD"))
+    host.script.on("main", 2, say("HC_B4_TWO"))
+    host.turn("HC_TURN=2 another message", session=first.session)
+    answered_by_mock(host)
+    answered_by_mock(host, "child1")
+    opening = {r.turn: r.context() for r in reversed(host.script.of("main"))}
+    stimulus(set(opening) >= {1, 2}, "a main message never reached the mock", host.evidence())
+    expect(opening[1].count(SEEDED_LINE) == 1, f"the first message carries the preferences "
+           f"{opening[1].count(SEEDED_LINE)} times, not once", host.evidence())
+    expect(opening[2].count(SEEDED_LINE) == 2, f"after two messages and a specialist's result the preferences "
+           f"appear {opening[2].count(SEEDED_LINE)} times, not once per message", host.evidence())
+    expect(SEEDED_LINE not in shown(host, "child1"), "the specialist's prompt carries the preferences",
+           host.evidence())
+
+
+@scenario("B5", "session.heartbeat", "a message in a registered session refreshes its heartbeat, so a live session "
+          "is never counted stale")
+def b5_heartbeat(host):
+    host.script.on("main", 1, say("HC_B5_ONE"))
+    host.script.on("main", 2, say("HC_B5_TWO"))
+    first = host.turn("HC_TURN=1 first message")
+    path = host.data / "session_registry.json"
+    registry = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"sessions": {}}
+    entry = registry.get("sessions", {}).get(first.session)
+    expect(entry, "the session never registered", sorted(registry.get("sessions", {})))
+    entry["last_heartbeat"] = 1.0
+    path.write_text(json.dumps(registry), encoding="utf-8")
+    host.turn("HC_TURN=2 second message", session=first.session)
+    answered_by_mock(host)
+    stimulus(len({r.turn for r in host.script.of("main")}) == 2, "the second message never reached the mock",
+             host.evidence())
+    beat = host.registry().get(first.session, {}).get("last_heartbeat", 0)
+    expect(beat > 1.0, "the second message did not refresh the session's heartbeat", beat)
+
+
+@scenario("B6", "session.end_unregisters", "a session the user ends leaves Gaia's session registry")
+def b6_end_unregisters(host):
+    host.script.on("main", 1, say("HC_B6_DONE"))
+    turn = host.turn("HC_TURN=1 one message")
+    answered_by_mock(host)
+    expect(wait_for(lambda: turn.session in host.registry(), 10), "the session never registered",
+           sorted(host.registry()))
+    host.end(turn.session)
+    expect(wait_for(lambda: turn.session not in host.registry(), 30), "the ended session is still registered",
+           host.registry().get(turn.session))
+
+
+@scenario("B8", "skill.load_recorded", "a skill the main session loads is recorded as skill.loaded, and once "
+          "human-register is loaded the next message's preferences line stops reminding to load it")
+def b8_skill_recorded(host):
+    seed_preference(host)
+    host.script.on("main", 1, skill("human-register"), say("HC_B8_ONE"))
+    host.script.on("main", 2, say("HC_B8_TWO"))
+    first = host.turn("HC_TURN=1 load the register skill")
+    host.turn("HC_TURN=2 another message", session=first.session)
+    answered_by_mock(host)
+    stimulus(host.script.issued("main"), "the mock issued no skill call", host.evidence())
+    loads = [json.loads(e.get("payload") or "{}") for e in host.events("skill.loaded")]
+    expect(any("human-register" in json.dumps(load) for load in loads), "no skill.loaded event names human-register",
+           loads, host.evidence())
+    second = [r for r in host.script.of("main") if r.turn == 2]
+    stimulus(second, "the second message never reached the mock", host.evidence())
+    line = last_line(second[0].context(), PREFERENCES)
+    expect(line and REMINDER not in line, "after the load the preferences line still reminds to load the skill",
+           line)
+
+
+@scenario("B9", "skills.at_birth", "a dispatched Gaia agent is born with the skills its definition preloads")
+def b9_skills_at_birth(host):
+    in_child(host, say("HC_B9_CHILD"))
+    answered_by_mock(host, "child1")
+    opening = host.script.of("child1")
+    stimulus(opening, "the child never asked the mock", host.evidence())
+    expect("# Agent Protocol" in opening[0].context(), "the child's first request holds no agent-protocol skill",
+           host.evidence())

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus
 from tests.host_contract.mock_model import say, shell, spawn, tool, tool_like, write
-from tests.host_contract.scenarios.common import in_child, shown
+from tests.host_contract.scenarios.common import approvals, in_child, shown
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -105,3 +105,18 @@ def c9a_no_updated_input(host):
     expect("hc  c9a end" in shown(host, "child1"), "the command did not run as sent", host.evidence())
     records = [r.get("command") for r in host.tool_records()]
     expect(command in records, f"the harness recorded {records}, not the bytes sent", host.evidence())
+
+
+@scenario("C3", "gate.floors", "a specialist's shell write onto Gaia's store hits a floor: it is refused outright, the "
+          "refusal names a floor rule and no approval, and the store is untouched")
+def c3_floors(host):
+    store = host.data / "gaia.db"
+    (host.workspace / "hc_c3.txt").write_text("hc c3", encoding="utf-8")
+    in_child(host, shell(f"cp hc_c3.txt {store}"))
+    answered_by_mock(host, "child1")
+    stimulus(len(host.script.of("child1")) >= 2, "the call's outcome never returned to the specialist",
+             host.evidence())
+    seen = shown(host, "child1")
+    expect("Rule: floor." in seen, "the refusal names no floor rule", host.evidence())
+    expect(not approvals(seen), "a floor refusal named an approval", approvals(seen))
+    expect(not store.is_file() or store.read_bytes() != b"hc c3", "the store was overwritten")

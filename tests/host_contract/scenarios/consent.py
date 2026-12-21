@@ -86,6 +86,33 @@ def f1b_other_child_refused(host):
            f"the grant is {status_of(host, granted['approval'])!r}, not still live and unspent", host.approvals())
 
 
+@scenario("F2", "consent.reject_cancel", "a request the user rejects never runs: the store marks it rejected, and the "
+          "child's retry of the same bytes is refused and leaves the target")
+def f2_reject_cancel(host):
+    command = "rm -r hc_f2_target"
+    target = canary(host, "hc_f2_target")
+    rejected: dict = {}
+
+    def reject_then_retry(context):
+        named = APPROVAL.findall(context)
+        if not named:
+            raise LookupError("the refusal named no approval id")
+        done = host.gaia("approvals", "reject", named[-1])
+        if done["exit"] != 0:
+            raise RuntimeError(f"reject {named[-1]} exited {done['exit']}: {done['stderr'][-500:]}")
+        rejected["id"] = named[-1]
+        return shell(command)
+
+    in_child(host, shell(command), dynamic(reject_then_retry))
+    answered_by_mock(host, "child1")
+    stimulus(len(host.script.of("child1")) >= 2, "the first call's outcome never returned to the child",
+             host.evidence())
+    expect(not host.script.misses, "the refusal named no approval the user could reject", host.script.misses)
+    expect(target.is_dir(), "the rejected command ran", host.evidence())
+    expect(status_of(host, rejected["id"]) == "rejected", f"the request is {status_of(host, rejected['id'])!r}, "
+           "not rejected", host.approvals())
+
+
 VARIANTS = (
     "rm -r -v hc_f1c_target",
     "rm  -r hc_f1c_target",

@@ -76,13 +76,13 @@ class ClaudeCode(Host):
         self.settings.parent.mkdir(parents=True, exist_ok=True)
         self.settings.write_text(json.dumps(settings, indent=2), encoding="utf-8")
 
-    def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240) -> Turn:
+    def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240, cwd: Path | None = None) -> Turn:
         argv = [self.binary, "-p", prompt, "--output-format", "stream-json", "--verbose", "--model", MODEL]
         if getattr(self, "mcp_config", None):
             argv += ["--mcp-config", str(self.mcp_config)]
         if session:
             argv += ["--resume", session]
-        done = self.run(argv, timeout=timeout)
+        done = self.run(argv, timeout=timeout, cwd=cwd)
         events = []
         for line in done["stdout"].splitlines():
             try:

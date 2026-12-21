@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 import tests.host_contract.scenarios  # noqa: F401  (registers the scenarios)
-from tests.host_contract import matrix
+from tests.host_contract import ledger, matrix
 from tests.host_contract.contract import SCENARIOS
 
 EXPECTED = {"run": "passed", "pending": "xfailed"}
@@ -53,6 +53,10 @@ def judge(files: list[Path]) -> tuple[bool, list[str]]:
     later = Counter(matrix.cell(s, h).owner for s in SCENARIOS for h in hosts if matrix.cell(s, h).kind == "later")
     lines.append(f"{len(want)} declared cells over {hosts} {legs} tier {tier}; {len(results)} results")
     lines += [f"later {count} cells: {owner}" for owner, count in sorted(later.items())]
+    if "installed" in legs:
+        held, ledger_lines = ledger.judge(results, hosts)
+        ok = ok and held
+        lines += ledger_lines
     return ok, lines
 
 
