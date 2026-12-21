@@ -119,6 +119,16 @@ def test_a_simulated_prompt_carries_the_three_live_titles_verbatim_until_human_r
     assert user_sections.REGISTER_REMINDER in _prompt_line(tmp_path)
 
 
+def test_codex_shows_no_register_reminder_it_could_never_clear(store, tmp_path, monkeypatch):
+    assert _gaia(tmp_path, *MARK).returncode == 0
+    assert user_sections.REGISTER_REMINDER in _prompt_line(tmp_path, "s-codex")
+
+    monkeypatch.setenv("GAIA_HOST", "codex")
+    line = _prompt_line(tmp_path, "s-codex")
+
+    assert TITLE in line and user_sections.REGISTER_REMINDER not in line
+
+
 def test_the_marked_preferences_the_write_allows_at_the_cap_fit_the_line_budget_with_the_reminder():
     cap = CONVERSATION_PREFERENCES_MAX
     rows = [{"name": f"user_pref_conv_{i}", "workspace": "_gaia_user", "kind": "preference",

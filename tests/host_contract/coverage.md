@@ -101,7 +101,9 @@ The CC column gives the same scenario's cell on Claude Code.
 | CX:R07 version probe writes nothing | open (A3) |
 | CX:R08 parity | open (`ledger.py`) |
 | CX:B01 the birth block reaches the model, and a resume adds only its resume point and a fresh Environment | covered B1 |
-| CX:B02-B04, B06, B08 | later 1422 |
+| CX:B02, B04, B08 | later 1422 |
+| CX:B03 orchestrator identity in the main session's SessionStart block | later 1423 (B3 needs a dispatched child; the main half is `tests/hooks/adapters/test_codex.py`) |
+| CX:B06 start maintenance, `codex exec` headless | covered A1 (the row); headless open (`tests/hooks/test_session_start_detect_headless.py`) |
 | CX:B05 child TMPDIR is the launcher's | open (B7, the exclusion's shown behaviour) |
 | CX:B07 systemMessage | final sitting: Codex shows it to the user in the TUI and never sends it to the model |
 | CX:P01-P05 | later 1422 |
@@ -115,7 +117,8 @@ The CC column gives the same scenario's cell on Claude Code.
 | CX:D06 Gaia skills in the catalog | open |
 | CX:D07 Gaia agents in the spawn roles | open |
 | CX:D12, D18 | open (ledger exclusion) |
-| CX:D15, D19 | later 1422 |
+| CX:D15 | open (ledger exclusion: no skill load can be seen, so the guard is lifted) |
+| CX:D19 | later 1422 |
 | CX:D16 Stop measures the answer and beats the heartbeat | open (`tests/hooks/adapters/test_codex_prompt_channel.py`) |
 | CX:D17 SessionEnd unregisters the payload's session | covered B6 |
 | CX:K01-K04 | later 1422 |
