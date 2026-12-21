@@ -184,6 +184,17 @@ test("a main session's skill load and shell call are recorded without their cont
   ])
 })
 
+test("a call OpenCode's own rules refuse reaches the bridge with the host's refusal message", async () => {
+  const { ctx, hooks } = host(childOfMain, agents)
+  await plugin.setup(ctx)
+
+  await hooks.get("tool.execute.after")!({ tool: "shell", sessionID: "ses-child", id: "call-p", input: { command: "kubectl delete pod x" },
+    status: "error", error: { type: "permission.rejected", message: "Permission denied: shell" } })
+
+  expect(sent).toEqual([{ event: "tool.execute.after", sessionID: "ses-child", tool: "shell", input: { command: "kubectl delete pod x" },
+    id: "call-p", result: { output: "", exitCode: 1, metadata: {}, error: "Permission denied: shell" }, agent: "developer", agentID: "ses-child" }])
+})
+
 test("a note the bridge returns for a tool call is appended to that call's result", async () => {
   const { ctx, hooks } = host((id) => (id === "ses-child" ? "ses-main" : undefined))
   answer = () => ({ action: "allow", additional_context: "You have used 80% of your tool calls." })

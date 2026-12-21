@@ -69,7 +69,8 @@ export default {
       const output = parts.map((part: any) => (typeof part?.text === "string" ? part.text : "")).join("")
       const metadata = event?.result?.metadata ?? {}
       const exit = metadata?.exit
-      const error = typeof event?.error === "string" ? event.error : undefined
+      const error = typeof event?.error === "string" ? event.error
+        : typeof event?.error?.message === "string" ? event.error.message : undefined
       return { output, exitCode: typeof exit === "number" ? exit : event?.status === "completed" ? 0 : 1, metadata, error }
     }
 
