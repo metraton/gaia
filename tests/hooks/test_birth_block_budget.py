@@ -185,11 +185,13 @@ def test_a_compaction_is_the_start_birth_plus_this_sessions_resume_point(corpus,
     assert compact["## Environment"] == startup["## Environment"]
 
 
-def test_a_resume_carries_only_its_resume_point_beside_the_replayed_birth(corpus, maintenance):
+def test_a_resume_carries_its_resume_point_and_environment_beside_the_replayed_birth(corpus, maintenance):
     resume = _sections(_claude("resume").context)
+    startup = _sections(_claude("startup").context)
 
-    assert set(resume) == {"## Resume point"}
+    assert set(resume) == {"## Resume point", "## Environment"}
     assert RESUME in resume["## Resume point"]
+    assert resume["## Environment"] == startup["## Environment"]
 
 
 def test_under_pressure_the_ledger_is_capped_and_the_roster_takes_the_richest_level_that_fits(corpus, maintenance):

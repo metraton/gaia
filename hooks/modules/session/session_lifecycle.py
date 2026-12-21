@@ -67,11 +67,12 @@ def start_session(start: SessionStart) -> StartOutcome:
         **reading_notices(start.workspace_dir),
     }
     shown = {title: text for title, text in notices.items() if text}
-    # Claude Code and Codex replay a resumed conversation, its first birth block included.
+    # Claude Code and Codex replay a resumed conversation, its first birth block included; an update since may move cli=.
     if start.source == "resume":
-        from modules.session.session_manifest import build_resume_section
+        from modules.session.session_manifest import build_environment_section, build_resume_section
 
-        context = build_resume_section(start.source, start.session_id)
+        sections = (build_resume_section(start.source, start.session_id), build_environment_section(start.session_id))
+        context = "\n\n".join(section for section in sections if section)
     else:
         context = birth_context(start.source, start.session_id, shown)
     return StartOutcome(setup_message=setup_message, notices=shown, context=context)

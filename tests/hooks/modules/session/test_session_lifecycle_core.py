@@ -131,14 +131,16 @@ def test_birth_builds_the_manifest_with_the_notices_as_alarms(calls, tmp_path):
     assert outcome.setup_message == "setup done"
 
 
-def test_a_resume_adds_only_its_resume_point_to_the_replayed_birth(calls, monkeypatch, tmp_path):
+def test_a_resume_adds_its_resume_point_and_a_fresh_environment_to_the_replayed_birth(calls, monkeypatch, tmp_path):
     monkeypatch.setattr("modules.session.session_manifest.build_resume_section",
                         lambda source, sid: f"## Resume point\n{source} {sid}")
+    monkeypatch.setattr("modules.session.session_manifest.build_environment_section",
+                        lambda sid: f"## Environment\ngaia=9.9.9 session={sid}")
 
     outcome = session_lifecycle.start_session(_start(tmp_path, source="resume"))
 
     assert "build_session_context" not in _names(calls)
-    assert outcome.context == "## Resume point\nresume explicit-sid"
+    assert outcome.context == "## Resume point\nresume explicit-sid\n\n## Environment\ngaia=9.9.9 session=explicit-sid"
 
 
 def test_compaction_is_a_birth_whose_leftovers_the_block_may_drop(calls, monkeypatch, tmp_path):

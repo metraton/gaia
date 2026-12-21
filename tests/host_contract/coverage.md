@@ -42,7 +42,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:A7 install integrity notice | open | open |
 | OC:A8 parity ledger | open (`ledger.py`, X9) | open |
 | OC:B1 start maintenance, session registry | covered A1 | covered A1 |
-| OC:B2 birth block once | covered B1 | pending B1 (a resumed session gets a second SessionStart block) |
+| OC:B2 birth block once | covered B1 | covered B1 (a resume adds only its resume point and a fresh Environment) |
 | OC:B3 resume point | open (B5) | open (B5) |
 | OC:B4 per-prompt lines | open (B4) | open (B4) |
 | OC:B5 heartbeat | open (B4) | open (B4) |
@@ -100,7 +100,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | CX:R06 uninstall | open |
 | CX:R07 version probe writes nothing | open (A3) |
 | CX:R08 parity | open (`ledger.py`) |
-| CX:B01 the birth block reaches the model, and a resume adds only its resume point | covered B1 |
+| CX:B01 the birth block reaches the model, and a resume adds only its resume point and a fresh Environment | covered B1 |
 | CX:B02-B04, B06, B08 | later 1422 |
 | CX:B05 child TMPDIR is the launcher's | open (B7, the exclusion's shown behaviour) |
 | CX:B07 systemMessage | final sitting: Codex shows it to the user in the TUI and never sends it to the model |
@@ -140,7 +140,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | A2 every executed call judged | open | later 1398 (the bridge writes no trace line) | open |
 | A3 install footprint in the folder | covered | covered | covered (no `.claude` left) |
 | A4 outside the folder runs bare | open | open | open |
-| B1 birth.block_once | pending (second SessionStart block on resume) | covered | covered |
+| B1 birth.block_once | covered (a resume adds only its resume point and a fresh Environment) | covered | covered |
 | B2 context.whole_at_size | covered | covered | later 1423 |
 | B3 birth.identity_main_only | covered | covered | later 1423 |
 | B4 prompt lines once | open | open | later 1422 |
