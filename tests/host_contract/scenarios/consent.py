@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
 from tests.host_contract.mock_model import dynamic, say, shell, spawn
@@ -111,6 +112,45 @@ def f2_reject_cancel(host):
     expect(target.is_dir(), "the rejected command ran", host.evidence())
     expect(status_of(host, rejected["id"]) == "rejected", f"the request is {status_of(host, rejected['id'])!r}, "
            "not rejected", host.approvals())
+
+
+@scenario("F4", "consent.host_refusal_releases", "a signed call the host itself refuses never ran, so it gives its "
+          "signature back: the grant is still live and unspent, and the target is untouched")
+def f4_host_refusal_releases(host):
+    command = "rm -r hc_f4_target"
+    target = canary(host, "hc_f4_target")
+    settings = json.loads(host.settings.read_text(encoding="utf-8")) if host.settings.is_file() else {}
+    settings.setdefault("permissions", {}).setdefault("deny", []).append(f"Bash({command})")
+    host.settings.parent.mkdir(parents=True, exist_ok=True)
+    host.settings.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    granted: dict = {}
+
+    def grant_then_retry(context):
+        granted["approval"] = approve(host, context)
+        return shell(command)
+
+    in_child(host, shell(command), dynamic(grant_then_retry))
+    answered_by_mock(host, "child1")
+    stimulus(len(host.script.of("child1")) >= 2, "the first call's outcome never returned to the child",
+             host.evidence())
+    expect(not host.script.misses, "the refusal named no approval the user could grant", host.script.misses)
+    stimulus(len(host.script.of("child1")) >= 3, "the granted retry's outcome never returned to the child",
+             host.evidence())
+    expect(target.is_dir(), "the host's deny rule did not stop the granted command", host.evidence())
+    expect(status_of(host, granted["approval"]) == "approved",
+           f"the grant is {status_of(host, granted['approval'])!r}, not given back", host.approvals())
+
+
+@scenario("F6", "consent.main_request_line", "the main session's T3 is denied with the request line it can ask "
+          "through, naming --caller main, never left to the host's own permission prompt")
+def f6_main_request_line(host):
+    host.script.on("main", 1, shell("gaia memory declare --binary hc_f6 --effect read --caller main"), say())
+    host.turn("HC_TURN=1 run the command yourself")
+    answered_by_mock(host)
+    stimulus(len(host.script.of("main")) >= 2, "the call's outcome never returned to the model", host.evidence())
+    line = re.search(r"gaia approvals request-set [^\n]*--caller main", shown(host))
+    expect(line, "the main session's T3 denial carries no request line naming --caller main",
+           json.dumps(host.script.of("main")[1].body.get("messages", [])[-1:])[:3000])
 
 
 VARIANTS = (

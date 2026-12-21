@@ -36,15 +36,15 @@ The CC column gives the same scenario's cell on Claude Code.
 |---|---|---|
 | OC:A1 load from the installed folder | covered A1 | covered A1 |
 | OC:A2 outside the folder runs bare | covered A4 | covered A4 |
-| OC:A3 install refuses an old host | open (a stub binary reporting an old version) | n/a |
-| OC:A4 doctor reports the load | later 1398 (map: missing) | open |
+| OC:A3 install refuses an old host | later 1398 (a stub binary reporting an old version) | n/a |
+| OC:A4 doctor reports the load | later 1398 (map: missing) | later 1398 (one scenario for both hosts) |
 | OC:A5 release gate fails an unloadable tarball | later 1398 (map: missing) | n/a |
 | OC:A6 uninstall removes the registration | covered A6 | covered A6 |
 | OC:A7 install integrity notice | covered A7 (`.opencode/gaia-manifest.json`) | covered A7 |
 | OC:A8 parity ledger | covered `ledger.py` (X9) | n/a |
 | OC:B1 start maintenance, session registry | covered A1 | covered A1 |
 | OC:B2 birth block once | covered B1 | covered B1 (a resume adds only its resume point and a fresh Environment) |
-| OC:B3 resume point | open | open |
+| OC:B3 resume point | later 1398 | later 1398 (one scenario for both hosts) |
 | OC:B4 per-prompt lines | covered B4 | covered B4 (the notification turn counts as an orchestrator turn) |
 | OC:B5 heartbeat | covered B5 | final sitting (one message per `claude -p` process, and SessionEnd unregisters it on exit) |
 | OC:B6 session end unregisters | covered B6 | covered B6 |
@@ -54,17 +54,17 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:C2 ledger across compaction | covered G1 | covered G1 |
 | OC:C3 compacted specialist keeps its kernel | covered G2 | excluded G2 (nothing compacts a Claude Code specialist mid-turn) |
 | OC:C4 compact at idle | covered G3 | excluded G3 (no tool schedules a compaction) |
-| OC:C5 automatic compaction on | open | open |
+| OC:C5 automatic compaction on | excluded G4 (the host's own default, `compaction.auto`; Gaia writes nothing) | covered G4 |
 | OC:D1 every shell command classified | covered C1, C2 | covered C1, C2, A2 |
 | OC:D2 code-mode calls judged as direct | later 1398 (map: missing) | n/a |
-| OC:D3 file writes gated | covered C4a | covered C4a |
+| OC:D3 file writes gated | covered C4a; later 1398 for ordinary files (C4b reads the hook trace) | covered C4a, C4b |
 | OC:D4 registration not rewritable | covered C4a | covered C4a |
 | OC:D5 secret paths refused | covered C5a | covered C5a |
 | OC:D6 unnamed tools refused | covered C6a | later 1433 (MCP behind ToolSearch) |
 | OC:D7 orchestrator lane | covered C8, C7a | covered C8, C7a |
-| OC:D8 no host permission prompt | open (the no-prompt half of C9) | open |
+| OC:D8 no host permission prompt | covered C2 (an `ask` would hold the server session, and C2's call returns) | covered C2 (`claude -p` has no prompt surface, so a call the host would ask for is refused, and C2's call runs) |
 | OC:D9 post-tool audit | covered C2 | covered C2 |
-| OC:D10 host refusal releases the signature | later 1398 (F4) | open (F4) |
+| OC:D10 host refusal releases the signature | later 1398 (F4) | covered F4 |
 | OC:D11 ceiling notice | covered C10 | covered C10 |
 | OC:D12 denial reaches the model whole | covered C1 | covered C1 |
 | OC:D13 web tools pass the policy | later 1398 (D13 reads the hook trace) | covered D13 |
@@ -84,10 +84,10 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:F1 the question is Gaia's | later 1398 (F3) | final sitting (print mode has no answer surface) |
 | OC:F2 grant binds bytes and turn, spent once | covered F1a, F1b, F1c, F1d, F2 | covered F1a, F1b, F1c, F1d, F2 |
 | OC:F3 no hook changes a command | covered C9a | covered C9a |
-| OC:F4 main-session T3 request line | later 1398 (map: missing) | open |
-| OC:G1 TaskCompleted passes through | excluded (no OpenCode event) | open |
+| OC:F4 main-session T3 request line | later 1398 (F6; map: missing) | covered F6 |
+| OC:G1 TaskCompleted passes through | excluded (no OpenCode event) | final sitting E8 (`claude -p` disables TaskCreate and TaskUpdate, measured) |
 | OC:G2 SendMessage resume validated | excluded (no OpenCode event) | covered E7 |
-| OC:G3 PostCompact, Stop | excluded (no OpenCode event) | covered G1 (PostCompact); Stop open |
+| OC:G3 PostCompact, Stop | excluded (no OpenCode event) | covered G1 (PostCompact), B11 (Stop) |
 
 ## Codex (75 rows)
 
@@ -156,12 +156,12 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | C1 gate.t3_denied_before_effect | covered | covered | later 1423 |
 | C2 gate.t0_runs | covered | covered | later 1423 |
 | C3 gate.floors | covered | covered | later 1423 |
-| C4 gate.file_write | covered C4a; ordinary files open | covered C4a; ordinary files open | later 1423 |
+| C4 gate.file_write | covered C4a, C4b | covered C4a; C4b later 1398 | later 1423 |
 | C5 gate.secret_file_tools | covered C5a | covered C5a | later 1423 |
 | C6 gate.unnamed_tool | later 1433 (ToolSearch step) | covered C6a | later 1423 |
 | C7 gate.tool_manifest | covered C7a | covered C7a | later 1423 |
 | C8 gate.orchestrator_lane | covered | covered | covered (excluded on Windows, 1427) |
-| C9 command unchanged, no host prompt | covered C9a; no-prompt half open | covered C9a; no-prompt half open | later 1423 |
+| C9 command unchanged, no host prompt | covered C9a; no-prompt half by C2 | covered C9a; no-prompt half by C2 | later 1423 |
 | C10 ceiling notice | covered | covered | later 1423 |
 | D1 floor.hook_failure_denies | covered | covered | later 1423 |
 | D2 PermissionRequest failure | n/a | n/a | later 1432 |
@@ -177,10 +177,15 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | F1 consent.cycle | covered F1a, F1b, F1c, F1d; the answer surface is a final sitting | covered F1a, F1b, F1c, F1d; form route later 1398 | later 1424 |
 | F2 consent.reject_cancel | covered | covered | later 1424 |
 | F3 consent.question_is_gaias | final sitting (print mode has no answer surface) | later 1398 | later 1424 |
-| F4 consent.host_refusal_releases | open | later 1398 | later 1424 |
+| F4 consent.host_refusal_releases | covered (a host deny rule refuses the granted retry) | later 1398 | later 1424 |
+| F6 consent.main_request_line | covered | later 1398 | later 1424 |
+| B11 session.stop_passes | covered | excluded (no Stop event) | later 1422 |
+| E8 task.completed_passes | final sitting (`claude -p` disables the task tools, measured) | excluded (no event) | excluded (no event) |
+| C4b gate.ordinary_file_write | covered | later 1398 | later 1423 |
+| G4 compact.auto_on | covered | excluded (host default) | later 1422 |
 | F5 identity.cli_caller | covered F5a | covered F5a | later 1423 |
 | G1 compact.main_reentry | covered | covered | later 1422 (no compaction step on the Codex driver) |
 | G2 compact.child_keeps_contract | excluded (nothing compacts a specialist mid-turn) | covered | later 1423 |
 | G3 compact.scheduled | excluded (no tool schedules a compaction) | covered (no controls) | excluded (CX:K06) |
 
-Still open, owed by this suite: OC:A3 (old-host refusal on OpenCode), OC:A4 doctor on Claude Code, OC:B3 resume point, OC:C5 automatic compaction, OC:D8 and C9's no-prompt half, OC:D10/F4 host refusal on Claude Code, OC:F4 main-session request line on Claude Code, OC:G1 TaskCompleted and the Stop half of OC:G3 on Claude Code, C4's ordinary-file half.
+No row is open.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
@@ -53,6 +54,21 @@ def g2_child_keeps_contract(host):
     expect(born, "the specialist was born with no contract to keep", host.evidence())
     expect(born.group(1) in later[0].context(), "the specialist's request after the compaction lost its contract",
            later[0].context()[:3000])
+
+
+@scenario("G4", "compact.auto_on", "a session in the folder turns automatic compaction on: with autoCompactEnabled "
+          "taken out of the folder's local settings, the next session puts it back as true")
+def g4_auto_compact_on(host):
+    settings = json.loads(host.settings.read_text(encoding="utf-8")) if host.settings.is_file() else {}
+    settings.pop("autoCompactEnabled", None)
+    host.settings.parent.mkdir(parents=True, exist_ok=True)
+    host.settings.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    host.script.on("main", 1, say("HC_G4_DONE"))
+    host.turn("HC_TURN=1 open a session")
+    answered_by_mock(host)
+    after = json.loads(host.settings.read_text(encoding="utf-8")) if host.settings.is_file() else {}
+    expect(after.get("autoCompactEnabled") is True, "the session left automatic compaction unset",
+           after.get("autoCompactEnabled"))
 
 
 @scenario("G3", "compact.scheduled", "a compaction the main session schedules with Gaia's compact-when-idle tool runs "

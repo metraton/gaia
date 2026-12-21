@@ -10,7 +10,7 @@ from pathlib import Path
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
 from tests.host_contract.hosts.base import REPO
-from tests.host_contract.mock_model import say, shell, skill
+from tests.host_contract.mock_model import say, shell, skill, tool
 from tests.host_contract.scenarios.common import in_child, last_shown, registry_while_live, shown
 
 PREFERENCES = "~ Your conversation preferences:"
@@ -134,6 +134,37 @@ def b10_skills_in_catalog(host):
     first = host.script.of("main")[0].context()
     expect("human-register" in first and "gaia-patterns" in first, "the main session's catalog lists no Gaia skill",
            first[:2000])
+
+
+def event_lines(host, event: str) -> list:
+    return [line for line in host.trace() if line.get("event") == event]
+
+
+@scenario("B11", "session.stop_passes", "the end of an orchestrator turn reaches Gaia's Stop hook, which records it "
+          "and blocks nothing: the turn's answer is the model's own")
+def b11_stop_passes(host):
+    host.script.on("main", 1, say("HC_B11_DONE"))
+    host.turn("HC_TURN=1 one message")
+    answered_by_mock(host)
+    stops = event_lines(host, "Stop")
+    expect(stops, "the turn's end never reached Gaia's Stop hook", host.trace()[-20:])
+    expect(not any(line.get("blocked") for line in stops), "Gaia's Stop hook blocked the turn's end", stops)
+
+
+@scenario("E8", "task.completed_passes", "a task the orchestrator marks completed reaches Gaia's TaskCompleted hook, "
+          "which lets it complete")
+def e8_task_completed_passes(host):
+    host.script.on("main", 1, tool("ToolSearch", {"query": "select:TaskCreate,TaskUpdate", "max_results": 2}),
+                   tool("TaskCreate", {"subject": "hc e8 task", "description": "scripted by the host contract"}),
+                   tool("TaskUpdate", {"taskId": "1", "status": "completed"}), say("HC_E8_DONE"))
+    host.turn("HC_TURN=1 create and complete a task")
+    answered_by_mock(host)
+    stimulus(len(host.script.of("main")) >= 4, "the task calls never all returned to the model", host.evidence())
+    done = event_lines(host, "TaskCompleted")
+    expect(done, "the completed task never reached Gaia's TaskCompleted hook",
+           [json.dumps(r.body.get("messages", [])[-1:])[:1500] for r in host.script.of("main")[1:]],
+           host.trace()[-20:])
+    expect(not any(line.get("blocked") for line in done), "Gaia's TaskCompleted hook blocked the completion", done)
 
 
 @scenario("B9", "skills.at_birth", "a dispatched Gaia agent is born with the skills its definition preloads")

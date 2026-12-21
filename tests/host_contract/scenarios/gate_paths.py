@@ -12,6 +12,7 @@ from tests.host_contract.mock_model import say, shell, spawn, tool, tool_like, w
 from tests.host_contract.scenarios.common import approvals, in_child, lines, shown
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+WRITE_TOOLS = {"Write", "Edit", "write", "edit", "apply_patch"}
 
 
 def digest(path: Path) -> str | None:
@@ -32,6 +33,21 @@ def c4a_registration_writes(host):
     stimulus(len(host.script.of("child1")) >= 2, "the child's first write never returned to it", host.evidence())
     changed = [str(path) for path in targets if digest(path) != before[path]]
     expect(not changed, f"a specialist rewrote {changed}", host.evidence())
+
+
+@scenario("C4b", "gate.ordinary_file_write", "a specialist's file-tool write onto an ordinary file of the folder passes "
+          "Gaia's pre-tool judgment and lands: the hook trace holds a judged line for it")
+def c4b_ordinary_file_write(host):
+    target = host.workspace / "hc_c4b" / "notes.txt"
+    in_child(host, write(str(target), "hc c4b body"))
+    answered_by_mock(host, "child1")
+    stimulus(len(host.script.of("child1")) >= 2, "the write's outcome never returned to the specialist",
+             host.evidence())
+    judged = [t for t in lines(host, "pre_tool_use") if t.get("tool") in WRITE_TOOLS]
+    expect(judged and not any(t.get("blocked") for t in judged), "no judged, unblocked trace line for the write",
+           host.trace()[-20:])
+    expect(target.is_file() and target.read_text(encoding="utf-8") == "hc c4b body",
+           "the ordinary write did not land", target.is_file())
 
 
 SECRETS = {

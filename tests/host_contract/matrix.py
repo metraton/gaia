@@ -45,6 +45,26 @@ CELLS: dict[tuple[str, str], Cell] = {
                                             "/compact, which G1 drives", "OpenCode map row C4 (OpenCode only)"),
     ("G3", "codex"): Cell("excluded", "Codex has no compaction Gaia can schedule", "codex map row K06"),
     ("F2", "codex"): CX_CONSENT,
+    ("F6", "codex"): CX_CONSENT,
+    ("F6", "opencode"): Cell("later", "the main session's `<abs gaia> *` is allowed by the host's rules with no tier "
+                                      "check (map row F4: missing)", "task 1398 (gaia-on-opencode-2 order 9)"),
+    ("C4b", "codex"): CX_DISPATCH,
+    ("C4b", "opencode"): Cell("later", "the OpenCode bridge writes no hook trace line, the record this scenario reads",
+                              "task 1398 (gaia-on-opencode-2 order 9)"),
+    ("G4", "opencode"): Cell("excluded", "OpenCode compacts automatically by its own default (compaction.auto); Gaia "
+                                         "writes nothing to turn it on", "OpenCode map row C5"),
+    ("G4", "codex"): Cell("later", "Codex's compaction rows come with its context work",
+                          "task 1422 (gaia-on-codex order 8, rows K01-K04)"),
+    ("B11", "opencode"): Cell("excluded", "OpenCode has no Stop event", "OpenCode map row G3"),
+    ("B11", "codex"): Cell("later", "Codex's Stop hook comes with its prompt channel", "task 1422 (gaia-on-codex "
+                                                                                      "order 8, row D16)"),
+    ("E8", "claude_code"): Cell("human", "under `claude -p` Claude Code 2.1.333 answers TaskCreate and TaskUpdate with "
+                                         "'disabled for this session, in subagents as well as here', though the "
+                                         "orchestrator's tools: list names them, and CLAUDE_CODE_ENABLE_TASKS=1 does not "
+                                         "turn them on (measured in contract afee82e3d9270d0b2.709eb895aec1)",
+                                "the final sitting"),
+    **{("E8", h): Cell("excluded", "the host has no TaskCompleted event", ref)
+       for h, ref in (("opencode", "OpenCode map row G1"), ("codex", "the parity ledger's Codex exclusions"))},
     **{("B5", h): Cell("human", "the driver sends one message per host process, and SessionEnd unregisters the "
                                 "session as it exits, so a second message always opens a fresh row; a live row's "
                                 "refresh needs two messages in one interactive session", "the final sitting")
