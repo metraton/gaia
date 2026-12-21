@@ -22,7 +22,6 @@ Task ids:
 | Task | Plan and order | What it delivers |
 |---|---|---|
 | 1397 | gaia-on-opencode-2, order 7 | OpenCode consent and identity |
-| 1398 | gaia-on-opencode-2, order 9 | the OpenCode bridge's trace and the rest of Block B |
 | 1432 | gaia-on-codex, order 7 | the D392 floor |
 | 1422 | gaia-on-codex, order 8 | birth and context |
 | 1423 | gaia-on-codex, order 9 | dispatch |
@@ -37,15 +36,15 @@ The CC column gives the same scenario's cell on Claude Code.
 |---|---|---|
 | OC:A1 load from the installed folder | covered A1 | covered A1 |
 | OC:A2 outside the folder runs bare | covered A4 | covered A4 |
-| OC:A3 install refuses an old host | later 1398 (a stub binary reporting an old version) | n/a |
-| OC:A4 doctor reports the load | later 1398 (map: missing) | later 1398 (one scenario for both hosts) |
-| OC:A5 release gate fails an unloadable tarball | later 1398 (map: missing) | n/a |
+| OC:A3 install refuses an old host | covered A5 (a stub `opencode` reporting 1.18.32; no controls) | n/a |
+| OC:A4 doctor reports the load | covered A8 (absent control: OpenCode logs loading the mute leg's plugin file too) | covered A8 (Hooks active & fresh passes the build the session pinned) |
+| OC:A5 release gate fails an unloadable tarball | covered by tests/cli/test_release_opencode2_gate.py (matrix.py COVERED_BY_TEST) | n/a |
 | OC:A6 uninstall removes the registration | covered A6 | covered A6 |
 | OC:A7 install integrity notice | covered A7 (`.opencode/gaia-manifest.json`) | covered A7 |
 | OC:A8 parity ledger | covered `ledger.py` (X9) | n/a |
 | OC:B1 start maintenance, session registry | covered A1 | covered A1 |
 | OC:B2 birth block once | covered B1 | covered B1 (a resume adds only its resume point and a fresh Environment) |
-| OC:B3 resume point | later 1398 | later 1398 (one scenario for both hosts) |
+| OC:B3 resume point | covered G5 | covered G5 |
 | OC:B4 per-prompt lines | covered B4 | covered B4 (the notification turn counts as an orchestrator turn) |
 | OC:B5 heartbeat | covered B5 | final sitting (one message per `claude -p` process, and SessionEnd unregisters it on exit) |
 | OC:B6 session end unregisters | covered B6 | covered B6 |
@@ -57,7 +56,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:C4 compact at idle | covered G3 | excluded G3 (no tool schedules a compaction) |
 | OC:C5 automatic compaction on | excluded G4 (the host's own default, `compaction.auto`; Gaia writes nothing) | covered G4 |
 | OC:D1 every shell command classified | covered C1, C2, A2 | covered C1, C2, A2 |
-| OC:D2 code-mode calls judged as direct | later 1398 (map: missing) | n/a |
+| OC:D2 code-mode calls judged as direct | covered C11 (absent control: under Gaia's install no actor is offered Code Mode, even with an MCP server configured; the bridge's verdict on a code-mode call is unit-tested in `tests/opencode/test_v2_gate_coverage.py`) | n/a |
 | OC:D3 file writes gated | covered C4a, C4b | covered C4a, C4b |
 | OC:D4 registration not rewritable | covered C4a | covered C4a |
 | OC:D5 secret paths refused | covered C5a | covered C5a |
@@ -85,7 +84,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:F1 the question is Gaia's | covered F3 | final sitting (print mode has no answer surface) |
 | OC:F2 grant binds bytes and turn, spent once | covered F1a, F1b, F1c, F1d, F2 | covered F1a, F1b, F1c, F1d, F2 |
 | OC:F3 no hook changes a command | covered C9a | covered C9a |
-| OC:F4 main-session T3 request line | later 1398 (F6; map: missing) | covered F6 |
+| OC:F4 main-session T3 request line | covered F6 | covered F6 |
 | OC:G1 TaskCompleted passes through | excluded (no OpenCode event) | final sitting E8 (`claude -p` disables TaskCreate and TaskUpdate, measured) |
 | OC:G2 SendMessage resume validated | excluded (no OpenCode event) | covered E7 |
 | OC:G3 PostCompact, Stop | excluded (no OpenCode event) | covered G1 (PostCompact), B11 (Stop) |
@@ -152,6 +151,8 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | A4 outside the folder runs bare | covered | covered | covered |
 | A6 uninstall unloads | covered (no controls) | covered (no controls) | covered (no controls) |
 | A7 install integrity notice | covered | covered (`.opencode/gaia-manifest.json`) | covered (`.codex/gaia-manifest.json`) |
+| A5 install.refuses_old_host | excluded (no host version floor) | covered (no controls) | excluded (no host version floor) |
+| A8 install.doctor_reports_load | covered | covered (absent control) | excluded (no Codex map row) |
 | B1 birth.block_once | covered (a resume adds only its resume point and a fresh Environment) | covered | covered |
 | B2 context.whole_at_size | covered | covered | covered |
 | B3 birth.identity_main_only | covered | covered | covered |
@@ -172,6 +173,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | C8 gate.orchestrator_lane | covered | covered | covered (excluded on Windows, 1427) |
 | C9 command unchanged, no host prompt | covered C9a; no-prompt half by C2 | covered C9a; no-prompt half by C2 | covered C9a; no-prompt half by C2 |
 | C10 ceiling notice | covered | covered | covered |
+| C11 gate.no_code_mode | excluded (no Code Mode) | covered (absent control) | excluded (every Codex call runs from `exec`; A2, C1 and C4b judge calls made there) |
 | D1 floor.hook_failure_denies | covered | covered | covered |
 | D2 PermissionRequest failure | n/a | n/a | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
 | D3 ungoverned host reported | n/a | n/a | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
@@ -187,7 +189,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | F2 consent.reject_cancel | covered | covered | later 1424 |
 | F3 consent.question_is_gaias | final sitting (print mode has no answer surface) | covered (Gaia's form replaces the orchestrator's question; its Approve grants) | later 1424 |
 | F4 consent.host_refusal_releases | covered (a host deny rule refuses the granted retry) | covered (an `opencode.json` deny rule refuses the granted retry) | later 1424 |
-| F6 consent.main_request_line | covered | later 1398 | later 1424 |
+| F6 consent.main_request_line | covered | covered | later 1424 |
 | B11 session.stop_passes | covered | excluded (no Stop event) | covered |
 | B12 prompt lines each message | excluded (B4) | excluded (B4) | covered |
 | B13 session.headless | covered (`claude -p`) | excluded (the bridge never runs the probe) | covered (`codex exec`) |
@@ -198,5 +200,6 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | G1 compact.main_reentry | covered | covered | covered (Codex compacts on its own past `model_auto_compact_token_limit`) |
 | G2 compact.child_keeps_contract | excluded (nothing compacts a specialist mid-turn) | covered | covered (no controls; CX:K05) |
 | G3 compact.scheduled | excluded (no tool schedules a compaction) | covered (no controls) | excluded (CX:K06) |
+| G5 compact.resume_point | covered | covered | covered |
 
 No row is open.

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
+from tests.host_contract.hosts.base import REPO
 from tests.host_contract.mock_model import dynamic, say, shell, tool
 from tests.host_contract.scenarios.common import CONTRACT, in_child
 
@@ -37,6 +39,28 @@ def g1_compact_reentry(host):
     if host.reports_compaction_end:
         bracket = host.data / "session" / "active" / f"{first.session}.compacting"
         expect(not bracket.exists(), "the compaction's bracket is still open after the host reported its end")
+
+
+@scenario("G5", "compact.resume_point", "the resume point recorded for the main session reaches its first request "
+          "after a compaction, under ## Resume point")
+def g5_resume_point(host):
+    note = "HC_G5_NOTE the work stands at step two"
+    host.script.on("main", 1, say("HC_G5_ONE"))
+    host.script.on("main", 2, say("HC_G5_TWO"))
+    first = host.turn("HC_TURN=1 open the session")
+    stimulus(first.session, "the first turn named no session", host.evidence())
+    # The source checkout's CLI writes it, so the absent leg, which has no installed one, gets the same stimulus.
+    wrote = host.run([sys.executable, str(REPO / "bin" / "gaia"), "session", "resume-point", "set",
+                      "--session-id", first.session, "--text", note])
+    stimulus(wrote["exit"] == 0, "gaia could not record the resume point", wrote["stderr"][-1500:])
+    host.compact(first.session)
+    host.turn("HC_TURN=2 after the compaction", session=first.session)
+    answered_by_mock(host)
+    after = [r for r in host.script.of("main") if r.turn == 2]
+    stimulus(after, "the turn after the compaction never reached the mock", host.evidence())
+    seen = after[0].context()
+    expect("## Resume point" in seen, "the request after the compaction carries no resume point", seen[:3000])
+    expect(note in seen, "the resume point does not carry the recorded note", seen[seen.find("## Resume point"):][:1500])
 
 
 @scenario("G2", "compact.child_keeps_contract", "a specialist compacted in the middle of its turn keeps its contract: "
