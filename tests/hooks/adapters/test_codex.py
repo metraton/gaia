@@ -28,7 +28,7 @@ def codex(tmp_path):
     env = {key: value for key, value in os.environ.items()
            if not key.startswith(("GAIA_", "CLAUDE", "CODEX", "OPENCODE"))}
     env.update(HOME=str(home), GAIA_DATA_DIR=str(data), GAIA_DB=str(data / "gaia.db"), PYTHONDONTWRITEBYTECODE="1")
-    found = SimpleNamespace(workspace=workspace, home=home, env=env)
+    found = SimpleNamespace(workspace=workspace, home=home, data=data, env=env)
     run(found, "SessionStart", "hooks/session_start.py", "main", source="startup")
     return found
 
@@ -84,6 +84,23 @@ def test_a_childs_patch_onto_an_ordinary_file_runs(codex):
     specific = pre_tool(codex, "child", "apply_patch", patch("*** Add File: notes.txt", "+ok"))
 
     assert specific.get("permissionDecision") != "deny", specific
+
+
+def test_a_childs_patch_onto_source_carries_its_skill_reminder_as_context(codex):
+    specific = pre_tool(codex, "child", "apply_patch", patch("*** Add File: tool.py", "+print(1)"))
+
+    assert specific.get("permissionDecision") != "deny" and "code-standards" in specific.get("additionalContext", "")
+
+
+def test_the_call_ceiling_notice_reaches_a_child_as_tool_context(codex):
+    child = json.loads((FIXTURES / "PreToolUse.child.json").read_text(encoding="utf-8"))["payload"]["agent_id"]
+    state = codex.data / "state" / "call_ceiling" / f"{child}.json"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text(json.dumps({"calls": 159, "ceiling": 200}), encoding="utf-8")
+
+    specific = pre_tool(codex, "child", "Bash", {"command": "echo ok"})
+
+    assert specific.get("permissionDecision") != "deny" and "call 160 of 200" in specific.get("additionalContext", "")
 
 
 def test_a_patch_naming_no_file_does_not_run(codex):
