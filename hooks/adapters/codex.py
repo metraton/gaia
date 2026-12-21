@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import replace
+from pathlib import Path
 from typing import FrozenSet, List
 
 from .claude_code import ClaudeCodeAdapter
@@ -64,6 +65,18 @@ def reads_stdin(command: str) -> bool:
                 and _argv_runs_unnamed_program(tuple(words)):
             return True
     return False
+
+
+IDENTITY_HEADING = "# Your identity: gaia-orchestrator"
+_ORCHESTRATOR = Path(__file__).resolve().parents[2] / "agents" / "gaia-orchestrator.md"
+
+
+def with_main_identity(context: str, source: str, identity_file: Path = _ORCHESTRATOR) -> str:
+    """*context* behind the orchestrator's identity, which only the main session's SessionStart can carry; a resume replays it."""
+    if not context or source == "resume":
+        return context
+    _, _, body = identity_file.read_text(encoding="utf-8").partition("\n---\n")
+    return f"{IDENTITY_HEADING}\n\n{body.strip()}\n\n{context}"
 
 
 def patch_targets(patch: str, cwd: str) -> List[str]:
