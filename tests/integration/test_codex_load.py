@@ -59,6 +59,36 @@ def test_the_packed_tarball_loads_in_codex(binary, tarball):
                                                                               result["run"]["stdout"][-3000:])
 
 
+HEADLINE = "hc s03 main gaia write"
+
+
+def _main_gaia_write(package: Path) -> str:
+    return (f"{package / 'bin' / 'gaia'} notifications add --kind reminder --at 2099-01-01T09:00 "
+            f"--headline '{HEADLINE}' --caller main")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="sandboxed writes on Windows are task 1427's (gaia-on-codex 13)")
+def test_the_main_session_runs_the_installed_gaia_and_its_write_lands_under_the_sandbox(binary, tarball):
+    result = _codex_load.check_tarball(tarball, binary=binary, shell_step=_main_gaia_write)
+
+    assert result["loaded"] and result["shell_sent"], (result["problems"], result["tools"])
+    assert HEADLINE in result["reminders"], (result["shell_outputs"], result["run"]["stdout"][-3000:])
+
+
+def _drop_writable_roots(workspace: Path) -> None:
+    config = workspace / ".codex" / "config.toml"
+    kept = [line for line in config.read_text(encoding="utf-8").splitlines() if not line.startswith("writable_roots")]
+    config.write_text("\n".join(kept) + "\n", encoding="utf-8")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="sandboxed writes on Windows are task 1427's (gaia-on-codex 13)")
+def test_without_the_installed_writable_root_the_sandbox_refuses_that_write(binary, tarball):
+    result = _codex_load.check_tarball(tarball, binary=binary, shell_step=_main_gaia_write,
+                                       prepare=_drop_writable_roots)
+
+    assert result["shell_sent"] and HEADLINE not in result["reminders"], result["shell_outputs"]
+
+
 def _unregister_hooks(workspace: Path) -> None:
     (workspace / ".codex" / "hooks.json").unlink()
 

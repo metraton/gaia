@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -101,6 +103,33 @@ def test_a_compaction_brackets_the_session_and_its_birth_renders_the_ledger_writ
 
     assert not marker.exists()
     assert headings(birth, "## Resume point") == 1 and f"session={SESSION} compactions=1" in birth, birth[-2500:]
+
+
+def test_a_childs_shell_call_is_audited_without_an_exit_status_codex_never_sent(codex):
+    call = {"tool_name": "Bash", "tool_input": {"command": "echo d08_child_A"}, "tool_use_id": "exec-a01"}
+    run(codex, "PreToolUse", "hooks/pre_tool_use.py", "child", **call)
+    run(codex, "PostToolUse", "hooks/post_tool_use.py", "child", **call)
+
+    records = [json.loads(line) for log in (codex.data / "logs").glob("audit-*.jsonl")
+               for line in log.read_text(encoding="utf-8").splitlines()]
+    audited = [record for record in records if record.get("command") == "echo d08_child_A"]
+    assert audited and "exit_code" not in audited[-1], audited
+
+
+def test_a_codex_start_reaps_a_dead_sessions_dispatched_turn(codex):
+    sys.path.insert(0, str(ROOT))
+    from gaia.store.writer import agent_contract_handoff_state, insert_dispatched_handoff
+
+    db, contract = codex.data / "gaia.db", "a1234abcd5678ef90.d19deadturn1"
+    insert_dispatched_handoff(contract, "a1234abcd5678ef90", "me", session_id="dead-session", db_path=db)
+    stale = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3 * 3600))
+    with sqlite3.connect(db) as con:
+        con.execute("UPDATE agent_contract_handoffs SET created_at = ? WHERE contract_id = ?", (stale, contract))
+    assert agent_contract_handoff_state(contract, db_path=db) == "DISPATCHED"
+
+    run(codex, "SessionStart", "hooks/session_start.py", "main", source="startup")
+
+    assert agent_contract_handoff_state(contract, db_path=db) != "DISPATCHED"
 
 
 def test_a_resume_adds_no_second_identity(codex):

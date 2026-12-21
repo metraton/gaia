@@ -1012,7 +1012,7 @@ class ToolPolicy:
                 parameters=parameters,
                 result=output,
                 duration=computed_duration,
-                exit_code=0 if success else 1,
+                exit_code=None if tool_result.exit_code is None else (0 if success else 1),
                 tier=tier,
             )
 

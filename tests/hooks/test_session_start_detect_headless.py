@@ -1,11 +1,11 @@
 """Tests for `session_start._detect_headless()`.
 
-The detector decides whether to register a session as headless. Three
+The detector decides whether to register a session as headless. Two
 signals, in priority order:
   1. Explicit env vars (CLAUDE_HEADLESS=1, CI=true, NONINTERACTIVE=1).
-  2. Parent process probe -- `/proc/$ppid/cmdline` contains `claude -p`
-     or `claude --print` (the SDK CLI invocation pattern).
-  3. Tertiary: both stdin and stdout detached from a TTY.
+  2. Ancestor probe -- an ancestor's `/proc/<pid>/cmdline` is `claude -p`,
+     `claude --print`, `claude --output-format ...` or `codex exec`.
+Piped stdio is no signal: every host pipes a hook's stdin and stdout.
 
 Why this matters
 ----------------
@@ -221,7 +221,7 @@ class TestCodexExecProbe:
 # ---------------------------------------------------------------------------
 
 class TestTtyTertiary:
-    """Both stdio detached from TTY = headless, as a last-resort fallback."""
+    """Every host hands a hook its payload on a pipe and reads its stdout from one, so piped stdio is no signal."""
 
     @pytest.fixture(autouse=True)
     def _clear_env(self, monkeypatch):
@@ -229,12 +229,20 @@ class TestTtyTertiary:
         monkeypatch.delenv("CI", raising=False)
         monkeypatch.delenv("NONINTERACTIVE", raising=False)
 
-    def test_both_stdio_not_tty(self, tmp_path):
-        empty_proc = tmp_path / "empty_proc"
-        empty_proc.mkdir()
+    def test_a_hook_under_an_interactive_host_is_not_headless_for_its_piped_stdio(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(os, "getppid", lambda: 300)
+        proc_root = _make_process_chain(tmp_path, [(300, ["sh", "-c", "hooks/launch.sh"]), (200, ["claude"])])
         with patch.object(sys.stdout, "isatty", return_value=False), \
              patch.object(sys.stdin, "isatty", return_value=False):
-            assert session_start._detect_headless(proc_root=empty_proc) is True
+            assert session_start._detect_headless(proc_root=proc_root) is False
+
+    def test_claude_print_above_the_hooks_shell_is_headless(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(os, "getppid", lambda: 300)
+        proc_root = _make_process_chain(tmp_path, [(300, ["sh", "-c", "hooks/launch.sh"]),
+                                                   (200, ["/usr/bin/claude", "-p", "do thing"])])
+        with patch.object(sys.stdout, "isatty", return_value=True), \
+             patch.object(sys.stdin, "isatty", return_value=True):
+            assert session_start._detect_headless(proc_root=proc_root) is True
 
     def test_only_stdout_not_tty_is_not_enough(self, tmp_path):
         """Piping stdout only is common in interactive use -- not headless."""
