@@ -84,14 +84,16 @@ def a6_uninstall(host):
 @scenario("A7", "install.integrity_notice", "a session born after a file Gaia's install recorded has changed names "
           "that file in an Install integrity notice")
 def a7_integrity(host):
-    recorded = [host.workspace / d / "gaia-manifest.json" for d in (".claude", ".codex")]
-    manifest = next((m for m in recorded if m.is_file()), recorded[0])
+    homes = [host.workspace / home / "gaia-manifest.json" for home in (".claude", ".codex", ".opencode")]
+    manifest = next((path for path in homes if path.is_file()), homes[0])
     entries = json.loads(manifest.read_text(encoding="utf-8")).get("entries", []) if manifest.is_file() else []
-    files = [e["path"] for e in entries if "json_ops" not in e and (host.workspace / e["path"]).is_file()
-             and e.get("written", {}).get("type") in ("file", "symlink")]
+    recorded = [e["path"] for e in entries if "json_ops" not in e and (host.workspace / e["path"]).exists()
+                and e.get("written", {}).get("type") in ("file", "symlink")]
+    # A file first; an install that records only links to folders (OpenCode's skills) has a link replaced instead.
+    files = [p for p in recorded if (host.workspace / p).is_file()] or recorded
     if files:
         changed = host.workspace / files[0]
-        body = changed.read_bytes()
+        body = changed.read_bytes() if changed.is_file() else b""
         changed.unlink()
         changed.write_bytes(body + b"\n")
     host.script.on("main", 1, say("HC_A7_DONE"))
