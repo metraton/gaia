@@ -42,7 +42,7 @@ Storage format:
     SessionStart can be left with a stale or absent marker.
 
 Concurrency:
-    All writes are atomic via os.rename() after writing to a per-call .tmp
+    All writes are atomic via os.replace() after writing to a per-call .tmp
     file. Reads are best-effort; a corrupt or absent file reads as an empty
     registry.
 
@@ -70,6 +70,8 @@ HEARTBEAT_TTL_SECONDS = 1800
 #: touch_session() rate-limit. Calling on every hook event would thrash the
 #: registry file; 30 seconds is enough resolution for a 30-minute TTL.
 _HEARTBEAT_THROTTLE_SECONDS = 30
+
+_REPLACE_ATTEMPTS = 20
 
 
 class SessionRegistryError(Exception):
@@ -138,10 +140,10 @@ def _load_registry() -> dict:
 
 
 def _save_registry(data: dict) -> None:
-    """Save the registry atomically using os.rename.
+    """Save the registry atomically: a sibling .tmp file replaces the target, so readers never see a partial write.
 
-    Writes to a sibling .tmp file first, then renames to the target path
-    so readers never see a partial write.
+    os.replace overwrites on Windows too, where os.rename refuses an existing target; a reader holding the file there
+    makes the replace fail with PermissionError for a moment, so it is retried briefly.
     """
     path = _get_registry_path()
     try:
@@ -152,11 +154,18 @@ def _save_registry(data: dict) -> None:
         ) from exc
 
     # Per-call tmp suffix so concurrent writers don't stomp on each other's
-    # tmp file before rename. os.rename is atomic on POSIX.
+    # tmp file before the replace.
     tmp_path = path.with_suffix(f".tmp.{os.getpid()}.{os.urandom(4).hex()}")
     try:
         tmp_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.rename(str(tmp_path), str(path))
+        for attempt in range(_REPLACE_ATTEMPTS):
+            try:
+                os.replace(str(tmp_path), str(path))
+                break
+            except PermissionError:
+                if attempt == _REPLACE_ATTEMPTS - 1:
+                    raise
+                time.sleep(0.05)
     except OSError as exc:
         try:
             if tmp_path.exists():
