@@ -63,6 +63,15 @@ def test_a_patch_names_every_file_it_adds_updates_deletes_or_moves_to():
     assert patch_targets("*** Add File: /abs/e\n", "/ws") == ["/abs/e"]
 
 
+@pytest.mark.parametrize("text", ["b07\n", "Exit code: 1\nboom\n", ""])
+def test_a_shell_result_keeps_its_text_and_reads_no_exit_status_from_it(text):
+    raw = {**_payload(FIXTURES / "linux" / "0.178.0" / "PostToolUse.main.json"), "tool_response": text}
+
+    result = CodexAdapter().parse_post_tool_use(raw)
+
+    assert (result.output, result.exit_code, result.ran) == (text, None, True)
+
+
 def test_codex_declares_no_native_consent_prompt_and_no_input_rewrite():
     declared = CodexAdapter().capabilities()
 

@@ -402,13 +402,13 @@ class CapabilityDegradation:
 class ToolResult:
     """Post-tool-use result data extracted from a HookEvent.
 
-    ``ran`` is False when the host refused the call before running it.
+    ``ran`` is False when the host refused the call before running it; ``exit_code`` is None when the host reports none.
     """
 
     tool_name: str
     command: str
     output: str
-    exit_code: int
+    exit_code: Optional[int]
     session_id: str
     call_id: Optional[str] = None
     ran: bool = True

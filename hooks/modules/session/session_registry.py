@@ -71,7 +71,7 @@ HEARTBEAT_TTL_SECONDS = 1800
 #: registry file; 30 seconds is enough resolution for a 30-minute TTL.
 _HEARTBEAT_THROTTLE_SECONDS = 30
 
-_REPLACE_ATTEMPTS = 20
+_REPLACE_BUDGET_SECONDS = 10.0
 
 
 class SessionRegistryError(Exception):
@@ -141,7 +141,7 @@ def _load_registry() -> dict:
 
 def _save_registry(data: dict) -> None:
     """A sibling .tmp file replaces the target, so readers never see a partial write; os.replace, unlike os.rename,
-    overwrites on Windows, where a reader holding the file refuses it for a moment, so it is retried."""
+    overwrites on Windows, where a reader or a virus scan holding either file refuses it for seconds, so it backs off."""
     path = _get_registry_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -154,14 +154,16 @@ def _save_registry(data: dict) -> None:
     tmp_path = path.with_suffix(f".tmp.{os.getpid()}.{os.urandom(4).hex()}")
     try:
         tmp_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        for attempt in range(_REPLACE_ATTEMPTS):
+        deadline, delay = time.monotonic() + _REPLACE_BUDGET_SECONDS, 0.05
+        while True:
             try:
                 os.replace(str(tmp_path), str(path))
                 break
             except PermissionError:
-                if attempt == _REPLACE_ATTEMPTS - 1:
+                if time.monotonic() >= deadline:
                     raise
-                time.sleep(0.05)
+                time.sleep(delay)
+                delay = min(delay * 2, 0.5)
     except OSError as exc:
         try:
             if tmp_path.exists():

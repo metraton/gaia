@@ -423,7 +423,7 @@ def end_session(session_id: Optional[str]) -> None:
             unregister_session(session_id=session_id)
             logger.info("SessionEnd: unregistered session %s", session_id)
     except SessionRegistryError as exc:
-        logger.debug("session_registry unregister failed (non-fatal): %s", exc)
+        logger.warning("session_registry unregister failed (non-fatal): %s", exc)
 
     try:
         from gaia.signals import forget

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import os
 import re
+from dataclasses import replace
 from typing import FrozenSet, List
 
 from .claude_code import ClaudeCodeAdapter
 from .tool_policy import PolicyVerdict, failure_verdict
-from .types import HookEvent, HookResponse, HostCapability, HostDistribution, QualityResult
+from .types import HookEvent, HookResponse, HostCapability, HostDistribution, QualityResult, ToolResult
 
 HOST = "codex"
 
@@ -73,6 +74,14 @@ class CodexAdapter(ClaudeCodeAdapter):
     def detect_distribution(self) -> HostDistribution:
         """Codex has one channel: the installed folder's ``.codex/``, which names the package through its hook commands."""
         return HostDistribution(channel=HOST, root=None)
+
+    def parse_post_tool_use(self, raw: dict) -> ToolResult:
+        """Claude Code's parse, except a text tool_response: Codex's shell result, output with no exit status in it."""
+        result = super().parse_post_tool_use(raw)
+        response = raw.get("tool_response")
+        if raw.get("hook_event_name") == "PostToolUse" and isinstance(response, str):
+            return replace(result, output=response, exit_code=None)
+        return result
 
     def format_quality_response(self, result: QualityResult) -> HookResponse:
         """An empty Stop answer: Codex's Stop output schema has no field for Gaia's quality result."""
