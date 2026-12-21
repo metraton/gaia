@@ -535,51 +535,28 @@ jobs:
           path: pack-out/*.tgz
           retention-days: 7
 
-  opencode2-load:
-    name: OpenCode 2 load (pinned 2.6.1)
-    needs: [decide, pack]
-    if: ${{ needs.decide.outputs.reusable != 'true' && needs.decide.outputs.follow_run == '' }}
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "20"
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: package
-          path: pack-out
-
-      - name: Install OpenCode 2.6.1
-        run: |
-          npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/opencode2" @opencode/cli-linux-x64@2.6.1
-          bin="$RUNNER_TEMP/opencode2/node_modules/@opencode/cli-linux-x64/bin/opencode"
-          "$bin" --version | grep -x 'opencode v2.6.1'
-          echo "GAIA_OPENCODE2_BIN=$bin" >> "$GITHUB_ENV"
-
-      - name: Load test and release gate against the packed tarball
-        env:
-          GAIA_REQUIRE_OPENCODE2: "1"
-        run: |
-          pip install pytest==8.3.5 pytest-xdist
-          export GAIA_OPENCODE2_TARBALL="$(ls "$PWD"/pack-out/*.tgz)"
-          python -m pytest -q -n0 --tb=short tests/integration/test_opencode2_load.py tests/cli/test_release_opencode2_gate.py
-
-  codex-load:
-    name: Codex load (pinned 0.178.0, ${{ matrix.os }})
+  # The host contract suite (tests/host_contract/README.md): each host's
+  # pinned binary, fetched by the suite's own pins module, driven against a
+  # loopback mock model from the packed tarball, in the installed, absent and
+  # mute legs; verdict.py then fails any declared cell that did not end as
+  # declared. It holds the load checks the opencode2-load and codex-load jobs
+  # ran; the release-gate tests and Codex's fail-closed test run beside it.
+  # Windows runs Codex only: Claude Code's leg there is unmeasured, and
+  # OpenCode's target is Desktop, whose server runs in WSL as Linux.
+  host-contract:
+    name: Host contract (${{ matrix.host }}, ${{ matrix.os }})
     needs: [decide, pack]
     if: ${{ needs.decide.outputs.reusable != 'true' && needs.decide.outputs.follow_run == '' }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest]
+        include:
+          - {host: claude_code, os: ubuntu-24.04, extra: ""}
+          - {host: opencode, os: ubuntu-24.04, extra: "tests/cli/test_release_opencode2_gate.py"}
+          - {host: codex, os: ubuntu-24.04, extra: "tests/integration/test_codex_fail_closed.py tests/cli/test_release_codex_gate.py"}
+          - {host: codex, os: windows-latest, extra: "tests/integration/test_codex_fail_closed.py tests/cli/test_release_codex_gate.py"}
     defaults:
       run:
         shell: bash
@@ -599,21 +576,45 @@ jobs:
           name: package
           path: pack-out
 
-      - name: Install Codex 0.178.0
-        run: |
-          npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/codex" @openai/codex@0.178.0
-          bin="$RUNNER_TEMP/codex/node_modules/.bin/codex"
-          if [ "$RUNNER_OS" = "Windows" ]; then bin="$(cygpath -w "$bin.cmd")"; fi
-          GAIA_CODEX_BIN="$bin" python -c 'import os, subprocess; out = subprocess.run([os.environ["GAIA_CODEX_BIN"], "--version"], capture_output=True, text=True).stdout.strip(); print(out); assert out == "codex-cli 0.178.0", out'
-          echo "GAIA_CODEX_BIN=$bin" >> "$GITHUB_ENV"
-
-      - name: Load test and release gate against the packed tarball
+      - name: Fetch the pinned ${{ matrix.host }} binary
         env:
+          HOST: ${{ matrix.host }}
+        run: |
+          cache="$RUNNER_TEMP/host-binaries"
+          if [ "$RUNNER_OS" = "Windows" ]; then cache="$(cygpath -w "$cache")"; fi
+          bin="$(python -m tests.host_contract.pins fetch "$HOST" --cache "$cache" | tail -n 1)"
+          echo "GAIA_HOST_BINARIES=$cache" >> "$GITHUB_ENV"
+          case "$HOST" in
+            opencode) echo "GAIA_OPENCODE2_BIN=$bin" >> "$GITHUB_ENV" ;;
+            codex) echo "GAIA_CODEX_BIN=$bin" >> "$GITHUB_ENV" ;;
+          esac
+
+      # Else AppArmor fails bwrap: "setting up uid map: Permission denied".
+      - name: Let the Codex sandbox create its user namespace
+        if: ${{ matrix.host == 'codex' && runner.os == 'Linux' }}
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 0
+
+      - name: Run the suite against the packed tarball and judge it
+        env:
+          HOST: ${{ matrix.host }}
+          EXTRA: ${{ matrix.extra }}
+          GAIA_REQUIRE_OPENCODE2: "1"
           GAIA_REQUIRE_CODEX: "1"
         run: |
           pip install pytest==8.3.5 pytest-xdist
-          export GAIA_CODEX_TARBALL="$(python -c 'import glob, os; (t,) = glob.glob("pack-out/*.tgz"); print(os.path.abspath(t))')"
-          python -m pytest -q -n0 --tb=short tests/integration/test_codex_load.py tests/integration/test_codex_fail_closed.py tests/cli/test_release_codex_gate.py
+          tarball="$(python -c 'import glob, os; (t,) = glob.glob("pack-out/*.tgz"); print(os.path.abspath(t))')"
+          export GAIA_HOST_CONTRACT_TARBALL="$tarball" GAIA_OPENCODE2_TARBALL="$tarball" GAIA_CODEX_TARBALL="$tarball"
+          results="$RUNNER_TEMP/hc/results.json"
+          status=0
+          python -m pytest -m host_contract tests/host_contract --host "$HOST" -n 4 --tb=short --hc-results "$results" || status=$?
+          python -m tests.host_contract.verdict "$RUNNER_TEMP"/hc/results*.json || status=1
+          if [ -n "$EXTRA" ]; then
+            # shellcheck disable=SC2086
+            python -m pytest -q -n0 --tb=short $EXTRA || status=1
+          fi
+          exit "$status"
 
   # Every published database base (the dumps under
   # tests/fixtures/published_bases, one per release that changed the schema)
@@ -681,8 +682,7 @@ jobs:
       - windows-security
       - pack
       - upgrade
-      - opencode2-load
-      - codex-load
+      - host-contract
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     steps:

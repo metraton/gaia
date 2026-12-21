@@ -269,6 +269,7 @@ def _isolate_session_home_and_tmpdir():
     root = os.environ.get(SESSION_ROOT_ENV)
     if not root:
         os.environ.setdefault("PYTHONUSERBASE", site.getuserbase())
+        os.environ.setdefault("GAIA_TEST_INVOKER_HOME", str(Path.home()))
         root = tempfile.mkdtemp(prefix="gaia-pytest-")
         os.environ[SESSION_ROOT_ENV] = root
         _created_session_root = root

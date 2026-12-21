@@ -20,7 +20,7 @@ import pytest
 
 import tests.host_contract.scenarios  # noqa: F401  (registers the scenarios)
 from tests.host_contract import matrix, pins
-from tests.host_contract.contract import SCENARIOS
+from tests.host_contract.contract import SCENARIOS, Expectation
 from tests.host_contract.hosts import DRIVERS
 from tests.host_contract.hosts.base import LEGS, REPO
 
@@ -45,6 +45,27 @@ def _selected(config):
     return hosts, legs, config.getoption("--tier")
 
 
+def pytest_report_header(config):
+    """The version each selected host's binary prints, which the acceptance run's output must show."""
+    hosts, _, _ = _selected(config)
+    lines = []
+    for host in hosts:
+        found, why = resolved(host)
+        lines.append(f"host_contract {host}: {pins.printed_version(found)} ({found})" if found
+                     else f"host_contract {host}: MISSING -- {why}")
+    return lines
+
+
+_BINARIES: dict = {}
+
+
+def resolved(host: str) -> tuple:
+    """(binary, why) for *host*, resolved once per process against the invoker's cache."""
+    if host not in _BINARIES:
+        _BINARIES[host] = pins.resolve(host, {**os.environ, "GAIA_HOST_BINARIES": str(_CACHE)})
+    return _BINARIES[host]
+
+
 def pytest_generate_tests(metafunc):
     if "cell" not in metafunc.fixturenames:
         return
@@ -63,7 +84,7 @@ def pytest_generate_tests(metafunc):
                     continue
                 marks = [pytest.mark.host_contract]
                 if cell.kind == "pending":
-                    marks.append(pytest.mark.xfail(strict=True, raises=AssertionError,
+                    marks.append(pytest.mark.xfail(strict=True, raises=Expectation,
                                                    reason=f"pending {cell.owner}: {cell.reason}"))
                 params.append(pytest.param((scenario, host, leg), marks=marks))
                 ids.append(f"{scenario.label}[{host}-{leg}]")
@@ -83,13 +104,8 @@ def tarball(tmp_path_factory) -> Path:
     return next(out.glob("*.tgz"))
 
 
-_BINARIES: dict = {}
-
-
 def binary_for(host: str) -> str:
-    if host not in _BINARIES:
-        _BINARIES[host] = pins.resolve(host, {**os.environ, "GAIA_HOST_BINARIES": str(_CACHE)})
-    found, why = _BINARIES[host]
+    found, why = resolved(host)
     if found is None:
         pytest.fail(why)
     return found

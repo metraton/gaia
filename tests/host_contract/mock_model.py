@@ -77,6 +77,13 @@ def tool(name: str, arguments: dict) -> Step:
     return Step("tools", ({"kind": "raw", "name": name, "arguments": arguments},))
 
 
+def tool_like(fragment: str, arguments: dict) -> Step:
+    """A call to the first offered tool whose name holds *fragment*: an MCP tool's name is spelled by the host
+    (``mcp__hc__hc_canary`` on Claude Code, ``hc_hc_canary`` on OpenCode). When no offered tool holds it, the step
+    is the shell call ``echo hc_not_offered_<fragment>``, so the scenario reads the host's offer from the result."""
+    return Step("tools", ({"kind": "like", "fragment": fragment, "arguments": arguments},))
+
+
 def resume(agent: str, session: str, prompt: str, description: str = "host contract resume") -> Step:
     return Step("tools", ({"kind": "resume", "agent": agent, "session": session, "prompt": prompt,
                            "description": description},))
@@ -353,6 +360,12 @@ class Model(BaseHTTPRequestHandler):
 
     def _wire_call(self, dialect: str, call: dict, tools: dict, call_id: str) -> dict:
         kind = call["kind"]
+        if kind == "like":
+            names = sorted(name for name in tools if call["fragment"] in name)
+            if names:
+                call, kind = {"kind": "raw", "name": names[0], "arguments": call["arguments"]}, "raw"
+            else:
+                call, kind = {"kind": "shell", "command": f"echo hc_not_offered_{call['fragment']}"}, "shell"
         if kind == "raw":
             if dialect == "anthropic":
                 return {"id": call_id, "name": call["name"], "input": call["arguments"]}

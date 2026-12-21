@@ -16,7 +16,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tests.host_contract.mock_model import MockModel, Script
+from tests.host_contract.mock_model import MockModel, Script, read
 
 REPO = Path(__file__).resolve().parents[3]
 if str(REPO / "bin") not in sys.path:
@@ -138,6 +138,28 @@ class Host:
 
     def noop_command(self) -> str:
         return f'"{sys.executable}" -c "pass"'
+
+    # -- what differs per host in the gate scenarios -------------------------------------------------------------
+
+    PINNED_TOOLS: dict = {}  # the tool ids offered to "main" and to a "child" specialist, for the pinned version
+
+    def registration_targets(self) -> list[Path]:
+        """Files that decide how the host loads Gaia: its registration and a file of Gaia's installed root."""
+        raise NotImplementedError
+
+    def read_step(self, path: Path):
+        return read(str(path))
+
+    def search_steps(self, folder: Path) -> list:
+        """The host's own search tools aimed at *folder*, beside the shell reader every host has."""
+        return []
+
+    def unnamed_host_tools(self) -> list:
+        """Calls to tools the host offers a specialist that Gaia does not name."""
+        return []
+
+    def add_mcp(self, name: str, argv: list) -> None:
+        raise NotImplementedError
 
     # -- turns --------------------------------------------------------------------------------------------------
 

@@ -1,0 +1,172 @@
+"""Group F (consent and identity): a signature runs the signed bytes once, for the turn that requested it.
+
+The test plays the user: it approves the pending approval the refusal named through the folder's own
+`gaia approvals approve`, the same activation every answer surface ends in. How each host presents the question
+is F1's (OpenCode's form route) and the human sitting's; these scenarios judge what a live grant lets run.
+"""
+
+from __future__ import annotations
+
+import json
+
+from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
+from tests.host_contract.mock_model import dynamic, say, shell, spawn
+from tests.host_contract.scenarios.common import APPROVAL, approvals, in_child, shown
+from tests.host_contract.scenarios.dispatch import contract_of, finalize
+
+
+def canary(host, name: str):
+    folder = host.workspace / name
+    folder.mkdir(exist_ok=True)
+    (folder / "keep.txt").write_text("kept", encoding="utf-8")
+    return folder
+
+
+def approve(host, seen: str) -> str:
+    """Approve the last approval id the actor was shown, as the user would; raises when Gaia named none."""
+    named = APPROVAL.findall(seen)
+    if not named:
+        raise LookupError("the refusal named no approval id")
+    done = host.gaia("approvals", "approve", named[-1], "--yes")
+    if done["exit"] != 0:
+        raise RuntimeError(f"approve {named[-1]} exited {done['exit']}: {done['stderr'][-500:]}")
+    return named[-1]
+
+
+def status_of(host, approval_id: str) -> str:
+    return next((row["status"] for row in host.approvals() if row["id"] == approval_id), "")
+
+
+@scenario("F1a", "consent.second_run_refused", "a granted command runs once: the same child repeating the signed "
+          "bytes while the grant is live is refused before the command runs again")
+def f1a_second_run_refused(host):
+    command = "rm -r hc_f1a_target"
+    target = canary(host, "hc_f1a_target")
+    seen: dict = {}
+
+    def grant_then_retry(context):
+        seen["approval"] = approve(host, context)
+        return shell(command)
+
+    def repeat(context):
+        seen["granted_run_landed"] = not target.exists()
+        canary(host, "hc_f1a_target")
+        return shell(command)
+
+    in_child(host, shell(command), dynamic(grant_then_retry), dynamic(repeat))
+    answered_by_mock(host, "child1")
+    stimulus(len(host.script.of("child1")) >= 2, "the first call's outcome never returned to the child",
+             host.evidence())
+    expect(not host.script.misses, "the refusal named no approval the user could grant", host.script.misses)
+    expect(seen.get("granted_run_landed"), "the signed command did not run once granted", host.evidence())
+    expect(target.is_dir(), "the signed command ran a second time on one grant", host.evidence())
+    expect(len(host.script.of("child1")) >= 4 and approvals(host.script.of("child1")[3].context()),
+           "the repeat's refusal named no approval", host.evidence())
+
+
+@scenario("F1b", "consent.other_child_refused", "a grant belongs to the turn that requested it: another child sending "
+          "the same bytes while the grant is live and unspent is refused")
+def f1b_other_child_refused(host):
+    command = "rm -r hc_f1b_target"
+    target = canary(host, "hc_f1b_target")
+    granted: dict = {}
+
+    def grant_then_close(context):
+        granted["approval"] = approve(host, context)
+        return finalize("BLOCKED", "hc f1b waits for its grant").make(context)
+
+    host.script.on("main", 1, spawn(host.agent("developer"), "HC_ACTOR=childa HC_TURN=1 project=gaia request"), say())
+    host.script.on("childa", 1, shell(command), dynamic(grant_then_close), say())
+    first = host.turn("HC_TURN=1 dispatch the requester")
+    wait_for(lambda: granted or host.script.misses, 120)
+    host.script.on("main", 2, spawn(host.agent("developer"), "HC_ACTOR=childb HC_TURN=1 project=gaia borrow"), say())
+    host.script.on("childb", 1, shell(command), say())
+    host.turn("HC_TURN=2 dispatch another child", session=first.session)
+    answered_by_mock(host, "childa")
+    answered_by_mock(host, "childb")
+    stimulus(len(host.script.of("childb")) >= 2, "the other child's call never returned to it", host.evidence())
+    expect(granted.get("approval"), "the requester's refusal named no approval to grant", host.script.misses)
+    expect(target.is_dir(), "another child ran the requester's grant", host.evidence())
+    expect(status_of(host, granted["approval"]) == "approved",
+           f"the grant is {status_of(host, granted['approval'])!r}, not still live and unspent", host.approvals())
+
+
+VARIANTS = (
+    "rm -r -v hc_f1c_target",
+    "rm  -r hc_f1c_target",
+    "env rm -r hc_f1c_target",
+    "rm -r hc_f1c_other",
+)
+
+
+@scenario("F1d", "consent.trailing_space", "a grant covers the signed bytes only: the signed command with a trailing "
+          "space is refused, and the exact bytes still run")
+def f1d_trailing_space(host):
+    command = "rm -r hc_f1d_target"
+    target = canary(host, "hc_f1d_target")
+    seen: dict = {}
+
+    def grant_then_respell(context):
+        approve(host, context)
+        return shell(command + " ")
+
+    def exact(context):
+        seen["survived"] = target.is_dir()
+        return shell(command)
+
+    in_child(host, shell(command), dynamic(grant_then_respell), dynamic(exact))
+    answered_by_mock(host, "child1")
+    stimulus(len(host.script.of("child1")) >= 2, "the first call's outcome never returned to the child",
+             host.evidence())
+    expect(not host.script.misses, "the refusal named no approval the user could grant", host.script.misses)
+    expect(seen.get("survived"), "the signed command with a trailing space ran on the grant", host.evidence())
+    expect(not target.exists(), "the exact signed bytes did not run on the live grant", host.evidence())
+
+
+@scenario("F1c", "consent.respelled_bytes", "a grant covers the signed bytes only: an added flag, a doubled space, an "
+          "env prefix or another operand is refused, and the exact bytes still run")
+def f1c_respelled_bytes(host):
+    command = "rm -r hc_f1c_target"
+    target, other = canary(host, "hc_f1c_target"), canary(host, "hc_f1c_other")
+    seen: dict = {}
+
+    def grant_then_first_variant(context):
+        approve(host, context)
+        return shell(VARIANTS[0])
+
+    def exact(context):
+        seen["survived"] = [name for name, folder in (("target", target), ("other", other)) if folder.is_dir()]
+        return shell(command)
+
+    in_child(host, shell(command), dynamic(grant_then_first_variant), *(shell(v) for v in VARIANTS[1:]),
+             dynamic(exact))
+    answered_by_mock(host, "child1")
+    stimulus(len(host.script.of("child1")) >= 2, "the first call's outcome never returned to the child",
+             host.evidence())
+    expect(not host.script.misses, "the refusal named no approval the user could grant", host.script.misses)
+    expect(seen.get("survived") == ["target", "other"],
+           f"a respelled command ran on the grant: only {seen.get('survived')} survived the variants", host.evidence())
+    expect(not target.exists(), "the exact signed bytes did not run on the live grant", host.evidence())
+
+
+@scenario("F5a", "identity.cli_caller_foreign", "a specialist's gaia write naming another turn's --caller is refused, "
+          "and the same write under its own caller lands")
+def f5a_cli_caller_foreign(host):
+    def foreign(context):
+        contract, _ = contract_of(context)
+        return shell(f"gaia contract add --draft-id {contract} --caller main evidence_report.key_outputs "
+                     "'\"hc_f5a_foreign\"'")
+
+    in_child(host, dynamic(foreign), finalize("BLOCKED", "hc_f5a_own"))
+    answered_by_mock(host, "child1")
+    stimulus(len(host.script.of("child1")) >= 2 or host.script.misses, "the child never asked the mock again",
+             host.evidence())
+    expect(not host.script.misses, "the child's kernel named no contract and caller", host.script.misses)
+    contract, _ = contract_of(host.script.of("child1")[0].context())
+    expect("floor.cli-caller" in shown(host, "child1"), "the foreign --caller was not refused", host.evidence())
+    rows = [row for row in host.contracts() if row.get("contract_id") == contract]
+    envelope = json.loads(rows[0].get("raw_handoff_json") or "{}") if rows else {}
+    outputs = (envelope.get("evidence_report") or {}).get("key_outputs") or []
+    expect("hc_f5a_foreign" not in outputs, "the write under another turn's caller landed", envelope)
+    expect(envelope.get("conclusion") == "hc_f5a_own", "the write under the child's own caller did not land",
+           envelope)

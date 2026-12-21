@@ -9,9 +9,12 @@ control legs (M1, M2) at least one must fail, which is what proves the scenario 
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Callable
+
+MOCK_TEXT = re.compile(r"HC_[A-Z0-9_]+(?: scripted summary)?")
 
 
 class Expectation(AssertionError):
@@ -85,6 +88,8 @@ def answered_by_mock(host, actor: str = "main") -> None:
     stimulus(host.script.of(actor), f"the mock received no request for actor {actor}", host.evidence())
     stimulus(not host.script.unscripted, "the host asked the mock for turns nothing scripted",
              host.script.unscripted)
+    foreign = [t.final_text for t in host.turns if MOCK_TEXT.sub("", t.final_text).strip()]
+    stimulus(not foreign, "a turn ended on text the mock never wrote: another model answered", foreign)
 
 
 def wait_for(probe: Callable, seconds: float = 60, every: float = 0.5):

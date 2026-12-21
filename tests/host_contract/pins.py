@@ -62,7 +62,9 @@ def default_cache(env: dict | None = None) -> Path:
     if given:
         return Path(given)
     data = (env.get("GAIA_DATA_DIR") or "").strip()
-    return (Path(data) if data else Path.home() / ".gaia") / "cache" / "host-binaries"
+    # Under pytest HOME is the session's private one; the cache lives in the invoker's.
+    home = (env.get("GAIA_TEST_INVOKER_HOME") or "").strip() or str(Path.home())
+    return (Path(data) if data else Path(home) / ".gaia") / "cache" / "host-binaries"
 
 
 def cached_binary(host: str, cache: Path | None = None) -> Path:

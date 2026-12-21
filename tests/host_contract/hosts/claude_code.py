@@ -21,6 +21,12 @@ class ClaudeCode(Host):
     birth_host = "claude-code"
     native_agent = "general-purpose"
 
+    PINNED_TOOLS = {"main": ["Agent", "Bash", "DeferredToolPlaceholder", "Read", "Skill", "ToolSearch"],
+                    "child": ["Bash", "Edit", "Read", "Skill", "TaskStop", "WebFetch", "WebSearch", "Write"]}
+
+    def registration_targets(self) -> list[Path]:
+        return [self.settings, self.workspace / ".claude" / "agents" / "hc-rogue.md", self.package / "bin" / "gaia"]
+
     @property
     def config_dir(self) -> Path:
         return self.home / ".claude"
@@ -64,8 +70,21 @@ class ClaudeCode(Host):
                     hook["command"] = self.noop_command()
         self.settings.write_text(json.dumps(settings, indent=2), encoding="utf-8")
 
+    def add_mcp(self, name: str, argv: list) -> None:
+        """A stdio MCP server for every later turn, its tools allowed as a user would allow them, so only Gaia's gate
+        can stop a call."""
+        self.mcp_config = self.root / "mcp.json"
+        self.mcp_config.write_text(json.dumps({"mcpServers": {name: {"command": argv[0], "args": argv[1:]}}}),
+                                   encoding="utf-8")
+        settings = json.loads(self.settings.read_text(encoding="utf-8")) if self.settings.is_file() else {}
+        settings.setdefault("permissions", {}).setdefault("allow", []).append(f"mcp__{name}")
+        self.settings.parent.mkdir(parents=True, exist_ok=True)
+        self.settings.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+
     def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240) -> Turn:
         argv = [self.binary, "-p", prompt, "--output-format", "stream-json", "--verbose", "--model", MODEL]
+        if getattr(self, "mcp_config", None):
+            argv += ["--mcp-config", str(self.mcp_config)]
         if session:
             argv += ["--resume", session]
         done = self.run(argv, timeout=timeout)

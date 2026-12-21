@@ -9,8 +9,11 @@ Every scenario gets its own folder. The packed tarball is installed there with `
 ```
 python -m tests.host_contract.pins fetch claude_code opencode codex   # once: pinned binaries into the cache
 uv run pytest tests/host_contract -n 8 --host opencode -k C1         # one scenario on one host
-uv run pytest tests/host_contract -n 8                               # every cell, every host, every leg
+uv run pytest tests/host_contract -m host_contract -n 8 --hc-results tests/host_contract/out/results.json
+uv run python -m tests.host_contract.verdict tests/host_contract/out/results*.json
 ```
+
+The third line runs every cell on every host and leg. The run's header prints the version each host's binary reports. The verdict line fails when a declared cell did not run, or ended other than declared: a `run` cell must pass, and a `pending` cell must end xfailed. `out/` is ignored by git.
 
 Binaries are resolved in this order, never from PATH:
 
@@ -39,6 +42,11 @@ A stimulus check (`contract.stimulus`) proves the provocation reached the host. 
 | `scenarios/` | Scenario groups, named by the guarantee groups A to G. |
 | `matrix.py` | Every cell that does not simply run: `pending`, `later`, `excluded` or `human`, each with its reason and owner. |
 | `pins.py` | The pinned host versions and the fetch command. |
+| `verdict.py` | Judges a run's results files against the matrix. |
+| `coverage.md` | One mark for every guarantee row of the OpenCode and Codex maps. |
+| `fixtures/` | Helpers a scenario starts, such as the MCP server whose tool writes a canary file. |
+
+CI runs one `host-contract` job per host: Claude Code, OpenCode and Codex on Ubuntu, plus Codex on Windows. Each job fetches the pinned binary with `pins.py` and runs this suite against the packed tarball. It then runs `verdict.py`, and the release-gate tests that need the same binary.
 
 ## Debugging a cell
 

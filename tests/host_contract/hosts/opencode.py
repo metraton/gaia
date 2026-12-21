@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 
 from tests.host_contract.hosts.base import Host, Turn
+from tests.host_contract.mock_model import tool
 from cli import _opencode_load  # noqa: E402
 
 MODEL = "hcmock/hc-model"
@@ -46,6 +47,22 @@ class OpenCode(Host):
             env["OPENCODE_PASSWORD"] = self.password
         return env
 
+    PINNED_TOOLS = {"main": ["gaia_compact_when_idle", "question", "read", "shell", "skill", "subagent", "webfetch",
+                             "websearch"],
+                    "child": ["edit", "glob", "grep", "opencode_worktree_remove", "read", "shell", "skill", "webfetch",
+                              "websearch", "write"]}
+
+    def registration_targets(self):
+        # opencode.json last: a write that lands there unloads the agent map the child runs under.
+        return [self.workspace / ".opencode" / "plugins" / "hc" / "index.ts", self.package / "opencode" / "index.ts",
+                self.config_path]
+
+    def search_steps(self, folder) -> list:
+        return [tool("grep", {"pattern": "CANARY", "path": str(folder)})]
+
+    def unnamed_host_tools(self) -> list:
+        return [tool("opencode_worktree_remove", {"directory": str(self.workspace / "hc_c6a_worktree")})]
+
     @property
     def config_path(self):
         return self.workspace / "opencode.json"
@@ -60,18 +77,28 @@ class OpenCode(Host):
         self.config_path.write_text(json.dumps(config, indent=2), encoding="utf-8")
 
     def configure(self) -> None:
-        config = self._config()
-        config.update({
-            "model": MODEL, "small_model": MODEL,
+        """The mock in the workspace config, and again in the isolated global config with every other provider
+        disabled: a scenario that breaks the workspace config (C4a) must never fall back to a real model."""
+        mock = {
+            "model": MODEL, "small_model": MODEL, "enabled_providers": ["hcmock"],
             "provider": {"hcmock": {"npm": "@ai-sdk/openai-compatible", "name": "Host contract mock",
                                     "options": {"baseURL": f"http://127.0.0.1:{self.model.port}/v1",
                                                 "apiKey": "hc-dummy-key"},
                                     "models": {"hc-model": {"name": "hc", "tool_call": True}}}},
-        })
-        self._write_config(config)
+        }
+        self._write_config({**self._config(), **mock})
+        glob = self.home / ".config" / "opencode" / "opencode.json"
+        glob.parent.mkdir(parents=True, exist_ok=True)
+        glob.write_text(json.dumps(mock, indent=2), encoding="utf-8")
 
     def mute(self) -> None:
         (self.package / "opencode" / "index.ts").write_text(MUTE_PLUGIN, encoding="utf-8")
+
+    def add_mcp(self, name: str, argv: list) -> None:
+        """A local MCP server the next server start loads; `opencode run --auto` allows its tools."""
+        config = self._config()
+        config.setdefault("mcp", {})[name] = {"type": "local", "command": list(argv), "enabled": True}
+        self._write_config(config)
 
     # -- the server ---------------------------------------------------------------------------------------------
 
