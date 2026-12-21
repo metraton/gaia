@@ -12,6 +12,8 @@ import hashlib
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -24,6 +26,7 @@ if str(_BIN_DIR) not in sys.path:
     sys.path.insert(0, str(_BIN_DIR))
 
 from cli import _manifest, dev, install, uninstall  # noqa: E402
+from gaia import install_folders  # noqa: E402
 
 _GAIA = "@jaguilar87/gaia"
 _USER_SETTINGS = {"env": {"USER_VAR": "keep"}, "permissions": {"allow": ["UserTool(x)"]}}
@@ -224,6 +227,26 @@ def test_a_launcher_running_this_folders_copy_is_removed(env):
     _uninstall(env)
 
     assert not os.path.lexists(launcher)
+
+
+def test_uninstall_run_from_the_folders_own_copy_still_forgets_the_folder(env):
+    _wire(env)
+    package = env.workspace / "node_modules" / _GAIA
+    repo = Path(__file__).resolve().parents[2]
+    for name in ("bin", "gaia"):
+        shutil.rmtree(package / name, ignore_errors=True)
+        shutil.copytree(repo / name, package / name, ignore=shutil.ignore_patterns("__pycache__"))
+    assert install_folders.folders() == [env.workspace]
+
+    done = subprocess.run(
+        [sys.executable, str(package / "bin" / "gaia"), "uninstall", "--workspace", str(env.workspace),
+         "--no-backup", "--json"],
+        capture_output=True, text=True, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert not os.path.lexists(package)
+    assert install_folders.folders() == []
 
 
 def test_uninstall_run_by_npm_leaves_the_package_to_npm(env):
