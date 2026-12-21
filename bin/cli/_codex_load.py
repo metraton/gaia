@@ -1,6 +1,6 @@
 """Codex's load of Gaia, observed: a packed tarball installed with `gaia install --channel codex` into an isolated folder,
-one `codex exec` turn against a loopback scripted model, and the session row and hook trace lines the hooks left in that
-folder's own Gaia store. Used by tests/integration/test_codex_load.py and release check's codex:load gate.
+one `codex exec` turn against a loopback scripted model, the session row the registry held while the turn called that
+model, the birth block the model received, and the hook trace lines the hooks left in that folder's own Gaia store. Used by tests/integration/test_codex_load.py and release check's codex:load gate.
 """
 
 from __future__ import annotations
@@ -65,6 +65,7 @@ class ScriptedModel(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         state = self.server.state
         with state["lock"]:
+            state["live_sessions"].update(_registry_sessions(state["registry"]))
             state["requests"].append(body)
             index = len(state["requests"])
             tools = _tools(body)
@@ -159,14 +160,24 @@ def _thread_id(stdout: str) -> "str | None":
     return None
 
 
-def verdict(thread: "str | None", sessions: dict, trace: list) -> dict:
-    """``loaded`` when the turn's session has a host-codex row and a SessionStart trace line."""
+def _registry_sessions(path: Path) -> dict:
+    try:
+        sessions = json.loads(path.read_text(encoding="utf-8")).get("sessions", {})
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return sessions if isinstance(sessions, dict) else {}
+
+
+def verdict(thread: "str | None", live_sessions: dict, requests: list, trace: list) -> dict:
+    """``loaded`` when the live session had a host-codex row, its first request a host-codex birth, and a SessionStart trace."""
     problems = []
-    row = sessions.get(thread) if thread else None
+    row = live_sessions.get(thread) if thread else None
     if thread is None:
         problems.append("codex exec printed no thread.started event")
     elif not isinstance(row, dict) or row.get("host") != "codex":
-        problems.append(f"the session registry holds no host-codex row for session {thread}: {row!r}")
+        problems.append(f"the session registry held no host-codex row for session {thread} while it ran: {row!r}")
+    elif not requests or "host=codex" not in json.dumps(requests[0]):
+        problems.append(f"the first model request of session {thread} carries no birth block naming host=codex")
     starts = [line for line in trace if line.get("hook") == "session_start" and line.get("session") == thread]
     if thread is not None and not starts:
         problems.append(f"the hook trace holds no session_start line for session {thread}")
@@ -194,7 +205,10 @@ def check_tarball(tarball: Path, *, binary: "str | None" = None, prepare=None, t
         if prepare is not None:
             prepare(workspace)
         server = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
-        server.state = {"lock": threading.Lock(), "requests": [], "shell_sent": False}
+        registry = root / "data" / "session_registry.json"
+        # SessionEnd unregisters the session as exec returns, so the row is read while the session calls the model.
+        server.state = {"lock": threading.Lock(), "requests": [], "shell_sent": False,
+                        "registry": registry, "live_sessions": {}}
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             (root / "codex_home" / "config.toml").write_text(_codex_config(workspace, server.server_port),
@@ -204,18 +218,16 @@ def check_tarball(tarball: Path, *, binary: "str | None" = None, prepare=None, t
         finally:
             server.shutdown()
             server.server_close()
-        registry = root / "data" / "session_registry.json"
-        try:
-            sessions = json.loads(registry.read_text(encoding="utf-8")).get("sessions", {})
-        except (OSError, ValueError):
-            sessions = {}
+        sessions = _registry_sessions(registry)
+        live_sessions = server.state["live_sessions"]
         trace = _lines(root / "data" / "logs" / "hook-trace.jsonl")
         thread = _thread_id(run["stdout"])
-        result = verdict(thread, sessions, trace)
+        requests = server.state["requests"]
+        result = verdict(thread, live_sessions, requests, trace)
         if run["exit"] != 0:
             result["problems"].append(f"codex exec exited {run['exit']}: {run['stderr'][-1500:]}")
             result["loaded"] = False
-        requests = server.state["requests"]
-        return {**result, "thread": thread, "sessions": sessions, "trace": trace, "run": run,
+        return {**result, "thread": thread, "sessions": sessions, "live_sessions": live_sessions, "trace": trace,
+                "run": run,
                 "requests": len(requests), "tools": sorted(_tools(requests[0])) if requests else [],
                 "shell_sent": server.state["shell_sent"]}

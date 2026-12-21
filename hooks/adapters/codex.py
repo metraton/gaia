@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import FrozenSet
+import os
+import re
+from typing import FrozenSet, List
 
 from .claude_code import ClaudeCodeAdapter
-from .tool_policy import PolicyVerdict
+from .tool_policy import PolicyVerdict, failure_verdict
 from .types import HookEvent, HookResponse, HostCapability, HostDistribution, QualityResult
 
 HOST = "codex"
@@ -23,18 +25,28 @@ TOOL_NAMES: FrozenSet[str] = frozenset({
     "collaborationfollowup_task",
     "request_user_input_async",
 })
+IMAGE_TOOL = "view_image"
 MCP_TOOL_PREFIX = "mcp__"
 
-# A patch names its targets inside tool_input.command, which the shared write gate does not read yet.
-PATCH_UNGATED = (
-    "[CODEX_PATCH_UNGATED] Gaia does not check apply_patch targets on Codex yet, so the patch did not run. "
-    "Make the change with a shell command Gaia can classify, or wait for the Codex patch gate."
+_PATCH_TARGET = re.compile(r"(?m)^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$")
+PATCH_UNREAD = (
+    "[CODEX_PATCH_UNREAD] This apply_patch names no file Gaia can read, so it did not run. "
+    "Send the patch with its *** Add File, Update File or Delete File lines."
 )
 
 
 def is_codex_tool(tool_name: str) -> bool:
     """Whether *tool_name* is one Codex 0.178.0 sends to PreToolUse: a listed tool or an ``mcp__<server>__<tool>`` call."""
     return tool_name in TOOL_NAMES or tool_name.startswith(MCP_TOOL_PREFIX)
+
+
+def _gated_here(tool_name: str) -> bool:
+    return tool_name in (PATCH_TOOL, IMAGE_TOOL) or tool_name.startswith(MCP_TOOL_PREFIX)
+
+
+def patch_targets(patch: str, cwd: str) -> List[str]:
+    """Every file *patch* adds, updates, deletes or moves to, absolute against *cwd*."""
+    return [os.path.join(cwd, target) for target in _PATCH_TARGET.findall(patch or "")]
 
 
 class CodexAdapter(ClaudeCodeAdapter):
@@ -67,7 +79,56 @@ class CodexAdapter(ClaudeCodeAdapter):
         return HookResponse(output={}, exit_code=0)
 
     def adapt_pre_tool_use(self, event: HookEvent) -> HookResponse:
-        """Refuse a patch, whose targets go unchecked; every other call takes Claude Code's path."""
-        if event.payload.get("tool_name") == PATCH_TOOL:
-            return self._format_pre_tool_verdict(PolicyVerdict(decision="deny", reason=PATCH_UNGATED))
+        """A patch, an image or an MCP call takes the shared policy here; every other call takes Claude Code's path."""
+        tool_name = str(event.payload.get("tool_name") or "")
+        if _gated_here(tool_name):
+            verdict = self.pre_tool_verdict(event)
+            return self._format_pre_tool_verdict(self._with_ceiling_notice(event, verdict))
         return super().adapt_pre_tool_use(event)
+
+    def _decide_before_call(self, event: HookEvent) -> PolicyVerdict:
+        """Delegate mode first, then a patch through the write gate per target and an image through the read guard."""
+        payload = event.payload
+        tool_name = str(payload.get("tool_name") or "")
+        if not _gated_here(tool_name):
+            return super()._decide_before_call(event)
+        try:
+            from modules.orchestrator.delegate_mode import check_delegate_mode
+
+            delegated = check_delegate_mode(tool_name, payload)
+            if delegated.blocked:
+                return PolicyVerdict(decision="deny", reason=delegated.reason)
+            tool_input = payload.get("tool_input") or {}
+            if not isinstance(tool_input, dict):
+                return PolicyVerdict(refusal="Error: Invalid parameters")
+            if tool_name == PATCH_TOOL:
+                return self._patch_verdict(payload, str(tool_input.get("command") or ""))
+            if tool_name == IMAGE_TOOL:
+                from modules.security.sensitive_read_guard import check_file_tool
+
+                path = tool_input.get("path") or tool_input.get("file_path") or ""
+                refusal = check_file_tool("Read", {"file_path": path}, cwd=payload.get("cwd") or None)
+                return PolicyVerdict(decision="deny", reason=refusal) if refusal else PolicyVerdict()
+            from .tool_policy import ungated_command_verdict
+
+            return ungated_command_verdict(tool_name, tool_input)
+        except Exception as exc:
+            return failure_verdict(exc)
+
+    def _patch_verdict(self, payload: dict, patch: str) -> PolicyVerdict:
+        """The first write-gate verdict that stops a target, else the call runs with the first reminder it earned."""
+        targets = patch_targets(patch, str(payload.get("cwd") or os.getcwd()))
+        if not targets:
+            return PolicyVerdict(decision="deny", reason=PATCH_UNREAD)
+        agent_id = payload.get("agent_id", "")
+        allowed = PolicyVerdict()
+        for target in targets:
+            verdict = self._write_edit_verdict(
+                PATCH_TOOL, {"file_path": target}, session_id=payload.get("session_id", ""),
+                is_subagent=bool(agent_id), agent_id=agent_id, agent_type=payload.get("agent_type", ""),
+            )
+            if verdict.refusal is not None or verdict.consent is not None or verdict.decision == "deny":
+                return verdict
+            if verdict.context and not allowed.context:
+                allowed = PolicyVerdict(context=verdict.context)
+        return allowed

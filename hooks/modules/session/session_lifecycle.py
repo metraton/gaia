@@ -24,7 +24,6 @@ class SessionStart:
     pinned_build: Optional[dict]
     workspace_dir: Path
     approvals_bypassed: bool = False
-    resume_keeps_birth: bool = False
 
 
 BYPASS_NOTICE = (
@@ -68,10 +67,12 @@ def start_session(start: SessionStart) -> StartOutcome:
         **reading_notices(start.workspace_dir),
     }
     shown = {title: text for title, text in notices.items() if text}
-    if start.resume_keeps_birth and start.source == "resume":
-        from modules.session.session_manifest import build_resume_section
+    # Claude Code and Codex replay a resumed conversation, its first birth block included; an update since may move cli=.
+    if start.source == "resume":
+        from modules.session.session_manifest import build_environment_section, build_resume_section
 
-        context = build_resume_section(start.source, start.session_id)
+        sections = (build_resume_section(start.source, start.session_id), build_environment_section(start.session_id))
+        context = "\n\n".join(section for section in sections if section)
     else:
         context = birth_context(start.source, start.session_id, shown)
     return StartOutcome(setup_message=setup_message, notices=shown, context=context)

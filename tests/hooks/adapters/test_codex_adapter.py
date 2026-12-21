@@ -1,4 +1,4 @@
-"""The registry's Codex adapter parses every measured Codex 0.178.0 payload, knows the tool names it carries, and refuses an unchecked patch."""
+"""The registry's Codex adapter parses every measured Codex 0.178.0 payload, knows the tool names it carries, and reads every target of a patch."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT / "hooks") not in sys.path:
     sys.path.insert(0, str(ROOT / "hooks"))
 
-from adapters.codex import PATCH_UNGATED, CodexAdapter, is_codex_tool  # noqa: E402
+from adapters.codex import CodexAdapter, is_codex_tool, patch_targets  # noqa: E402
 from adapters.registry import get_adapter  # noqa: E402
 from adapters.types import HookEventType, HostCapability  # noqa: E402
 
@@ -55,19 +55,12 @@ def test_an_unknown_tool_is_not_codex_vocabulary():
     assert not is_codex_tool("exec_command")
 
 
-def test_a_patch_is_denied_until_its_targets_are_checked():
-    adapter = CodexAdapter()
-    event = adapter.parse_event(json.dumps({
-        "hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "apply_patch", "tool_use_id": "t1",
-        "tool_input": {"command": "*** Begin Patch\n*** Add File: x\n+y\n*** End Patch\n"}, "cwd": "/tmp",
-    }))
+def test_a_patch_names_every_file_it_adds_updates_deletes_or_moves_to():
+    body = ("*** Begin Patch\n*** Add File: a.txt\n+y\n*** Update File: src/b.py\n*** Move to: src/c.py\n@@\n-x\n+z\n"
+            "*** Delete File: d.md\n*** End Patch\n")
 
-    response = adapter.adapt_pre_tool_use(event)
-
-    assert response.exit_code == 0
-    assert response.output["hookSpecificOutput"] == {
-        "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": PATCH_UNGATED,
-    }
+    assert patch_targets(body, "/ws") == ["/ws/a.txt", "/ws/src/b.py", "/ws/src/c.py", "/ws/d.md"]
+    assert patch_targets("*** Add File: /abs/e\n", "/ws") == ["/abs/e"]
 
 
 def test_codex_declares_no_native_consent_prompt_and_no_input_rewrite():
