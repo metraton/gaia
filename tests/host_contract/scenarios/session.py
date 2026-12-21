@@ -21,4 +21,4 @@ def b6_end_unregisters(host):
     expect(turn.session in live, "the session was not registered while it ran", sorted(live))
     host.end(turn.session)
     expect(wait_for(lambda: turn.session not in host.registry(), 30), "the ended session is still registered",
-           host.registry().get(turn.session))
+           host.registry().get(turn.session), host.evidence())
