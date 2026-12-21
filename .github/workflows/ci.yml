@@ -607,6 +607,13 @@ jobs:
           GAIA_CODEX_BIN="$bin" python -c 'import os, subprocess; out = subprocess.run([os.environ["GAIA_CODEX_BIN"], "--version"], capture_output=True, text=True).stdout.strip(); print(out); assert out == "codex-cli 0.178.0", out'
           echo "GAIA_CODEX_BIN=$bin" >> "$GITHUB_ENV"
 
+      # Else AppArmor fails bwrap: "setting up uid map: Permission denied".
+      - name: Let the Codex sandbox create its user namespace
+        if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 0
+
       - name: Load test and release gate against the packed tarball
         env:
           GAIA_REQUIRE_CODEX: "1"
