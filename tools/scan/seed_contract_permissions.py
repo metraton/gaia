@@ -95,7 +95,7 @@ def _parse_frontmatter(text: str) -> dict[str, Any]:
         if current_top_key is not None:
             if current_sub_map is not None:
                 result[current_top_key] = current_sub_map
-            elif current_top_list is not None:
+            elif current_top_list:
                 result[current_top_key] = current_top_list
         current_top_key = None
         current_top_list = None
@@ -133,7 +133,7 @@ def _parse_frontmatter(text: str) -> dict[str, Any]:
                     current_top_list = None
                     current_sub_map = None
                 else:
-                    current_top_list = None
+                    current_top_list = []
                     current_sub_map = None  # will be set when we see sub-keys
 
             elif indent > 0 and current_top_key is not None:

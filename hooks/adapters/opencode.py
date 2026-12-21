@@ -1564,7 +1564,7 @@ class OpenCodeAdapter(HookAdapter):
     def _child_kernel(row: dict, agent_name: str, child_session: object) -> str | None:
         """Claude Code's SubagentStart kernel for *row* plus the skills block, or None without a contract.
 
-        The skills block stands in for the preload OpenCode does not perform.
+        The skills block names the bodies the plugin attaches to the first prompt, which a compaction drops.
         A fresh dispatch has no *child_session* yet, so its kernel names no
         caller; the child's shell exports the turn, so its writes need none.
         """

@@ -200,11 +200,13 @@ export default {
       await synthetic(signature.presenterSessionID, decided.action === "allow" ? decided.notice : decided.reason, "Gaia signature")
     }
 
-    async function startChild(sessionID: string): Promise<void> {
+    async function startChild(sessionID: string, prompt: any): Promise<void> {
       const launch = launches.get(sessionID)
       if (!launch) return
       launches.delete(sessionID)
       const answer = await bridge({ event: "subagent.start", sessionID, callID: launch.callID, agent: launch.agent }, workspace)
+      const skills = Array.isArray(answer.skills) ? answer.skills.filter((id: unknown) => typeof id === "string") : []
+      if (prompt && skills.length) prompt.skills = [...(prompt.skills ?? []), ...skills.map((id: string) => ({ id }))]
       await synthetic(sessionID, answer.additional_context, "Gaia dispatch kernel")
     }
 
@@ -240,7 +242,7 @@ export default {
       try {
         const where = await info(sessionID)
         if (!where) return
-        if (!where.main) return await startChild(sessionID)
+        if (!where.main) return await startChild(sessionID, event?.prompt)
         const answer = await bridge({ event: "chat.prompt", sessionID, main: true, server, forkedFrom: where.forkedFrom }, workspace)
         await synthetic(sessionID, answer.birth, "Gaia session context")
         const lines = [undelivered.get(sessionID), answer.additional_context].filter(Boolean).join("\n")

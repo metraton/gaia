@@ -1,9 +1,9 @@
-"""AC-9: a specialist dispatched in OpenCode is born naming the skills its definition preloads.
+"""AC-9: a specialist dispatched in OpenCode is born with the skills its definition preloads.
 
-OpenCode preloads no skill: a child sees only the skill catalog in its system
-prompt and gets a body only by calling the ``skill`` tool. So the kernel its
-first prompt receives must carry each skill the agent's ``skills:``
-frontmatter names, within the kernel budget, while Claude Code's kernel, whose
+OpenCode preloads no skill from an agent's definition, so the bridge names the
+shipped skills the agent's ``skills:`` frontmatter lists, for the plugin to
+attach to the child's first prompt, and the kernel carries each one within the
+budget for after a compaction drops the bodies. Claude Code's kernel, whose
 host preloads the bodies itself, stays as it was.
 """
 
@@ -57,11 +57,38 @@ def _row(prompt: str) -> dict:
 
 def _dispatched_prompt(monkeypatch, agent: str, prompt: str = "do the thing") -> str:
     """The kernel OpenCode 2's child receives from its first prompt, the row's claim and bind stubbed."""
+    _stub_claim(monkeypatch, prompt)
+    start = {"event": "subagent.start", "session_id": CHILD, "callID": "call-task-1", "agent": agent}
+    return OpenCodeAdapter().adapt_subagent_start(start).additional_context
+
+
+def _stub_claim(monkeypatch, prompt: str = "do the thing") -> None:
     monkeypatch.setattr("gaia.store.writer.claim_dispatch_row", lambda **kwargs: _row(prompt))
     monkeypatch.setattr("gaia.store.writer.bind_harness_child_session", lambda **kwargs: {"status": "applied"})
     monkeypatch.setattr(OpenCodeAdapter, "_link_resumed_row", staticmethod(lambda row, session: None))
-    start = {"event": "subagent.start", "session_id": CHILD, "callID": "call-task-1", "agent": agent}
-    return OpenCodeAdapter().adapt_subagent_start(start).additional_context
+
+
+def _bridge(event: dict) -> dict:
+    sys.path.insert(0, str(REPO_ROOT / "opencode"))
+    import bridge
+
+    return bridge.handle(event)
+
+
+@pytest.mark.parametrize("agent", _preloading_agents())
+def test_specialist_skills_the_bridge_names_every_declared_skill_for_the_first_prompt(monkeypatch, agent):
+    _stub_claim(monkeypatch)
+    started = _bridge({"event": "subagent.start", "sessionID": CHILD, "callID": "call-task-1", "agent": agent})
+
+    assert started["skills"] == _declared_skills(agent)
+    assert started["additional_context"].startswith("# Your Contract")
+
+
+def test_specialist_skills_a_start_that_wins_no_claim_attaches_none(monkeypatch):
+    monkeypatch.setattr("gaia.store.writer.claim_dispatch_row", lambda **kwargs: None)
+    started = _bridge({"event": "subagent.start", "sessionID": CHILD, "callID": "call-task-1", "agent": "developer"})
+
+    assert "skills" not in started
 
 
 def test_specialist_skills_shipped_agents_preload_skills():

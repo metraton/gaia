@@ -30,11 +30,11 @@ row:
     path, tools on PATH) and up to ``KERNEL_TOOL_LINES`` of the user's
     ``tool=`` lines.
 
-``# Your skills`` is a further block, rendered only for a host that preloads
-no skill body (OpenCode): each skill the agent's ``skills:`` frontmatter names,
-with its description, so the turn knows at birth which bodies to load. Claude
-Code preloads those bodies itself, so ``build_kernel_context`` carries it only
-``with_skills``.
+``# Your skills`` is a further block, rendered only for OpenCode, whose plugin
+attaches the bodies to the child's first prompt and whose compaction drops
+them: each skill the agent's ``skills:`` frontmatter names, with its
+description, so the turn knows which bodies it must hold. Claude Code preloads
+those bodies itself, so ``build_kernel_context`` carries it only ``with_skills``.
 
 Everything renders from the ROW (goal from ``dispatch_prompt``, scope from
 ``kernel_sections`` persisted at birth) plus store reads: ``task_gates`` for
@@ -86,8 +86,8 @@ KERNEL_BUDGET = CONTEXT_BUDGET
 # Inlined skill bodies cannot fit KERNEL_BUDGET: security-tiers alone is over 50,000.
 SKILLS_BLOCK_BUDGET = 4_000
 _SKILLS_PREAMBLE = (
-    "Preloaded by your definition. Their bodies are not in this prompt: "
-    "load each one with the `skill` tool before relying on it."
+    "Preloaded by your definition and attached to your first message. "
+    "Load any whose body you no longer hold, after a compaction say, with the `skill` tool before relying on it."
 )
 
 _PACKAGE_ROOT = Path(__file__).resolve().parent.parent.parent.parent
