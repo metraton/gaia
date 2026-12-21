@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus
-from tests.host_contract.mock_model import dynamic, parallel, say, shell, spawn
+from tests.host_contract.mock_model import dynamic, parallel, resume, say, shell, spawn
 from tests.host_contract.scenarios.common import CONTRACT, in_child, last_shown, shown
 
 CALLER = re.compile(r"gaia <verb> \.\.\. --caller (\S+)")
@@ -173,6 +173,30 @@ def e6_invalid_held(host):
     expect("CONTRACT REJECTED" in repair and found.group(1) in repair,
            "the request after the plain end is not Gaia's repair prompt naming the contract", host.evidence())
     expect("state=COMPLETE" not in shown(host, "main"), "the parent was told the child completed", host.evidence())
+
+
+@scenario("E7", "resume.continues", "a specialist the orchestrator resumes continues on a contract with its name: "
+          "the resumed child's next request opens with Gaia's resumed-contract section")
+def e7_resume_continues(host):
+    first = in_child(host, finalize())
+    answered_by_mock(host, "child1")
+    handles = []
+
+    def resume_child(seen):
+        handles.append(host.child_handle(seen, first.session))
+        return resume(host.agent("developer"), handles[-1], "HC_TURN=2 continue the scripted steps")
+
+    host.script.on("main", 2, *host.resume_prelude(), dynamic(resume_child), say())
+    host.script.on("child1", 2, say("HC_E7_SECOND"))
+    host.turn("HC_TURN=2 resume the specialist", session=first.session)
+    stimulus(handles and handles[-1], "the orchestrator was shown no child id to resume", host.evidence())
+    resumed = [r for r in host.script.of("child1") if r.turn == 2]
+    stimulus(resumed, "the resumed child never asked the mock", host.evidence())
+    heading = "# Your Contract (resumed)"
+    born = host.script.of("child1")[0].context().count(heading)
+    expect(resumed[0].context().count(heading) > born, "the resumed child carries no resumed contract",
+           [line[:200] for line in resumed[0].context().splitlines() if "HC_" in line or "esumed" in line],
+           [(t.get("hook"), t.get("event"), t.get("tool"), t.get("blocked")) for t in host.trace()])
 
 
 @scenario("C10", "dispatch.ceiling_notice", "a specialist dispatched with ceiling=5 is told, with its fourth tool "

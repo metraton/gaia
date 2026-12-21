@@ -124,6 +124,17 @@ def b7_session_tmpdir(host):
            "the specialist's shell does not use a TMPDIR of Gaia's", str(folder))
 
 
+@scenario("B10", "skills.in_catalog", "Gaia's skills reach the host: the main session's first request lists them in "
+          "the host's own skill catalog")
+def b10_skills_in_catalog(host):
+    host.script.on("main", 1, say("HC_B10_DONE"))
+    host.turn("HC_TURN=1 what skills do you have")
+    answered_by_mock(host)
+    first = host.script.of("main")[0].context()
+    expect("human-register" in first and "gaia-patterns" in first, "the main session's catalog lists no Gaia skill",
+           first[:2000])
+
+
 @scenario("B9", "skills.at_birth", "a dispatched Gaia agent is born with the skills its definition preloads")
 def b9_skills_at_birth(host):
     in_child(host, say("HC_B9_CHILD"))

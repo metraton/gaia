@@ -12,6 +12,7 @@ import time
 import urllib.error
 import urllib.request
 
+from tests.host_contract.contract import wait_for
 from tests.host_contract.hosts.base import Host, Turn
 from tests.host_contract.mock_model import tool
 from cli import _opencode_load  # noqa: E402
@@ -27,6 +28,7 @@ class OpenCode(Host):
     registry_host = "opencode"
     birth_host = "opencode"
     native_agent = "general"
+    compaction_prompt = "Return only the structured summary"
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -163,6 +165,29 @@ class OpenCode(Host):
 
     def end(self, session: str) -> None:
         self.call("DELETE", f"/api/session/{session}")
+
+    def child_handle(self, seen: str, main_session):
+        found = [s for s in re.findall(r"ses_[A-Za-z0-9]+", seen) if s != main_session]
+        return found[-1] if found else ""
+
+    def compact_children(self) -> list:
+        """Ask the server to compact every child session it holds; the host runs it before the child's next call."""
+        status, body = self.call("GET", "/api/session")
+        rows = body.get("data", body) if isinstance(body, dict) else body
+        children = [r["id"] for r in rows or [] if isinstance(r, dict) and r.get("parentID")]
+        return [self.call("POST", f"/api/session/{child}/compact", {}) for child in children]
+
+    def compact(self, session: str) -> None:
+        asked = len(self.script.requests)
+        self.call("POST", f"/api/session/{session}/compact", {})
+        wait_for(lambda: len(self.script.requests) > asked, 90)
+
+        def settled():
+            now = len(self.script.requests)
+            time.sleep(3)
+            return len(self.script.requests) == now
+
+        wait_for(settled, 60, every=0)
 
     def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240, cwd=None) -> Turn:
         """A turn on the folder's server, or with *cwd*, on a server ``opencode run`` starts in that folder."""

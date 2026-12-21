@@ -16,10 +16,14 @@ def test_every_carried_capability_names_a_scenario_id():
 
 
 def test_a_named_scenario_is_registered_or_reported_owed(tmp_path):
-    owed = sorted({ledger.PROVES[n] for n in ledger.carried()["opencode"] if ledger.PROVES[n] not in SCENARIOS})
+    named = {ledger.PROVES[n] for n in ledger.carried()["opencode"] if ledger.PROVES[n] not in SCENARIOS}
+    owed = sorted(s for s in named if matrix.cell(s, "opencode").kind in ("run", "pending"))
+    owned = sorted(named - set(owed))
     ok, lines = verdict.judge([_results(tmp_path, _all_declared("passed"))])
     assert ok, lines
     assert all(any(f"-> {s}, not built yet" in line for line in lines) for s in owed), (owed, lines)
+    assert all(any(f"-> {s} " in line and matrix.cell(s, "opencode").owner in line for line in lines)
+               for s in owned), (owned, lines)
 
 
 def _results(tmp_path, cells: dict):

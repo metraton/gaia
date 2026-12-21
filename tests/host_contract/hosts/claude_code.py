@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from tests.host_contract.hosts.base import Host, Turn
+from tests.host_contract.mock_model import tool
 
 MODEL = "hc-model"
 
@@ -67,6 +69,16 @@ class ClaudeCode(Host):
                 for hook in entry.get("hooks", []):
                     hook["command"] = self.noop_command()
         self.settings.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+
+    def child_handle(self, seen: str, main_session: str | None) -> str:
+        found = re.findall(r"agentId:\s*([A-Za-z0-9]+)", seen)
+        return found[-1] if found else ""
+
+    def resume_prelude(self) -> list:
+        return [tool("ToolSearch", {"query": "select:SendMessage", "max_results": 1})]
+
+    def compact(self, session: str) -> None:
+        self.turn("/compact", session=session)
 
     def add_mcp(self, name: str, argv: list) -> None:
         """A stdio MCP server for every later turn, its tools allowed as a user would allow them."""

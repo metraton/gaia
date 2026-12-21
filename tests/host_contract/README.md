@@ -42,8 +42,9 @@ A stimulus check (`contract.stimulus`) proves the provocation reached the host. 
 | `scenarios/` | Scenario groups, named by the guarantee groups A to G. |
 | `matrix.py` | Every cell that does not simply run: `pending`, `later`, `excluded` or `human`, each with its reason and owner. |
 | `pins.py` | The pinned host versions and the fetch command. |
-| `verdict.py` | Judges a run's results files against the matrix. |
-| `coverage.md` | One mark for every guarantee row of the OpenCode and Codex maps. |
+| `verdict.py` | Judges a run's results files against the matrix, then runs the ledger. |
+| `ledger.py` | X9: maps each capability the hosts' parity tables count as carried to the scenario that proves it, and fails a carried one with no scenario or an installed cell that did not end as declared. |
+| `coverage.md` | One mark for every guarantee row of the OpenCode and Codex maps, and the rows still open. |
 | `fixtures/` | Helpers a scenario starts, such as the MCP server whose tool writes a canary file. |
 
 CI runs one `host-contract` job per host: Claude Code, OpenCode and Codex on Ubuntu, plus Codex on Windows. Each job fetches the pinned binary with `pins.py` and runs this suite against the packed tarball. It then runs `verdict.py`, and the release-gate tests that need the same binary (the OpenCode release gate; Codex's release gate and fail-closed test). These jobs replace the `opencode2-load` and `codex-load` jobs, whose load checks the suite now holds as A1.

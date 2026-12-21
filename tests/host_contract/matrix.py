@@ -23,7 +23,7 @@ SESSION_END = "SessionEnd fires and exits 0, yet the session stays in the regist
 CELLS: dict[tuple[str, str], Cell] = {
     **{(s, "codex"): CX_DISPATCH for s in ("C1", "C2", "B2", "B3", "E1", "E4", "E5", "E6",
                                            "C4a", "C5a", "C6a", "C7a", "C9a", "F5a")},
-    **{(s, "codex"): CX_DISPATCH for s in ("A2", "B4", "B7", "B9", "C3", "C10", "E2")},
+    **{(s, "codex"): CX_DISPATCH for s in ("A2", "B4", "B7", "B9", "C3", "C10", "E2", "E7")},
     ("D1", "codex"): Cell("later", "the Codex orchestrator's only tool is the shell, which C8 refuses either way; the "
                                    "allowed call a broken judge must refuse runs in a dispatched child",
                           "task 1423 (gaia-on-codex order 9, rows D01-D14)"),
@@ -32,6 +32,27 @@ CELLS: dict[tuple[str, str], Cell] = {
     **{(s, "opencode"): Cell("later", "the OpenCode bridge writes no hook trace line, the record this scenario reads",
                              "task 1398 (gaia-on-opencode-2 order 9)") for s in ("A2", "D13")},
     ("A7", "codex"): CX_BIRTH,
+    ("E7", "claude_code"): Cell("pending", "Gaia defect: SendMessage resumes the finished specialist and SubagentStart "
+                                           "fires, yet its next request carries no `# Your Contract (resumed)` block",
+                                "defect filed in contract afee82e3d9270d0b2.2571929d5144"),
+    ("E7", "opencode"): Cell("pending", "a specialist resumed through `subagent {sessionID}` gets a fresh kernel for "
+                                        "the resume prompt, not the resumed-contract block (OpenCode map row E11: "
+                                        "missing)", "task 1398 (gaia-on-opencode-2 order 9)"),
+    ("F3", "claude_code"): Cell("human", "print mode has no surface to answer the signature question on",
+                                "the final sitting"),
+    ("F3", "opencode"): Cell("later", "the signature question as an OpenCode form is part of OpenCode's consent",
+                             "task 1397 (gaia-on-opencode-2 order 7, map row F1)"),
+    ("F3", "codex"): CX_CONSENT,
+    **{(s, "opencode"): Cell("later", "a host refusal of a signed call (map row D10) is part of OpenCode's consent",
+                             "task 1397 (gaia-on-opencode-2 order 7)") for s in ("F4",)},
+    ("F4", "codex"): CX_CONSENT,
+    ("G1", "codex"): CX_BIRTH,
+    ("G2", "claude_code"): Cell("excluded", "Claude Code compacts a specialist only at its context limit, and nothing "
+                                            "a user or the suite sends compacts one mid-turn", "OpenCode map row C3"),
+    ("G2", "codex"): CX_DISPATCH,
+    ("G3", "claude_code"): Cell("excluded", "Claude Code offers no tool that schedules a compaction; the user types "
+                                            "/compact, which G1 drives", "OpenCode map row C4 (OpenCode only)"),
+    ("G3", "codex"): Cell("excluded", "Codex has no compaction Gaia can schedule", "codex map row K06"),
     ("A7", "opencode"): Cell("pending", "OpenCode's install records no .claude/gaia-manifest.json, so the integrity "
                                         "check has nothing to compare and never speaks",
                              "task 1398 (gaia-on-opencode-2 order 9)"),
@@ -71,6 +92,9 @@ CELLS: dict[tuple[str, str], Cell] = {
                                            "context gets a second SessionStart block (source: resume) repeating "
                                            "Workspace, Environment and For the summarizer",
                                 "memory:gaia/feedback_claude_code_resume_duplica_el_bloque_de_arranque_20261221"),
+    **{("B10", h): Cell("run", "the skill links Gaia's install writes are host configuration the host reads itself; "
+                               "mute hooks cannot remove them", controls=("absent",))
+       for h in ("claude_code", "opencode", "codex")},
     ("C8", "opencode"): Cell("run", "the main session's shell rule is host configuration Gaia's install writes into "
                                     "opencode.json (agent map), which a mute plugin cannot silence",
                              controls=OC_HOST_RULES),

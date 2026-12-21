@@ -61,12 +61,12 @@ def judge(results: dict, hosts: list[str]) -> tuple[bool, list[str]]:
                 ok = False
                 lines.append(f"LEDGER FAIL {host}: '{name}' names no scenario")
                 continue
-            if scenario not in SCENARIOS:
-                lines.append(f"ledger OWED {host}: '{name}' -> {scenario}, not built yet (task 1433, gate 2455)")
-                continue
             cell = matrix.cell(scenario, host)
             if cell.kind not in expected:
                 lines.append(f"ledger {host}: '{name}' -> {scenario} {cell.kind} {cell.owner}")
+                continue
+            if scenario not in SCENARIOS:
+                lines.append(f"ledger OWED {host}: '{name}' -> {scenario}, not built yet (task 1433, gate 2455)")
                 continue
             got = results.get(f"{scenario}|{host}|installed", {}).get("outcome", "not-run")
             if got != expected[cell.kind]:

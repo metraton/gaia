@@ -47,6 +47,7 @@ class Host:
     native_agent = ""
     result_is_a_turn = False
     shell_tool = ""
+    compaction_prompt = "\0"  # a phrase only the host's own summary request carries
 
     def agent(self, name: str) -> str:
         """The agent a scenario dispatches: the Gaia agent it names, or the host's own when Gaia is absent."""
@@ -169,6 +170,14 @@ class Host:
     def add_mcp(self, name: str, argv: list) -> None:
         raise NotImplementedError
 
+    def child_handle(self, seen: str, main_session: str | None) -> str:
+        """The id the orchestrator resumes a finished child by, read from what the orchestrator was shown."""
+        raise NotImplementedError
+
+    def resume_prelude(self) -> list:
+        """Steps the orchestrator takes before it can resume a child (loading a deferred tool)."""
+        return []
+
     # -- turns --------------------------------------------------------------------------------------------------
 
     def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240, cwd: Path | None = None) -> Turn:
@@ -177,6 +186,10 @@ class Host:
 
     def end(self, session: str) -> None:
         """End *session* the way the host's user does; a print-mode host has ended it when the process exits."""
+
+    def compact(self, session: str) -> None:
+        """Compact *session* the way its user does, returning once the host has asked the model for the summary."""
+        raise NotImplementedError
 
     def close(self) -> None:
         self.model.stop()
