@@ -22,12 +22,6 @@ CELLS: dict[tuple[str, str], Cell] = {
     **{(s, "codex"): CX_DISPATCH for s in ("C1", "C2", "B2", "B3", "E1", "E4", "E5", "E6",
                                            "C4a", "C5a", "C6a", "C7a", "C9a", "F5a")},
     **{(s, "codex"): CX_CONSENT for s in ("F1a", "F1b", "F1c", "F1d")},
-    **{("F1d", h): Cell("pending", "a grant for `rm -r x` also runs `rm -r x ` (trailing space): the grant matcher "
-                                   "strips the command before comparing bytes (approval_scopes.py)",
-                        "defect filed in contract afee82e3d9270d0b2.938347dd8fd6") for h in ("claude_code", "opencode")},
-    ("C4a", "opencode"): Cell("pending", "a specialist's write-tool call onto opencode.json landed (the file now holds "
-                                         "the written text); OpenCode 2's write tool is not refused on the registration",
-                              "task 1397 (gaia-on-opencode-2 order 7)"),
     ("C7a", "claude_code"): Cell("run", "both tool sets are the `agent` setting and the agents' `tools:` lists Gaia's "
                                         "install writes; mute hooks cannot change them", controls=("absent",)),
     ("C6a", "claude_code"): Cell("later", "Claude Code offers an MCP tool only to the main session, behind ToolSearch's "

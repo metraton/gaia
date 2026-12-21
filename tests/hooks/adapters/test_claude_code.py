@@ -2119,23 +2119,12 @@ class TestIsProtected:
             "settings.json / settings.local.json are) — guards AddNot|963|47"
         )
 
-    def test_empty_file_path_passes_through(self, adapter):
-        """An empty file_path must pass through without triggering protection."""
-        resp = adapter._adapt_write_edit(
-            "Write", {"file_path": ""}, is_subagent=False
-        )
-        assert self._is_passthrough(resp), (
-            "Empty file_path must not raise or block — early-exit guard"
-        )
-
-    def test_missing_file_path_key_passes_through(self, adapter):
-        """A parameters dict with no file_path key must pass through."""
-        resp = adapter._adapt_write_edit(
-            "Write", {}, is_subagent=False
-        )
-        assert self._is_passthrough(resp), (
-            "Missing file_path key must not raise or block"
-        )
+    @pytest.mark.parametrize("parameters", [{"file_path": ""}, {}])
+    def test_a_write_naming_no_file_path_is_refused(self, adapter, parameters):
+        """The protected-path gate cannot judge a write that names no file, so it does not run."""
+        for is_subagent in (False, True):
+            resp = adapter._adapt_write_edit("Write", parameters, is_subagent=is_subagent)
+            assert resp.output["hookSpecificOutput"]["permissionDecision"] == "deny", resp.output
 
 
 # ============================================================================

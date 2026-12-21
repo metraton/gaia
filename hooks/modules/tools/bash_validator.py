@@ -966,6 +966,7 @@ class BashValidator:
                 rule="floor.empty-command",
             )
 
+        written = command
         command = command.strip()
 
         # The redactor form a [SECRET_OUTPUT] denial prints runs its inner command, which decides
@@ -1000,7 +1001,7 @@ class BashValidator:
             logger.warning("BLOCKED Gaia CLI of another install: %s", command[:120])
             return other_copy
 
-        sealed = self._sealed_elsewhere(command, session_id, agent_type, hook_payload)
+        sealed = self._sealed_elsewhere(written, session_id, agent_type, hook_payload)
         if sealed is not None:
             return self._validate_sealed_elsewhere(
                 sealed, is_subagent=is_subagent, session_id=session_id,
@@ -1013,7 +1014,8 @@ class BashValidator:
         if self._detect_claude_footers(command) and data_heredoc_header(command) is None:
             command = self._strip_claude_footers(command)
         command = self._strip_run_decorators(command)[0]
-        run_command = command
+        # Classification reads the stripped text; a grant is matched against the bytes the host runs.
+        run_command = written if command == submitted else command
 
         # Refuses a publishing command whose text or named body file still
         # carries Claude attribution after the strip; ahead of tier
@@ -2179,11 +2181,20 @@ _DECORATOR_WHY = (
     "starts with nohup or ends with a background &; a command that must outlive the call "
     "runs with the tool's run_in_background instead, its output sent to your scratch entry"
 )
+_PADDING_WHY = (
+    "needs a signature but has whitespace around it, and a signature covers a command only "
+    "without it, so no grant can run these bytes"
+)
 
 
 def _correctable_form_denial(corrected: str, submitted: str) -> BashValidationResult:
-    """Deny *submitted*, naming *corrected*: its text without attribution footers, nohup or a trailing &."""
-    why = _DECORATOR_WHY if BashValidator()._strip_run_decorators(submitted)[1] else _FOOTER_WHY
+    """Deny *submitted*, naming *corrected*: its text without attribution footers, nohup, a trailing & or surrounding whitespace."""
+    if submitted != corrected == submitted.strip():
+        why = _PADDING_WHY
+    elif BashValidator()._strip_run_decorators(submitted)[1]:
+        why = _DECORATOR_WHY
+    else:
+        why = _FOOTER_WHY
     return BashValidationResult(
         allowed=False,
         tier=SecurityTier.T3_BLOCKED,
@@ -2842,6 +2853,8 @@ def decide_t3_outcome(
     refusal = _categorical_refusal(command, cwd)
     if refusal is not None:
         return refusal
+    if command != command.strip():
+        return _correctable_form_denial(command.strip(), command)
 
     # From here a failure anywhere in the gate must not degrade a command known
     # to need consent into a permission; see modules.security.fail_open.

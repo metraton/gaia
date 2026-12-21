@@ -56,8 +56,8 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:C5 automatic compaction on | open (G3) | open (G3) |
 | OC:D1 every shell command classified | covered C1, C2 | covered C1, C2 |
 | OC:D2 code-mode calls judged as direct | open | n/a |
-| OC:D3 file writes gated | pending C4a | covered C4a |
-| OC:D4 registration not rewritable | pending C4a (a write onto opencode.json lands; 1397) | covered C4a |
+| OC:D3 file writes gated | covered C4a | covered C4a |
+| OC:D4 registration not rewritable | covered C4a | covered C4a |
 | OC:D5 secret paths refused | covered C5a | covered C5a |
 | OC:D6 unnamed tools refused | covered C6a | later 1433 (MCP behind ToolSearch) |
 | OC:D7 orchestrator lane | covered C8, C7a | covered C8, C7a |
@@ -81,7 +81,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:E12 only the orchestrator dispatches | covered C7a | covered C7a |
 | OC:E13 harness record stamped | covered E5 | covered E5 |
 | OC:F1 the question is Gaia's | open (F3) | final sitting (print mode has no answer surface) |
-| OC:F2 grant binds bytes and turn, spent once | covered F1a, F1b, F1c; pending F1d (trailing space) | covered F1a, F1b, F1c; pending F1d |
+| OC:F2 grant binds bytes and turn, spent once | covered F1a, F1b, F1c, F1d | covered F1a, F1b, F1c, F1d |
 | OC:F3 no hook changes a command | covered C9a | covered C9a |
 | OC:F4 main-session T3 request line | open | open |
 | OC:G1 TaskCompleted passes through | open (ledger exclusion) | open |
@@ -148,7 +148,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | C1 gate.t3_denied_before_effect | covered | covered | later 1423 |
 | C2 gate.t0_runs | covered | covered | later 1423 |
 | C3 gate.floors | open | open | open |
-| C4 gate.file_write | covered C4a; ordinary files open | pending C4a; ordinary files open | later 1423 |
+| C4 gate.file_write | covered C4a; ordinary files open | covered C4a; ordinary files open | later 1423 |
 | C5 gate.secret_file_tools | covered C5a | covered C5a | later 1423 |
 | C6 gate.unnamed_tool | later 1433 (ToolSearch step) | covered C6a | later 1423 |
 | C7 gate.tool_manifest | covered C7a | covered C7a | later 1423 |
@@ -165,7 +165,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | E5 close.valid_settles | covered | covered | later 1423 |
 | E6 close.invalid_held | covered | covered | later 1423 |
 | E7 resume.continues | open | open | later 1423 |
-| F1 consent.cycle | covered F1a, F1b, F1c; pending F1d; the answer surface is a final sitting | covered F1a, F1b, F1c; pending F1d; form route open | later 1424 |
+| F1 consent.cycle | covered F1a, F1b, F1c, F1d; the answer surface is a final sitting | covered F1a, F1b, F1c, F1d; form route open | later 1424 |
 | F2 consent.reject_cancel | open | open | later 1424 |
 | F3 consent.question_is_gaias | final sitting (print mode has no answer surface) | open | later 1424 |
 | F4 consent.host_refusal_releases | open | open | later 1424 |

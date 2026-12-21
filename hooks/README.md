@@ -58,8 +58,9 @@ Orchestrator dispatches agent (Task/Agent tool call)
         |        gaia_db_write, subagent_memory_write, memory_skill, subagent_resume_point,
         |        contract_ownership, cli_caller (a gaia write names its --caller, the payload's
         |        turn or main), protected_path, shell_write (system paths sign), sensitive_read;
-        |        a correctable form (attribution footers, nohup, trailing &) is denied naming
-        |        the command to run; no lane rewrites a call;
+        |        a correctable form (attribution footers, nohup, trailing &, whitespace around
+        |        a command that needs a signature) is denied naming the command to run; no lane
+        |        rewrites a call, and a grant matches only the bytes the host runs;
         |        then the signing lanes (signing_guards.py; a push over the comment limit signs);
         |        a signed script runs only as its set item: once, for the requesting turn;
         |        then unwrap -> decompose -> classify (blocked_commands, cloud_pipe_validator,

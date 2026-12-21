@@ -846,7 +846,10 @@ class ToolPolicy:
 
         file_path = parameters.get("file_path") or parameters.get("notebook_path") or ""
         if not file_path:
-            return PolicyVerdict()
+            return PolicyVerdict(decision="deny", reason=(
+                f"This {tool_name} call names no file_path, so Gaia cannot tell whether it writes a "
+                "protected path, and it does not run. Call it again naming the file it writes."
+            ))
 
         from modules.security import verifier_scratch_guard
 

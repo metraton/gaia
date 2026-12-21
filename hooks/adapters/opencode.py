@@ -85,6 +85,8 @@ _NAMED_TOOLS = frozenset({
 _HOST_REFUSAL_PREFIX = "Permission denied:"
 _V2_INPUT_KEYS = {
     "read": {"path": "filePath"},
+    "write": {"path": "filePath"},
+    "edit": {"path": "filePath"},
     "skill": {"id": "name"},
     "subagent": {"agent": "subagent_type", "sessionID": "task_id"},
 }

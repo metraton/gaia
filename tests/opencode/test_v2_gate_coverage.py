@@ -72,10 +72,32 @@ def test_the_hosts_registration_cannot_be_written_by_patch_or_shell(isolated, ta
     assert shell["action"] == "deny" and not shell.get("approval_id"), "a shell write to the registration is categorical"
 
 
+_REGISTRATION = ["opencode.json", ".opencode/plugins/rogue/index.ts", "node_modules/@jaguilar87/gaia/opencode/index.ts"]
+
+
+@pytest.mark.parametrize("target", _REGISTRATION)
+@pytest.mark.parametrize("tool, tool_input", [
+    ("write", {"content": "{}"}),
+    ("edit", {"oldString": "{", "newString": "{}"}),
+])
+def test_the_hosts_registration_cannot_be_written_by_its_file_tools(isolated, target, tool, tool_input):
+    _bind(CHILD, "dispatch-1")
+    call = {**tool_input, "path": str(Path.cwd() / target)}
+    assert _child_call(tool, call)["action"] == "deny"
+    assert _main_call(tool, call)["action"] == "deny"
+
+
+@pytest.mark.parametrize("tool, tool_input", [("write", {"content": "{}"}), ("edit", {"oldString": "a", "newString": "b"})])
+def test_a_file_tool_call_naming_no_path_is_refused(isolated, tool, tool_input):
+    _bind(CHILD, "dispatch-1")
+    assert _child_call(tool, tool_input)["action"] == "deny"
+
+
 def test_an_ordinary_file_and_the_web_tools_pass(isolated):
     _bind(CHILD, "dispatch-1")
     patch = {"patchText": f"*** Begin Patch\n*** Add File: {Path.cwd() / 'notes.txt'}\n+hi\n*** End Patch"}
     assert _child_call("patch", patch)["action"] == "allow"
+    assert _child_call("write", {"path": str(Path.cwd() / "notes.txt"), "content": "hi"})["action"] == "allow"
     assert _child_call("webfetch", {"url": "https://opencode.ai/docs"})["action"] == "allow"
     assert _child_call("websearch", {"query": "opencode"})["action"] == "allow"
 

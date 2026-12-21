@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from tests.opencode.test_v2_dispatch import CHILD, MAIN, OTHER_CHILD, _bridge, _dispatch, isolated  # noqa: F401
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -130,6 +132,13 @@ def test_the_signed_bytes_run_once_for_the_requesting_child_only(isolated):
     again = _shell(CHILD, "shell-3")
     assert again["action"] == "deny", "a second run asks again"
     assert again.get("approval_id") != approval_id
+
+
+@pytest.mark.parametrize("padded", [COMMAND + " ", " " + COMMAND, COMMAND + "\n"])
+def test_a_grant_runs_only_its_exact_bytes(isolated, padded):
+    _signed(isolated)
+    assert _shell(CHILD, "shell-padded", padded)["action"] == "deny", "whitespace around the signed command is other bytes"
+    assert _shell(CHILD, "shell-2")["action"] == "allow", "the exact signed bytes still run"
 
 
 def test_a_reject_grants_nothing_and_the_retry_is_refused(isolated):
