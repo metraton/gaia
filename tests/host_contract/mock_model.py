@@ -90,6 +90,7 @@ class Recorded:
     emitted: list = field(default_factory=list)
     text: str = ""
     position: int = 0
+    input_tokens: int = 50
 
     def context(self) -> str:
         """Every string the model was shown in this request, in order, one per line, the tool schemas left out."""
@@ -121,6 +122,7 @@ class Script:
         self.requests: list[Recorded] = []
         self.unscripted: list[str] = []
         self.misses: list[str] = []
+        self.heavy_once = 0
         self.lock = threading.Lock()
 
     def on(self, actor: str, turn: int, *steps: Step) -> "Script":
@@ -337,6 +339,8 @@ class Model(BaseHTTPRequestHandler):
                 except (KeyError, ValueError) as exc:
                     script.unscripted.append(f"{actor} turn {turn} step {position}: no wire form: {exc}")
                     record.text = DONE
+            if record.emitted and script.heavy_once:
+                record.input_tokens, script.heavy_once = script.heavy_once, 0
             return record
 
     def _wire_call(self, dialect: str, call: dict, tools: dict, call_id: str) -> dict:
@@ -487,8 +491,8 @@ class Model(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         rid = f"resp_{record.n}"
-        usage = {"input_tokens": 50, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 10,
-                 "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 60}
+        usage = {"input_tokens": record.input_tokens, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 10,
+                 "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": record.input_tokens + 10}
         events = [("response.created", {"response": {"id": rid, "status": "in_progress"}})]
         events += [("response.output_item.done", {"item": {**item, "id": item.get("id") or f"it_{record.n}_{i}"},
                                                    "output_index": i}) for i, item in enumerate(items)]

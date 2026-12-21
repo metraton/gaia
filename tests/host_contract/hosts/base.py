@@ -46,6 +46,7 @@ class Host:
     birth_host = ""
     native_agent = ""
     result_is_a_turn = False
+    reports_compaction_end = True
     shell_tool = ""
     compaction_prompt = "\0"  # a phrase only the host's own summary request carries
 

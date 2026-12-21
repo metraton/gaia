@@ -36,8 +36,6 @@ CELLS: dict[tuple[str, str], Cell] = {
     ("F4", "codex"): CX_CONSENT,
     ("G2", "claude_code"): Cell("excluded", "Claude Code compacts a specialist only at its context limit, and nothing "
                                             "a user or the suite sends compacts one mid-turn", "OpenCode map row C3"),
-    ("G1", "codex"): Cell("later", "the Codex driver has no step that compacts a session yet; Codex's compaction "
-                                   "rows come with its context work", "task 1422 (gaia-on-codex order 8, rows K01-K04)"),
     ("G2", "codex"): CX_DISPATCH,
     ("G3", "claude_code"): Cell("excluded", "Claude Code offers no tool that schedules a compaction; the user types "
                                             "/compact, which G1 drives", "OpenCode map row C4 (OpenCode only)"),
@@ -49,11 +47,14 @@ CELLS: dict[tuple[str, str], Cell] = {
     ("C4b", "codex"): CX_DISPATCH,
     ("G4", "opencode"): Cell("excluded", "OpenCode compacts automatically by its own default (compaction.auto); Gaia "
                                          "writes nothing to turn it on", "OpenCode map row C5"),
-    ("G4", "codex"): Cell("later", "Codex's compaction rows come with its context work",
-                          "task 1422 (gaia-on-codex order 8, rows K01-K04)"),
+    ("G4", "codex"): Cell("excluded", "Codex has no setting that turns automatic compaction on: its own "
+                                      "model_auto_compact_token_limit decides when, and Gaia writes none",
+                          "codex map row K01 (Gaia writes only compact_prompt)"),
     ("B11", "opencode"): Cell("excluded", "OpenCode has no Stop event", "OpenCode map row G3"),
-    ("B11", "codex"): Cell("later", "Codex's Stop hook comes with its prompt channel", "task 1422 (gaia-on-codex "
-                                                                                      "order 8, row D16)"),
+    **{("B12", h): Cell("excluded", "B4 proves the lines once per orchestrator turn there, with the specialist's half",
+                        "B4") for h in ("claude_code", "opencode")},
+    ("B13", "opencode"): Cell("excluded", "the driver runs the server a Desktop user talks to, and the bridge "
+                                          "never runs the headless probe", "opencode/bridge.py"),
     ("E8", "claude_code"): Cell("human", "under `claude -p` Claude Code 2.1.333 answers TaskCreate and TaskUpdate with "
                                          "'disabled for this session, in subagents as well as here', though the "
                                          "orchestrator's tools: list names them, and CLAUDE_CODE_ENABLE_TASKS=1 does not "
@@ -67,8 +68,10 @@ CELLS: dict[tuple[str, str], Cell] = {
        for h in ("claude_code", "codex")},
     ("B9", "claude_code"): Cell("run", "the host preloads the skills from the agent files Gaia's install writes; "
                                        "mute hooks cannot remove them", controls=("absent",)),
-    ("B8", "codex"): Cell("later", "the mock has no Codex skill call and Codex's skill-load record is not wired",
-                          "task 1422 (gaia-on-codex order 8, row D15)"),
+    ("B8", "codex"): Cell("excluded", "Codex has no skill tool and its main session's shell is the gaia lane, so no "
+                                      "skill load can be seen; the memory-skill guard is lifted and no human-register "
+                                      "reminder is shown (memory_skill_guard.skill_loads_observable)",
+                          "codex map row D15 (codex_parity.py exclusion)"),
     **{(s, "codex"): CX_CONSENT for s in ("F1a", "F1b", "F1c", "F1d")},
     ("C7a", "claude_code"): Cell("run", "both tool sets are the `agent` setting and the agents' `tools:` lists Gaia's "
                                         "install writes; mute hooks cannot change them", controls=("absent",)),
@@ -107,8 +110,14 @@ FAIL_CLOSED_REASON = ("the D392 floor's stimulus is a fault inside Gaia's own ho
                       "that test drives the same pinned Codex 0.178.0 against the same packed tarball, with its own "
                       "control (the unlaunched hook lets both calls run)")
 
+LOAD_TEST = "tests/integration/test_codex_load.py"
+SANDBOX_ROOTS_REASON = ("the row's control is the installed folder config without its sandbox writable_roots, a leg "
+                        "this suite does not build; that test drives the same pinned Codex 0.178.0 against the same "
+                        "packed tarball, once installed and once with writable_roots removed, and reads the store")
+
 COVERED_BY_TEST: dict[str, tuple[str, str]] = {
-    row: (FAIL_CLOSED_TEST, FAIL_CLOSED_REASON) for row in ("CX:R03", "CX:T02", "D2", "D3")
+    **{row: (FAIL_CLOSED_TEST, FAIL_CLOSED_REASON) for row in ("CX:R03", "CX:T02", "D2", "D3")},
+    "CX:S03": (LOAD_TEST, SANDBOX_ROOTS_REASON),
 }
 
 

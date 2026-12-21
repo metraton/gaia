@@ -30,6 +30,7 @@ class OpenCode(Host):
     native_agent = "general"
     shell_tool = "Bash"
     compaction_prompt = "Return only the structured summary"
+    reports_compaction_end = False
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)

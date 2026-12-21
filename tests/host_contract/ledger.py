@@ -34,7 +34,7 @@ PROVES = {
     "session end": "B6",
     "turn-end heartbeat": "B5",
     "per-message heartbeat and notifications": "B4",
-    "per-prompt lines": "B4",
+    "per-prompt lines": "B12",
     "primary compaction refresh": "G1",
     "skills at birth": "B9",
 }

@@ -9,7 +9,13 @@ import json
 import sys
 
 from tests.host_contract.hosts.base import Host, Turn
+from tests.host_contract.mock_model import say, shell
 from cli import _codex_load  # noqa: E402
+
+# Codex compacts on its own once a response reports a context past this limit (measured on 0.178.0: one compaction
+# mid-turn, then SessionStart with source compact); every other scripted response reports 50 input tokens.
+AUTO_COMPACT_LIMIT = 200000
+COMPACT_TURN = 900
 
 
 class Codex(Host):
@@ -38,8 +44,11 @@ class Codex(Host):
 
     def configure(self) -> None:
         self.codex_home.mkdir(parents=True, exist_ok=True)
-        (self.codex_home / "config.toml").write_text(_codex_load._codex_config(self.workspace, self.model.port),
-                                                     encoding="utf-8")
+        provider = 'model_provider = "scripted"\n'
+        config = _codex_load._codex_config(self.workspace, self.model.port)
+        (self.codex_home / "config.toml").write_text(
+            config.replace(provider, f"{provider}model_auto_compact_token_limit = {AUTO_COMPACT_LIMIT}\n", 1),
+            encoding="utf-8")
 
     def mute(self) -> None:
         hooks = json.loads(self.hooks_path.read_text(encoding="utf-8"))
@@ -73,6 +82,12 @@ class Codex(Host):
         turn = Turn(done["exit"], done["stdout"], done["stderr"], thread, events, texts[-1] if texts else "")
         self.turns.append(turn)
         return turn
+
+    def compact(self, session: str) -> None:
+        """Compact *session* the way ``codex exec`` can: a turn whose tool call reports a context past the limit."""
+        self.script.on("main", COMPACT_TURN, shell("echo hc_compact"), say("HC_COMPACTED"))
+        self.script.heavy_once = AUTO_COMPACT_LIMIT * 2
+        self.turn(f"HC_TURN={COMPACT_TURN} compact the session", session=session)
 
     def noop_command(self) -> str:
         if sys.platform == "win32":

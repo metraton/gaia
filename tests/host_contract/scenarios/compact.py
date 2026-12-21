@@ -13,7 +13,8 @@ STEERING = "Backed changes not yet stored"
 
 
 @scenario("G1", "compact.main_reentry", "compacting the main session shows the summarizer Gaia's steering (the "
-          "backed changes to carry), and the session's next request carries Gaia's birth block for a compact")
+          "backed changes to carry), closes the compaction's bracket where the host reports its end, and the "
+          "session's next request carries Gaia's birth block for a compact with the session's resume point")
 def g1_compact_reentry(host):
     host.script.on("main", 1, say("HC_G1_ONE"))
     host.script.on("main", 2, say("HC_G1_TWO"))
@@ -31,6 +32,11 @@ def g1_compact_reentry(host):
            [r.context()[-2000:] for r in during])
     expect("(source: compact)" in after[0].context(), "the request after the compaction carries no compact birth",
            after[0].context()[:3000])
+    expect("## Resume point" in after[0].context(), "the compact birth carries no resume point",
+           after[0].context()[-3000:])
+    if host.reports_compaction_end:
+        bracket = host.data / "session" / "active" / f"{first.session}.compacting"
+        expect(not bracket.exists(), "the compaction's bracket is still open after the host reported its end")
 
 
 @scenario("G2", "compact.child_keeps_contract", "a specialist compacted in the middle of its turn keeps its contract: "
