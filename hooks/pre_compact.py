@@ -27,6 +27,12 @@ configure_hook_logging("pre_compact")
 logger = logging.getLogger(__name__)
 
 
+def _is_codex_child(payload: dict) -> bool:
+    from modules.orchestrator.delegate_mode import CODEX_HOST, HOST_MARKER_KEY
+
+    return payload.get(HOST_MARKER_KEY) == CODEX_HOST and bool(payload.get("agent_id"))
+
+
 def _handle_pre_compact(event) -> None:
     """Open the compaction bracket, write the session ledger, answer ``{}``.
 
@@ -36,6 +42,12 @@ def _handle_pre_compact(event) -> None:
     post-compaction refresh happens at SessionStart instead.
     """
     logger.info("PreCompact: no deliverable payload for this event, returning {}")
+    if _is_codex_child(event.payload):
+        from modules.agents.child_compaction import mark_compacted
+
+        mark_compacted(str(event.payload["agent_id"]))
+        print(json.dumps({}))
+        sys.exit(0)
     try:
         from modules.session.compaction_bracket import open_bracket
 

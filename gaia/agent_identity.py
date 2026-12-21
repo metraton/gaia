@@ -34,7 +34,9 @@ DISPATCH_AGENT_ENV = "GAIA_DISPATCH_AGENT"
 
 DISPATCH_TURN_ENV = "GAIA_DISPATCH_TURN"
 
-HOST_SESSION_ENVS = ("GAIA_HOST_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID")
+HOST_SESSION_ENVS = ("GAIA_HOST_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID", "CODEX_SESSION_ID")
+
+CODEX_THREAD_ENV = "CODEX_THREAD_ID"
 
 CALLER_FLAG = "--caller"
 
@@ -74,6 +76,14 @@ def host_exported_agent() -> str:
 def host_session_from_env() -> str:
     """Return the host session id this process runs under, or "" outside a host."""
     return next((os.environ[name] for name in HOST_SESSION_ENVS if os.environ.get(name)), "")
+
+
+def codex_thread_turn() -> tuple[str, str]:
+    """``(thread, child)`` for a Codex shell: the thread that runs it, and that thread again when it is not the root session's."""
+    thread = (os.environ.get(CODEX_THREAD_ENV) or "").strip()
+    if not thread or not os.environ.get("CODEX_SESSION_ID"):
+        return "", ""
+    return thread, ("" if thread == os.environ["CODEX_SESSION_ID"].strip() else thread)
 
 
 def inherited_dispatch() -> tuple[str, str]:
@@ -127,6 +137,11 @@ def caller_conflict(named: list[str]) -> str | None:
     agent, turn = dispatch_agent_from_env(), dispatch_turn_from_env()
     if not agent:
         agent, turn = inherited_dispatch()
+    codex_thread, codex_child = codex_thread_turn()
+    if codex_thread and not codex_child and caller != MAIN_SESSION_CALLER:
+        return f"{CALLER_FLAG} {caller} names a dispatched turn, but this shell runs the main session"
+    if codex_child and not turn:
+        agent, turn = agent or caller_agent(codex_child) or "dispatched", codex_child
     if caller == MAIN_SESSION_CALLER and agent:
         return (f"{CALLER_FLAG} {caller} names the main session, but this shell runs "
                 f"the {agent} turn {turn or '(unnamed)'}")

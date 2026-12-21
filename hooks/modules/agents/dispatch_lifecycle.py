@@ -36,8 +36,9 @@ def claim_dispatch_kernel(
     dispatch_description: Optional[str],
     host_agent_id: Optional[str],
     dispatch_tool_use_id: Optional[str] = None,
+    with_skills: bool = False,
 ) -> Optional[str]:
-    """Claim the born row a turn-start correlates to, stamp it, render its kernel.
+    """Claim the born row a turn-start correlates to, stamp it, render its kernel, with ``# Your skills`` for a host that preloads none.
 
     ``dispatch_prompt_id`` / ``dispatch_description`` are the correlation keys
     against the row's own columns of the same name, scoped by ``agent_name``;
@@ -98,7 +99,9 @@ def claim_dispatch_kernel(
                 )
         except Exception as exc:
             logger.debug("Harness agent id stamp failed (non-fatal): %s", exc)
-        kernel = build_kernel_context(row, agent_name=agent_name, caller=host_agent_id or "")
+        kernel = build_kernel_context(
+            row, agent_name=agent_name, caller=host_agent_id or "", with_skills=with_skills,
+        )
         if kernel:
             logger.info(
                 "Dispatch kernel injected (contract_id=%s, agent=%s)",

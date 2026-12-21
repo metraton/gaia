@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 from dataclasses import replace
@@ -13,6 +14,7 @@ from .tool_policy import PolicyVerdict, failure_verdict
 from .types import HookEvent, HookResponse, HostCapability, HostDistribution, QualityResult, ToolResult
 
 HOST = "codex"
+logger = logging.getLogger(__name__)
 
 # Codex runs a nested exec_command as "Bash"; a collaboration tool arrives with its namespace flattened.
 SHELL_TOOL = "Bash"
@@ -29,6 +31,12 @@ TOOL_NAMES: FrozenSet[str] = frozenset({
 })
 IMAGE_TOOL = "view_image"
 MCP_TOOL_PREFIX = "mcp__"
+SPAWN_TOOL = "collaborationspawn_agent"
+CONTINUE_TOOLS = frozenset({"collaborationfollowup_task", "collaborationsend_message"})
+WAIT_TOOLS = frozenset({"collaborationwait_agent", "collaborationlist_agents"})
+NATIVE_AGENTS = frozenset({"default", "worker", "explorer"})
+AGENT_TOOLS = {SHELL_TOOL: ("Bash",), PATCH_TOOL: ("Edit", "Write"), IMAGE_TOOL: ("Read",)}
+_THREAD_ID = re.compile(r"^[0-9A-Za-z-]{8,64}$")
 
 _PATCH_TARGET = re.compile(r"(?m)^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$")
 _PIPE = re.compile(r"(?<!\|)\|(?!\|)")
@@ -48,8 +56,37 @@ def is_codex_tool(tool_name: str) -> bool:
     return tool_name in TOOL_NAMES or tool_name.startswith(MCP_TOOL_PREFIX)
 
 
+SPAWN_FROM_CHILD = "[CODEX_SPAWN] Only the orchestrator dispatches; a specialist hands the need back in its contract."
+SPAWN_WAITS = (
+    "[CODEX_SPAWN] A {agent} spawned earlier has not started yet, and Codex's start names no call, so a second "
+    "{agent} now could take the first one's contract. Wait for it (wait_agent), then spawn again."
+)
+
+
 def _gated_here(tool_name: str) -> bool:
-    return tool_name in (PATCH_TOOL, IMAGE_TOOL) or tool_name.startswith(MCP_TOOL_PREFIX)
+    return tool_name in (PATCH_TOOL, IMAGE_TOOL, SPAWN_TOOL) or tool_name in CONTINUE_TOOLS \
+        or tool_name.startswith(MCP_TOOL_PREFIX)
+
+
+def spawn_key(session_id: str, agent_type: str) -> str:
+    """The correlation a spawn is born under and its SubagentStart claims by: one unclaimed spawn per session and agent."""
+    return f"codex-spawn:{session_id}:{agent_type}"
+
+
+def agent_tool_refusal(agent_type: str, tool_name: str) -> str | None:
+    """Why a Gaia agent may not call *tool_name*, read from its frontmatter `tools:`; None for any other agent or tool."""
+    needs = AGENT_TOOLS.get(tool_name)
+    if not needs or not agent_type:
+        return None
+    from modules.context.kernel_builder import agent_frontmatter
+
+    tools = agent_frontmatter(agent_type, None).get("tools")
+    if isinstance(tools, str):
+        tools = [name.strip() for name in tools.split(",")]
+    if not isinstance(tools, list) or set(needs) & {str(name).strip() for name in tools}:
+        return None
+    return (f"[CODEX_AGENT_TOOLS] {agent_type} declares no {' or '.join(needs)} tool, so its {tool_name} call did "
+            f"not run. Hand the change back in the contract for an agent that writes.")
 
 
 def reads_stdin(command: str) -> bool:
@@ -69,14 +106,23 @@ def reads_stdin(command: str) -> bool:
 
 IDENTITY_HEADING = "# Your identity: gaia-orchestrator"
 _ORCHESTRATOR = Path(__file__).resolve().parents[2] / "agents" / "gaia-orchestrator.md"
+CODEX_TOOLS_HEADING = "## My tools on Codex"
+CODEX_TOOLS = (
+    f"{CODEX_TOOLS_HEADING}\n\n"
+    "The identity above names Claude Code's tools; on Codex they are these. A dispatch is `spawn_agent` with "
+    "`agent_type` set to the seeded agent's name and the whole goal, its `project=` token included, as `message`; "
+    "one spawn of an agent at a time until it starts. Its return arrives with `wait_agent` or `list_agents`, and "
+    "with my next prompt otherwise. A resume, SendMessage elsewhere, is `followup_task` to the child's task name. "
+    "`Skill('<name>')` is reading that skill's SKILL.md from the skills catalog Codex lists."
+)
 
 
 def with_main_identity(context: str, source: str, identity_file: Path = _ORCHESTRATOR) -> str:
-    """*context* behind the orchestrator's identity, which only the main session's SessionStart can carry; a resume replays it."""
+    """*context* behind the orchestrator's identity and its Codex tools, which only the main session's SessionStart can carry; a resume replays it."""
     if not context or source == "resume":
         return context
     _, _, body = identity_file.read_text(encoding="utf-8").partition("\n---\n")
-    return f"{IDENTITY_HEADING}\n\n{body.strip()}\n\n{context}"
+    return f"{IDENTITY_HEADING}\n\n{body.strip()}\n\n{CODEX_TOOLS}\n\n{context}"
 
 
 def patch_targets(patch: str, cwd: str) -> List[str]:
@@ -122,17 +168,85 @@ class CodexAdapter(ClaudeCodeAdapter):
         return HookResponse(output={}, exit_code=0)
 
     def adapt_pre_tool_use(self, event: HookEvent) -> HookResponse:
-        """A patch, an image or an MCP call takes the shared policy here; every other call takes Claude Code's path."""
+        """A patch, an image, a dispatch or an MCP call takes the shared policy here; every other call takes Claude Code's path."""
         tool_name = str(event.payload.get("tool_name") or "")
         if _gated_here(tool_name):
-            verdict = self.pre_tool_verdict(event)
+            verdict = self._with_late_claim(event, self.pre_tool_verdict(event))
             return self._format_pre_tool_verdict(self._with_ceiling_notice(event, verdict))
         return super().adapt_pre_tool_use(event)
+
+    def _format_pre_tool_verdict(self, verdict: PolicyVerdict) -> HookResponse:
+        """Claude Code's response, a refusal sent as a deny: the D392 floor passes only a JSON deny or nothing."""
+        if verdict.refusal is not None:
+            verdict = replace(verdict, refusal=None, decision="deny", reason=str(verdict.refusal))
+        return super()._format_pre_tool_verdict(verdict)
+
+    @classmethod
+    def _with_late_claim(cls, event: HookEvent, verdict: PolicyVerdict) -> PolicyVerdict:
+        """Add to a child's allowed call its resumed contract after a continuation, or its kernel after its own compaction."""
+        agent_id = str(event.payload.get("agent_id") or "")
+        if not agent_id or verdict.refusal is not None or verdict.consent is not None \
+                or verdict.decision not in (None, "allow"):
+            return verdict
+        try:
+            from modules.agents.child_compaction import take_compacted
+
+            kernel = cls._take_resumed_contract(agent_id)
+            if not kernel and take_compacted(agent_id):
+                kernel = cls._bound_kernel(agent_id, str(event.payload.get("agent_type") or ""))
+        except Exception as exc:
+            logger.warning("Codex child %s: contract not handed back: %s", agent_id, exc)
+            return verdict
+        if not kernel:
+            return verdict
+        return replace(verdict, context="\n\n".join(text for text in (kernel, verdict.context) if text))
+
+    @classmethod
+    def _take_resumed_contract(cls, agent_id: str):
+        if not _THREAD_ID.match(agent_id):
+            return None
+        marker = cls._resume_pending_marker(agent_id)
+        if not marker.is_file():
+            return None
+        from modules.agents.dispatch_lifecycle import open_resumed_turn
+
+        marker.unlink(missing_ok=True)
+        return open_resumed_turn(host_agent_id=agent_id)
+
+    @staticmethod
+    def _bound_kernel(agent_id: str, agent_type: str):
+        from gaia.store.writer import find_dispatch_row_by_harness_agent_id
+        from modules.context.kernel_builder import build_kernel_context
+
+        row = find_dispatch_row_by_harness_agent_id(agent_id)
+        if row is None:
+            return None
+        return build_kernel_context(row, agent_name=agent_type or None, with_skills=True, caller=agent_id)
+
+    @classmethod
+    def _maybe_claim_dispatch_kernel(cls, raw: dict):
+        """Claim the one unclaimed spawn of this agent in this session, and render its kernel with the agent's skills."""
+        from modules.agents.dispatch_lifecycle import claim_dispatch_kernel
+
+        agent_type = str(raw.get("agent_type") or "")
+        if not agent_type:
+            return None
+        return claim_dispatch_kernel(
+            agent_name=agent_type, dispatch_prompt_id=spawn_key(str(raw.get("session_id") or ""), agent_type),
+            dispatch_description=None, host_agent_id=str(raw.get("agent_id") or "") or None, with_skills=True,
+        )
 
     def _decide_before_call(self, event: HookEvent) -> PolicyVerdict:
         """Delegate mode first, then a patch through the write gate per target and an image through the read guard."""
         payload = event.payload
         tool_name = str(payload.get("tool_name") or "")
+        agent_id = str(payload.get("agent_id") or "")
+        try:
+            refusal = agent_tool_refusal(str(payload.get("agent_type") or ""), tool_name) if agent_id else None
+        except Exception as exc:
+            return failure_verdict(exc)
+        if refusal:
+            return PolicyVerdict(decision="deny", reason=refusal)
         if tool_name == SHELL_TOOL:
             command = (payload.get("tool_input") or {}).get("command") if isinstance(payload.get("tool_input"), dict) else ""
             try:
@@ -151,6 +265,12 @@ class CodexAdapter(ClaudeCodeAdapter):
             tool_input = payload.get("tool_input") or {}
             if not isinstance(tool_input, dict):
                 return PolicyVerdict(refusal="Error: Invalid parameters")
+            if tool_name == SPAWN_TOOL:
+                return PolicyVerdict(decision="deny", reason=SPAWN_FROM_CHILD) if agent_id \
+                    else self._spawn_verdict(event, tool_input)
+            if tool_name in CONTINUE_TOOLS:
+                self._mark_continued(event.session_id, str(tool_input.get("target") or ""))
+                return PolicyVerdict()
             if tool_name == PATCH_TOOL:
                 return self._patch_verdict(payload, str(tool_input.get("command") or ""))
             if tool_name == IMAGE_TOOL:
@@ -182,3 +302,86 @@ class CodexAdapter(ClaudeCodeAdapter):
             if verdict.context and not allowed.context:
                 allowed = PolicyVerdict(context=verdict.context)
         return allowed
+
+    def _spawn_verdict(self, event: HookEvent, tool_input: dict) -> PolicyVerdict:
+        """A Task dispatch of agent_type and message; SubagentStart names no call, so one unclaimed spawn per agent."""
+        from gaia.store.writer import unclaimed_dispatch_rows
+        from modules.agents.dispatch_binding import extract_dispatch_binding, host_native_refusal
+
+        agent = str(tool_input.get("agent_type") or "default")
+        message = str(tool_input.get("message") or "")
+        if agent in NATIVE_AGENTS:
+            declared = extract_dispatch_binding({"prompt": message, "subagent_type": agent}).get("host_native")
+            refusal = host_native_refusal(agent, declared)
+            return PolicyVerdict(decision="deny", reason=refusal) if refusal else PolicyVerdict()
+        key = spawn_key(event.session_id, agent)
+        if unclaimed_dispatch_rows(agent_name=agent, dispatch_prompt_id=key):
+            return PolicyVerdict(decision="deny", reason=SPAWN_WAITS.format(agent=agent))
+        parameters = {"subagent_type": agent, "prompt": message, "description": str(tool_input.get("task_name") or "")}
+        return self._task_verdict("Agent", parameters, session_id=event.session_id,
+                                  hook_data={**event.payload, "prompt_id": key})
+
+    def _mark_continued(self, session_id: str, target: str) -> None:
+        from gaia.store.writer import list_agent_contract_handoffs
+
+        name = target.rstrip("/").rpartition("/")[2]
+        if not name:
+            return
+        rows = list_agent_contract_handoffs(session_id=session_id, text=name, limit=20)
+        bound = [row for row in rows if row.get("dispatch_description") == name and row.get("harness_agent_id")]
+        if bound and _THREAD_ID.match(str(bound[0]["harness_agent_id"])):
+            self._resume_pending_marker(str(bound[0]["harness_agent_id"])).touch()
+
+    def adapt_subagent_stop(self, event: HookEvent) -> HookResponse:
+        """Hold an invalid close for repair with ``decision: block``, else close the child's row; rows decide, never the rollout."""
+        from modules.agents import dispatch_lifecycle
+        from gaia.store.writer import find_dispatch_row_by_harness_agent_id
+
+        agent_id = str(event.payload.get("agent_id") or "")
+        row = find_dispatch_row_by_harness_agent_id(agent_id) if agent_id else None
+        if row is None:
+            return HookResponse(output={}, exit_code=0)
+        outcome = self._gate_child_turn(event, row)
+        if outcome.rejected:
+            reason = outcome.result.get("contract_rejection_reason") or f"CONTRACT REJECTED: {row.get('contract_id')}"
+            return HookResponse(output={"decision": "block", "reason": reason}, exit_code=0)
+        dispatch_lifecycle.resolve_close(harness_agent_id=agent_id, session_id=event.session_id)
+        return HookResponse(output={}, exit_code=0)
+
+    @staticmethod
+    def _gate_child_turn(event: HookEvent, row: dict):
+        """The host-neutral close for the child bound to *row*, with no transcript to read (map row D12)."""
+        from . import subagent_stop_core
+        from .claude_code import classify_stop_reason
+        from .types import AgentCompletion
+
+        payload = event.payload
+        completion = AgentCompletion(
+            agent_type=str(payload.get("agent_type") or ""), agent_id=str(payload.get("agent_id") or ""),
+            transcript_path="", last_message=str(payload.get("last_assistant_message") or ""),
+            session_id=event.session_id,
+        )
+        host = subagent_stop_core.SubagentStopHost(
+            agent_roster=subagent_stop_core.gaia_agent_roster, classify_stop_reason=classify_stop_reason,
+            resume_map_dir=None,
+        )
+        hook_data = {**payload, "agent_transcript_path": "", "transcript_path": ""}
+        return subagent_stop_core.run_subagent_stop(host, hook_data, completion, event_session_id=event.session_id)
+
+    def adapt_post_tool_use(self, event: HookEvent) -> HookResponse:
+        """Claude Code's record, plus on the orchestrator's wait_agent or list_agents the closes it has not read."""
+        response = super().adapt_post_tool_use(event)
+        if event.payload.get("agent_id") or str(event.payload.get("tool_name") or "") not in WAIT_TOOLS:
+            return response
+        try:
+            from gaia.conclusions import take_lines
+
+            lines = take_lines(event.session_id)
+        except Exception as exc:
+            logger.warning("Codex wait_agent: closes not read: %s", exc)
+            return response
+        if not lines:
+            return response
+        specific = dict((response.output or {}).get("hookSpecificOutput") or {"hookEventName": "PostToolUse"})
+        specific["additionalContext"] = "\n\n".join(t for t in (specific.get("additionalContext"), lines) if t)
+        return replace(response, output={"hookSpecificOutput": specific})
