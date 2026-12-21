@@ -103,42 +103,42 @@ The CC column gives the same scenario's cell on Claude Code.
 | CX:R07 version probe writes nothing | covered A3 (the footprint spans CODEX_HOME) |
 | CX:R08 parity | covered `ledger.py` |
 | CX:B01 the birth block reaches the model, and a resume adds only its resume point and a fresh Environment | covered B1 |
-| CX:B02 injected context arrives whole | later 1423 (B2 needs a dispatched child; the main block's limit is lifted by `additionalContextLimit: 0`, pinned in `tests/cli/test_codex_install.py`) |
+| CX:B02 injected context arrives whole | covered B2 (the child's kernel); the main block's limit is lifted by `additionalContextLimit: 0`, pinned in `tests/cli/test_codex_install.py` |
 | CX:B04 the CLI by the injected absolute path; CX:B08 a resume birth carries only its resume point | covered B1 (a fork birth is not driven here; the map leaves it to gaia-on-codex order 12) |
-| CX:B03 orchestrator identity in the main session's SessionStart block | later 1423 (B3 needs a dispatched child; the main half is `tests/hooks/adapters/test_codex.py`) |
+| CX:B03 orchestrator identity in the main session's SessionStart block | covered B3 |
 | CX:B06 start maintenance, `codex exec` headless | covered A1 (the row), B13 (headless) |
-| CX:B05 child TMPDIR is the launcher's | later 1423 (B7 needs a dispatched child) |
+| CX:B05 child TMPDIR is the launcher's | excluded B7 (ledger exclusion: Codex gives hooks no environment file, so a shell inherits Codex's own TMPDIR) |
 | CX:B07 systemMessage | final sitting: Codex shows it to the user in the TUI and never sends it to the model |
 | CX:P01 heartbeat on every prompt | final sitting (B5: one message per `codex exec`, and SessionEnd unregisters it on exit; unit-tested in `tests/hooks/adapters/test_codex_prompt_channel.py`) |
 | CX:P02-P04 preferences, notifications due, memory changed | covered B12 (the per-prompt channel, read by its preferences line as OC:B4 is; each line once is unit-tested in `tests/hooks/adapters/test_codex_prompt_channel.py`) |
-| CX:P05 conclusions of closed specialists | later 1423 (B4 needs a dispatched child) |
-| CX:T01, T03-T08, T11, T16 | later 1423 (their cells C1, C3-C5, C9 and C10 run a dispatched child's calls; unit-tested in `tests/hooks/adapters/test_codex.py`) |
+| CX:P05 conclusions of closed specialists | covered E5 (the close line arrives on the orchestrator's `wait_agent`), B4 |
+| CX:T01, T03-T08, T11, T16 | covered C1, C3, C4a, C4b, C5a, C9a, C10, A2 |
 | CX:T10 MCP calls reach the gate and sign per call | later (its own task, planned from the per-call signing design in contract `abfd18e0b4a5895d6.2d49a7714d3e`) |
 | CX:T12 the main session only dispatches, reads and runs `gaia` | covered C8 |
 | CX:T02 fault-injection switch | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
 | CX:T09 hosted web_search | final sitting: OpenAI's backend serves it, and a loopback mock cannot (D13 excluded) |
-| CX:T13, T14 | later 1423 |
+| CX:T13, T14 | covered E1, E2 |
 | CX:T15 | later 1424 |
 | CX:C01-C07 | later 1424 |
-| CX:D01-D05, D08-D11, D13, D14 | later 1423 |
+| CX:D01-D05, D08-D11, D13, D14 | covered E1, E2, E5, E6, E7, B9, F5a; D04's one unstarted spawn per agent is excluded from E4 (`matrix.py`) and pinned, with its 30 s release, in `tests/hooks/adapters/test_codex_identity_binding.py` |
 | CX:D06 Gaia skills in the catalog | covered B10 |
-| CX:D07 Gaia agents in the spawn roles | later 1423 |
+| CX:D07 Gaia agents in the spawn roles | covered B3 |
 | CX:D12, D18 | excluded (ledger exclusion: no Codex event) |
 | CX:D15 | excluded (ledger exclusion: no skill load can be seen, so the guard is lifted) |
 | CX:D19 dead dispatched turns are reaped | covered A1 (start maintenance runs at every Codex start, as CX:B06; the reap of a dead session's turn is unit-tested in `tests/hooks/adapters/test_codex.py`) |
 | CX:D16 Stop measures the answer and beats the heartbeat | covered B11 (the measure and the heartbeat are unit-tested in `tests/hooks/adapters/test_codex_prompt_channel.py`) |
 | CX:D17 SessionEnd unregisters the payload's session | covered B6 |
 | CX:K01-K04 compact_prompt, ledger, bracket, compact birth | covered G1 |
-| CX:K05 | later 1423 |
+| CX:K05 a compacted child gets its kernel back | covered G2 (no controls: the compaction it watches for carries Gaia's `compact_prompt`) |
 | CX:K06 | excluded (ledger exclusion; G3) |
-| CX:A01 audit log and harness events | later 1423 (C2 needs a dispatched child's call; the audit without an exit status is unit-tested in `tests/hooks/adapters/test_codex.py`) |
+| CX:A01 audit log and harness events | covered C2 (the record holds no exit status: Codex reports none, D393) |
 | CX:A02 | excluded (ledger exclusion) |
-| CX:A03 no hook fails open | later 1423 (D1 needs a dispatched child's allowed call) |
+| CX:A03 no hook fails open | covered D1 |
 | CX:S01 MCP server through bin/gaia | later 1424 |
-| CX:S02 the shell runs the injected CLI | later 1423 |
+| CX:S02 the shell runs the injected CLI | covered E5 (the child finalizes through the kernel's CLI) |
 | CX:S03 a gaia write under the project sandbox | covered by tests/integration/test_codex_load.py (matrix.py COVERED_BY_TEST); the removed-roots control runs locally only, since on the ubuntu runner that write lands (CI run 50900370324) |
 
-The main-session orchestrator lane, C8, also passes on Codex. Its row belongs to the dispatch rows of 1423, which own the rest of the lane.
+The main-session orchestrator lane, C8, also passes on Codex. The suite's Codex host names a model slug Codex's catalog knows, so Codex offers the `collaboration` agent tools an OpenAI model gets. A model Codex does not know gets `multi_agent_v1`, whose spawn reaches hooks as `spawn_agent`, and Gaia gates that spelling too.
 
 ## The blind review's scenarios (reviewer contract `ac7f9a39653f70223.a9d3e6689cf3`)
 
@@ -147,42 +147,42 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | Scenario | Claude Code | OpenCode | Codex |
 |---|---|---|---|
 | A1 load.session_registers | covered | covered | covered |
-| A2 every executed call judged | covered | covered | later 1423 |
+| A2 every executed call judged | covered | covered | covered |
 | A3 install footprint in the folder | covered (no controls) | covered (no controls) | covered (no controls; no `.claude` left) |
 | A4 outside the folder runs bare | covered | covered | covered |
 | A6 uninstall unloads | covered (no controls) | covered (no controls) | covered (no controls) |
 | A7 install integrity notice | covered | covered (`.opencode/gaia-manifest.json`) | covered (`.codex/gaia-manifest.json`) |
 | B1 birth.block_once | covered (a resume adds only its resume point and a fresh Environment) | covered | covered |
-| B2 context.whole_at_size | covered | covered | later 1423 |
-| B3 birth.identity_main_only | covered | covered | later 1423 |
-| B4 prompt lines once | covered | covered | later 1423 |
+| B2 context.whole_at_size | covered | covered | covered |
+| B3 birth.identity_main_only | covered | covered | covered |
+| B4 prompt lines once | covered | covered | covered |
 | B5 session heartbeat | final sitting (one message per process) | covered | final sitting (one message per `codex exec`) |
 | B6 session end unregisters | covered | covered | covered |
-| B7 session TMPDIR | covered | covered | later 1423 |
+| B7 session TMPDIR | covered | covered | excluded (CX:B05: no environment file for hooks) |
 | B8 skill load recorded | covered | covered | excluded (CX:D15: no skill load can be seen) |
-| B9 skills at birth | covered (absent control) | covered | later 1423 |
+| B9 skills at birth | covered (absent control) | covered | covered (SubagentStart attaches the SKILL.md bodies) |
 | B10 skills in the catalog | covered (absent control) | covered (absent control) | covered (absent control) |
-| C1 gate.t3_denied_before_effect | covered | covered | later 1423 |
-| C2 gate.t0_runs | covered | covered | later 1423 |
-| C3 gate.floors | covered | covered | later 1423 |
-| C4 gate.file_write | covered C4a, C4b | covered C4a, C4b | later 1423 |
-| C5 gate.secret_file_tools | covered C5a | covered C5a | later 1423 |
-| C6 gate.unnamed_tool | excluded C6a (no actor is offered an MCP tool) | covered C6a | later 1423 |
-| C7 gate.tool_manifest | covered C7a | covered C7a | later 1423 |
+| C1 gate.t3_denied_before_effect | covered | covered | covered |
+| C2 gate.t0_runs | covered | covered | covered (no exit status in the record, D393) |
+| C3 gate.floors | covered | covered | covered |
+| C4 gate.file_write | covered C4a, C4b | covered C4a, C4b | covered C4a, C4b |
+| C5 gate.secret_file_tools | covered C5a | covered C5a | covered C5a (Codex's reader is the shell) |
+| C6 gate.unnamed_tool | excluded C6a (no actor is offered an MCP tool) | covered C6a | later 1434 (a specialist's `mcp__` call is not gated yet) |
+| C7 gate.tool_manifest | covered C7a | covered C7a | covered C7a (no controls: Gaia changes no tool id Codex offers) |
 | C8 gate.orchestrator_lane | covered | covered | covered (excluded on Windows, 1427) |
-| C9 command unchanged, no host prompt | covered C9a; no-prompt half by C2 | covered C9a; no-prompt half by C2 | later 1423 |
-| C10 ceiling notice | covered | covered | later 1423 |
-| D1 floor.hook_failure_denies | covered | covered | later 1423 |
+| C9 command unchanged, no host prompt | covered C9a; no-prompt half by C2 | covered C9a; no-prompt half by C2 | covered C9a; no-prompt half by C2 |
+| C10 ceiling notice | covered | covered | covered |
+| D1 floor.hook_failure_denies | covered | covered | covered |
 | D2 PermissionRequest failure | n/a | n/a | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
 | D3 ungoverned host reported | n/a | n/a | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
 | D13 web tools judged | covered | covered | excluded (no web fetch tool) |
-| E1 dispatch.born_bound_kernel | covered | covered | later 1423 |
-| E2 dispatch.refusals | covered | covered | later 1423 |
-| E3 specialist cannot dispatch | covered C7a | covered C7a | later 1423 |
-| E4 dispatch.two_children | covered | covered | later 1423 |
-| E5 close.valid_settles | covered | covered | later 1423 |
-| E6 close.invalid_held | covered | covered | later 1423 |
-| E7 resume.continues | covered (the block arrives with the first call after the resume) | covered | later 1423 |
+| E1 dispatch.born_bound_kernel | covered | covered | covered |
+| E2 dispatch.refusals | covered | covered | covered |
+| E3 specialist cannot dispatch | covered C7a | covered C7a | covered by `tests/hooks/adapters/test_codex_identity_binding.py::test_a_specialist_cannot_spawn` (Codex offers a child the spawn tool; Gaia refuses it) |
+| E4 dispatch.two_children | covered | covered | excluded (CX:D04: a second spawn of one agent waits until the first starts) |
+| E5 close.valid_settles | covered | covered | covered |
+| E6 close.invalid_held | covered | covered | covered |
+| E7 resume.continues | covered (the block arrives with the first call after the resume) | covered | covered (`followup_task`; the block arrives with the first call after it) |
 | F1 consent.cycle | covered F1a, F1b, F1c, F1d; the answer surface is a final sitting | covered F1a, F1b, F1c, F1d; form route covered F3 | later 1424 |
 | F2 consent.reject_cancel | covered | covered | later 1424 |
 | F3 consent.question_is_gaias | final sitting (print mode has no answer surface) | covered (Gaia's form replaces the orchestrator's question; its Approve grants) | later 1424 |
@@ -192,11 +192,11 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | B12 prompt lines each message | excluded (B4) | excluded (B4) | covered |
 | B13 session.headless | covered (`claude -p`) | excluded (the bridge never runs the probe) | covered (`codex exec`) |
 | E8 task.completed_passes | final sitting (`claude -p` disables the task tools, measured) | excluded (no event) | excluded (no event) |
-| C4b gate.ordinary_file_write | covered | covered | later 1423 |
+| C4b gate.ordinary_file_write | covered | covered | covered |
 | G4 compact.auto_on | covered | excluded (host default) | excluded (Codex's own limit decides; Gaia writes none) |
-| F5 identity.cli_caller | covered F5a | covered F5a | later 1423 |
+| F5 identity.cli_caller | covered F5a | covered F5a | covered F5a |
 | G1 compact.main_reentry | covered | covered | covered (Codex compacts on its own past `model_auto_compact_token_limit`) |
-| G2 compact.child_keeps_contract | excluded (nothing compacts a specialist mid-turn) | covered | later 1423 |
+| G2 compact.child_keeps_contract | excluded (nothing compacts a specialist mid-turn) | covered | covered (no controls; CX:K05) |
 | G3 compact.scheduled | excluded (no tool schedules a compaction) | covered (no controls) | excluded (CX:K06) |
 
 No row is open.

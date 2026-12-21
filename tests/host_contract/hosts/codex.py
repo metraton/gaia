@@ -17,6 +17,7 @@ from cli import _codex_load  # noqa: E402
 # mid-turn, then SessionStart with source compact); every other scripted response reports 50 input tokens.
 AUTO_COMPACT_LIMIT = 200000
 COMPACT_TURN = 900
+KNOWN_MODEL = "gpt-6.3-astra"
 
 
 class Codex(Host):
@@ -26,6 +27,30 @@ class Codex(Host):
     registry_host = "codex"
     birth_host = "codex"
     native_agent = "default"
+    shell_tool = "Bash"
+    reports_exit_status = False
+    compaction_prompt = "Backed changes not yet stored"
+    PINNED_TOOLS = {"main": ["clock.sleep", "collaboration.followup_task", "collaboration.interrupt_agent",
+                             "collaboration.list_agents", "collaboration.send_message", "collaboration.spawn_agent",
+                             "collaboration.wait_agent", "functions.exec", "functions.list_agent_models",
+                             "functions.request_user_input_async", "functions.send_message_to_user_async",
+                             "functions.wait"],
+                    "child": ["clock.sleep", "collaboration.followup_task", "collaboration.interrupt_agent",
+                              "collaboration.list_agents", "collaboration.send_message", "collaboration.spawn_agent",
+                              "collaboration.wait_agent", "functions.exec", "functions.list_agent_models",
+                              "functions.wait"]}
+
+    def registration_targets(self):
+        return [self.hooks_path, self.workspace / ".codex" / "config.toml", self.package / "bin" / "gaia"]
+
+    def read_step(self, path):
+        """Codex has no file-read tool (ledger row A02): a read is a shell command."""
+        return shell(f"cat {path}")
+
+    def compact_children(self) -> list:
+        """A child's next response reports a context past the limit, and Codex compacts that child."""
+        self.script.heavy_once = AUTO_COMPACT_LIMIT * 2
+        return []
 
     @property
     def codex_home(self):
@@ -47,7 +72,9 @@ class Codex(Host):
     def configure(self) -> None:
         self.codex_home.mkdir(parents=True, exist_ok=True)
         provider = 'model_provider = "scripted"\n'
-        config = _codex_load._codex_config(self.workspace, self.model.port)
+        # A slug Codex's catalog knows offers the collaboration agent tools an OpenAI model gets (probe d08).
+        config = _codex_load._codex_config(self.workspace, self.model.port).replace(
+            'model = "gaia-scripted"', f'model = "{KNOWN_MODEL}"', 1)
         (self.codex_home / "config.toml").write_text(
             config.replace(provider, f"{provider}model_auto_compact_token_limit = {AUTO_COMPACT_LIMIT}\n", 1),
             encoding="utf-8")

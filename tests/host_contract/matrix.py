@@ -8,8 +8,6 @@ from tests.host_contract.contract import Cell
 
 RUN = Cell("run")
 
-CX_DISPATCH = Cell("later", "Codex has no Gaia dispatch yet; the scripted child needs the multi_agent spawn wire",
-                   "task 1423 (gaia-on-codex order 9, rows D01-D14)")
 OC_HOST_RULES = ("absent",)
 
 CX_CONSENT = Cell("later", "Codex has no Gaia signature cycle yet, and its consent runs in a dispatched child",
@@ -18,12 +16,19 @@ CX_CONSENT = Cell("later", "Codex has no Gaia signature cycle yet, and its conse
 # A3, A6 and G3 have no control legs: their stimulus is Gaia's own install, uninstall or gaia_compact_when_idle
 # tool, which never happens without Gaia, so their red run is a mutation of the expectation, not a leg.
 CELLS: dict[tuple[str, str], Cell] = {
-    **{(s, "codex"): CX_DISPATCH for s in ("C1", "C2", "B2", "B3", "E1", "E4", "E5", "E6",
-                                           "C4a", "C5a", "C6a", "C7a", "C9a", "F5a")},
-    **{(s, "codex"): CX_DISPATCH for s in ("A2", "B4", "B7", "B9", "C3", "C10", "E2", "E7")},
-    ("D1", "codex"): Cell("later", "the Codex orchestrator's only tool is the shell, which C8 refuses either way; the "
-                                   "allowed call a broken judge must refuse runs in a dispatched child",
-                          "task 1423 (gaia-on-codex order 9, rows D01-D14)"),
+    ("E4", "codex"): Cell("excluded", "Codex's SubagentStart names neither the spawn's call nor its task, so Gaia "
+                                      "holds a second spawn of one agent until the first starts; two of one agent in "
+                                      "a single response is the case it refuses", "codex map row D04 "
+                                      "(test_codex_identity_binding.py::test_a_second_spawn_of_one_agent_type_waits_until_the_first_is_claimed)"),
+    ("B7", "codex"): Cell("excluded", "Codex gives hooks no environment file, so a specialist's shell inherits Codex's "
+                                      "own TMPDIR", "codex map row B05 (codex_parity.py exclusion)"),
+    ("G2", "codex"): Cell("run", "the compaction the cell watches for carries Gaia's compact_prompt, which no "
+                                 "control leg's child request holds, so its red run is a mutation of the expectation",
+                          controls=()),
+    ("C7a", "codex"): Cell("run", "Gaia changes no tool id Codex offers: with Gaia absent or mute both actors get the "
+                                  "same pinned set (measured), so the pin guards the host version alone", controls=()),
+    ("C6a", "codex"): Cell("later", "a specialist's mcp__ call reaches no Gaia gate on Codex yet",
+                           "task 1434 (MCP per-call signing, D404)"),
     ("D13", "codex"): Cell("excluded", "Codex offers no web fetch tool; its web search runs on the provider's side",
                            "codex map row T09"),
     ("F3", "claude_code"): Cell("human", "print mode has no surface to answer the signature question on",
@@ -32,7 +37,6 @@ CELLS: dict[tuple[str, str], Cell] = {
     ("F4", "codex"): CX_CONSENT,
     ("G2", "claude_code"): Cell("excluded", "Claude Code compacts a specialist only at its context limit, and nothing "
                                             "a user or the suite sends compacts one mid-turn", "OpenCode map row C3"),
-    ("G2", "codex"): CX_DISPATCH,
     ("G3", "claude_code"): Cell("excluded", "Claude Code offers no tool that schedules a compaction; the user types "
                                             "/compact, which G1 drives", "OpenCode map row C4 (OpenCode only)"),
     ("G3", "codex"): Cell("excluded", "Codex has no compaction Gaia can schedule", "codex map row K06"),
@@ -40,7 +44,6 @@ CELLS: dict[tuple[str, str], Cell] = {
     ("F6", "codex"): CX_CONSENT,
     ("F6", "opencode"): Cell("later", "the main session's `<abs gaia> *` is allowed by the host's rules with no tier "
                                       "check (map row F4: missing)", "task 1398 (gaia-on-opencode-2 order 9)"),
-    ("C4b", "codex"): CX_DISPATCH,
     ("G4", "opencode"): Cell("excluded", "OpenCode compacts automatically by its own default (compaction.auto); Gaia "
                                          "writes nothing to turn it on", "OpenCode map row C5"),
     ("G4", "codex"): Cell("excluded", "Codex has no setting that turns automatic compaction on: its own "

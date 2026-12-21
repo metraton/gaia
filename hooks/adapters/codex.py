@@ -31,10 +31,13 @@ TOOL_NAMES: FrozenSet[str] = frozenset({
 })
 IMAGE_TOOL = "view_image"
 MCP_TOOL_PREFIX = "mcp__"
-SPAWN_TOOL = "collaborationspawn_agent"
+# A model Codex knows gets the collaboration tools; any other model gets multi_agent_v1, whose spawn reaches hooks bare.
+SPAWN_TOOLS = frozenset({"collaborationspawn_agent", "spawn_agent", "multi_agent_v1spawn_agent"})
 CONTINUE_TOOLS = frozenset({"collaborationfollowup_task", "collaborationsend_message"})
-WAIT_TOOLS = frozenset({"collaborationwait_agent", "collaborationlist_agents"})
+WAIT_TOOLS = frozenset({"collaborationwait_agent", "collaborationlist_agents", "multi_agent_v1wait_agent"})
 NATIVE_AGENTS = frozenset({"default", "worker", "explorer"})
+# Codex 0.178.0 starts a spawned child 0.07 s after the call (probe d08); one unstarted past this never will.
+SPAWN_START_SECONDS = 30
 AGENT_TOOLS = {SHELL_TOOL: ("Bash",), PATCH_TOOL: ("Edit", "Write"), IMAGE_TOOL: ("Read",)}
 _THREAD_ID = re.compile(r"^[0-9A-Za-z-]{8,64}$")
 
@@ -59,12 +62,13 @@ def is_codex_tool(tool_name: str) -> bool:
 SPAWN_FROM_CHILD = "[CODEX_SPAWN] Only the orchestrator dispatches; a specialist hands the need back in its contract."
 SPAWN_WAITS = (
     "[CODEX_SPAWN] A {agent} spawned earlier has not started yet, and Codex's start names no call, so a second "
-    "{agent} now could take the first one's contract. Wait for it (wait_agent), then spawn again."
+    "{agent} now could take the first one's contract. Wait for it (wait_agent), then spawn again; one that has not "
+    f"started within {SPAWN_START_SECONDS} s is closed as cut on the next spawn."
 )
 
 
 def _gated_here(tool_name: str) -> bool:
-    return tool_name in (PATCH_TOOL, IMAGE_TOOL, SPAWN_TOOL) or tool_name in CONTINUE_TOOLS \
+    return tool_name in (PATCH_TOOL, IMAGE_TOOL) or tool_name in SPAWN_TOOLS or tool_name in CONTINUE_TOOLS \
         or tool_name.startswith(MCP_TOOL_PREFIX)
 
 
@@ -87,6 +91,17 @@ def agent_tool_refusal(agent_type: str, tool_name: str) -> str | None:
         return None
     return (f"[CODEX_AGENT_TOOLS] {agent_type} declares no {' or '.join(needs)} tool, so its {tool_name} call did "
             f"not run. Hand the change back in the contract for an agent that writes.")
+
+
+def preloaded_skill_bodies(agent_type: str) -> list[str]:
+    """The SKILL.md body of each shipped skill *agent_type*'s frontmatter `skills:` names, in order."""
+    from modules.context.kernel_builder import agent_frontmatter
+
+    root = Path(__file__).resolve().parents[2] / "skills"
+    declared = agent_frontmatter(agent_type, None).get("skills")
+    names = [str(name).strip() for name in declared] if isinstance(declared, list) else []
+    return [(root / name / "SKILL.md").read_text(encoding="utf-8") for name in names
+            if name and (root / name / "SKILL.md").is_file()]
 
 
 def reads_stdin(command: str) -> bool:
@@ -225,16 +240,18 @@ class CodexAdapter(ClaudeCodeAdapter):
 
     @classmethod
     def _maybe_claim_dispatch_kernel(cls, raw: dict):
-        """Claim the one unclaimed spawn of this agent in this session, and render its kernel with the agent's skills."""
+        """Claim the one unclaimed spawn of this agent in this session; its kernel, then the bodies of the skills its
+        agent preloads, since Codex preloads none."""
         from modules.agents.dispatch_lifecycle import claim_dispatch_kernel
 
         agent_type = str(raw.get("agent_type") or "")
         if not agent_type:
             return None
-        return claim_dispatch_kernel(
+        kernel = claim_dispatch_kernel(
             agent_name=agent_type, dispatch_prompt_id=spawn_key(str(raw.get("session_id") or ""), agent_type),
             dispatch_description=None, host_agent_id=str(raw.get("agent_id") or "") or None, with_skills=True,
         )
+        return "\n\n".join([kernel, *preloaded_skill_bodies(agent_type)]) if kernel else kernel
 
     def _decide_before_call(self, event: HookEvent) -> PolicyVerdict:
         """Delegate mode first, then a patch through the write gate per target and an image through the read guard."""
@@ -265,7 +282,7 @@ class CodexAdapter(ClaudeCodeAdapter):
             tool_input = payload.get("tool_input") or {}
             if not isinstance(tool_input, dict):
                 return PolicyVerdict(refusal="Error: Invalid parameters")
-            if tool_name == SPAWN_TOOL:
+            if tool_name in SPAWN_TOOLS:
                 return PolicyVerdict(decision="deny", reason=SPAWN_FROM_CHILD) if agent_id \
                     else self._spawn_verdict(event, tool_input)
             if tool_name in CONTINUE_TOOLS:
@@ -305,7 +322,7 @@ class CodexAdapter(ClaudeCodeAdapter):
 
     def _spawn_verdict(self, event: HookEvent, tool_input: dict) -> PolicyVerdict:
         """A Task dispatch of agent_type and message; SubagentStart names no call, so one unclaimed spawn per agent."""
-        from gaia.store.writer import unclaimed_dispatch_rows
+        from gaia.store.writer import reap_stale_dispatched_handoffs, unclaimed_dispatch_rows
         from modules.agents.dispatch_binding import extract_dispatch_binding, host_native_refusal
 
         agent = str(tool_input.get("agent_type") or "default")
@@ -315,6 +332,10 @@ class CodexAdapter(ClaudeCodeAdapter):
             refusal = host_native_refusal(agent, declared)
             return PolicyVerdict(decision="deny", reason=refusal) if refusal else PolicyVerdict()
         key = spawn_key(event.session_id, agent)
+        waiting = {row["contract_id"] for row in unclaimed_dispatch_rows(agent_name=agent, dispatch_prompt_id=key)}
+        if waiting:
+            reap_stale_dispatched_handoffs(older_than_seconds=SPAWN_START_SECONDS,
+                                           liveness_check=lambda row: row["contract_id"] not in waiting)
         if unclaimed_dispatch_rows(agent_name=agent, dispatch_prompt_id=key):
             return PolicyVerdict(decision="deny", reason=SPAWN_WAITS.format(agent=agent))
         parameters = {"subagent_type": agent, "prompt": message, "description": str(tool_input.get("task_name") or "")}

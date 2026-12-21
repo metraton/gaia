@@ -87,7 +87,6 @@ def task_name(prompt: str, description: str) -> str:
 
 
 def _namespaced(tools: dict, name: str, arguments: dict, call_id: str) -> dict:
-    """A function call to *name* as Codex offers it, under its namespace (``collaboration.spawn_agent``)."""
     full = next((t for t in tools if t == name or t.endswith("." + name)), None)
     if full is None:
         raise KeyError(f"{name} not offered")
@@ -212,7 +211,6 @@ def _conversation(dialect: str, body: dict) -> list[Entry]:
                     out.append(Entry("assistant", []))
                 calls_open = True
             elif kind == "agent_message":
-                # Codex hands a child its task, and a follow-up, as a message from /root: the child's user entry.
                 calls_open = False
                 out.append(Entry("user", _texts(item.get("content"))))
             elif kind == "message" or item.get("role"):

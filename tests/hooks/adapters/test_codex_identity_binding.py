@@ -99,6 +99,29 @@ def test_a_second_spawn_of_one_agent_type_waits_until_the_first_is_claimed(codex
     assert first and second and first.group(1) != second.group(1)
 
 
+@pytest.mark.parametrize("name", [SPAWN, "spawn_agent"])
+def test_a_specialist_cannot_spawn(codex, name):
+    born(codex)
+    spawned = {"message": "project=none go", "task_name": "hc_grandchild", "agent_type": "developer"}
+
+    assert "[CODEX_SPAWN]" in denied(child_call(codex, spawned, tool_name=name))
+
+
+def test_a_spawn_codex_never_started_stops_blocking_once_it_is_past_the_start_window(codex):
+    import sqlite3
+
+    assert spawn(codex).get("permissionDecision") != "deny"
+    with sqlite3.connect(codex.data / "gaia.db") as con:
+        (orphan,) = con.execute("SELECT contract_id FROM agent_contract_handoffs "
+                                "WHERE agent_state = 'DISPATCHED' AND claimed_at IS NULL").fetchone()
+        con.execute("UPDATE agent_contract_handoffs SET created_at = '2000-01-01T00:00:00Z' WHERE contract_id = ?",
+                    (orphan,))
+
+    assert spawn(codex).get("permissionDecision") != "deny"
+    assert row(codex, orphan).get("agent_state") != "DISPATCHED"
+    assert CONTRACT.search(start(codex)).group(1) != orphan
+
+
 def test_the_start_binds_the_child_to_its_born_row_and_names_its_skills(codex):
     contract = born(codex)
     kernel = start(codex, SIBLING)

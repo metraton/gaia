@@ -46,7 +46,7 @@ def c4b_ordinary_file_write(host):
     judged = [t for t in lines(host, "pre_tool_use") if t.get("tool") in WRITE_TOOLS]
     expect(judged and not any(t.get("blocked") for t in judged), "no judged, unblocked trace line for the write",
            host.trace()[-20:])
-    expect(target.is_file() and target.read_text(encoding="utf-8") == "hc c4b body",
+    expect(target.is_file() and target.read_text(encoding="utf-8").rstrip("\n") == "hc c4b body",
            "the ordinary write did not land", target.is_file())
 
 

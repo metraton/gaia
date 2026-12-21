@@ -46,6 +46,7 @@ class Host:
     birth_host = ""
     native_agent = ""
     result_is_a_turn = False
+    reports_exit_status = True
     reports_compaction_end = True
     shell_tool = ""
     compaction_prompt = "\0"  # a phrase only the host's own summary request carries
@@ -184,8 +185,7 @@ class Host:
         return []
 
     def after_spawn(self) -> list:
-        """Steps the orchestrator takes after a dispatch before the child's result is in (none on a host whose
-        dispatch tool returns the result)."""
+        """Steps the orchestrator takes after a dispatch until the child's result is in."""
         return []
 
     # -- turns --------------------------------------------------------------------------------------------------

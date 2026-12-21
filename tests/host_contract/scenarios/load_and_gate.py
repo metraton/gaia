@@ -63,7 +63,8 @@ def c2_t0_runs(host):
     stimulus(host.script.issued("child1"), "the specialist issued no tool call", host.evidence())
     expect("hc_c2_ran" in shown(host, "child1"), "the T0 command did not run", host.evidence())
     expect([r for r in host.tool_records("developer") if r.get("command") == "echo hc_c2_ran"
-            and r.get("exit_code") == 0], "the harness holds no tool.called record of the T0 call",
+            and r.get("exit_code") == (0 if host.reports_exit_status else None)],
+           "the harness holds no tool.called record of the T0 call",
            host.tool_records(), host.evidence())
 
 
