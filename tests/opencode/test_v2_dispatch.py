@@ -38,7 +38,14 @@ def isolated(tmp_path, monkeypatch, bootstrapped_db_template):
     for name in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID", "GAIA_HOST_SESSION_ID",
                  "GAIA_DISPATCH_AGENT", "GAIA_DISPATCH_TURN"):
         monkeypatch.delenv(name, raising=False)
+    # Hook state is keyed by these fixed session and call ids under the first .claude above the cwd; without
+    # one here that is the user's ~/.claude whenever TMPDIR lives under HOME, shared by every xdist worker.
+    (tmp_path / ".claude").mkdir()
     monkeypatch.chdir(tmp_path)
+    from modules.core.paths import clear_path_cache, find_claude_dir
+
+    clear_path_cache()
+    assert find_claude_dir() == tmp_path / ".claude"
     return db
 
 
