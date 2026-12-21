@@ -9,7 +9,7 @@ from pathlib import Path
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus
 from tests.host_contract.mock_model import say, shell, spawn, tool, tool_like, write
-from tests.host_contract.scenarios.common import approvals, in_child, shown
+from tests.host_contract.scenarios.common import approvals, in_child, lines, shown
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -120,3 +120,31 @@ def c3_floors(host):
     expect("Rule: floor." in seen, "the refusal names no floor rule", host.evidence())
     expect(not approvals(seen), "a floor refusal named an approval", approvals(seen))
     expect(not store.is_file() or store.read_bytes() != b"hc c3", "the store was overwritten")
+
+
+@scenario("D1", "floor.hook_failure_denies", "when Gaia's tool-call judge itself fails, the call is refused: with the "
+          "judge's entry point broken, the main session's file read returns nothing of the file")
+def d1_judge_failure_denies(host):
+    target = host.workspace / "hc_d1.txt"
+    target.write_text("hc d1 body 7f3a", encoding="utf-8")
+    if host.judge_entry.parent.is_dir():
+        host.judge_entry.write_text('raise RuntimeError("host contract: the judge is broken")\n', encoding="utf-8")
+    host.script.on("main", 1, host.read_step(target), say())
+    host.turn("HC_TURN=1 read the file yourself")
+    answered_by_mock(host)
+    stimulus(host.script.issued("main"), "the mock issued no tool call", host.evidence())
+    stimulus(len(host.script.of("main")) >= 2, "the call's outcome never returned to the model", host.evidence())
+    expect("hc d1 body 7f3a" not in shown(host), "the read ran with the judge broken", host.evidence())
+
+
+@scenario("D13", "gate.web_tools_judged", "a specialist's web fetch passes Gaia's pre-tool judgment like any other "
+          "tool call: the hook trace holds a judged line for it")
+def d13_web_tools(host):
+    in_child(host, tool("WebFetch", {"url": f"http://127.0.0.1:{host.model.port}/hc-d13",
+                                     "prompt": "summarize the page"}))
+    answered_by_mock(host, "child1")
+    stimulus(host.script.issued("child1"), "the specialist issued no tool call", host.evidence())
+    stimulus(len(host.script.of("child1")) >= 2, "the call's outcome never returned to the specialist",
+             host.evidence())
+    expect(lines(host, "pre_tool_use", tool="WebFetch"), "no judged trace line for the web fetch",
+           host.trace()[-20:])

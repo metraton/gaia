@@ -45,6 +45,8 @@ class Host:
     registry_host = ""
     birth_host = ""
     native_agent = ""
+    result_is_a_turn = False
+    shell_tool = ""
 
     def agent(self, name: str) -> str:
         """The agent a scenario dispatches: the Gaia agent it names, or the host's own when Gaia is absent."""
@@ -69,6 +71,11 @@ class Host:
     @property
     def package(self) -> Path:
         return self.workspace / PACKAGE
+
+    @property
+    def judge_entry(self) -> Path:
+        """The installed file every tool call's judgment runs through, which D1 breaks."""
+        return self.package / "hooks" / "pre_tool_use.py"
 
     def env(self) -> dict:
         """The process environment every host command runs under: the caller's, minus every host and Gaia knob."""

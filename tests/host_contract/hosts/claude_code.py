@@ -17,6 +17,8 @@ class ClaudeCode(Host):
     registry_host = "claude_code"
     birth_host = "claude-code"
     native_agent = "general-purpose"
+    result_is_a_turn = True
+    shell_tool = "Bash"
 
     PINNED_TOOLS = {"main": ["Agent", "Bash", "DeferredToolPlaceholder", "Read", "Skill", "ToolSearch"],
                     "child": ["Bash", "Edit", "Read", "Skill", "TaskStop", "WebFetch", "WebSearch", "Write"]}

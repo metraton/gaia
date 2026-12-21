@@ -53,6 +53,10 @@ class OpenCode(Host):
         """The user's OpenCode config; the data dir's log is OpenCode's own, written on every invocation."""
         return [self.home / ".config"]
 
+    @property
+    def judge_entry(self):
+        return self.package / "opencode" / "bridge.py"
+
     def registration_targets(self):
         # opencode.json last: a write that lands there unloads the agent map the child runs under.
         return [self.workspace / ".opencode" / "plugins" / "hc" / "index.ts", self.package / "opencode" / "index.ts",

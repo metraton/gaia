@@ -2,10 +2,28 @@
 
 from __future__ import annotations
 
-from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus
-from tests.host_contract.mock_model import say
+import json
+import sys
 
-CLAUDE_CODE_LOADS = ("settings.json", "settings.local.json", "agents", "skills", "commands", "hooks")
+from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus
+from tests.host_contract.mock_model import say, shell
+from tests.host_contract.scenarios.common import in_child, lines, shown
+
+INTEGRITY = "## Install integrity"
+
+
+@scenario("A2", "load.every_call_judged", "every tool call a specialist executes passes Gaia's pre-tool judgment: "
+          "the hook trace holds one judged line per executed shell call")
+def a2_every_call_judged(host):
+    commands = [f"echo hc_a2_{n}" for n in range(3)]
+    in_child(host, *(shell(c) for c in commands))
+    answered_by_mock(host, "child1")
+    seen = shown(host, "child1")
+    ran = [c for c in commands if c.split()[1] in seen]
+    stimulus(len(ran) == len(commands), "the specialist's shell calls did not all run", ran, host.evidence())
+    judged = lines(host, "pre_tool_use", tool=host.shell_tool)
+    expect(len(judged) >= len(ran), f"{len(ran)} executed shell calls left {len(judged)} judged lines",
+           host.trace()[-20:])
 
 
 @scenario("A3", "install.footprint_in_folder", "installing Gaia into a folder changes nothing in the user's own host "
@@ -15,9 +33,10 @@ def a3_footprint(host):
     before, after = host.footprint["before"], host.footprint["after"]
     changed = sorted(name for name in set(before) | set(after) if before.get(name) != after.get(name))
     expect(not changed, "the install wrote outside the folder", changed)
+    claude = host.workspace / ".claude"
     if host.name != "claude_code":
-        wiring = [name for name in CLAUDE_CODE_LOADS if (host.workspace / ".claude" / name).exists()]
-        expect(not wiring, f"the {host.name} install wrote what Claude Code loads", wiring)
+        expect(not claude.exists(), f"the {host.name} install wrote a .claude folder",
+               sorted(p.name for p in claude.iterdir()) if claude.exists() else None)
 
 
 @scenario("A4", "load.outside_folder_bare", "a session opened in a folder beside the installed one gets nothing from "
@@ -39,3 +58,45 @@ def a4_outside_bare(host):
     expect(away.session not in rows, "the session outside the folder registered with Gaia", rows[away.session]
            if away.session in rows else None)
     expect(marker not in opened[1], "the session outside the folder carries Gaia's birth block", host.evidence())
+
+
+@scenario("A6", "install.uninstall_unloads", "after `gaia uninstall` takes the host's channel out of the folder, a "
+          "new session there gets nothing from Gaia: no session row, no birth block", controls=False)
+def a6_uninstall(host):
+    host.script.on("main", 1, say("HC_A6_BEFORE"))
+    host.script.on("main", 2, say("HC_A6_AFTER"))
+    before = host.turn("HC_TURN=1 a session with Gaia installed")
+    stimulus(before.session in host.registry(), "the installed session did not register", host.evidence())
+    gone = host.run([sys.executable, str(host.package / "bin" / "gaia"), "uninstall", "--channel", host.channel,
+                     "--workspace", str(host.workspace), "--no-backup"])
+    after = host.turn("HC_TURN=2 a new session after the uninstall", cwd=host.workspace)
+    answered_by_mock(host)
+    opened = {r.turn: r.context() for r in reversed(host.script.of("main"))}
+    stimulus(2 in opened, "the session after the uninstall never reached the mock", host.evidence())
+    expect(after.session not in host.registry(), "the session after the uninstall registered with Gaia",
+           gone["stdout"][-1500:])
+    expect(f"host={host.birth_host}" not in opened[2], "the session after the uninstall carries Gaia's birth block",
+           gone["stdout"][-1500:])
+    expect(gone["exit"] == 0, "gaia uninstall failed", gone["stdout"][-1500:], gone["stderr"][-1500:])
+
+
+@scenario("A7", "install.integrity_notice", "a session born after a file Gaia's install recorded has changed names "
+          "that file in an Install integrity notice")
+def a7_integrity(host):
+    manifest = host.workspace / ".claude" / "gaia-manifest.json"
+    entries = json.loads(manifest.read_text(encoding="utf-8")).get("entries", []) if manifest.is_file() else []
+    files = [e["path"] for e in entries if "json_ops" not in e and (host.workspace / e["path"]).is_file()
+             and e.get("written", {}).get("type") in ("file", "symlink")]
+    if files:
+        changed = host.workspace / files[0]
+        body = changed.read_bytes()
+        changed.unlink()
+        changed.write_bytes(body + b"\n")
+    host.script.on("main", 1, say("HC_A7_DONE"))
+    host.turn("HC_TURN=1 a session after the change")
+    answered_by_mock(host)
+    birth = host.script.of("main")[0].context()
+    expect(files, "the install recorded no plain file to change", manifest.is_file(),
+           [(e.get("path"), e.get("written", {}).get("type"), "json_ops" in e) for e in entries])
+    expect(INTEGRITY in birth and files[0] in birth, "the birth block names no changed install file", files[:1],
+           birth[:3000])

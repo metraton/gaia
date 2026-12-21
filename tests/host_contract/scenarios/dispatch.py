@@ -6,7 +6,7 @@ import re
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus
 from tests.host_contract.mock_model import dynamic, parallel, say, shell, spawn
-from tests.host_contract.scenarios.common import CONTRACT, in_child, shown
+from tests.host_contract.scenarios.common import CONTRACT, in_child, last_shown, shown
 
 CALLER = re.compile(r"gaia <verb> \.\.\. --caller (\S+)")
 KERNEL_SECTIONS = ("# Your Contract", "# Your CLI")
@@ -173,3 +173,16 @@ def e6_invalid_held(host):
     expect("CONTRACT REJECTED" in repair and found.group(1) in repair,
            "the request after the plain end is not Gaia's repair prompt naming the contract", host.evidence())
     expect("state=COMPLETE" not in shown(host, "main"), "the parent was told the child completed", host.evidence())
+
+
+@scenario("C10", "dispatch.ceiling_notice", "a specialist dispatched with ceiling=5 is told, with its fourth tool "
+          "call's result, that it is nearing the ceiling, and told once")
+def c10_ceiling_notice(host):
+    in_child(host, *(shell(f"echo hc_c10_{n}") for n in range(5)),
+             prompt="project=gaia ceiling=5 run the scripted steps")
+    answered_by_mock(host, "child1")
+    seen = last_shown(host, "child1")
+    stimulus("hc_c10_4" in seen, "the specialist's five calls did not all run", host.evidence())
+    expect("Tool-call ceiling: this is call 4 of 5" in seen, "the specialist was never told it neared its ceiling",
+           host.evidence())
+    expect(seen.count("Tool-call ceiling:") == 1, "the ceiling notice repeated", host.evidence())

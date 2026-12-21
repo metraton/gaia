@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
+from pathlib import Path
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
 from tests.host_contract.hosts.base import REPO
-from tests.host_contract.mock_model import say, skill
-from tests.host_contract.scenarios.common import in_child, shown
+from tests.host_contract.mock_model import say, shell, skill
+from tests.host_contract.scenarios.common import in_child, last_shown, shown
 
 PREFERENCES = "~ Your conversation preferences:"
 SEEDED = 'Host contract: answer with the scripted text.'
@@ -33,8 +35,9 @@ def last_line(text: str, opening: str) -> str:
     return text[found:].split("\n", 1)[0] if found >= 0 else ""
 
 
-@scenario("B4", "prompt.lines_once", "each user message of the main session carries the conversation preferences "
-          "once, and a dispatched specialist's prompt carries none")
+@scenario("B4", "prompt.lines_once", "each orchestrator turn -- a user message, or on Claude Code the notification "
+          "that brings a specialist's result -- carries the conversation preferences once, and a specialist's own "
+          "context never does")
 def b4_prompt_lines(host):
     seed_preference(host)
     first = in_child(host, say("HC_B4_CHILD"))
@@ -42,13 +45,18 @@ def b4_prompt_lines(host):
     host.turn("HC_TURN=2 another message", session=first.session)
     answered_by_mock(host)
     answered_by_mock(host, "child1")
-    opening = {r.turn: r.context() for r in reversed(host.script.of("main"))}
+    main = host.script.of("main")
+    opening = {r.turn: r.context() for r in reversed(main)}
     stimulus(set(opening) >= {1, 2}, "a main message never reached the mock", host.evidence())
+    after_result = [r.context() for r in main if r.turn == 1][-1]
+    turns_before_two = 2 if host.result_is_a_turn else 1
     expect(opening[1].count(SEEDED_LINE) == 1, f"the first message carries the preferences "
            f"{opening[1].count(SEEDED_LINE)} times, not once", host.evidence())
-    expect(opening[2].count(SEEDED_LINE) == 2, f"after two messages and a specialist's result the preferences "
-           f"appear {opening[2].count(SEEDED_LINE)} times, not once per message", host.evidence())
-    expect(SEEDED_LINE not in shown(host, "child1"), "the specialist's prompt carries the preferences",
+    expect(after_result.count(SEEDED_LINE) == turns_before_two, f"by the specialist's result the preferences appear "
+           f"{after_result.count(SEEDED_LINE)} times, not once per orchestrator turn", host.evidence())
+    expect(opening[2].count(SEEDED_LINE) == turns_before_two + 1, f"the second message's preferences appear "
+           f"{opening[2].count(SEEDED_LINE)} times in all, not once more", host.evidence())
+    expect(SEEDED_LINE not in shown(host, "child1"), "the specialist's prompt or kernel carries the preferences",
            host.evidence())
 
 
@@ -102,6 +110,18 @@ def b8_skill_recorded(host):
     line = last_line(second[0].context(), PREFERENCES)
     expect(line and REMINDER not in line, "after the load the preferences line still reminds to load the skill",
            line)
+
+
+@scenario("B7", "session.tmpdir", "a specialist's shell gets a TMPDIR of its own under Gaia's data folder "
+          "(tmp/<12 hex>, or tmp/s-<12 hex> for the session's), never the host's or the system's")
+def b7_session_tmpdir(host):
+    in_child(host, shell('echo "hc_b7=$TMPDIR"'))
+    answered_by_mock(host, "child1")
+    found = re.search(r"hc_b7=([^\s\"]+)", last_shown(host, "child1").replace("hc_b7=$TMPDIR", ""))
+    stimulus(found, "the specialist's shell never printed its TMPDIR", host.evidence())
+    folder = Path(found.group(1))
+    expect(folder.parent == host.data / "tmp" and re.fullmatch(r"(s-)?[0-9a-f]{12}", folder.name),
+           "the specialist's shell does not use a TMPDIR of Gaia's", str(folder))
 
 
 @scenario("B9", "skills.at_birth", "a dispatched Gaia agent is born with the skills its definition preloads")
