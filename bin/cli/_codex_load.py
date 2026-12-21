@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -71,7 +72,7 @@ class ScriptedModel(BaseHTTPRequestHandler):
             tools = _tools(body)
             code_mode = any((name == "exec" or name.endswith(".exec")) and tool.get("type") == "custom"
                             for name, tool in tools.items())
-            arguments = {"cmd": SHELL_STEP}
+            arguments = {"cmd": state["shell_step"]}
             if state["shell_sent"] or not (code_mode or "exec_command" in tools):
                 item = None
             elif code_mode:
@@ -160,6 +161,16 @@ def _thread_id(stdout: str) -> "str | None":
     return None
 
 
+def _reminder_headlines(db: Path) -> list:
+    if not db.is_file():
+        return []
+    try:
+        with sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True) as con:
+            return [row[0] for row in con.execute("SELECT headline FROM task_notifications")]
+    except sqlite3.Error:
+        return []
+
+
 def _registry_sessions(path: Path) -> dict:
     try:
         sessions = json.loads(path.read_text(encoding="utf-8")).get("sessions", {})
@@ -184,8 +195,14 @@ def verdict(thread: "str | None", live_sessions: dict, requests: list, trace: li
     return {"loaded": not problems, "problems": problems}
 
 
-def check_tarball(tarball: Path, *, binary: "str | None" = None, prepare=None, timeout: int = 240) -> dict:
-    """Install *tarball* for Codex in an isolated folder, run one turn, judge the folder's Gaia store; *prepare(workspace)* runs between."""
+def _shell_outputs(requests: list) -> list:
+    return [str(item.get("output")) for body in requests for item in body.get("input") or []
+            if isinstance(item, dict) and item.get("type") in ("function_call_output", "custom_tool_call_output")]
+
+
+def check_tarball(tarball: Path, *, binary: "str | None" = None, prepare=None, timeout: int = 240,
+                  shell_step=None) -> dict:
+    """Install *tarball* for Codex in an isolated folder, run one turn whose shell step is *shell_step(package)*, judge the folder's Gaia store; *prepare(workspace)* runs between."""
     binary = binary or find_binary()
     if not binary:
         minimum = ".".join(map(str, _codex_install.MIN_VERSION))
@@ -208,7 +225,8 @@ def check_tarball(tarball: Path, *, binary: "str | None" = None, prepare=None, t
         registry = root / "data" / "session_registry.json"
         # SessionEnd unregisters the session as exec returns, so the row is read while the session calls the model.
         server.state = {"lock": threading.Lock(), "requests": [], "shell_sent": False,
-                        "registry": registry, "live_sessions": {}}
+                        "registry": registry, "live_sessions": {},
+                        "shell_step": shell_step(package) if shell_step else SHELL_STEP}
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             (root / "codex_home" / "config.toml").write_text(_codex_config(workspace, server.server_port),
@@ -221,6 +239,7 @@ def check_tarball(tarball: Path, *, binary: "str | None" = None, prepare=None, t
         sessions = _registry_sessions(registry)
         live_sessions = server.state["live_sessions"]
         trace = _lines(root / "data" / "logs" / "hook-trace.jsonl")
+        reminders = _reminder_headlines(root / "data" / "gaia.db")
         thread = _thread_id(run["stdout"])
         requests = server.state["requests"]
         result = verdict(thread, live_sessions, requests, trace)
@@ -230,4 +249,5 @@ def check_tarball(tarball: Path, *, binary: "str | None" = None, prepare=None, t
         return {**result, "thread": thread, "sessions": sessions, "live_sessions": live_sessions, "trace": trace,
                 "run": run,
                 "requests": len(requests), "tools": sorted(_tools(requests[0])) if requests else [],
-                "shell_sent": server.state["shell_sent"]}
+                "shell_sent": server.state["shell_sent"], "shell_outputs": _shell_outputs(requests),
+                "reminders": reminders}
