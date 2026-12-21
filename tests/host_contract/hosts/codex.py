@@ -23,6 +23,9 @@ class Codex(Host):
     def codex_home(self):
         return self.root / "codex_home"
 
+    def user_homes(self):
+        return [self.home, self.codex_home]
+
     @property
     def hooks_path(self):
         return self.workspace / ".codex" / "hooks.json"
@@ -43,19 +46,19 @@ class Codex(Host):
         for entries in (hooks.get("hooks") or {}).values():
             for entry in entries:
                 for hook in entry.get("hooks", []):
-                    hook["command"] = self.noop_command()
+                    hook["command"] = hook["commandWindows"] = self.noop_command()
                     hook.pop("args", None)
         self.hooks_path.write_text(json.dumps(hooks, indent=2), encoding="utf-8")
 
-    def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240) -> Turn:
+    def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240, cwd=None) -> Turn:
         base = [self.binary, "exec"]
         if session:
             argv = [*base, "resume", "--dangerously-bypass-hook-trust", "--skip-git-repo-check", "--json",
                     session, prompt]
         else:
             argv = [*base, "--dangerously-bypass-hook-trust", "--skip-git-repo-check", "--json",
-                    "-C", str(self.workspace), prompt]
-        done = self.run(argv, timeout=timeout)
+                    "-C", str(cwd or self.workspace), prompt]
+        done = self.run(argv, timeout=timeout, cwd=cwd)
         events = []
         for line in done["stdout"].splitlines():
             try:

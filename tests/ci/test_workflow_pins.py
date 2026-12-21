@@ -14,7 +14,8 @@ def _runner_labels(workflow):
     for job in workflow["jobs"].values():
         runs_on = job["runs-on"]
         if "${{" in str(runs_on):
-            runs_on = job["strategy"]["matrix"]["os"]
+            matrix = job["strategy"]["matrix"]
+            runs_on = matrix.get("os") or [entry["os"] for entry in matrix.get("include", [])]
         yield from [runs_on] if isinstance(runs_on, str) else runs_on
 
 

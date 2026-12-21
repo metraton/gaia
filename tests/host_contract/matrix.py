@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 from tests.host_contract.contract import Cell
 
 RUN = Cell("run")
@@ -46,5 +48,15 @@ CELLS: dict[tuple[str, str], Cell] = {
 }
 
 
+ON_WINDOWS: dict[tuple[str, str], Cell] = {
+    ("C8", "codex"): Cell("excluded", "on Windows the orchestrator's mkdir left no folder without Gaia too (absent "
+                                      "and mute legs, CI run 50850403233): the folder config carries no [windows] "
+                                      "sandbox key, so the effect cannot show Gaia's refusal; the Linux leg proves C8",
+                          "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)"),
+}
+
+
 def cell(scenario_id: str, host: str) -> Cell:
+    if sys.platform == "win32" and (scenario_id, host) in ON_WINDOWS:
+        return ON_WINDOWS[(scenario_id, host)]
     return CELLS.get((scenario_id, host), RUN)
