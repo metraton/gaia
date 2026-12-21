@@ -535,14 +535,8 @@ jobs:
           path: pack-out/*.tgz
           retention-days: 7
 
-  # The host contract suite (tests/host_contract/README.md): each host's
-  # pinned binary, fetched by the suite's own pins module, driven against a
-  # loopback mock model from the packed tarball, in the installed, absent and
-  # mute legs; verdict.py then fails any declared cell that did not end as
-  # declared. It holds the load checks the opencode2-load and codex-load jobs
-  # ran; the release-gate tests and Codex's fail-closed test run beside it.
-  # Windows runs Codex only: Claude Code's leg there is unmeasured, and
-  # OpenCode's target is Desktop, whose server runs in WSL as Linux.
+  # tests/host_contract/README.md. Windows runs Codex only: Claude Code is unmeasured
+  # there, and OpenCode's target is Desktop, whose server runs in WSL as Linux.
   host-contract:
     name: Host contract (${{ matrix.host }}, ${{ matrix.os }})
     needs: [decide, pack]

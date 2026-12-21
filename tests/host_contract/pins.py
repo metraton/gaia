@@ -1,13 +1,4 @@
-"""The host versions the suite is pinned to, where their binaries live, and the one command that fetches them.
-
-A binary is never looked up on PATH (Gaia's per-folder rule): the suite takes ``GAIA_<HOST>_BIN`` when CI or a
-caller names one, else the copy under ``<cache>/<host>-<version>``, where ``<cache>`` is ``GAIA_HOST_BINARIES`` or
-``<Gaia data dir>/cache/host-binaries``. ``fetch`` fills that copy with npm; CI runs the same command into its
-runner temp folder, so the pins below are the only place a version is written.
-
-    python -m tests.host_contract.pins fetch claude_code opencode codex [--cache DIR]
-    python -m tests.host_contract.pins bin codex [--cache DIR]
-"""
+"""The pinned host versions, where their binaries resolve (never PATH; see README) and the fetch command."""
 
 from __future__ import annotations
 

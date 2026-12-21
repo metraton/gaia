@@ -46,7 +46,18 @@ A stimulus check (`contract.stimulus`) proves the provocation reached the host. 
 | `coverage.md` | One mark for every guarantee row of the OpenCode and Codex maps. |
 | `fixtures/` | Helpers a scenario starts, such as the MCP server whose tool writes a canary file. |
 
-CI runs one `host-contract` job per host: Claude Code, OpenCode and Codex on Ubuntu, plus Codex on Windows. Each job fetches the pinned binary with `pins.py` and runs this suite against the packed tarball. It then runs `verdict.py`, and the release-gate tests that need the same binary.
+CI runs one `host-contract` job per host: Claude Code, OpenCode and Codex on Ubuntu, plus Codex on Windows. Each job fetches the pinned binary with `pins.py` and runs this suite against the packed tarball. It then runs `verdict.py`, and the release-gate tests that need the same binary (the OpenCode release gate; Codex's release gate and fail-closed test). These jobs replace the `opencode2-load` and `codex-load` jobs, whose load checks the suite now holds as A1.
+
+## Design notes
+
+- **A missing binary fails its cells and is never skipped.** The suite runs only when named, so it is being asked to prove something, and a skip would read as a proof.
+- **The pinned cache is the invoker's.** Under pytest, HOME is the session's private one. `tests/conftest.py` records the invoker's home in `GAIA_TEST_INVOKER_HOME` before it replaces HOME, and `pins.default_cache` reads it.
+- **The mock keys each request on a marker line.** The actor and turn come from a line opening with `HC_ACTOR=` or `HC_TURN=`. A marker line repeated later is a quote and is ignored: Gaia's held close quotes the goal, and OpenCode prefixes a child's prompt. The script position is the number of model responses since the last new marker, so a retried, title or summary request never advances it. A request without tools or marker gets the fixed summary text.
+- **A `dynamic` step is built when it falls due**, from everything the actor's request holds. This is how a scripted child reads its own contract id or an approval id. A dynamic step that finds nothing to read is a Gaia expectation (`script.misses`). A step with no wire form for the host is unscripted, and fails M3.
+- **The consent scenarios play the user.** They approve the pending approval the refusal named, with the folder's own `gaia approvals approve --yes`. Every answer surface ends in that same activation.
+- **M3 also fails a turn that ends on text the mock never wrote.** That is the trace of another model answering. The OpenCode driver writes the mock into the isolated global config too, with `enabled_providers` limited to it, so a scenario that breaks the workspace config cannot fall back to a real provider.
+- **A control leg can be dropped from a cell, with the reason in `matrix.py`.** This applies when the guarantee is host configuration Gaia's install writes, such as an agent map, the `agent` setting or a tool list: no mute plugin or mute hook can silence it.
+- **Host differences live on the drivers.** Each driver carries its own spellings: the shown parent line, the kernel heading prefix (Claude Code labels hook context `...additional context:`), the pinned tool sets and the registration files.
 
 ## Debugging a cell
 

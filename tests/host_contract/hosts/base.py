@@ -1,10 +1,4 @@
-"""What every host driver shares: one isolated folder per scenario, Gaia installed into it from the packed tarball
-through `gaia install --channel <host>`, the control leg applied, and the folder's own Gaia store read back.
-
-Layout under ``root``: ``home/`` (HOME, USERPROFILE and every host config dir), ``ws/`` (the workspace, the
-tarball laid out in its ``node_modules``), ``data/`` (GAIA_DATA_DIR) and ``tmp/``. Nothing outside ``root`` is
-read or written, so the user's own host configuration never reaches a run.
-"""
+"""What every host driver shares: one isolated folder (home/, ws/, data/, tmp/), the install, the legs, the store."""
 
 from __future__ import annotations
 

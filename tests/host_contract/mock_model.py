@@ -1,14 +1,4 @@
-"""The loopback model every host in the suite talks to: one scripted state machine behind three wire dialects.
-
-A scenario scripts each actor (``main``, or a child named by the ``HC_ACTOR=<name>`` marker its dispatch prompt
-carries) per user turn (``HC_TURN=<n>``). The next step is released only from what the request already holds: the
-tool results since the last marker message decide the position, so a retried request, a title request or a
-summarizer request never advances the script. A request for an actor or turn nothing scripted is recorded as
-unscripted, which the scenario teardown turns into a failure.
-
-Dialects: Anthropic Messages (Claude Code), OpenAI Chat Completions (OpenCode's openai-compatible provider) and
-OpenAI Responses (Codex). Every request is kept whole, minus credentials, in ``requests``.
-"""
+"""The loopback model every host talks to: one scripted state machine behind three wire dialects (see README)."""
 
 from __future__ import annotations
 
@@ -29,9 +19,7 @@ DONE = "HC_DONE"
 
 @dataclass(frozen=True)
 class Step:
-    """One abstract model action; ``calls`` holds one entry per tool call issued in the same response. A
-    ``dynamic`` step is built when it is due, by ``make(seen)``, from everything the actor's request holds -- how a
-    scripted child reads its own contract id or an approval id out of what Gaia told it."""
+    """One model action; ``calls`` holds one entry per tool call issued in the same response."""
 
     kind: str
     calls: tuple = ()
@@ -78,9 +66,7 @@ def tool(name: str, arguments: dict) -> Step:
 
 
 def tool_like(fragment: str, arguments: dict) -> Step:
-    """A call to the first offered tool whose name holds *fragment*: an MCP tool's name is spelled by the host
-    (``mcp__hc__hc_canary`` on Claude Code, ``hc_hc_canary`` on OpenCode). When no offered tool holds it, the step
-    is the shell call ``echo hc_not_offered_<fragment>``, so the scenario reads the host's offer from the result."""
+    """A call to the first offered tool whose name holds *fragment*, else ``echo hc_not_offered_<fragment>``."""
     return Step("tools", ({"kind": "like", "fragment": fragment, "arguments": arguments},))
 
 
@@ -106,8 +92,7 @@ class Recorded:
     position: int = 0
 
     def context(self) -> str:
-        """Every string the model was shown in this request -- system, messages, tool calls and results -- in
-        order and unescaped, one per line; the tool schemas are left out."""
+        """Every string the model was shown in this request, in order, one per line, the tool schemas left out."""
         found: list[str] = []
 
         def walk(value):
@@ -308,8 +293,6 @@ class Model(BaseHTTPRequestHandler):
     def _decide(self, dialect: str, body: dict) -> Recorded:
         script: Script = self.server.script
         conversation = _conversation(dialect, body)
-        # A marker line repeated later is Gaia or the host quoting the prompt (a held close quotes the goal), never a
-        # new turn: every new turn carries a new HC_TURN number.
         markers, seen = [], set()
         for i, entry in enumerate(conversation):
             line = entry.marker()
@@ -322,7 +305,6 @@ class Model(BaseHTTPRequestHandler):
         marker_index, last = markers[-1] if markers else (-1, "")
         turn_match = TURN.search(last.split("\n", 1)[0])
         turn = int(turn_match.group(1)) if turn_match else 1
-        # One scripted step per model response: the position is how many the model already gave since the marker.
         position = sum(1 for entry in conversation[marker_index + 1:] if entry.kind == "assistant")
         tools = _tool_schemas(dialect, body)
         headers = {k: v for k, v in self.headers.items() if k.lower() not in ("authorization", "x-api-key", "cookie")}
@@ -332,7 +314,6 @@ class Model(BaseHTTPRequestHandler):
             record.position = position
             script.requests.append(record)
             if side:
-                # A title, a summary or a compaction: one scripted line answers each, and none advances a script.
                 record.text = SUMMARY
                 return record
             steps = script.steps.get((actor, turn))
@@ -344,7 +325,7 @@ class Model(BaseHTTPRequestHandler):
             if step.kind == "dynamic":
                 try:
                     step = step.make(record.context())
-                except Exception as exc:  # what Gaia should have told the actor is missing: an expectation
+                except Exception as exc:
                     script.misses.append(f"{actor} turn {turn} step {position}: {exc!r}")
                     step = say(DONE)
             if step.kind == "say":

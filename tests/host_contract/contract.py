@@ -1,11 +1,4 @@
-"""The scenario layer: each scenario is written once, from a Gaia guarantee, against the host-neutral driver API in
-hosts/base.py, and holds two kinds of check.
-
-``stimulus(...)`` checks that the scenario's provocation reached the host: the mock answered the turn, the scripted
-call was issued. It must hold in every leg, so a scenario can never pass a control leg by not running (risk R2).
-``expect(...)`` checks Gaia's guarantee. In the installed leg every expectation must hold; in the absent and mute
-control legs (M1, M2) at least one must fail, which is what proves the scenario observes Gaia rather than the host.
-"""
+"""The scenario layer: the registry, ``stimulus`` (held in every leg) and ``expect`` (Gaia's guarantee); see README."""
 
 from __future__ import annotations
 
@@ -69,13 +62,7 @@ CONTROL_LEGS = ("absent", "mute")
 
 @dataclass
 class Cell:
-    """What the suite does with one (scenario, host).
-
-    ``run``: runs in the installed leg and in each of ``controls``; a control is dropped only with a ``reason``
-    (a guarantee Gaia delivers as host configuration rather than code cannot be silenced by the mute leg).
-    ``pending``: runs installed as a strict expected failure until ``owner`` lands. ``later``: not run, the
-    owner task brings the host wiring the scenario needs. ``excluded``: a recorded decision says the host cannot
-    carry it. ``human``: only a live sitting with a real model can judge it."""
+    """What the suite does with one (scenario, host): ``run``, ``pending``, ``later``, ``excluded`` or ``human``."""
 
     kind: str
     reason: str = ""

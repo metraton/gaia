@@ -1,11 +1,4 @@
-"""Judge a host contract run from its results files: every declared cell ran and ended as declared.
-
-    python -m tests.host_contract.verdict out/results*.json
-
-A ``run`` cell must pass; a ``pending`` cell must end xfailed (it failed on its guarantee, as its defect says). A
-declared cell with no result is a failure, so a run that skipped or deselected part of the matrix cannot read as
-green. ``later`` cells are counted per owner, so a list that only grows stays visible. Exit 0 only when all hold.
-"""
+"""Judge a run's results files: every declared cell ran and ended as declared; ``later`` cells counted per owner."""
 
 from __future__ import annotations
 

@@ -1,12 +1,4 @@
-"""Collection for the host contract suite: one test per (scenario, host, leg) cell the matrix runs, the pinned binary
-and the packed tarball each host installs from, and the results file verdict.py judges.
-
-    uv run pytest tests/host_contract -n auto --host claude_code --host opencode --host codex \
-        --hc-results out/results.json
-
-A host whose pinned binary is missing fails its cells (it is never skipped): run by name, the suite is asked to
-prove something, and a skip would read as a proof.
-"""
+"""One test per (scenario, host, leg) cell, the pinned binaries, the packed tarball and the results file."""
 
 from __future__ import annotations
 

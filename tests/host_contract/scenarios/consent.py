@@ -1,9 +1,4 @@
-"""Group F (consent and identity): a signature runs the signed bytes once, for the turn that requested it.
-
-The test plays the user: it approves the pending approval the refusal named through the folder's own
-`gaia approvals approve`, the same activation every answer surface ends in. How each host presents the question
-is F1's (OpenCode's form route) and the human sitting's; these scenarios judge what a live grant lets run.
-"""
+"""Group F (consent and identity): a signature runs the signed bytes once, for the turn that requested it."""
 
 from __future__ import annotations
 
