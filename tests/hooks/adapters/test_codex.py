@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "codex" / "linux" / "0.178.0"
 LAUNCHER = ROOT / "hooks" / "codex_launch.sh"
 SESSION = "01a28629-54ec-7032-b8fc-db35adf3df79"
+IDENTITY_HEADING = "# Your identity: gaia-orchestrator"
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the POSIX launcher; Windows runs codex_launch.ps1")
 
@@ -57,6 +59,42 @@ def patch(*lines: str) -> dict:
 def denied(specific: dict) -> str:
     assert specific.get("permissionDecision") == "deny", specific
     return specific["permissionDecisionReason"]
+
+
+def context(output: dict) -> str:
+    return (output.get("hookSpecificOutput") or {}).get("additionalContext", "")
+
+
+def headings(text: str, heading: str) -> int:
+    return len(re.findall(rf"(?m)^{re.escape(heading)}$", text))
+
+
+def test_the_main_sessions_birth_names_codex_gaia_its_cli_and_the_orchestrator(codex):
+    birth = context(run(codex, "SessionStart", "hooks/session_start.py", "main", source="startup"))
+
+    assert re.search(r"(?m)\bhost=codex\b", birth) and re.search(r"(?m)\bgaia=\S", birth), birth[:2000]
+    cli = re.search(r"(?m)^cli=(\S+)", birth)
+    assert cli and Path(cli.group(1)).is_absolute(), cli
+    assert headings(birth, IDENTITY_HEADING) == 1 and "## Who I am" in birth
+
+
+def test_a_child_is_born_without_the_orchestrators_identity(codex):
+    born = context(run(codex, "SubagentStart", "hooks/subagent_start.py", "child"))
+
+    assert IDENTITY_HEADING not in born and "Who I am\n\nI hold the conversation" not in born
+
+
+def test_the_compact_birth_carries_the_resume_point_and_the_identity_once(codex):
+    birth = context(run(codex, "SessionStart", "hooks/session_start.py", "main", source="compact"))
+
+    assert headings(birth, "## Resume point") == 1, birth[-3000:]
+    assert headings(birth, IDENTITY_HEADING) == 1 and headings(birth, "## Environment") == 1
+
+
+def test_a_resume_adds_no_second_identity(codex):
+    birth = context(run(codex, "SessionStart", "hooks/session_start.py", "main", source="resume"))
+
+    assert IDENTITY_HEADING not in birth and headings(birth, "## Resume point") <= 1
 
 
 def test_a_childs_mutative_shell_command_is_denied_with_an_approval_id(codex):
