@@ -136,7 +136,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | CX:A03 no hook fails open | later 1423 (D1 needs a dispatched child's allowed call) |
 | CX:S01 MCP server through bin/gaia | later 1424 |
 | CX:S02 the shell runs the injected CLI | later 1423 |
-| CX:S03 a gaia write under the project sandbox | covered by tests/integration/test_codex_load.py (matrix.py COVERED_BY_TEST) |
+| CX:S03 a gaia write under the project sandbox | covered by tests/integration/test_codex_load.py (matrix.py COVERED_BY_TEST); the removed-roots control runs locally only, since on the ubuntu runner that write lands (CI run 50900370324) |
 
 The main-session orchestrator lane, C8, also passes on Codex. Its row belongs to the dispatch rows of 1423, which own the rest of the lane.
 

@@ -109,7 +109,9 @@ FAIL_CLOSED_REASON = ("the D392 floor's stimulus is a fault inside Gaia's own ho
 LOAD_TEST = "tests/integration/test_codex_load.py"
 SANDBOX_ROOTS_REASON = ("the row's control is the installed folder config without its sandbox writable_roots, a leg "
                         "this suite does not build; that test drives the same pinned Codex 0.178.0 against the same "
-                        "packed tarball, once installed and once with writable_roots removed, and reads the store")
+                        "packed tarball, once installed and once with writable_roots removed, and reads the store; "
+                        "the removed-roots control is refused locally but lands on the ubuntu-24.04 runner (CI run "
+                        "50900370324), so CI runs the installed legs only and the control stays a local run")
 
 COVERED_BY_TEST: dict[str, tuple[str, str]] = {
     **{row: (FAIL_CLOSED_TEST, FAIL_CLOSED_REASON) for row in ("CX:R03", "CX:T02", "D2", "D3")},
