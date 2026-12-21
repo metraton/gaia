@@ -55,9 +55,9 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:C3 compacted specialist keeps its kernel | covered G2 | excluded G2 (nothing compacts a Claude Code specialist mid-turn) |
 | OC:C4 compact at idle | covered G3 | excluded G3 (no tool schedules a compaction) |
 | OC:C5 automatic compaction on | excluded G4 (the host's own default, `compaction.auto`; Gaia writes nothing) | covered G4 |
-| OC:D1 every shell command classified | covered C1, C2 | covered C1, C2, A2 |
+| OC:D1 every shell command classified | covered C1, C2, A2 | covered C1, C2, A2 |
 | OC:D2 code-mode calls judged as direct | later 1398 (map: missing) | n/a |
-| OC:D3 file writes gated | covered C4a; later 1398 for ordinary files (C4b reads the hook trace) | covered C4a, C4b |
+| OC:D3 file writes gated | covered C4a, C4b | covered C4a, C4b |
 | OC:D4 registration not rewritable | covered C4a | covered C4a |
 | OC:D5 secret paths refused | covered C5a | covered C5a |
 | OC:D6 unnamed tools refused | covered C6a | later 1433 (MCP behind ToolSearch) |
@@ -67,7 +67,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:D10 host refusal releases the signature | later 1398 (F4) | covered F4 |
 | OC:D11 ceiling notice | covered C10 | covered C10 |
 | OC:D12 denial reaches the model whole | covered C1 | covered C1 |
-| OC:D13 web tools pass the policy | later 1398 (D13 reads the hook trace) | covered D13 |
+| OC:D13 web tools pass the policy | covered D13 | covered D13 |
 | OC:E1 dispatch validated | covered E1, E2 | covered E1, E2 |
 | OC:E2 row born at dispatch | covered E1 | covered E1 |
 | OC:E3 row bound to the child | covered E1, E5 | covered E1, E5 |
@@ -138,7 +138,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | Scenario | Claude Code | OpenCode | Codex |
 |---|---|---|---|
 | A1 load.session_registers | covered | covered | covered |
-| A2 every executed call judged | covered | later 1398 (the bridge writes no trace line) | later 1423 |
+| A2 every executed call judged | covered | covered | later 1423 |
 | A3 install footprint in the folder | covered (no controls) | covered (no controls) | covered (no controls; no `.claude` left) |
 | A4 outside the folder runs bare | covered | covered | covered |
 | A6 uninstall unloads | covered (no controls) | covered (no controls) | covered (no controls) |
@@ -156,7 +156,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | C1 gate.t3_denied_before_effect | covered | covered | later 1423 |
 | C2 gate.t0_runs | covered | covered | later 1423 |
 | C3 gate.floors | covered | covered | later 1423 |
-| C4 gate.file_write | covered C4a, C4b | covered C4a; C4b later 1398 | later 1423 |
+| C4 gate.file_write | covered C4a, C4b | covered C4a, C4b | later 1423 |
 | C5 gate.secret_file_tools | covered C5a | covered C5a | later 1423 |
 | C6 gate.unnamed_tool | later 1433 (ToolSearch step) | covered C6a | later 1423 |
 | C7 gate.tool_manifest | covered C7a | covered C7a | later 1423 |
@@ -166,7 +166,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | D1 floor.hook_failure_denies | covered | covered | later 1423 |
 | D2 PermissionRequest failure | n/a | n/a | later 1432 |
 | D3 ungoverned host reported | n/a | n/a | later 1432 |
-| D13 web tools judged | covered | later 1398 | excluded (no web fetch tool) |
+| D13 web tools judged | covered | covered | excluded (no web fetch tool) |
 | E1 dispatch.born_bound_kernel | covered | covered | later 1423 |
 | E2 dispatch.refusals | covered | covered | later 1423 |
 | E3 specialist cannot dispatch | covered C7a | covered C7a | later 1423 |
@@ -181,7 +181,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | F6 consent.main_request_line | covered | later 1398 | later 1424 |
 | B11 session.stop_passes | covered | excluded (no Stop event) | later 1422 |
 | E8 task.completed_passes | final sitting (`claude -p` disables the task tools, measured) | excluded (no event) | excluded (no event) |
-| C4b gate.ordinary_file_write | covered | later 1398 | later 1423 |
+| C4b gate.ordinary_file_write | covered | covered | later 1423 |
 | G4 compact.auto_on | covered | excluded (host default) | later 1422 |
 | F5 identity.cli_caller | covered F5a | covered F5a | later 1423 |
 | G1 compact.main_reentry | covered | covered | later 1422 (no compaction step on the Codex driver) |

@@ -8,10 +8,12 @@ Every scenario gets its own folder. The packed tarball is installed there with `
 
 ```
 python -m tests.host_contract.pins fetch claude_code opencode codex   # once: pinned binaries into the cache
-uv run pytest tests/host_contract -n 8 --host opencode -k C1         # one scenario on one host
-uv run pytest tests/host_contract -m host_contract -n 8 --hc-results tests/host_contract/out/results.json
+uv run --extra dev pytest tests/host_contract -n 8 --host opencode -k C1         # one scenario on one host
+uv run --extra dev pytest tests/host_contract -m host_contract -n 8 --hc-results tests/host_contract/out/results.json
 uv run python -m tests.host_contract.verdict tests/host_contract/out/results*.json
 ```
+
+pytest and pytest-xdist come from the project's `dev` extra, so `--extra dev` is what puts them in the environment `uv run` builds.
 
 The third line runs every cell on every host and leg. The run's header prints the version each host's binary reports. The verdict line fails when a declared cell did not run, or ended other than declared: a `run` cell must pass, and a `pending` cell must end xfailed. `out/` is ignored by git.
 

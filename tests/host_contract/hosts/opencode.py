@@ -28,6 +28,7 @@ class OpenCode(Host):
     registry_host = "opencode"
     birth_host = "opencode"
     native_agent = "general"
+    shell_tool = "Bash"
     compaction_prompt = "Return only the structured summary"
 
     def __init__(self, *args, **kwargs) -> None:

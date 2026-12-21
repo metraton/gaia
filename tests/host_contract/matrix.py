@@ -26,8 +26,6 @@ CELLS: dict[tuple[str, str], Cell] = {
                           "task 1423 (gaia-on-codex order 9, rows D01-D14)"),
     ("D13", "codex"): Cell("excluded", "Codex offers no web fetch tool; its web search runs on the provider's side",
                            "codex map row T09"),
-    **{(s, "opencode"): Cell("later", "the OpenCode bridge writes no hook trace line, the record this scenario reads",
-                             "task 1398 (gaia-on-opencode-2 order 9)") for s in ("A2", "D13")},
     ("F3", "claude_code"): Cell("human", "print mode has no surface to answer the signature question on",
                                 "the final sitting"),
     ("F3", "opencode"): Cell("later", "the signature question as an OpenCode form is not scripted on the OpenCode "
@@ -49,8 +47,6 @@ CELLS: dict[tuple[str, str], Cell] = {
     ("F6", "opencode"): Cell("later", "the main session's `<abs gaia> *` is allowed by the host's rules with no tier "
                                       "check (map row F4: missing)", "task 1398 (gaia-on-opencode-2 order 9)"),
     ("C4b", "codex"): CX_DISPATCH,
-    ("C4b", "opencode"): Cell("later", "the OpenCode bridge writes no hook trace line, the record this scenario reads",
-                              "task 1398 (gaia-on-opencode-2 order 9)"),
     ("G4", "opencode"): Cell("excluded", "OpenCode compacts automatically by its own default (compaction.auto); Gaia "
                                          "writes nothing to turn it on", "OpenCode map row C5"),
     ("G4", "codex"): Cell("later", "Codex's compaction rows come with its context work",
