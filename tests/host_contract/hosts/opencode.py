@@ -1,7 +1,4 @@
-"""OpenCode 2 as Desktop drives it: one ``opencode serve`` per scenario in an isolated XDG home, the mock declared as
-an openai-compatible provider in the workspace's own opencode.json (gate 2457, evidence 2862), turns sent with
-``opencode run --server`` or straight through the server's HTTP API when a Gaia form must stay open.
-"""
+"""OpenCode 2 as Desktop drives it: one ``opencode serve`` per scenario, the mock as its only provider (gate 2457)."""
 
 from __future__ import annotations
 
@@ -77,8 +74,7 @@ class OpenCode(Host):
         self.config_path.write_text(json.dumps(config, indent=2), encoding="utf-8")
 
     def configure(self) -> None:
-        """The mock in the workspace config, and again in the isolated global config with every other provider
-        disabled: a scenario that breaks the workspace config (C4a) must never fall back to a real model."""
+        """The mock in the workspace config and in the isolated global one, every other provider disabled."""
         mock = {
             "model": MODEL, "small_model": MODEL, "enabled_providers": ["hcmock"],
             "provider": {"hcmock": {"npm": "@ai-sdk/openai-compatible", "name": "Host contract mock",

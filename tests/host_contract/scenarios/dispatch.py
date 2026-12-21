@@ -9,13 +9,11 @@ from tests.host_contract.mock_model import dynamic, parallel, say, shell, spawn
 from tests.host_contract.scenarios.common import CONTRACT, in_child, shown
 
 CALLER = re.compile(r"gaia <verb> \.\.\. --caller (\S+)")
-# Sections every kernel carries; scope preferences and project context appear only when the store holds them.
 KERNEL_SECTIONS = ("# Your Contract", "# Your CLI")
 
 
 def heading(text: str, section: str) -> int:
-    """How many times *section* opens a line of *text* as a heading (a mention inside prose does not count);
-    Claude Code prefixes hook context with its own label, ``...additional context: # Your Contract``."""
+    """How many times *section* opens a line of *text* as a heading, after a host's ``context: `` label too."""
     return len(re.findall(rf"(?m)(?:^|context: ){re.escape(section)}$", text))
 
 
@@ -28,8 +26,7 @@ def contract_of(seen: str) -> tuple[str, str]:
 
 
 def finalize(state: str = "BLOCKED", conclusion: str = "hc scripted close: nothing to do"):
-    """A dynamic step: the child writes its closing state and conclusion through the folder's gaia CLI and
-    finalizes the contract its own kernel names."""
+    """A dynamic step: the child sets its state and conclusion and finalizes the contract its kernel names."""
 
     def make(seen: str):
         contract, agent = contract_of(seen)
@@ -119,7 +116,6 @@ def e4_two_children(host):
     host.script.on("main", 1, parallel(spawn(host.agent("developer"), "HC_ACTOR=childa HC_TURN=1 project=gaia a"),
                                        spawn(host.agent("developer"), "HC_ACTOR=childb HC_TURN=1 project=gaia b")),
                    say())
-    # Born together, a child may get `# Your Contract (unresolved)` and its own block on its first tool call.
     host.script.on("childa", 1, shell("echo hc_e4_a"), say("HC_A"))
     host.script.on("childb", 1, shell("echo hc_e4_b"), say("HC_B"))
     host.turn("HC_TURN=1 dispatch two")
@@ -143,7 +139,6 @@ def e5_valid_settles(host):
     expect(str(row.get("agent_state") or row.get("plan_status")) == "BLOCKED",
            f"the row closed {row.get('agent_state')!r}, not BLOCKED", row)
     expect("echo hc_e5_ran" in str(row), "the row's commands_run lacks the child's shell call", row)
-    # OpenCode's parent line reads `<child>: state=BLOCKED`, Claude Code's `<agent>: closed BLOCKED, conclusion: ...`.
     parent = shown(host, "main")
     expect("state=BLOCKED" in parent or "closed BLOCKED, conclusion: hc e5 scripted close" in parent,
            "the parent was never told the child closed BLOCKED", host.evidence())

@@ -1,9 +1,4 @@
-"""Which (scenario, host) cells run, and why every other cell does not.
-
-A cell not listed in ``CELLS`` runs. ``pending`` cells run as a strict expected failure, so the commit that lands
-their owner turns them into an unexpected pass and forces this table to change with it. ``excluded`` and ``human``
-cells never run; coverage.md prints them with their reason.
-"""
+"""Every (scenario, host) cell that does not simply run, with its reason and owner; an unlisted cell runs."""
 
 from __future__ import annotations
 

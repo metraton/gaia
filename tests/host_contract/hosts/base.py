@@ -41,13 +41,12 @@ class Host:
     name = ""
     channel = ""
     dialect = ""
-    registry_host = ""  # the host the session registry records
-    birth_host = ""  # the host= value of the birth block's Environment line
-    native_agent = ""  # a subagent the bare host ships, dispatched in place of a Gaia agent when Gaia is absent
+    registry_host = ""
+    birth_host = ""
+    native_agent = ""
 
     def agent(self, name: str) -> str:
-        """The agent a scenario dispatches: the Gaia agent it names, or the host's own when Gaia is absent, so the
-        provocation still reaches a child and only Gaia's part is missing."""
+        """The agent a scenario dispatches: the Gaia agent it names, or the host's own when Gaia is absent."""
         return self.native_agent if self.leg == "absent" and self.native_agent else name
 
     def __init__(self, binary: str, tarball: Path, root: Path, leg: str = "installed") -> None:
@@ -103,9 +102,7 @@ class Host:
     # -- install and legs ---------------------------------------------------------------------------------------
 
     def install(self) -> "Host":
-        """Apply the leg: ``installed`` and ``mute`` lay the tarball out and run `gaia install --channel <host>` (a
-        failed install fails the scenario), ``mute`` then silences every entry point the registration names;
-        ``absent`` (M1) installs nothing and only points the host at the mock."""
+        """Apply the leg: install from the tarball (``installed``, ``mute``), then silence it (``mute``), or not."""
         self.prepare()
         if self.leg != "absent":
             _opencode_load.lay_out(self.tarball, self.workspace)

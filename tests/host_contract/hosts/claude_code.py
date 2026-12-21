@@ -1,7 +1,4 @@
-"""Claude Code in print mode (``claude -p``) against the loopback mock: a dummy API key, CLAUDE_CONFIG_DIR and HOME
-inside the scenario folder, telemetry and every nonessential request off. No account and no real model are reachable:
-ANTHROPIC_BASE_URL is the mock, and M3 fails any scenario whose turn the mock did not answer.
-"""
+"""Claude Code in print mode against the loopback mock, with a dummy key and its config inside the folder."""
 
 from __future__ import annotations
 
@@ -48,8 +45,7 @@ class ClaudeCode(Host):
         self.config_dir.mkdir(parents=True, exist_ok=True)
 
     def configure(self) -> None:
-        """Gaia absent: the folder still grants the host permissions Gaia's install grants, so the host's own
-        permission prompt (a refusal in print mode) is never what stops a command and only Gaia's gate is missing."""
+        """Gaia absent: the folder still grants the permissions Gaia's install grants, so only Gaia's gate is missing."""
         if self.leg != "absent":
             return
         from cli import _install_helpers  # noqa: PLC0415
@@ -71,8 +67,7 @@ class ClaudeCode(Host):
         self.settings.write_text(json.dumps(settings, indent=2), encoding="utf-8")
 
     def add_mcp(self, name: str, argv: list) -> None:
-        """A stdio MCP server for every later turn, its tools allowed as a user would allow them, so only Gaia's gate
-        can stop a call."""
+        """A stdio MCP server for every later turn, its tools allowed as a user would allow them."""
         self.mcp_config = self.root / "mcp.json"
         self.mcp_config.write_text(json.dumps({"mcpServers": {name: {"command": argv[0], "args": argv[1:]}}}),
                                    encoding="utf-8")
