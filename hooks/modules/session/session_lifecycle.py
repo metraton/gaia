@@ -24,6 +24,7 @@ class SessionStart:
     pinned_build: Optional[dict]
     workspace_dir: Path
     approvals_bypassed: bool = False
+    resume_keeps_birth: bool = False
 
 
 BYPASS_NOTICE = (
@@ -67,11 +68,13 @@ def start_session(start: SessionStart) -> StartOutcome:
         **reading_notices(start.workspace_dir),
     }
     shown = {title: text for title, text in notices.items() if text}
-    return StartOutcome(
-        setup_message=setup_message,
-        notices=shown,
-        context=birth_context(start.source, start.session_id, shown),
-    )
+    if start.resume_keeps_birth and start.source == "resume":
+        from modules.session.session_manifest import build_resume_section
+
+        context = build_resume_section(start.source, start.session_id)
+    else:
+        context = birth_context(start.source, start.session_id, shown)
+    return StartOutcome(setup_message=setup_message, notices=shown, context=context)
 
 
 def reading_notices(workspace_dir: Path) -> dict:

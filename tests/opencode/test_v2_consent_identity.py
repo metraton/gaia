@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from tests.opencode.test_v2_dispatch import CHILD, MAIN, OTHER_CHILD, _bridge, _dispatch, isolated  # noqa: F401
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -132,6 +134,13 @@ def test_the_signed_bytes_run_once_for_the_requesting_child_only(isolated):
     assert again.get("approval_id") != approval_id
 
 
+@pytest.mark.parametrize("padded", [COMMAND + " ", " " + COMMAND, COMMAND + "\n"])
+def test_a_grant_runs_only_its_exact_bytes(isolated, padded):
+    _signed(isolated)
+    assert _shell(CHILD, "shell-padded", padded)["action"] == "deny", "whitespace around the signed command is other bytes"
+    assert _shell(CHILD, "shell-2")["action"] == "allow", "the exact signed bytes still run"
+
+
 def test_a_reject_grants_nothing_and_the_retry_is_refused(isolated):
     _bind(CHILD, "dispatch-1")
     _shell(CHILD, "shell-1")
@@ -159,6 +168,20 @@ def test_a_call_the_host_refuses_gives_its_signature_back(isolated):
     _ran(CHILD, "shell-2", error="Permission denied: shell")
     retried = _shell(CHILD, "shell-3")
     assert retried["action"] == "allow", "the host refused the first run, so the signature is still unspent"
+
+
+def test_every_judged_call_leaves_one_hook_trace_line_under_its_policy_name(isolated):
+    _bind(CHILD, "dispatch-1")
+    _shell(CHILD, "shell-1")
+    _shell(CHILD, "shell-read", "git status")
+    _bridge({"event": "tool.execute.before", "tool": "webfetch", "sessionID": CHILD, "id": "fetch-1",
+             "agent": "developer", "agentID": CHILD, "input": {"url": "http://127.0.0.1:9/x"},
+             "roleContext": _claim(CHILD)})
+    trace = Path(os.environ["GAIA_DATA_DIR"]) / "logs" / "hook-trace.jsonl"
+    lines = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()] if trace.is_file() else []
+    judged = [(line["tool"], line["session"], line["blocked"]) for line in lines
+              if line["hook"] == "pre_tool_use" and line.get("session") == CHILD]
+    assert judged == [("Bash", CHILD, True), ("Bash", CHILD, False), ("WebFetch", CHILD, False)], lines
 
 
 def test_the_child_shell_carries_its_turn_agent_and_session_temporaries(isolated):

@@ -12,14 +12,12 @@ CX_DISPATCH = Cell("later", "Codex has no Gaia dispatch yet; the scripted child 
                    "task 1423 (gaia-on-codex order 9, rows D01-D14)")
 OC_HOST_RULES = ("absent",)
 
-CX_BIRTH = Cell("later", "Codex's birth and per-prompt context are not delivered to the model yet",
-                "task 1422 (gaia-on-codex order 8, rows B01-B04, P01-P05)")
-
 CX_CONSENT = Cell("later", "Codex has no Gaia signature cycle yet, and its consent runs in a dispatched child",
                   "task 1424 (gaia-on-codex order 10, rows C01-C07)")
 
-SESSION_END = "SessionEnd fires and exits 0, yet the session stays in the registry"
-
+# Three scenarios run the installed leg only (controls=False), as their stimulus is Gaia itself:
+# A3 and A6 judge Gaia's own install and uninstall, and G3 calls gaia_compact_when_idle, a tool only Gaia offers.
+# Without Gaia the stimulus never happens, so their red run is a mutation of the expectation, not a leg.
 CELLS: dict[tuple[str, str], Cell] = {
     **{(s, "codex"): CX_DISPATCH for s in ("C1", "C2", "B2", "B3", "E1", "E4", "E5", "E6",
                                            "C4a", "C5a", "C6a", "C7a", "C9a", "F5a")},
@@ -31,24 +29,21 @@ CELLS: dict[tuple[str, str], Cell] = {
                            "codex map row T09"),
     **{(s, "opencode"): Cell("later", "the OpenCode bridge writes no hook trace line, the record this scenario reads",
                              "task 1398 (gaia-on-opencode-2 order 9)") for s in ("A2", "D13")},
-    ("A7", "codex"): CX_BIRTH,
-    ("E7", "claude_code"): Cell("pending", "Gaia defect: SendMessage resumes the finished specialist and SubagentStart "
-                                           "fires, yet its next request carries no `# Your Contract (resumed)` block",
-                                "defect filed in contract afee82e3d9270d0b2.2571929d5144"),
     ("E7", "opencode"): Cell("pending", "a specialist resumed through `subagent {sessionID}` gets a fresh kernel for "
                                         "the resume prompt, not the resumed-contract block (OpenCode map row E11: "
                                         "missing)", "task 1398 (gaia-on-opencode-2 order 9)"),
     ("F3", "claude_code"): Cell("human", "print mode has no surface to answer the signature question on",
                                 "the final sitting"),
-    ("F3", "opencode"): Cell("later", "the signature question as an OpenCode form is part of OpenCode's consent",
-                             "task 1397 (gaia-on-opencode-2 order 7, map row F1)"),
+    ("F3", "opencode"): Cell("later", "the signature question as an OpenCode form is not scripted on the OpenCode "
+                                      "driver yet (map row F1)", "task 1398 (gaia-on-opencode-2 order 9)"),
     ("F3", "codex"): CX_CONSENT,
-    **{(s, "opencode"): Cell("later", "a host refusal of a signed call (map row D10) is part of OpenCode's consent",
-                             "task 1397 (gaia-on-opencode-2 order 7)") for s in ("F4",)},
+    ("F4", "opencode"): Cell("later", "a host refusal of a signed call (map row D10) is not scripted on the OpenCode "
+                                      "driver yet", "task 1398 (gaia-on-opencode-2 order 9)"),
     ("F4", "codex"): CX_CONSENT,
-    ("G1", "codex"): CX_BIRTH,
     ("G2", "claude_code"): Cell("excluded", "Claude Code compacts a specialist only at its context limit, and nothing "
                                             "a user or the suite sends compacts one mid-turn", "OpenCode map row C3"),
+    ("G1", "codex"): Cell("later", "the Codex driver has no step that compacts a session yet; Codex's compaction "
+                                   "rows come with its context work", "task 1422 (gaia-on-codex order 8, rows K01-K04)"),
     ("G2", "codex"): CX_DISPATCH,
     ("G3", "claude_code"): Cell("excluded", "Claude Code offers no tool that schedules a compaction; the user types "
                                             "/compact, which G1 drives", "OpenCode map row C4 (OpenCode only)"),
@@ -56,18 +51,7 @@ CELLS: dict[tuple[str, str], Cell] = {
     ("A7", "opencode"): Cell("pending", "OpenCode's install records no .claude/gaia-manifest.json, so the integrity "
                                         "check has nothing to compare and never speaks",
                              "task 1398 (gaia-on-opencode-2 order 9)"),
-    **{("A6", h): Cell("pending", "Gaia defect: `gaia uninstall` from the folder's own CLI deletes the package, then "
-                                  "imports gaia.install_folders from it (uninstall.py:242) and exits 1",
-                       "defect filed in contract afee82e3d9270d0b2.2571929d5144")
-       for h in ("claude_code", "opencode", "codex")},
     ("F2", "codex"): CX_CONSENT,
-    ("B6", "claude_code"): Cell("pending", f"Gaia defect: {SESSION_END}",
-                                "memory:gaia/feedback_session_end_no_desregistra_sesion_20261221"),
-    ("B6", "codex"): Cell("later", f"{SESSION_END}; the shared fix lands with Codex's session cycle",
-                          "task 1422 (gaia-on-codex order 8, row D17)"),
-    ("A3", "codex"): Cell("later", "Codex's install writes .claude/gaia-manifest.json into the folder",
-                          "task 1422 (gaia-on-codex order 8), "
-                          "memory:me/thread_gaia_codex_install_escribe_manifest_claude_20261221"),
     ("B9", "claude_code"): Cell("run", "the host preloads the skills from the agent files Gaia's install writes; "
                                        "mute hooks cannot remove them", controls=("absent",)),
     ("B9", "opencode"): Cell("pending", "an OpenCode child's birth holds the skill catalog, not the bodies its agent's "
@@ -81,7 +65,6 @@ CELLS: dict[tuple[str, str], Cell] = {
     ("C6a", "claude_code"): Cell("later", "Claude Code offers an MCP tool only to the main session, behind ToolSearch's "
                                           "deferred loading, and no specialist is offered one; the ToolSearch step is "
                                           "not scripted yet", "task 1433 (this suite, remaining scenarios)"),
-    ("B1", "codex"): CX_BIRTH,
     ("B1", "claude_code"): Cell("pending", "Gaia defect: a resumed session whose startup birth block is still in "
                                            "context gets a second SessionStart block (source: resume) repeating "
                                            "Workspace, Environment and For the summarizer",

@@ -65,7 +65,7 @@ bin/
     ├── _codex_install.py      # The Codex row of the install host table: .codex/hooks.json behind the launcher, config.toml, agents, skills; refuses Codex below 0.178.0; also the version, hook and trust state gaia doctor's Codex check reports (private)
     ├── _codex_load.py         # A packed tarball installed for Codex in an isolated home, one codex exec turn against a loopback scripted model, judged by its host-codex session row and hook trace; backs release check's codex:load gate (private)
     ├── _legacy_cleanup.py     # What install removes of a 5.3 or 5.4 workspace: .claude runtime data and approval grant files; a launcher an earlier install put on PATH is left for gaia doctor to name (private)
-    ├── _manifest.py           # The install manifest (.claude/gaia-manifest.json): record on install, revert on uninstall, per-channel ownership (private)
+    ├── _manifest.py           # The install manifest (.claude/gaia-manifest.json, or .codex/ in a folder only Codex was installed in): record on install, revert on uninstall, per-channel ownership (private)
     ├── _leftovers.py          # What uninstall removes or lists as left beyond the manifest: package lines, gaia dev caches (private)
     ├── _dev_plugin.py         # gaia dev --channel plugin: the local gaia-dev marketplace and its undo (private)
     ├── _brief_scope.py        # Shared brief lookup by name across workspaces (private)

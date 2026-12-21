@@ -341,6 +341,20 @@ def test_approval_live_fixes_claude_runs_a_cloud_command_sealed_elsewhere_as_the
     assert not allowed
 
 
+@pytest.mark.parametrize("padded", [CLOUD_COMMAND + " ", " " + CLOUD_COMMAND, CLOUD_COMMAND + "\n"])
+def test_approval_live_fixes_claude_runs_only_the_exact_signed_bytes(host, padded):
+    adapter = _claude()
+    approval_id = _request(host["repo"], command=CLOUD_COMMAND)
+    _approve(approval_id)
+
+    _, allowed = _bash_pre(adapter, padded, "toolu_padded", host["repo"])
+    assert not allowed, "whitespace around the signed command is other bytes"
+    assert _grant_untouched(host["db"], approval_id)
+
+    _, allowed = _bash_pre(adapter, CLOUD_COMMAND, "toolu_exact", host["repo"])
+    assert allowed
+
+
 def test_approval_live_fixes_sealed_form_keeps_every_single_command_check(host):
     """The sealed command is checked as if run alone in its folder: a permanently blocked one stays blocked."""
     from modules.tools.bash_validator import BashValidator

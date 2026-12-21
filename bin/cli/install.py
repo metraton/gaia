@@ -598,8 +598,6 @@ def _wire_opencode(*, workspace: Path, quiet: bool, verbose: bool, strict: bool,
 def _wire_codex(*, workspace: Path, quiet: bool, verbose: bool, strict: bool, **_: object) -> bool:
     codex_res = _codex_install.configure_codex(workspace)
     _report_step(name="Codex", result=codex_res, quiet=quiet, verbose=verbose)
-    if codex_res.get("action") != "error":
-        (workspace / ".claude").mkdir(exist_ok=True)
     return _wired(codex_res, strict)
 
 

@@ -96,7 +96,17 @@ _WINDOWS_ENV_NAME = "GAIA_WORKSPACE_PATH"
 
 
 def manifest_path(workspace: Path) -> Path:
-    """Where *workspace*'s manifest lives."""
+    """Where *workspace*'s manifest lives: ``.claude/``, or ``.codex/`` once a Codex-only install wrote it there."""
+    claude, codex = workspace / ".claude" / MANIFEST_NAME, workspace / _CODEX_ROOT / MANIFEST_NAME
+    return codex if codex.is_file() and not claude.is_file() else claude
+
+
+def _first_manifest_path(workspace: Path, manifest: dict) -> Path:
+    """``.codex/`` for a first manifest no Claude Code channel shares, so a Codex-only install writes no ``.claude``."""
+    codex = workspace / _CODEX_ROOT / MANIFEST_NAME
+    wires_claude_code = manifest.get("channel") in CLAUDE_CODE_CHANNELS
+    if not wires_claude_code and CODEX_CHANNEL in manifest.get("package_channels", ()) and codex.parent.is_dir():
+        return codex
     return workspace / ".claude" / MANIFEST_NAME
 
 
@@ -155,7 +165,7 @@ def capture(workspace: Path, extra: Iterable[Path] = ()) -> dict[str, dict]:
         paths.append(opencode_skills)
         paths.extend(opencode_skills.iterdir())
     if codex_dir.is_dir() and not codex_dir.is_symlink():
-        paths.extend(codex_dir.iterdir())
+        paths.extend(p for p in codex_dir.iterdir() if p.name != MANIFEST_NAME)
         for name in _CODEX_ENTRY_DIRS:
             if (codex_dir / name).is_dir() and not (codex_dir / name).is_symlink():
                 paths.extend((codex_dir / name).iterdir())
@@ -674,6 +684,8 @@ def record(
 
 def _write(workspace: Path, manifest: dict) -> None:
     path = manifest_path(workspace)
+    if not path.is_file():
+        path = _first_manifest_path(workspace, manifest)
     if path.parent.is_dir():
         path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 

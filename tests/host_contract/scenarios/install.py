@@ -6,7 +6,7 @@ import json
 import sys
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus
-from tests.host_contract.mock_model import say, shell
+from tests.host_contract.mock_model import dynamic, say, shell
 from tests.host_contract.scenarios.common import in_child, lines, shown
 
 INTEGRITY = "## Install integrity"
@@ -28,15 +28,15 @@ def a2_every_call_judged(host):
 
 @scenario("A3", "install.footprint_in_folder", "installing Gaia into a folder changes nothing in the user's own host "
           "config: every file under the host's user-level homes is byte-identical before and after the install, "
-          "and the install writes no other host's wiring", controls=False)
+          "and an install for another host leaves no Claude Code folder behind", controls=False)
 def a3_footprint(host):
     before, after = host.footprint["before"], host.footprint["after"]
     changed = sorted(name for name in set(before) | set(after) if before.get(name) != after.get(name))
     expect(not changed, "the install wrote outside the folder", changed)
-    claude = host.workspace / ".claude"
     if host.name != "claude_code":
-        expect(not claude.exists(), f"the {host.name} install wrote a .claude folder",
-               sorted(p.name for p in claude.iterdir()) if claude.exists() else None)
+        claude = host.workspace / ".claude"
+        left = sorted(p.relative_to(host.workspace).as_posix() for p in [claude, *claude.rglob("*")] if p.exists())
+        expect(not left, f"the {host.name} install wrote into .claude", left)
 
 
 @scenario("A4", "load.outside_folder_bare", "a session opened in a folder beside the installed one gets nothing from "
@@ -63,17 +63,25 @@ def a4_outside_bare(host):
 @scenario("A6", "install.uninstall_unloads", "after `gaia uninstall` takes the host's channel out of the folder, a "
           "new session there gets nothing from Gaia: no session row, no birth block", controls=False)
 def a6_uninstall(host):
-    host.script.on("main", 1, say("HC_A6_BEFORE"))
-    host.script.on("main", 2, say("HC_A6_AFTER"))
+    live = {1: {}, 2: {}}
+
+    def while_live(turn: int, text: str):
+        def step(seen: str):
+            live[turn].update(host.registry())
+            return say(text)
+        return dynamic(step)
+
+    host.script.on("main", 1, while_live(1, "HC_A6_BEFORE"))
+    host.script.on("main", 2, while_live(2, "HC_A6_AFTER"))
     before = host.turn("HC_TURN=1 a session with Gaia installed")
-    stimulus(before.session in host.registry(), "the installed session did not register", host.evidence())
+    stimulus(before.session in live[1], "the installed session did not register while it ran", host.evidence())
     gone = host.run([sys.executable, str(host.package / "bin" / "gaia"), "uninstall", "--channel", host.channel,
                      "--workspace", str(host.workspace), "--no-backup"])
     after = host.turn("HC_TURN=2 a new session after the uninstall", cwd=host.workspace)
     answered_by_mock(host)
     opened = {r.turn: r.context() for r in reversed(host.script.of("main"))}
     stimulus(2 in opened, "the session after the uninstall never reached the mock", host.evidence())
-    expect(after.session not in host.registry(), "the session after the uninstall registered with Gaia",
+    expect(after.session not in live[2], "the session after the uninstall registered with Gaia",
            gone["stdout"][-1500:])
     expect(f"host={host.birth_host}" not in opened[2], "the session after the uninstall carries Gaia's birth block",
            gone["stdout"][-1500:])
@@ -83,7 +91,8 @@ def a6_uninstall(host):
 @scenario("A7", "install.integrity_notice", "a session born after a file Gaia's install recorded has changed names "
           "that file in an Install integrity notice")
 def a7_integrity(host):
-    manifest = host.workspace / ".claude" / "gaia-manifest.json"
+    recorded = [host.workspace / d / "gaia-manifest.json" for d in (".claude", ".codex")]
+    manifest = next((m for m in recorded if m.is_file()), recorded[0])
     entries = json.loads(manifest.read_text(encoding="utf-8")).get("entries", []) if manifest.is_file() else []
     files = [e["path"] for e in entries if "json_ops" not in e and (host.workspace / e["path"]).is_file()
              and e.get("written", {}).get("type") in ("file", "symlink")]

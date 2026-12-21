@@ -176,7 +176,7 @@ def e6_invalid_held(host):
 
 
 @scenario("E7", "resume.continues", "a specialist the orchestrator resumes continues on a contract with its name: "
-          "the resumed child's next request opens with Gaia's resumed-contract section")
+          "by the result of its first call after the resume, the child holds Gaia's resumed-contract section")
 def e7_resume_continues(host):
     first = in_child(host, finalize())
     answered_by_mock(host, "child1")
@@ -187,15 +187,16 @@ def e7_resume_continues(host):
         return resume(host.agent("developer"), handles[-1], "HC_TURN=2 continue the scripted steps")
 
     host.script.on("main", 2, *host.resume_prelude(), dynamic(resume_child), say())
-    host.script.on("child1", 2, say("HC_E7_SECOND"))
+    host.script.on("child1", 2, shell("echo hc_e7_resumed"), say("HC_E7_SECOND"))
     host.turn("HC_TURN=2 resume the specialist", session=first.session)
     stimulus(handles and handles[-1], "the orchestrator was shown no child id to resume", host.evidence())
     resumed = [r for r in host.script.of("child1") if r.turn == 2]
-    stimulus(resumed, "the resumed child never asked the mock", host.evidence())
+    stimulus(len(resumed) >= 2 and "hc_e7_resumed" in resumed[-1].context().replace("echo hc_e7_resumed", ""),
+             "the resumed child's shell call never ran", host.evidence())
     heading = "# Your Contract (resumed)"
     born = host.script.of("child1")[0].context().count(heading)
-    expect(resumed[0].context().count(heading) > born, "the resumed child carries no resumed contract",
-           [line[:200] for line in resumed[0].context().splitlines() if "HC_" in line or "esumed" in line],
+    expect(resumed[-1].context().count(heading) > born, "the resumed child carries no resumed contract",
+           [line[:200] for line in resumed[-1].context().splitlines() if "HC_" in line or "esumed" in line],
            [(t.get("hook"), t.get("event"), t.get("tool"), t.get("blocked")) for t in host.trace()])
 
 

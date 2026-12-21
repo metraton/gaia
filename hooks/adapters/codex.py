@@ -6,7 +6,7 @@ from typing import FrozenSet
 
 from .claude_code import ClaudeCodeAdapter
 from .tool_policy import PolicyVerdict
-from .types import HookEvent, HookResponse, HostCapability, HostDistribution
+from .types import HookEvent, HookResponse, HostCapability, HostDistribution, QualityResult
 
 HOST = "codex"
 
@@ -61,6 +61,10 @@ class CodexAdapter(ClaudeCodeAdapter):
     def detect_distribution(self) -> HostDistribution:
         """Codex has one channel: the installed folder's ``.codex/``, which names the package through its hook commands."""
         return HostDistribution(channel=HOST, root=None)
+
+    def format_quality_response(self, result: QualityResult) -> HookResponse:
+        """An empty Stop answer: Codex's Stop output schema has no field for Gaia's quality result."""
+        return HookResponse(output={}, exit_code=0)
 
     def adapt_pre_tool_use(self, event: HookEvent) -> HookResponse:
         """Refuse a patch, whose targets go unchecked; every other call takes Claude Code's path."""

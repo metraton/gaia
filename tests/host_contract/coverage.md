@@ -39,7 +39,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:A3 install refuses an old host | open (a stub binary reporting an old version) | n/a |
 | OC:A4 doctor reports the load | later 1398 (map: missing) | open |
 | OC:A5 release gate fails an unloadable tarball | later 1398 (map: missing) | n/a |
-| OC:A6 uninstall removes the registration | pending A6 (`gaia uninstall` exits 1 after the unload) | pending A6 |
+| OC:A6 uninstall removes the registration | covered A6 | covered A6 |
 | OC:A7 install integrity notice | pending A7 (OpenCode's install records no manifest; 1398) | covered A7 |
 | OC:A8 parity ledger | covered `ledger.py` (X9) | n/a |
 | OC:B1 start maintenance, session registry | covered A1 | covered A1 |
@@ -47,8 +47,8 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:B3 resume point | open | open |
 | OC:B4 per-prompt lines | covered B4 | covered B4 (the notification turn counts as an orchestrator turn) |
 | OC:B5 heartbeat | covered B5 | covered B5 |
-| OC:B6 session end unregisters | covered B6 | pending B6 (SessionEnd defect) |
-| OC:B7 session TMPDIR | later 1397 | covered B7 |
+| OC:B6 session end unregisters | covered B6 | covered B6 |
+| OC:B7 session TMPDIR | covered B7 | covered B7 |
 | OC:B8 skill loads recorded | covered B8 | covered B8 |
 | OC:C1 summarizer steering | covered G1 | covered G1 |
 | OC:C2 ledger across compaction | covered G1 | covered G1 |
@@ -64,7 +64,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:D7 orchestrator lane | covered C8, C7a | covered C8, C7a |
 | OC:D8 no host permission prompt | open (the no-prompt half of C9) | open |
 | OC:D9 post-tool audit | covered C2 | covered C2 |
-| OC:D10 host refusal releases the signature | later 1397 (F4) | open (F4) |
+| OC:D10 host refusal releases the signature | later 1398 (F4) | open (F4) |
 | OC:D11 ceiling notice | covered C10 | covered C10 |
 | OC:D12 denial reaches the model whole | covered C1 | covered C1 |
 | OC:D13 web tools pass the policy | later 1398 (D13 reads the hook trace) | covered D13 |
@@ -78,30 +78,31 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:E8 invalid close held | covered E6 | covered E6 |
 | OC:E9 valid close settles | covered E5 | covered E5 |
 | OC:E10 parent reads the outcome | covered E5 | covered E5 |
-| OC:E11 resumed specialist | pending E7 (a fresh kernel, not the resumed block; 1398) | pending E7 (no resumed block after SendMessage) |
+| OC:E11 resumed specialist | pending E7 (a fresh kernel, not the resumed block; 1398) | covered E7 |
 | OC:E12 only the orchestrator dispatches | covered C7a | covered C7a |
 | OC:E13 harness record stamped | covered E5 | covered E5 |
-| OC:F1 the question is Gaia's | later 1397 (F3) | final sitting (print mode has no answer surface) |
+| OC:F1 the question is Gaia's | later 1398 (F3) | final sitting (print mode has no answer surface) |
 | OC:F2 grant binds bytes and turn, spent once | covered F1a, F1b, F1c, F1d, F2 | covered F1a, F1b, F1c, F1d, F2 |
 | OC:F3 no hook changes a command | covered C9a | covered C9a |
-| OC:F4 main-session T3 request line | later 1397 (map: missing) | open |
+| OC:F4 main-session T3 request line | later 1398 (map: missing) | open |
 | OC:G1 TaskCompleted passes through | excluded (no OpenCode event) | open |
-| OC:G2 SendMessage resume validated | excluded (no OpenCode event) | pending E7 |
+| OC:G2 SendMessage resume validated | excluded (no OpenCode event) | covered E7 |
 | OC:G3 PostCompact, Stop | excluded (no OpenCode event) | covered G1 (PostCompact); Stop open |
 
 ## Codex (75 rows)
 
 | Row | Codex |
 |---|---|
-| CX:R01 no write outside the folder, no Claude Code wiring | later 1422 (A3: the install writes .claude/gaia-manifest.json) |
+| CX:R01 no write outside the folder, no Claude Code wiring | covered A3 |
 | CX:R02 a folder outside runs bare | covered A4 |
 | CX:R03 untrusted hooks reported | later 1432 |
 | CX:R04 hooks run through the launcher | covered A1 |
 | CX:R05 session row host=codex | covered A1 |
-| CX:R06 uninstall | pending A6 |
-| CX:R07 version probe writes nothing | later 1422 (A3 footprint over CODEX_HOME) |
+| CX:R06 uninstall | covered A6 |
+| CX:R07 version probe writes nothing | covered A3 (the footprint spans CODEX_HOME) |
 | CX:R08 parity | covered `ledger.py` |
-| CX:B01-B04, B06, B08 | later 1422 |
+| CX:B01 the birth block reaches the model, and a resume adds only its resume point | covered B1 |
+| CX:B02-B04, B06, B08 | later 1422 |
 | CX:B05 child TMPDIR is the launcher's | later 1423 (B7 needs a dispatched child) |
 | CX:B07 systemMessage | final sitting: Codex shows it to the user in the TUI and never sends it to the model |
 | CX:P01-P05 | later 1422 |
@@ -115,11 +116,13 @@ The CC column gives the same scenario's cell on Claude Code.
 | CX:D06 Gaia skills in the catalog | covered B10 |
 | CX:D07 Gaia agents in the spawn roles | later 1423 |
 | CX:D12, D18 | excluded (ledger exclusion: no Codex event) |
-| CX:D15-D17, D19 | later 1422 (B6, B8) |
+| CX:D15, D19 | later 1422 (B8) |
+| CX:D16 Stop measures the answer and beats the heartbeat | later 1422 (unit-tested in `tests/hooks/adapters/test_codex_prompt_channel.py`) |
+| CX:D17 SessionEnd unregisters the payload's session | covered B6 |
 | CX:K01-K04 | later 1422 (G1) |
 | CX:K05 | later 1423 |
 | CX:K06 | excluded (ledger exclusion; G3) |
-| CX:A01 | later 1422 (A7) |
+| CX:A01 install integrity notice | covered A7 |
 | CX:A02 | excluded (ledger exclusion) |
 | CX:A03 no hook fails open | later 1423 (D1 needs a dispatched child's allowed call) |
 | CX:S01 MCP server through bin/gaia | later 1424 |
@@ -136,17 +139,17 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 |---|---|---|---|
 | A1 load.session_registers | covered | covered | covered |
 | A2 every executed call judged | covered | later 1398 (the bridge writes no trace line) | later 1423 |
-| A3 install footprint in the folder | covered (no controls) | covered (no controls) | later 1422 |
+| A3 install footprint in the folder | covered (no controls) | covered (no controls) | covered (no controls; no `.claude` left) |
 | A4 outside the folder runs bare | covered | covered | covered |
-| A6 uninstall unloads | pending (exit 1 after the unload) | pending | pending |
-| A7 install integrity notice | covered | pending (no manifest; 1398) | later 1422 |
-| B1 birth.block_once | pending (second SessionStart block on resume) | covered | later 1422 |
+| A6 uninstall unloads | covered (no controls) | covered (no controls) | covered (no controls) |
+| A7 install integrity notice | covered | pending (no manifest; 1398) | covered (`.codex/gaia-manifest.json`) |
+| B1 birth.block_once | pending (second SessionStart block on resume) | covered | covered |
 | B2 context.whole_at_size | covered | covered | later 1423 |
 | B3 birth.identity_main_only | covered | covered | later 1423 |
 | B4 prompt lines once | covered | covered | later 1423 |
 | B5 session heartbeat | covered | covered | later 1422 |
-| B6 session end unregisters | pending (SessionEnd defect) | covered | later 1422 |
-| B7 session TMPDIR | covered | later 1397 | later 1423 |
+| B6 session end unregisters | covered | covered | covered |
+| B7 session TMPDIR | covered | covered | later 1423 |
 | B8 skill load recorded | covered | covered | later 1422 |
 | B9 skills at birth | covered (absent control) | pending (catalog, not bodies; 1398) | later 1423 |
 | B10 skills in the catalog | covered (absent control) | covered (absent control) | covered (absent control) |
@@ -170,13 +173,13 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | E4 dispatch.two_children | covered | covered | later 1423 |
 | E5 close.valid_settles | covered | covered | later 1423 |
 | E6 close.invalid_held | covered | covered | later 1423 |
-| E7 resume.continues | pending (no resumed block) | pending (fresh kernel; 1398) | later 1423 |
-| F1 consent.cycle | covered F1a, F1b, F1c, F1d; the answer surface is a final sitting | covered F1a, F1b, F1c, F1d; form route later 1397 | later 1424 |
+| E7 resume.continues | covered (the block arrives with the first call after the resume) | pending (fresh kernel; 1398) | later 1423 |
+| F1 consent.cycle | covered F1a, F1b, F1c, F1d; the answer surface is a final sitting | covered F1a, F1b, F1c, F1d; form route later 1398 | later 1424 |
 | F2 consent.reject_cancel | covered | covered | later 1424 |
-| F3 consent.question_is_gaias | final sitting (print mode has no answer surface) | later 1397 | later 1424 |
-| F4 consent.host_refusal_releases | open | later 1397 | later 1424 |
+| F3 consent.question_is_gaias | final sitting (print mode has no answer surface) | later 1398 | later 1424 |
+| F4 consent.host_refusal_releases | open | later 1398 | later 1424 |
 | F5 identity.cli_caller | covered F5a | covered F5a | later 1423 |
-| G1 compact.main_reentry | covered | covered | later 1422 |
+| G1 compact.main_reentry | covered | covered | later 1422 (no compaction step on the Codex driver) |
 | G2 compact.child_keeps_contract | excluded (nothing compacts a specialist mid-turn) | covered | later 1423 |
 | G3 compact.scheduled | excluded (no tool schedules a compaction) | covered (no controls) | excluded (CX:K06) |
 

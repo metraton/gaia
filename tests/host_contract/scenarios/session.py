@@ -10,7 +10,7 @@ from pathlib import Path
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
 from tests.host_contract.hosts.base import REPO
-from tests.host_contract.mock_model import say, shell, skill
+from tests.host_contract.mock_model import dynamic, say, shell, skill
 from tests.host_contract.scenarios.common import in_child, last_shown, shown
 
 PREFERENCES = "~ Your conversation preferences:"
@@ -82,11 +82,17 @@ def b5_heartbeat(host):
 
 @scenario("B6", "session.end_unregisters", "a session the user ends leaves Gaia's session registry")
 def b6_end_unregisters(host):
-    host.script.on("main", 1, say("HC_B6_DONE"))
+    live = {}
+
+    def while_live(seen: str):
+        live.update(host.registry())
+        return say("HC_B6_DONE")
+
+    host.script.on("main", 1, dynamic(while_live))
     turn = host.turn("HC_TURN=1 one message")
     answered_by_mock(host)
-    expect(wait_for(lambda: turn.session in host.registry(), 10), "the session never registered",
-           sorted(host.registry()))
+    stimulus(turn.session, "the host named no session", host.evidence())
+    expect(turn.session in live, "the session was not registered while it ran", sorted(live))
     host.end(turn.session)
     expect(wait_for(lambda: turn.session not in host.registry(), 30), "the ended session is still registered",
            host.registry().get(turn.session))
