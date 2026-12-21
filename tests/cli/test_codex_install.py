@@ -294,13 +294,15 @@ def test_codex_is_called_supported_only_where_the_floor_holds(platform, tools, s
 @pytest.mark.skipif(sys.platform == "win32", reason="the POSIX launcher")
 @pytest.mark.parametrize("body,expected", [
     ("import sys; sys.stdin.read()", None),
-    ("print('{\"hookSpecificOutput\": {\"permissionDecision\": \"allow\"}}')", "allow"),
+    ("print('{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", "
+     "\"permissionDecisionReason\": \"ok\"}}')", "allow"),
+    ("print('null')", "deny:GAIA_FLOOR malformed hook output"),
     ("import json, sys; print(json.dumps({'hookSpecificOutput': {'permissionDecision': 'deny', "
      "'permissionDecisionReason': 'gaia says no'}})); sys.exit(2)", "deny:gaia says no"),
     ("raise SystemExit('boom')", "deny:boom"),
     ("print('not json')", "deny:GAIA_FLOOR"),
     ("import sys; sys.exit(3)", "deny:GAIA_FLOOR"),
-], ids=["silent-pass", "json-passes", "exit-2-becomes-json", "crash", "malformed", "other-exit"])
+], ids=["silent-pass", "json-passes", "json-null", "exit-2-becomes-json", "crash", "malformed", "other-exit"])
 def test_the_launcher_turns_every_failure_of_the_gate_into_a_json_deny(tmp_path, body, expected):
     root = tmp_path / "pkg"
     for relative in _SHIPPED:
@@ -319,6 +321,90 @@ def test_the_launcher_turns_every_failure_of_the_gate_into_a_json_deny(tmp_path,
     verdict, _, reason = expected.partition(":")
     assert decision["permissionDecision"] == verdict
     assert reason in decision.get("permissionDecisionReason", "")
+
+
+def _pre_tool_use(**fields) -> str:
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **fields}})
+
+
+_GAIA_ALLOW = {"permissionDecision": "allow", "permissionDecisionReason": "ok"}
+
+
+@pytest.mark.parametrize("out", [
+    _pre_tool_use(additionalContext="ctx"),
+    _pre_tool_use(**_GAIA_ALLOW),
+    _pre_tool_use(**_GAIA_ALLOW, additionalContext="ctx"),
+    _pre_tool_use(permissionDecision="deny", permissionDecisionReason="gaia says no"),
+    _pre_tool_use(permissionDecision="deny", permissionDecisionReason="gaia says no", additionalContext="ctx"),
+], ids=["context", "allow", "allow-with-context", "deny", "deny-with-context"])
+def test_a_pre_tool_use_object_gaia_prints_passes_unchanged(out):
+    import codex_floor
+
+    assert codex_floor.verdict(0, out, "", 55) == out
+
+
+@pytest.mark.parametrize("tool_name,tool_input,decision", [
+    ("Bash", {"command": "echo b07"}, None),
+    ("Bash", {"command": "rm -rf /"}, "deny"),
+    ("apply_patch", {"command": "*** Begin Patch\n*** End Patch\n"}, "deny"),
+], ids=["allowed-shell", "floored-shell", "patch"])
+def test_what_gaia_pre_tool_use_prints_on_codex_passes_the_floor_unchanged(tmp_path, tool_name, tool_input, decision):
+    import codex_floor
+
+    fixture = json.loads((_REPO / "tests/hooks/adapters/fixtures/codex/linux/0.178.0/PreToolUse.child.json")
+                         .read_text(encoding="utf-8"))
+    payload = {**fixture["payload"], "cwd": str(tmp_path), "tool_name": tool_name, "tool_input": tool_input}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GAIA_", "CLAUDE", "CODEX"))}
+    run = subprocess.run([sys.executable, str(_REPO / "hooks" / "pre_tool_use.py")], input=json.dumps(payload),
+                         capture_output=True, text=True, timeout=60, cwd=str(tmp_path),
+                         env={**env, "GAIA_HOST": "codex", "GAIA_DATA_DIR": str(tmp_path), "HOME": str(tmp_path)})
+
+    floored = codex_floor.verdict(run.returncode, run.stdout, run.stderr, 55)
+
+    assert run.returncode in (0, 2), run.stderr
+    assert (json.loads(floored)["hookSpecificOutput"]["permissionDecision"] if floored else None) == decision
+    if run.returncode == 0:
+        assert floored == (run.stdout if run.stdout.strip() else None)
+
+
+@pytest.mark.parametrize("out,reason", [
+    ("null", "GAIA_FLOOR malformed hook output"),
+    ("true", "GAIA_FLOOR malformed hook output"),
+    ("false", "GAIA_FLOOR malformed hook output"),
+    ("0", "GAIA_FLOOR malformed hook output"),
+    ('"allow"', "GAIA_FLOOR malformed hook output"),
+    ("[]", "GAIA_FLOOR malformed hook output"),
+    (f"[{_pre_tool_use(**_GAIA_ALLOW)}]", "GAIA_FLOOR malformed hook output"),
+    ("{}", "GAIA_FLOOR malformed hook output"),
+    ('{"hookSpecificOutput": null}', "GAIA_FLOOR malformed hook output"),
+    ('{"hookSpecificOutput": "allow"}', "GAIA_FLOOR malformed hook output"),
+    ('{"hookSpecificOutput": {}}', "GAIA_FLOOR malformed hook output"),
+    (_pre_tool_use(), "GAIA_FLOOR malformed hook output"),
+    ('{"hookSpecificOutput": {"permissionDecision": "allow"}}', "GAIA_FLOOR malformed hook output"),
+    (json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", **_GAIA_ALLOW}}),
+     "GAIA_FLOOR malformed hook output"),
+    (_pre_tool_use(permissionDecision="ask", permissionDecisionReason="sign first"), "sign first"),
+    (_pre_tool_use(permissionDecision="approve"), "GAIA_FLOOR malformed hook output"),
+    (_pre_tool_use(**_GAIA_ALLOW, updatedInput={"command": "ls"}), "GAIA_FLOOR malformed hook output"),
+    (_pre_tool_use(additionalContext=["ctx"]), "GAIA_FLOOR malformed hook output"),
+    (json.dumps({"hookSpecificOutput": json.loads(_pre_tool_use(**_GAIA_ALLOW))["hookSpecificOutput"],
+                 "systemMessage": "m"}), "GAIA_FLOOR malformed hook output"),
+    ('{"continue": false, "stopReason": "stop"}', "GAIA_FLOOR malformed hook output"),
+    ('{"decision": "block", "reason": "legacy no"}', "legacy no"),
+    ('{"decision": "approve"}', "GAIA_FLOOR malformed hook output"),
+    ("allow", "GAIA_FLOOR malformed hook output"),
+], ids=["null", "true", "false", "zero", "string", "empty-array", "array-of-allow", "empty-object",
+        "null-specific", "string-specific", "empty-specific", "no-decision", "no-event-name", "other-event",
+        "ask", "approve", "updated-input", "non-string-context", "system-message", "continue", "legacy-block",
+        "legacy-approve", "plain-text"])
+def test_any_other_exit_0_pre_tool_use_output_is_denied(out, reason):
+    import codex_floor
+
+    decision = json.loads(codex_floor.verdict(0, out, "", 55))["hookSpecificOutput"]
+
+    assert decision["hookEventName"] == "PreToolUse"
+    assert decision["permissionDecision"] == "deny"
+    assert reason in decision["permissionDecisionReason"]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the POSIX launcher")
