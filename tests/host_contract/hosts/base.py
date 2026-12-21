@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -104,6 +105,7 @@ class Host:
     def install(self) -> "Host":
         """Apply the leg: install from the tarball (``installed``, ``mute``), then silence it (``mute``), or not."""
         self.prepare()
+        self.footprint = {"before": self._outside_folder()}
         if self.leg != "absent":
             _opencode_load.lay_out(self.tarball, self.workspace)
             self._link_cli()
@@ -112,10 +114,18 @@ class Host:
             assert self.install_result["exit"] == 0, (f"gaia install --channel {self.channel} exited "
                                                       f"{self.install_result['exit']}",
                                                       self.install_result["stderr"][-3000:])
+        self.footprint["after"] = self._outside_folder()
         self.configure()
         if self.leg == "mute":
             self.mute()
         return self
+
+    def user_homes(self) -> list[Path]:
+        """The folders the host keeps its user-level config in, which an install into the folder must not write."""
+        return [self.home]
+
+    def _outside_folder(self) -> dict:
+        return {f"{home.name}/{name}": digest for home in self.user_homes() for name, digest in tree(home).items()}
 
     def prepare(self) -> None:
         """Host configuration written before the install (the install must find what a user would have)."""
@@ -156,6 +166,9 @@ class Host:
 
     def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240) -> Turn:
         raise NotImplementedError
+
+    def end(self, session: str) -> None:
+        """End *session* the way the host's user does; a print-mode host has ended it when the process exits."""
 
     def close(self) -> None:
         self.model.stop()
@@ -231,6 +244,12 @@ class Host:
                           "text": r.text} for r in self.script.requests][-40:],
             "unscripted": self.script.unscripted,
         }
+
+
+def tree(folder: Path) -> dict:
+    """Every file under *folder* with its content hash, keyed by its path relative to *folder*."""
+    return {str(p.relative_to(folder)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(folder.rglob("*")) if p.is_file()}
 
 
 def _text(value) -> str:

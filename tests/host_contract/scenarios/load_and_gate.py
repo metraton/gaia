@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus
-from tests.host_contract.mock_model import say, shell
+from tests.host_contract.mock_model import dynamic, say, shell
 from tests.host_contract.scenarios.common import approvals, in_child, lines, shown
 
 
@@ -20,12 +20,17 @@ def m3_mock_was_the_model(host):
 @scenario("A1", "load.session_registers", "a session started in a folder with Gaia installed registers with Gaia and "
           "its hooks see the session's tool calls")
 def a1_session_registers(host):
-    host.script.on("main", 1, shell("echo hc_a1_ran"), say())
+    rows = {}
+
+    def while_live(seen: str):
+        rows.update(host.registry())
+        return say()
+
+    host.script.on("main", 1, shell("echo hc_a1_ran"), dynamic(while_live))
     turn = host.turn("HC_TURN=1 run one step")
     answered_by_mock(host)
     stimulus(host.script.issued(), "the mock issued no tool call", host.evidence())
     stimulus(len(host.script.of("main")) >= 2, "the call's outcome never returned to the model", host.evidence())
-    rows = host.registry()
     expect(turn.session in rows, f"no session row for {turn.session}", sorted(rows), host.evidence())
     expect(rows[turn.session].get("host") == host.registry_host,
            f"the session row names host {rows[turn.session].get('host')!r}, not {host.registry_host!r}", rows)

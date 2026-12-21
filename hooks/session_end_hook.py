@@ -6,11 +6,10 @@ Fires when a Claude Code session terminates. Unregisters the session from
 the user-scoped session registry so that T12/T13 liveness filters stop
 considering it live.
 
-It reads CLAUDE_SESSION_ID and hands it to session_lifecycle.end_session;
+It hands session_lifecycle.end_session the session id the event carries;
 a registry failure never blocks shutdown.
 """
 
-import os
 import sys
 import json
 import logging
@@ -24,6 +23,7 @@ if _pkg_root not in sys.path:
 
 from modules.core.hook_entry import run_hook
 from modules.core.logging_setup import configure_hook_logging
+from modules.core.state import resolve_session_id
 from modules.session.session_lifecycle import end_session
 
 configure_hook_logging("session_end")
@@ -31,12 +31,13 @@ logger = logging.getLogger(__name__)
 
 
 def _handle_session_end(event) -> None:
-    """Unregister the session CLAUDE_SESSION_ID names and answer with an empty response.
+    """Unregister the session the event names and answer with an empty response.
 
     Args:
         event: Parsed HookEvent from the adapter layer.
     """
-    end_session(os.environ.get("CLAUDE_SESSION_ID"))
+    session_id = resolve_session_id(event.payload)
+    end_session(None if session_id == "default" else session_id)
     print(json.dumps({}))
     sys.exit(0)
 

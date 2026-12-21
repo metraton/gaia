@@ -128,7 +128,7 @@ def test_install_writes_one_real_codex_folder_and_the_manifest_lists_exactly_it(
     assert rc == 0, err
     codex = workspace / ".codex"
     assert codex.is_dir() and not codex.is_symlink()
-    on_disk = {".codex", *(f".codex/{key}" for key in _tree(codex))}
+    on_disk = {".codex", *(f".codex/{key}" for key in _tree(codex) if key != _manifest.MANIFEST_NAME)}
     assert _written_paths(workspace) == on_disk
     for key in on_disk:
         assert not Path(key).is_absolute()
@@ -142,11 +142,21 @@ def test_nothing_lands_under_home_codex_home_agents_or_the_other_hosts(machine):
     rc, _, err = _install(machine["workspace"])
 
     assert rc == 0, err
-    after = _outside_codex(machine)
-    claude_before, claude_after = before.pop("claude"), after.pop("claude")
-    assert after == before
-    claude_after.pop(_manifest.MANIFEST_NAME)
-    assert claude_after == claude_before
+    assert _outside_codex(machine) == before
+    assert (machine["workspace"] / ".codex" / _manifest.MANIFEST_NAME).is_file()
+
+
+def test_a_codex_only_install_into_a_bare_folder_writes_no_claude_folder(machine):
+    workspace = machine["workspace"]
+    shutil.rmtree(workspace / ".claude")
+
+    rc, _, err = _install(workspace)
+
+    assert rc == 0, err
+    assert not (workspace / ".claude").exists()
+    assert _manifest.load(workspace)["package_channels"] == ["codex"]
+    _manifest.uninstall(workspace, channel="codex", package_manager_owns_package=True)
+    assert not (workspace / ".codex").exists() and not (workspace / ".claude").exists()
 
 
 def test_every_hook_runs_behind_the_launcher_with_a_windows_form_and_deadlines_in_order(machine):

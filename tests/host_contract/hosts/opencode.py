@@ -153,6 +153,13 @@ class OpenCode(Host):
     def prompt_async(self, session: str, text: str):
         return self.call("POST", f"/api/session/{session}/prompt", {"text": text})
 
+    def user_homes(self):
+        """The user's OpenCode config; the data dir's log is OpenCode's own, written on every invocation."""
+        return [self.home / ".config"]
+
+    def end(self, session: str) -> None:
+        self.call("DELETE", f"/api/session/{session}")
+
     def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240) -> Turn:
         if self.server is None:
             self.start()

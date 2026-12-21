@@ -2026,7 +2026,9 @@ def check_source_parity(project_root: Path) -> dict:
 
 def _package_dev_command(project_root: Path) -> str:
     """One `gaia dev` line per package channel recorded for *project_root*, or a `<channel>` template."""
-    manifest = _read_json(project_root / ".claude" / "gaia-manifest.json") or {}
+    from cli._manifest import manifest_path  # noqa: PLC0415
+
+    manifest = _read_json(manifest_path(project_root)) or {}
     recorded = [channel for channel in ("npm", "opencode") if channel in manifest.get("package_channels", ())]
     if not recorded:
         return (f"`gaia dev --workspace {project_root} --channel <channel>` "

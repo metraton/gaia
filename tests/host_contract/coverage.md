@@ -92,7 +92,7 @@ The CC column gives the same scenario's cell on Claude Code.
 
 | Row | Codex |
 |---|---|
-| CX:R01 no write outside the folder, no Claude Code wiring | open (A3) |
+| CX:R01 no write outside the folder, no Claude Code wiring | covered A3 |
 | CX:R02 a folder outside runs bare | open (A4) |
 | CX:R03 untrusted hooks reported | later 1432 |
 | CX:R04 hooks run through the launcher | covered A1 |
@@ -100,7 +100,8 @@ The CC column gives the same scenario's cell on Claude Code.
 | CX:R06 uninstall | open |
 | CX:R07 version probe writes nothing | open (A3) |
 | CX:R08 parity | open (`ledger.py`) |
-| CX:B01-B04, B06, B08 | later 1422 |
+| CX:B01 the birth block reaches the model, and a resume adds only its resume point | covered B1 |
+| CX:B02-B04, B06, B08 | later 1422 |
 | CX:B05 child TMPDIR is the launcher's | open (B7, the exclusion's shown behaviour) |
 | CX:B07 systemMessage | final sitting: Codex shows it to the user in the TUI and never sends it to the model |
 | CX:P01-P05 | later 1422 |
@@ -114,7 +115,9 @@ The CC column gives the same scenario's cell on Claude Code.
 | CX:D06 Gaia skills in the catalog | open |
 | CX:D07 Gaia agents in the spawn roles | open |
 | CX:D12, D18 | open (ledger exclusion) |
-| CX:D15-D17, D19 | later 1422 |
+| CX:D15, D19 | later 1422 |
+| CX:D16 Stop measures the answer and beats the heartbeat | open (`tests/hooks/adapters/test_codex_prompt_channel.py`) |
+| CX:D17 SessionEnd unregisters the payload's session | covered B6 |
 | CX:K01-K04 | later 1422 |
 | CX:K05 | later 1423 |
 | CX:K06 | open (ledger exclusion) |
@@ -135,14 +138,14 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 |---|---|---|---|
 | A1 load.session_registers | covered | covered | covered |
 | A2 every executed call judged | open | later 1398 (the bridge writes no trace line) | open |
-| A3 install footprint in the folder | open | open | open |
+| A3 install footprint in the folder | covered | covered | covered (no `.claude` left) |
 | A4 outside the folder runs bare | open | open | open |
-| B1 birth.block_once | pending (second SessionStart block on resume) | covered | later 1422 |
+| B1 birth.block_once | pending (second SessionStart block on resume) | covered | covered |
 | B2 context.whole_at_size | covered | covered | later 1423 |
 | B3 birth.identity_main_only | covered | covered | later 1423 |
 | B4 prompt lines once | open | open | later 1422 |
 | B5 birth.resume_point | open | open | later 1422 |
-| B6 session end unregisters | open | open | open |
+| B6 session end unregisters | covered | covered | covered |
 | B7 session TMPDIR | open | later 1397 | open (the launcher's TMPDIR, CX:B05) |
 | B8 skill load recorded | open | open | later 1422 |
 | C1 gate.t3_denied_before_effect | covered | covered | later 1423 |

@@ -12,9 +12,6 @@ CX_DISPATCH = Cell("later", "Codex has no Gaia dispatch yet; the scripted child 
                    "task 1423 (gaia-on-codex order 9, rows D01-D14)")
 OC_HOST_RULES = ("absent",)
 
-CX_BIRTH = Cell("later", "Codex's birth and per-prompt context are not delivered to the model yet",
-                "task 1422 (gaia-on-codex order 8, rows B01-B04, P01-P05)")
-
 CX_CONSENT = Cell("later", "Codex has no Gaia signature cycle yet, and its consent runs in a dispatched child",
                   "task 1424 (gaia-on-codex order 10, rows C01-C07)")
 
@@ -27,7 +24,6 @@ CELLS: dict[tuple[str, str], Cell] = {
     ("C6a", "claude_code"): Cell("later", "Claude Code offers an MCP tool only to the main session, behind ToolSearch's "
                                           "deferred loading, and no specialist is offered one; the ToolSearch step is "
                                           "not scripted yet", "task 1433 (this suite, remaining scenarios)"),
-    ("B1", "codex"): CX_BIRTH,
     ("B1", "claude_code"): Cell("pending", "Gaia defect: a resumed session whose startup birth block is still in "
                                            "context gets a second SessionStart block (source: resume) repeating "
                                            "Workspace, Environment and For the summarizer",

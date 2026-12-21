@@ -124,18 +124,20 @@ if __name__ == "__main__":
             export_session_tmpdir(os.environ.get("CLAUDE_ENV_FILE"), session_id)
         export_session_cli(os.environ.get("CLAUDE_ENV_FILE"), Path(__file__).resolve().parent.parent / "bin")
 
+        on_codex = os.environ.get("GAIA_HOST") == "codex"
         outcome = start_session(SessionStart(
             session_id=session_id,
             source=event_data.get("source", ""),
             is_headless=_detect_headless(),
             pinned_build=_pinned_build(),
             workspace_dir=Path.cwd(),
-            approvals_bypassed=os.environ.get("GAIA_HOST") == "codex"
-            and event_data.get("permission_mode") == "bypassPermissions",
+            approvals_bypassed=on_codex and event_data.get("permission_mode") == "bypassPermissions",
+            resume_keeps_birth=on_codex,
         ))
 
-        response = {"session_type": "startup"}
-        if outcome.setup_message:
+        # Codex 0.178.0 drops a SessionStart output holding a key outside its schema, context included.
+        response = {} if on_codex else {"session_type": "startup"}
+        if outcome.setup_message and not on_codex:
             response["setup_message"] = outcome.setup_message
         if outcome.notices:
             response["systemMessage"] = "\n\n".join(outcome.notices.values())
