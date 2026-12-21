@@ -41,6 +41,19 @@ def test_the_gate_fails_naming_the_load_problem():
     assert result["status"] == "FAIL" and "no session_start line" in result["detail"]
 
 
+def test_the_verdict_takes_the_row_the_registry_held_while_the_session_ran():
+    trace = [{"hook": "session_start", "session": "t1"}]
+    birth = [{"input": [{"content": "machine=m host=codex"}]}]
+
+    held = _codex_load.verdict("t1", {"t1": {"host": "codex"}}, birth, trace)
+    never = _codex_load.verdict("t1", {}, birth, trace)
+    silent = _codex_load.verdict("t1", {"t1": {"host": "codex"}}, [{"input": []}], trace)
+
+    assert held["loaded"], held["problems"]
+    assert not never["loaded"] and "no host-codex row" in never["problems"][0]
+    assert not silent["loaded"] and "no birth block" in silent["problems"][0]
+
+
 def test_the_gate_passes_the_packed_tarball_in_a_real_codex(tmp_path):
     if _codex_load.find_binary() is None:
         if REQUIRED:

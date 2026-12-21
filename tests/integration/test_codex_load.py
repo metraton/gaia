@@ -1,4 +1,4 @@
-"""The packed tarball, installed with `gaia install --channel codex`, loads in a real Codex: one `codex exec` turn against a loopback scripted model gets a birth block naming host codex and leaves a SessionStart hook trace line in the folder's own Gaia store; with its hooks unregistered it gets neither."""
+"""The packed tarball, installed with `gaia install --channel codex`, loads in a real Codex: one `codex exec` turn against a loopback scripted model holds a host-codex session row while it runs, gets a birth block naming host codex and leaves a SessionStart hook trace line in the folder's own Gaia store; with its hooks unregistered it gets none of them."""
 
 from __future__ import annotations
 
@@ -49,6 +49,7 @@ def test_the_packed_tarball_loads_in_codex(binary, tarball):
                       "trace": result.get("trace")}, indent=1))
 
     assert result["loaded"], (result["problems"], result.get("run", {}).get("stderr", "")[-2000:])
+    assert result["live_sessions"][result["thread"]]["host"] == "codex"
     assert result["thread"] not in result["sessions"], "SessionEnd unregisters the session it ends"
     starts = [line for line in result["trace"] if line.get("hook") == "session_start"]
     assert starts and starts[0]["event"] == "SessionStart", result["trace"]
@@ -67,4 +68,4 @@ def test_with_hooks_unregistered_the_load_check_fails(binary, tarball):
 
     assert not result["loaded"], result
     assert result["thread"] and not result["trace"], result
-    assert any("no birth block naming host=codex" in problem for problem in result["problems"]), result["problems"]
+    assert any("no host-codex row" in problem for problem in result["problems"]), result["problems"]

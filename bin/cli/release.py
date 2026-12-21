@@ -673,7 +673,7 @@ def gate_codex_load(pack: dict[str, Any]) -> dict[str, Any]:
                 "duration_ms": _now_ms() - t0}
     hooks = sorted({line.get("hook") for line in result.get("trace", []) if line.get("session") == result.get("thread")})
     detail = ("\n".join(result["problems"]) if not result["loaded"]
-              else f"session {result['thread']} got its birth block with host codex; traced hooks: {', '.join(hooks)}")
+              else f"session {result['thread']} registered with host codex and got its birth block; traced hooks: {', '.join(hooks)}")
     return {"name": name, "status": "PASS" if result["loaded"] else "FAIL", "detail": detail,
             "duration_ms": _now_ms() - t0}
 
