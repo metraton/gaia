@@ -343,6 +343,26 @@ def handle(raw: dict[str, object], *, shell_env_transport: bool = False) -> dict
             os.environ["GAIA_HOST"] = previous_host
 
 
+_REFUSING_ACTIONS = {"deny", "approval_required"}
+
+
+def _judge_and_trace(adapter, event, handler):
+    from modules.core.hook_trace import record_hook_invocation
+
+    traced = {**event.payload, "tool_name": adapter._policy_tool_name(event.payload.get("tool_name", ""))}
+    try:
+        response = handler(event)
+    except Exception:
+        record_hook_invocation("pre_tool_use", payload=traced, exit_code=2, blocked=True,
+                               extra={"fail_open": "bridge_failed"})
+        raise
+    action = response.output.get("action") if isinstance(response.output, dict) else None
+    record_hook_invocation("pre_tool_use", payload=traced, exit_code=response.exit_code,
+                           blocked=action in _REFUSING_ACTIONS or response.exit_code == 2,
+                           extra={"decision": action} if action else None)
+    return response
+
+
 def _handle(raw: dict[str, object], *, shell_env_transport: bool) -> dict[str, object]:
     """Evaluate one OpenCode event and return a plugin-safe response."""
     if raw.get("event") == _ATTEST_EVENT:
@@ -372,9 +392,9 @@ def _handle(raw: dict[str, object], *, shell_env_transport: bool) -> dict[str, o
             handler = getattr(adapter, "_adapt_pre_tool_use_with_shell_env", None)
             if handler is None:
                 return _deny("Gaia shell-env transport requires the matching policy adapter")
-            response = handler(event)
         else:
-            response = adapter.adapt_pre_tool_use(event)
+            handler = adapter.adapt_pre_tool_use
+        response = _judge_and_trace(adapter, event, handler)
     elif kind == "PostToolUse":
         response = adapter.adapt_post_tool_use(event)
     elif kind == "SubagentStop":

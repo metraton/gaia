@@ -170,6 +170,20 @@ def test_a_call_the_host_refuses_gives_its_signature_back(isolated):
     assert retried["action"] == "allow", "the host refused the first run, so the signature is still unspent"
 
 
+def test_every_judged_call_leaves_one_hook_trace_line_under_its_policy_name(isolated):
+    _bind(CHILD, "dispatch-1")
+    _shell(CHILD, "shell-1")
+    _shell(CHILD, "shell-read", "git status")
+    _bridge({"event": "tool.execute.before", "tool": "webfetch", "sessionID": CHILD, "id": "fetch-1",
+             "agent": "developer", "agentID": CHILD, "input": {"url": "http://127.0.0.1:9/x"},
+             "roleContext": _claim(CHILD)})
+    trace = Path(os.environ["GAIA_DATA_DIR"]) / "logs" / "hook-trace.jsonl"
+    lines = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()] if trace.is_file() else []
+    judged = [(line["tool"], line["session"], line["blocked"]) for line in lines
+              if line["hook"] == "pre_tool_use" and line.get("session") == CHILD]
+    assert judged == [("Bash", CHILD, True), ("Bash", CHILD, False), ("WebFetch", CHILD, False)], lines
+
+
 def test_the_child_shell_carries_its_turn_agent_and_session_temporaries(isolated):
     _bind(CHILD, "dispatch-1")
     allowed = _shell(CHILD, "shell-read", "git status")
