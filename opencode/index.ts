@@ -109,7 +109,10 @@ export default {
       const where = await info(sessionID)
       let parentAttestation: string | undefined
       if (where && !where.main) {
-        const parent = where.parentID ? await roleContext(where.parentID, (await info(where.parentID))?.agent) : undefined
+        // OpenCode's record of a root session names no agent; the parent's claim comes from the call that dispatched this child.
+        const known = where.parentID ? attestations.get(where.parentID) : undefined
+        const parent = known ? { attestation: await known }
+          : where.parentID ? await roleContext(where.parentID, (await info(where.parentID))?.agent) : undefined
         parentAttestation = parent?.attestation as string | undefined
         if (!parentAttestation) throw new Error(`Gaia could not attest session ${sessionID}: its parent session presents no identity`)
       }

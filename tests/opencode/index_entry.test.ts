@@ -324,6 +324,23 @@ test("every tool call is judged before it runs, a child's claim granted by its p
   })
 })
 
+test("a child is attested with the claim its dispatch gave the root, whose record names no agent", async () => {
+  const { ctx, hooks } = host(childOfMain, (id) => (id === "ses-child" ? { agent: "developer" } : {}))
+  answer = (event) => (event.event === "identity.attest" ? { action: "allow", attestation: `tok-${event.sessionID}` } : { action: "allow" })
+  await plugin.setup(ctx)
+  const before = hooks.get("tool.execute.before")!
+
+  await expect(before({ tool: "read", sessionID: "ses-child", id: "call-0", agent: "developer", input: { path: "/w/a" } }))
+    .rejects.toThrow("its parent session presents no identity")
+  await before({ tool: "read", sessionID: "ses-main", id: "call-1", agent: "gaia-orchestrator", input: { path: "/w/a" } })
+  await Promise.all([1, 2].map((n) => before({ tool: "read", sessionID: "ses-child", id: `call-c${n}`, agent: "developer", input: { path: "/w/a" } })))
+
+  expect(sent.filter((event) => event.event === "identity.attest")).toEqual([
+    { event: "identity.attest", sessionID: "ses-main", role: "gaia-orchestrator", issuer: "opencode-runtime", parentAttestation: undefined },
+    { event: "identity.attest", sessionID: "ses-child", role: "developer", issuer: "opencode-runtime", parentAttestation: "tok-ses-main" },
+  ])
+})
+
 test("an allowed shell starts with the child's session, agent, turn and temporaries, its command untouched", async () => {
   const { ctx, hooks, shell } = host(childOfMain, agents)
   answer = (event) =>
