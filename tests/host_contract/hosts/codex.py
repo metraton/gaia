@@ -72,7 +72,6 @@ class Codex(Host):
     def configure(self) -> None:
         self.codex_home.mkdir(parents=True, exist_ok=True)
         provider = 'model_provider = "scripted"\n'
-        # A slug Codex's catalog knows offers the collaboration agent tools an OpenAI model gets (probe d08).
         config = _codex_load._codex_config(self.workspace, self.model.port).replace(
             'model = "gaia-scripted"', f'model = "{KNOWN_MODEL}"', 1)
         (self.codex_home / "config.toml").write_text(

@@ -240,8 +240,7 @@ class CodexAdapter(ClaudeCodeAdapter):
 
     @classmethod
     def _maybe_claim_dispatch_kernel(cls, raw: dict):
-        """Claim the one unclaimed spawn of this agent in this session; its kernel, then the bodies of the skills its
-        agent preloads, since Codex preloads none."""
+        """Claim this agent's one unclaimed spawn; its kernel, then its preloaded skills' bodies (Codex preloads none)."""
         from modules.agents.dispatch_lifecycle import claim_dispatch_kernel
 
         agent_type = str(raw.get("agent_type") or "")

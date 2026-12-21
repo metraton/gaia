@@ -1,5 +1,4 @@
-"""A real Codex main-session shell carries CODEX_THREAD_ID equal to CODEX_SESSION_ID and to the exec thread id, which
-gaia.agent_identity.codex_thread_turn reads as "this shell runs the main session"."""
+"""A real Codex main-session shell's CODEX_THREAD_ID equals CODEX_SESSION_ID and the exec thread id."""
 
 from __future__ import annotations
 
