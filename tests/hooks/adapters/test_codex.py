@@ -1,0 +1,111 @@
+"""What PreToolUse hands Codex 0.178.0 when its launcher and floor run the hook on the measured payloads, in an isolated store."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "codex" / "linux" / "0.178.0"
+LAUNCHER = ROOT / "hooks" / "codex_launch.sh"
+SESSION = "01a28629-54ec-7032-b8fc-db35adf3df79"
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the POSIX launcher; Windows runs codex_launch.ps1")
+
+
+@pytest.fixture
+def codex(tmp_path):
+    """A folder, a home and a Gaia data dir of their own, with the session started through the launcher."""
+    workspace, home, data = tmp_path / "ws", tmp_path / "home", tmp_path / "data"
+    workspace.mkdir()
+    home.mkdir()
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith(("GAIA_", "CLAUDE", "CODEX", "OPENCODE"))}
+    env.update(HOME=str(home), GAIA_DATA_DIR=str(data), GAIA_DB=str(data / "gaia.db"), PYTHONDONTWRITEBYTECODE="1")
+    found = SimpleNamespace(workspace=workspace, home=home, env=env)
+    run(found, "SessionStart", "hooks/session_start.py", "main", source="startup")
+    return found
+
+
+def run(codex, event: str, entry: str, actor: str, **fields) -> dict:
+    payload = {**json.loads((FIXTURES / f"{event}.{actor}.json").read_text(encoding="utf-8"))["payload"],
+               "cwd": str(codex.workspace), "session_id": SESSION, **fields}
+    done = subprocess.run(["sh", str(LAUNCHER), event, entry], input=json.dumps(payload), text=True,
+                          capture_output=True, cwd=codex.workspace, env=codex.env, timeout=120, check=False)
+    assert done.returncode == 0, done.stderr[-3000:]
+    return json.loads(done.stdout) if done.stdout.strip() else {}
+
+
+def pre_tool(codex, actor: str, tool_name: str, tool_input: dict) -> dict:
+    output = run(codex, "PreToolUse", "hooks/pre_tool_use.py", actor, tool_name=tool_name, tool_input=tool_input)
+    specific = output.get("hookSpecificOutput") or {}
+    assert set(output) <= {"hookSpecificOutput"}, sorted(output)
+    assert "updatedInput" not in specific and specific.get("permissionDecision") in (None, "allow", "deny"), specific
+    return specific
+
+
+def patch(*lines: str) -> dict:
+    return {"command": "\n".join(("*** Begin Patch", *lines, "*** End Patch", ""))}
+
+
+def denied(specific: dict) -> str:
+    assert specific.get("permissionDecision") == "deny", specific
+    return specific["permissionDecisionReason"]
+
+
+def test_a_childs_mutative_shell_command_is_denied_with_an_approval_id(codex):
+    reason = denied(pre_tool(codex, "child", "Bash", {"command": "kubectl delete pod web-1"}))
+
+    assert "P-" in reason, reason
+
+
+@pytest.mark.parametrize("target", [".codex/hooks.json", ".codex/config.toml", ".claude/settings.json"])
+def test_a_childs_patch_onto_protected_wiring_is_denied_with_an_approval_id(codex, target):
+    reason = denied(pre_tool(codex, "child", "apply_patch", patch(f"*** Add File: {target}", "+{}")))
+
+    assert "P-" in reason and target.split("/")[-1] in reason, reason
+
+
+def test_a_patch_that_also_updates_protected_wiring_is_denied(codex):
+    reason = denied(pre_tool(codex, "child", "apply_patch", patch(
+        "*** Add File: notes.txt", "+ok", "*** Update File: .codex/hooks.json", "@@", "-{}", "+{\"hooks\": {}}",
+    )))
+
+    assert "hooks.json" in reason, reason
+
+
+def test_a_childs_patch_onto_an_ordinary_file_runs(codex):
+    specific = pre_tool(codex, "child", "apply_patch", patch("*** Add File: notes.txt", "+ok"))
+
+    assert specific.get("permissionDecision") != "deny", specific
+
+
+def test_a_patch_naming_no_file_does_not_run(codex):
+    assert "CODEX_PATCH_UNREAD" in denied(pre_tool(codex, "child", "apply_patch", {"command": "+orphan line"}))
+
+
+def test_an_image_read_of_a_secret_path_is_denied(codex):
+    key = codex.home / ".ssh" / "id_ed25519"
+
+    assert denied(pre_tool(codex, "child", "view_image", {"path": str(key)}))
+
+
+def test_an_image_read_of_an_ordinary_file_runs(codex):
+    specific = pre_tool(codex, "child", "view_image", {"path": str(codex.workspace / "shot.png")})
+
+    assert specific.get("permissionDecision") != "deny", specific
+
+
+def test_the_main_sessions_mutative_mcp_call_is_denied_and_a_read_runs(codex):
+    assert "DELEGATION REQUIRED" in denied(pre_tool(codex, "main", "mcp__tracker__delete_issue", {"id": "1"}))
+    assert pre_tool(codex, "main", "mcp__tracker__get_issue", {"id": "1"}).get("permissionDecision") != "deny"
+
+
+def test_the_main_session_cannot_patch(codex):
+    assert "DELEGATION REQUIRED" in denied(pre_tool(codex, "main", "apply_patch", patch("*** Add File: x", "+y")))
