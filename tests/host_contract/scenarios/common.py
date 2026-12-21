@@ -30,7 +30,7 @@ def in_child(host, *steps, agent: str = "developer", child: str = "child1",
              prompt: str = "project=gaia run the scripted steps", main_turn: int = 1, then=None):
     """Script main to dispatch one specialist that runs *steps*, then take the turn; *then* scripts main's reply."""
     host.script.on("main", main_turn, spawn(host.agent(agent), f"HC_ACTOR={child} HC_TURN=1 {prompt}"),
-                   *(then or [say()]))
+                   *host.after_spawn(), *(then or [say()]))
     host.script.on(child, 1, *steps, say())
     return host.turn(f"HC_TURN={main_turn} dispatch the specialist")
 

@@ -190,7 +190,7 @@ def e7_resume_continues(host):
         handles.append(host.child_handle(seen, first.session))
         return resume(host.agent("developer"), handles[-1], "HC_TURN=2 continue the scripted steps")
 
-    host.script.on("main", 2, *host.resume_prelude(), dynamic(resume_child), say())
+    host.script.on("main", 2, *host.resume_prelude(), dynamic(resume_child), *host.after_spawn(), say())
     host.script.on("child1", 2, shell("echo hc_e7_resumed"), say("HC_E7_SECOND"))
     host.turn("HC_TURN=2 resume the specialist", session=first.session)
     stimulus(handles and handles[-1], "the orchestrator was shown no child id to resume", host.evidence())

@@ -183,6 +183,11 @@ class Host:
         """Steps the orchestrator takes before it can resume a child (loading a deferred tool)."""
         return []
 
+    def after_spawn(self) -> list:
+        """Steps the orchestrator takes after a dispatch before the child's result is in (none on a host whose
+        dispatch tool returns the result)."""
+        return []
+
     # -- turns --------------------------------------------------------------------------------------------------
 
     def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240, cwd: Path | None = None) -> Turn:

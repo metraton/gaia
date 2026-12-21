@@ -6,10 +6,11 @@ provider and the workspace trusted (bin/cli/_codex_load.py's config, reused), ea
 from __future__ import annotations
 
 import json
+import re
 import sys
 
 from tests.host_contract.hosts.base import Host, Turn
-from tests.host_contract.mock_model import say, shell
+from tests.host_contract.mock_model import say, shell, wait
 from cli import _codex_load  # noqa: E402
 
 # Codex compacts on its own once a response reports a context past this limit (measured on 0.178.0: one compaction
@@ -24,6 +25,7 @@ class Codex(Host):
     dialect = "responses"
     registry_host = "codex"
     birth_host = "codex"
+    native_agent = "default"
 
     @property
     def codex_home(self):
@@ -82,6 +84,15 @@ class Codex(Host):
         turn = Turn(done["exit"], done["stdout"], done["stderr"], thread, events, texts[-1] if texts else "")
         self.turns.append(turn)
         return turn
+
+    def child_handle(self, seen: str, main_session: str | None) -> str:
+        """The task path spawn_agent answered with (``{"task_name":"/root/hc_child1"}``)."""
+        found = re.findall(r"/root/[A-Za-z0-9_]+", seen)
+        return found[-1] if found else ""
+
+    def after_spawn(self) -> list:
+        """spawn_agent returns at once; wait_agent holds the turn until the child's final status arrives."""
+        return [wait()]
 
     def compact(self, session: str) -> None:
         """Compact *session* the way ``codex exec`` can: a turn whose tool call reports a context past the limit."""

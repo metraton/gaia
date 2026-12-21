@@ -75,6 +75,29 @@ def resume(agent: str, session: str, prompt: str, description: str = "host contr
                            "description": description},))
 
 
+def wait(timeout_ms: int = 180000) -> Step:
+    """Codex's ``wait_agent``: it returns once a live child reports its final status, or at *timeout_ms*."""
+    return Step("tools", ({"kind": "wait", "timeout_ms": timeout_ms},))
+
+
+def task_name(prompt: str, description: str) -> str:
+    """The Codex task a spawn names: its HC_ACTOR, so two children of one response get two names."""
+    actor = ACTOR.search(prompt)
+    return "hc_" + (actor.group(1) if actor else re.sub(r"\W+", "_", description).strip("_")).lower()
+
+
+def _namespaced(tools: dict, name: str, arguments: dict, call_id: str) -> dict:
+    """A function call to *name* as Codex offers it, under its namespace (``collaboration.spawn_agent``)."""
+    full = next((t for t in tools if t == name or t.endswith("." + name)), None)
+    if full is None:
+        raise KeyError(f"{name} not offered")
+    namespace = full.rpartition(".")[0]
+    item = {"type": "function_call", "call_id": call_id, "name": name, "arguments": json.dumps(arguments)}
+    if namespace and namespace != "functions":
+        item["namespace"] = namespace
+    return item
+
+
 @dataclass
 class Recorded:
     """One request as the model received it, with what the mock decided."""
@@ -142,7 +165,7 @@ def _texts(content: Any) -> list[str]:
     found = []
     for part in content or []:
         if isinstance(part, dict):
-            for key in ("text", "content", "input_text"):
+            for key in ("text", "content", "input_text", "encrypted_content"):
                 if isinstance(part.get(key), str):
                     found.append(part[key])
     return found
@@ -188,6 +211,10 @@ def _conversation(dialect: str, body: dict) -> list[Entry]:
                 if not calls_open:
                     out.append(Entry("assistant", []))
                 calls_open = True
+            elif kind == "agent_message":
+                # Codex hands a child its task, and a follow-up, as a message from /root: the child's user entry.
+                calls_open = False
+                out.append(Entry("user", _texts(item.get("content"))))
             elif kind == "message" or item.get("role"):
                 calls_open = False
                 role = item.get("role", "")
@@ -400,6 +427,17 @@ class Model(BaseHTTPRequestHandler):
                 return {"id": call_id, "name": "subagent", "arguments": {
                     "agent": call["agent"], "description": call["description"], "prompt": call["prompt"]}}
         if dialect == "responses":
+            if kind == "spawn":
+                arguments = {"message": call["prompt"], "task_name": task_name(call["prompt"], call["description"]),
+                             "fork_turns": "none"}
+                if call["agent"]:
+                    arguments["agent_type"] = call["agent"]
+                return _namespaced(tools, "spawn_agent", arguments, call_id)
+            if kind == "wait":
+                return _namespaced(tools, "wait_agent", {"timeout_ms": call["timeout_ms"]}, call_id)
+            if kind == "resume":
+                return _namespaced(tools, "followup_task", {"target": call["session"], "message": call["prompt"]},
+                                   call_id)
             if kind == "shell":
                 if "exec_command" in tools:
                     return {"type": "function_call", "call_id": call_id, "name": "exec_command",
