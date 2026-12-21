@@ -91,6 +91,18 @@ def test_the_compact_birth_carries_the_resume_point_and_the_identity_once(codex)
     assert headings(birth, IDENTITY_HEADING) == 1 and headings(birth, "## Environment") == 1
 
 
+def test_a_compaction_brackets_the_session_and_its_birth_renders_the_ledger_written_before_it(codex):
+    marker = codex.data / "session" / "active" / f"{SESSION}.compacting"
+
+    assert run(codex, "PreCompact", "hooks/pre_compact.py", "main") == {}
+    assert marker.exists() and list((codex.data / "session_ledger").glob("*.json"))
+    birth = context(run(codex, "SessionStart", "hooks/session_start.py", "main", source="compact"))
+    assert run(codex, "PostCompact", "hooks/post_compact.py", "main") == {}
+
+    assert not marker.exists()
+    assert headings(birth, "## Resume point") == 1 and f"session={SESSION} compactions=1" in birth, birth[-2500:]
+
+
 def test_a_resume_adds_no_second_identity(codex):
     birth = context(run(codex, "SessionStart", "hooks/session_start.py", "main", source="resume"))
 
