@@ -15,9 +15,8 @@ OC_HOST_RULES = ("absent",)
 CX_CONSENT = Cell("later", "Codex has no Gaia signature cycle yet, and its consent runs in a dispatched child",
                   "task 1424 (gaia-on-codex order 10, rows C01-C07)")
 
-# Three scenarios run the installed leg only (controls=False), as their stimulus is Gaia itself:
-# A3 and A6 judge Gaia's own install and uninstall, and G3 calls gaia_compact_when_idle, a tool only Gaia offers.
-# Without Gaia the stimulus never happens, so their red run is a mutation of the expectation, not a leg.
+# A3, A6 and G3 have no control legs: their stimulus is Gaia's own install, uninstall or gaia_compact_when_idle
+# tool, which never happens without Gaia, so their red run is a mutation of the expectation, not a leg.
 CELLS: dict[tuple[str, str], Cell] = {
     **{(s, "codex"): CX_DISPATCH for s in ("C1", "C2", "B2", "B3", "E1", "E4", "E5", "E6",
                                            "C4a", "C5a", "C6a", "C7a", "C9a", "F5a")},
