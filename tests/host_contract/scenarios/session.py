@@ -10,8 +10,8 @@ from pathlib import Path
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
 from tests.host_contract.hosts.base import REPO
-from tests.host_contract.mock_model import dynamic, say, shell, skill
-from tests.host_contract.scenarios.common import in_child, last_shown, shown
+from tests.host_contract.mock_model import say, shell, skill
+from tests.host_contract.scenarios.common import in_child, last_shown, registry_while_live, shown
 
 PREFERENCES = "~ Your conversation preferences:"
 SEEDED = 'Host contract: answer with the scripted text.'
@@ -83,12 +83,7 @@ def b5_heartbeat(host):
 @scenario("B6", "session.end_unregisters", "a session the user ends leaves Gaia's session registry")
 def b6_end_unregisters(host):
     live = {}
-
-    def while_live(seen: str):
-        live.update(host.registry())
-        return say("HC_B6_DONE")
-
-    host.script.on("main", 1, dynamic(while_live))
+    host.script.on("main", 1, registry_while_live(host, live, "HC_B6_DONE"))
     turn = host.turn("HC_TURN=1 one message")
     answered_by_mock(host)
     stimulus(turn.session, "the host named no session", host.evidence())

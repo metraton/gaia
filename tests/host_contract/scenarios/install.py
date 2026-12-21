@@ -6,8 +6,8 @@ import json
 import sys
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus
-from tests.host_contract.mock_model import dynamic, say, shell
-from tests.host_contract.scenarios.common import in_child, lines, shown
+from tests.host_contract.mock_model import say, shell
+from tests.host_contract.scenarios.common import in_child, lines, registry_while_live, shown
 
 INTEGRITY = "## Install integrity"
 
@@ -44,19 +44,19 @@ def a3_footprint(host):
 def a4_outside_bare(host):
     outside = host.root / "outside"
     outside.mkdir()
-    host.script.on("main", 1, say("HC_A4_OUTSIDE"))
-    host.script.on("main", 2, say("HC_A4_INSIDE"))
+    live = {1: {}, 2: {}}
+    host.script.on("main", 1, registry_while_live(host, live[1], "HC_A4_OUTSIDE"))
+    host.script.on("main", 2, registry_while_live(host, live[2], "HC_A4_INSIDE"))
     away = host.turn("HC_TURN=1 a session outside the folder", cwd=outside)
     inside = host.turn("HC_TURN=2 a session in the folder")
     answered_by_mock(host)
     opened = {r.turn: r.context() for r in reversed(host.script.of("main"))}
     stimulus(set(opened) >= {1, 2}, "a session never reached the mock", host.evidence())
     marker = f"host={host.birth_host}"
-    rows = host.registry()
-    expect(inside.session in rows, "the session in the installed folder did not register", sorted(rows),
+    expect(inside.session in live[2], "the session in the installed folder did not register", sorted(live[2]),
            host.evidence())
-    expect(away.session not in rows, "the session outside the folder registered with Gaia", rows[away.session]
-           if away.session in rows else None)
+    expect(away.session not in live[1], "the session outside the folder registered with Gaia",
+           live[1].get(away.session))
     expect(marker not in opened[1], "the session outside the folder carries Gaia's birth block", host.evidence())
 
 
@@ -64,15 +64,8 @@ def a4_outside_bare(host):
           "new session there gets nothing from Gaia: no session row, no birth block", controls=False)
 def a6_uninstall(host):
     live = {1: {}, 2: {}}
-
-    def while_live(turn: int, text: str):
-        def step(seen: str):
-            live[turn].update(host.registry())
-            return say(text)
-        return dynamic(step)
-
-    host.script.on("main", 1, while_live(1, "HC_A6_BEFORE"))
-    host.script.on("main", 2, while_live(2, "HC_A6_AFTER"))
+    host.script.on("main", 1, registry_while_live(host, live[1], "HC_A6_BEFORE"))
+    host.script.on("main", 2, registry_while_live(host, live[2], "HC_A6_AFTER"))
     before = host.turn("HC_TURN=1 a session with Gaia installed")
     stimulus(before.session in live[1], "the installed session did not register while it ran", host.evidence())
     gone = host.run([sys.executable, str(host.package / "bin" / "gaia"), "uninstall", "--channel", host.channel,
@@ -105,7 +98,7 @@ def a7_integrity(host):
     host.turn("HC_TURN=1 a session after the change")
     answered_by_mock(host)
     birth = host.script.of("main")[0].context()
+    expect(INTEGRITY in birth, "the birth block carries no Install integrity notice", birth[:3000])
     expect(files, "the install recorded no plain file to change", manifest.is_file(),
            [(e.get("path"), e.get("written", {}).get("type"), "json_ops" in e) for e in entries])
-    expect(INTEGRITY in birth and files[0] in birth, "the birth block names no changed install file", files[:1],
-           birth[:3000])
+    expect(files[0] in birth, "the integrity notice does not name the changed file", files[:1], birth[:3000])

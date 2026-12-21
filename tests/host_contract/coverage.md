@@ -46,7 +46,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:B2 birth block once | covered B1 | pending B1 (a resumed session gets a second SessionStart block) |
 | OC:B3 resume point | open | open |
 | OC:B4 per-prompt lines | covered B4 | covered B4 (the notification turn counts as an orchestrator turn) |
-| OC:B5 heartbeat | covered B5 | covered B5 |
+| OC:B5 heartbeat | covered B5 | final sitting (one message per `claude -p` process, and SessionEnd unregisters it on exit) |
 | OC:B6 session end unregisters | covered B6 | covered B6 |
 | OC:B7 session TMPDIR | covered B7 | covered B7 |
 | OC:B8 skill loads recorded | covered B8 | covered B8 |
@@ -147,7 +147,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | B2 context.whole_at_size | covered | covered | later 1423 |
 | B3 birth.identity_main_only | covered | covered | later 1423 |
 | B4 prompt lines once | covered | covered | later 1423 |
-| B5 session heartbeat | covered | covered | later 1422 |
+| B5 session heartbeat | final sitting (one message per process) | covered | final sitting (one message per `codex exec`) |
 | B6 session end unregisters | covered | covered | covered |
 | B7 session TMPDIR | covered | covered | later 1423 |
 | B8 skill load recorded | covered | covered | later 1422 |

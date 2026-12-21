@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 
-from tests.host_contract.mock_model import say, spawn
+from tests.host_contract.mock_model import dynamic, say, spawn
 
 APPROVAL = re.compile(r"P-[0-9a-f]{32}")
 CONTRACT = re.compile(r"contract_id:\s*([0-9a-f]{17}\.[0-9a-f]{12})")
@@ -33,6 +33,15 @@ def in_child(host, *steps, agent: str = "developer", child: str = "child1",
                    *(then or [say()]))
     host.script.on(child, 1, *steps, say())
     return host.turn(f"HC_TURN={main_turn} dispatch the specialist")
+
+
+def registry_while_live(host, into: dict, text: str):
+    """A step that copies Gaia's session registry into *into* while the host still runs, then says *text*: a
+    one-message host process ends its session, and SessionEnd unregisters it, before the turn returns."""
+    def step(seen: str):
+        into.update(host.registry())
+        return say(text)
+    return dynamic(step)
 
 
 def approvals(text: str) -> list:

@@ -51,6 +51,10 @@ CELLS: dict[tuple[str, str], Cell] = {
                                         "check has nothing to compare and never speaks",
                              "task 1398 (gaia-on-opencode-2 order 9)"),
     ("F2", "codex"): CX_CONSENT,
+    **{("B5", h): Cell("human", "the driver sends one message per host process, and SessionEnd unregisters the "
+                                "session as it exits, so a second message always opens a fresh row; a live row's "
+                                "refresh needs two messages in one interactive session", "the final sitting")
+       for h in ("claude_code", "codex")},
     ("B9", "claude_code"): Cell("run", "the host preloads the skills from the agent files Gaia's install writes; "
                                        "mute hooks cannot remove them", controls=("absent",)),
     ("B9", "opencode"): Cell("pending", "an OpenCode child's birth holds the skill catalog, not the bodies its agent's "
