@@ -28,9 +28,6 @@ CELLS: dict[tuple[str, str], Cell] = {
                            "codex map row T09"),
     **{(s, "opencode"): Cell("later", "the OpenCode bridge writes no hook trace line, the record this scenario reads",
                              "task 1398 (gaia-on-opencode-2 order 9)") for s in ("A2", "D13")},
-    ("E7", "opencode"): Cell("pending", "a specialist resumed through `subagent {sessionID}` gets a fresh kernel for "
-                                        "the resume prompt, not the resumed-contract block (OpenCode map row E11: "
-                                        "missing)", "task 1398 (gaia-on-opencode-2 order 9)"),
     ("F3", "claude_code"): Cell("human", "print mode has no surface to answer the signature question on",
                                 "the final sitting"),
     ("F3", "opencode"): Cell("later", "the signature question as an OpenCode form is not scripted on the OpenCode "

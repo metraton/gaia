@@ -78,7 +78,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:E8 invalid close held | covered E6 | covered E6 |
 | OC:E9 valid close settles | covered E5 | covered E5 |
 | OC:E10 parent reads the outcome | covered E5 | covered E5 |
-| OC:E11 resumed specialist | pending E7 (a fresh kernel, not the resumed block; 1398) | covered E7 |
+| OC:E11 resumed specialist | covered E7 | covered E7 |
 | OC:E12 only the orchestrator dispatches | covered C7a | covered C7a |
 | OC:E13 harness record stamped | covered E5 | covered E5 |
 | OC:F1 the question is Gaia's | later 1398 (F3) | final sitting (print mode has no answer surface) |
@@ -173,7 +173,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | E4 dispatch.two_children | covered | covered | later 1423 |
 | E5 close.valid_settles | covered | covered | later 1423 |
 | E6 close.invalid_held | covered | covered | later 1423 |
-| E7 resume.continues | covered (the block arrives with the first call after the resume) | pending (fresh kernel; 1398) | later 1423 |
+| E7 resume.continues | covered (the block arrives with the first call after the resume) | covered | later 1423 |
 | F1 consent.cycle | covered F1a, F1b, F1c, F1d; the answer surface is a final sitting | covered F1a, F1b, F1c, F1d; form route later 1398 | later 1424 |
 | F2 consent.reject_cancel | covered | covered | later 1424 |
 | F3 consent.question_is_gaias | final sitting (print mode has no answer surface) | later 1398 | later 1424 |
