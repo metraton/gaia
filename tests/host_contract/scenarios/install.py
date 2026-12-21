@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import sys
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus
@@ -10,6 +12,7 @@ from tests.host_contract.mock_model import say, shell
 from tests.host_contract.scenarios.common import in_child, lines, registry_while_live, shown
 
 INTEGRITY = "## Install integrity"
+LOAD_CHECKS = {"opencode": "OpenCode plugin load", "claude_code": "Hooks active & fresh"}
 
 
 @scenario("A2", "load.every_call_judged", "every tool call a specialist executes passes Gaia's pre-tool judgment: "
@@ -104,3 +107,36 @@ def a7_integrity(host):
     expect(files, "the install recorded no plain file to change", manifest.is_file(),
            [(e.get("path"), e.get("written", {}).get("type"), "json_ops" in e) for e in entries])
     expect(files[0] in birth, "the integrity notice does not name the changed file", files[:1], birth[:3000])
+
+
+@scenario("A8", "install.doctor_reports_load", "`gaia doctor`, run by a specialist in a live session, passes the "
+          "host's load of Gaia: OpenCode's server-log record of loading the plugin, or the build the Claude Code "
+          "session pinned at start")
+def a8_doctor_reports_load(host):
+    name = LOAD_CHECKS[host.name]
+    in_child(host, shell("gaia doctor --json"))
+    answered_by_mock(host, "child1")
+    stimulus(len(host.script.of("child1")) >= 2, "the doctor's output never returned to the specialist",
+             host.evidence())
+    check = re.search(rf'"name": "{re.escape(name)}",\s*"severity": "(\w+)",.{{0,600}}', shown(host, "child1"), re.S)
+    expect(check and check.group(1) == "pass", f"gaia doctor does not pass {name!r}", check and check.group(0))
+
+
+@scenario("A5", "install.refuses_old_host", "installing Gaia for OpenCode where the opencode on PATH reports a 1.x "
+          "version is refused, naming OpenCode 2, and the folder gets no registration", controls=False)
+def a5_refuses_old_host(host):
+    stub, folder = host.root / "old_host", host.root / "old_folder"
+    stub.mkdir()
+    folder.mkdir()
+    old = stub / "opencode"
+    old.write_text("#!/bin/sh\necho 1.18.32\n", encoding="utf-8")
+    old.chmod(0o755)
+    env = host.env()
+    env["PATH"] = os.pathsep.join([str(stub), env["PATH"]])
+    done = host.run([sys.executable, str(host.package / "bin" / "gaia"), "install", "--channel", "opencode",
+                     "--workspace", str(folder)], env=env)
+    said = done["stdout"] + done["stderr"]
+    expect(done["exit"] != 0, "the install into a folder with OpenCode 1.18.32 on PATH succeeded", said[-2000:])
+    expect("OpenCode 2" in said, "the refusal does not name OpenCode 2", said[-2000:])
+    expect(not (folder / "opencode.json").exists(), "the refused install still wrote opencode.json",
+           (folder / "opencode.json").read_text(encoding="utf-8")[:1000] if (folder / "opencode.json").exists() else None)

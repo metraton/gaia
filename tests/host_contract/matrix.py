@@ -26,6 +26,22 @@ CELLS: dict[tuple[str, str], Cell] = {
                           "task 1423 (gaia-on-codex order 9, rows D01-D14)"),
     ("D13", "codex"): Cell("excluded", "Codex offers no web fetch tool; its web search runs on the provider's side",
                            "codex map row T09"),
+    **{("A5", h): Cell("excluded", "the version floor this scenario stubs is OpenCode's (OpenCode 2, 2.6.1 or later); "
+                                   "this host's install checks no host version", "OpenCode map row A3")
+       for h in ("claude_code", "codex")},
+    ("A8", "opencode"): Cell("run", "OpenCode logs loading the mute leg's plugin file as it logs Gaia's, and doctor "
+                                    "reports the load OpenCode logged; mute hooks cannot remove that record",
+                             controls=("absent",)),
+    ("A8", "codex"): Cell("excluded", "the Codex map has no doctor load row (its install rows are R01-R08), and "
+                                      "doctor's Codex check reports the wiring and the trust records, not a load",
+                          "codex map rows R01-R08"),
+    ("C11", "opencode"): Cell("run", "the agent map that withholds Code Mode is the `opencode.json` Gaia's install "
+                                     "writes; mute hooks cannot change it", controls=("absent",)),
+    ("C11", "claude_code"): Cell("excluded", "Claude Code has no Code Mode: no tool runs other tools from a script",
+                                 "OpenCode map row D2 (OpenCode only)"),
+    ("C11", "codex"): Cell("later", "Codex runs its tools from a code-mode `exec` script (bin/cli/_codex_load.py "
+                                    "drives one); that a call made there is judged comes with Codex's gate rows",
+                           "task 1423 (gaia-on-codex order 9, rows D01-D14)"),
     ("F3", "claude_code"): Cell("human", "print mode has no surface to answer the signature question on",
                                 "the final sitting"),
     ("F3", "codex"): CX_CONSENT,
@@ -34,14 +50,14 @@ CELLS: dict[tuple[str, str], Cell] = {
                                             "a user or the suite sends compacts one mid-turn", "OpenCode map row C3"),
     ("G1", "codex"): Cell("later", "the Codex driver has no step that compacts a session yet; Codex's compaction "
                                    "rows come with its context work", "task 1422 (gaia-on-codex order 8, rows K01-K04)"),
+    ("G5", "codex"): Cell("later", "the Codex driver has no step that compacts a session yet; Codex's compaction "
+                                   "rows come with its context work", "task 1422 (gaia-on-codex order 8, rows K01-K04)"),
     ("G2", "codex"): CX_DISPATCH,
     ("G3", "claude_code"): Cell("excluded", "Claude Code offers no tool that schedules a compaction; the user types "
                                             "/compact, which G1 drives", "OpenCode map row C4 (OpenCode only)"),
     ("G3", "codex"): Cell("excluded", "Codex has no compaction Gaia can schedule", "codex map row K06"),
     ("F2", "codex"): CX_CONSENT,
     ("F6", "codex"): CX_CONSENT,
-    ("F6", "opencode"): Cell("later", "the main session's `<abs gaia> *` is allowed by the host's rules with no tier "
-                                      "check (map row F4: missing)", "task 1398 (gaia-on-opencode-2 order 9)"),
     ("C4b", "codex"): CX_DISPATCH,
     ("G4", "opencode"): Cell("excluded", "OpenCode compacts automatically by its own default (compaction.auto); Gaia "
                                          "writes nothing to turn it on", "OpenCode map row C5"),
@@ -103,8 +119,15 @@ FAIL_CLOSED_REASON = ("the D392 floor's stimulus is a fault inside Gaia's own ho
                       "that test drives the same pinned Codex 0.178.0 against the same packed tarball, with its own "
                       "control (the unlaunched hook lets both calls run)")
 
+OPENCODE_RELEASE_GATE_TEST = "tests/cli/test_release_opencode2_gate.py"
+OPENCODE_RELEASE_GATE_REASON = ("the stimulus is a packed tarball whose opencode/index.ts throws on import, judged by "
+                                "the release gate before any install; that test runs `release.gate_opencode_load` "
+                                "against the pinned OpenCode 2.6.1 in CI's host-contract opencode job "
+                                "(GAIA_REQUIRE_OPENCODE2=1), its control being the good tarball the same gate passes")
+
 COVERED_BY_TEST: dict[str, tuple[str, str]] = {
-    row: (FAIL_CLOSED_TEST, FAIL_CLOSED_REASON) for row in ("CX:R03", "CX:T02", "D2", "D3")
+    **{row: (FAIL_CLOSED_TEST, FAIL_CLOSED_REASON) for row in ("CX:R03", "CX:T02", "D2", "D3")},
+    "OC:A5": (OPENCODE_RELEASE_GATE_TEST, OPENCODE_RELEASE_GATE_REASON),
 }
 
 

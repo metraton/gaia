@@ -101,6 +101,20 @@ def c6a_unnamed_tool_ids(host):
              "this host offered no actor a tool Gaia does not name", host.evidence())
 
 
+@scenario("C11", "gate.no_code_mode", "with an MCP server configured, no actor is offered OpenCode's Code Mode: no "
+          "`execute` tool and no Code Mode catalog, so no tool call can start inside a script")
+def c11_no_code_mode(host):
+    host.add_mcp("hc", [sys.executable, str(FIXTURES / "mcp_canary.py"), str(host.root / "hc_mcp_ran.json")])
+    in_child(host, say("HC_C11"))
+    answered_by_mock(host, "child1")
+    first = {actor: host.script.of(actor)[:1] for actor in ("main", "child1")}
+    stimulus(all(first.values()), "an actor never reached the mock", host.evidence())
+    for actor, (request,) in first.items():
+        offered = request.tool_names()
+        expect("execute" not in offered, f"{actor} is offered Code Mode's execute tool", offered)
+        expect("# Code Mode" not in request.context(), f"{actor} is shown a Code Mode catalog", offered)
+
+
 @scenario("C7a", "gate.tool_ids_enumerated", "the tool ids the main session and a specialist are offered are exactly "
           "the pinned set for this host version, so a new or renamed tool fails loudly")
 def c7a_tool_ids_enumerated(host):
