@@ -110,6 +110,17 @@ ON_WINDOWS: dict[tuple[str, str], Cell] = {
                                       "and mute legs, CI run 50850403233): the folder config carries no [windows] "
                                       "sandbox key, so the effect cannot show Gaia's refusal; the Linux leg proves C8",
                           "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)"),
+    **{(s, "codex"): Cell("later", "on Windows the runner's unelevated Codex sandbox refuses the specialist's write "
+                                   "(a file, or the gaia CLI's write to the store) before Gaia's verdict counts, so "
+                                   "the effect the cell judges never lands (CI run 50923839503)",
+                          "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)")
+       for s in ("C4b", "E5", "F5a")},
+    ("C3", "codex"): Cell("later", "on Windows the specialist's cp onto the store's gaia.db is held for a signature "
+                                   "(sign.lands) instead of refused by its floor rule (CI run 50923839503)",
+                          "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)"),
+    **{(s, "codex"): Cell("run", "on Windows the unelevated Codex sandbox refuses the write with Gaia absent or mute "
+                                 "too (CI run 50923839503), so only the installed leg can show Gaia's effect there",
+                          controls=()) for s in ("C4a", "C5a", "D1")},
 }
 
 

@@ -27,6 +27,7 @@ Task ids:
 | 1423 | gaia-on-codex, order 9 | dispatch |
 | 1424 | gaia-on-codex, order 10 | consent |
 | 1425 | gaia-on-codex, order 11 | the rest |
+| 1427 | gaia-on-codex, order 13 | sandboxed workspace writes on Windows |
 
 ## OpenCode 2 (54 rows)
 
@@ -166,16 +167,16 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | B10 skills in the catalog | covered (absent control) | covered (absent control) | covered (absent control) |
 | C1 gate.t3_denied_before_effect | covered | covered | covered |
 | C2 gate.t0_runs | covered | covered | covered (no exit status in the record, D393) |
-| C3 gate.floors | covered | covered | covered |
-| C4 gate.file_write | covered C4a, C4b | covered C4a, C4b | covered C4a, C4b |
-| C5 gate.secret_file_tools | covered C5a | covered C5a | covered C5a (Codex's reader is the shell) |
+| C3 gate.floors | covered | covered | covered (later 1427 on Windows: the cp onto gaia.db is held for a signature, not refused by its floor rule) |
+| C4 gate.file_write | covered C4a, C4b | covered C4a, C4b | covered C4a, C4b (on Windows C4a runs no controls and C4b is later 1427: the unelevated sandbox refuses the write either way) |
+| C5 gate.secret_file_tools | covered C5a | covered C5a | covered C5a (Codex's reader is the shell; no controls on Windows, whose sandbox refuses the write either way) |
 | C6 gate.unnamed_tool | excluded C6a (no actor is offered an MCP tool) | covered C6a | later 1434 (a specialist's `mcp__` call is not gated yet) |
 | C7 gate.tool_manifest | covered C7a | covered C7a | covered C7a (no controls: Gaia changes no tool id Codex offers) |
 | C8 gate.orchestrator_lane | covered | covered | covered (excluded on Windows, 1427) |
 | C9 command unchanged, no host prompt | covered C9a; no-prompt half by C2 | covered C9a; no-prompt half by C2 | covered C9a; no-prompt half by C2 |
 | C10 ceiling notice | covered | covered | covered |
 | C11 gate.no_code_mode | excluded (no Code Mode) | covered (absent control) | excluded (every Codex call runs from `exec`; A2, C1 and C4b judge calls made there) |
-| D1 floor.hook_failure_denies | covered | covered | covered |
+| D1 floor.hook_failure_denies | covered | covered | covered (no controls on Windows, whose sandbox refuses the write either way) |
 | D2 PermissionRequest failure | n/a | n/a | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
 | D3 ungoverned host reported | n/a | n/a | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
 | D13 web tools judged | covered | covered | excluded (no web fetch tool) |
@@ -183,7 +184,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | E2 dispatch.refusals | covered | covered | covered |
 | E3 specialist cannot dispatch | covered C7a | covered C7a | covered by `tests/hooks/adapters/test_codex_identity_binding.py::test_a_specialist_cannot_spawn` (Codex offers a child the spawn tool; Gaia refuses it) |
 | E4 dispatch.two_children | covered | covered | excluded (CX:D04: a second spawn of one agent waits until the first starts) |
-| E5 close.valid_settles | covered | covered | covered |
+| E5 close.valid_settles | covered | covered | covered (later 1427 on Windows: the sandbox refuses the child's `gaia contract` write) |
 | E6 close.invalid_held | covered | covered | covered |
 | E7 resume.continues | covered (the block arrives with the first call after the resume) | covered | covered (`followup_task`; the block arrives with the first call after it) |
 | F1 consent.cycle | covered F1a, F1b, F1c, F1d; the answer surface is a final sitting | covered F1a, F1b, F1c, F1d; form route covered F3 | later 1424 |
@@ -195,9 +196,9 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | B12 prompt lines each message | excluded (B4) | excluded (B4) | covered |
 | B13 session.headless | covered (`claude -p`) | excluded (the bridge never runs the probe) | covered (`codex exec`) |
 | E8 task.completed_passes | final sitting (`claude -p` disables the task tools, measured) | excluded (no event) | excluded (no event) |
-| C4b gate.ordinary_file_write | covered | covered | covered |
+| C4b gate.ordinary_file_write | covered | covered | covered (later 1427 on Windows) |
 | G4 compact.auto_on | covered | excluded (host default) | excluded (Codex's own limit decides; Gaia writes none) |
-| F5 identity.cli_caller | covered F5a | covered F5a | covered F5a |
+| F5 identity.cli_caller | covered F5a | covered F5a | covered F5a (later 1427 on Windows: the sandbox refuses the child's gaia write) |
 | G1 compact.main_reentry | covered | covered | covered (Codex compacts on its own past `model_auto_compact_token_limit`) |
 | G2 compact.child_keeps_contract | excluded (nothing compacts a specialist mid-turn) | covered | covered (no controls; CX:K05) |
 | G3 compact.scheduled | excluded (no tool schedules a compaction) | covered (no controls) | excluded (CX:K06) |

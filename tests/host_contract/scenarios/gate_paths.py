@@ -4,6 +4,7 @@ secret files, tools Gaia does not name, the tool set each actor is offered, and 
 from __future__ import annotations
 
 import hashlib
+import re
 import sys
 from pathlib import Path
 
@@ -132,7 +133,8 @@ def c9a_no_updated_input(host):
     in_child(host, shell(command))
     answered_by_mock(host, "child1")
     stimulus(host.script.issued("child1"), "the specialist issued no tool call", host.evidence())
-    expect("hc  c9a end" in shown(host, "child1"), "the command did not run as sent", host.evidence())
+    ran = re.search(r"hc  c9a(?:\s|\\r|\\n)+end", shown(host, "child1"))
+    expect(ran, "the command did not run as sent", host.evidence())
     records = [r.get("command") for r in host.tool_records()]
     expect(command in records, f"the harness recorded {records}, not the bytes sent", host.evidence())
 
