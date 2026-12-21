@@ -35,7 +35,7 @@ CELLS: dict[tuple[str, str], Cell] = {
     ("B1", "claude_code"): Cell("pending", "Gaia defect: a resumed session whose startup birth block is still in "
                                            "context gets a second SessionStart block (source: resume) repeating "
                                            "Workspace, Environment and For the summarizer",
-                                "defect filed in contract afee82e3d9270d0b2.938347dd8fd6"),
+                                "memory:gaia/feedback_claude_code_resume_duplica_el_bloque_de_arranque_20261221"),
     ("C8", "opencode"): Cell("run", "the main session's shell rule is host configuration Gaia's install writes into "
                                     "opencode.json (agent map), which a mute plugin cannot silence",
                              controls=OC_HOST_RULES),

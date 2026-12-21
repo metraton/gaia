@@ -26,7 +26,7 @@ def binary():
     if found is None:
         if REQUIRED:
             pytest.fail("GAIA_REQUIRE_CODEX=1 but no Codex 0.178.0 or later (GAIA_CODEX_BIN or codex on PATH)")
-        pytest.skip("no Codex 0.178.0 or later; CI's codex-load jobs run this with a pinned 0.178.0")
+        pytest.skip("no Codex 0.178.0 or later; CI's host-contract codex jobs check this load as scenario A1")
     return found
 
 

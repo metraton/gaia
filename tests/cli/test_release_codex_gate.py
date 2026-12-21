@@ -45,7 +45,7 @@ def test_the_gate_passes_the_packed_tarball_in_a_real_codex(tmp_path):
     if _codex_load.find_binary() is None:
         if REQUIRED:
             pytest.fail("GAIA_REQUIRE_CODEX=1 but no Codex binary (GAIA_CODEX_BIN or codex on PATH)")
-        pytest.skip("no Codex binary; CI's codex-load jobs run this with a pinned 0.178.0")
+        pytest.skip("no Codex binary; CI's host-contract codex jobs run this with a pinned 0.178.0")
     tarball = os.environ.get("GAIA_CODEX_TARBALL")
     if not tarball:
         packed = subprocess.run(["npm", "pack", "--ignore-scripts", "--silent", "--pack-destination", str(tmp_path),

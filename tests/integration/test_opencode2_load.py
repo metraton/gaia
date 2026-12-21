@@ -27,7 +27,7 @@ def binary():
     if found is None:
         if REQUIRED:
             pytest.fail("GAIA_REQUIRE_OPENCODE2=1 but no OpenCode 2 binary (GAIA_OPENCODE2_BIN or opencode on PATH)")
-        pytest.skip("no OpenCode 2 binary; CI's opencode2-load job runs this with a pinned 2.6.1")
+        pytest.skip("no OpenCode 2 binary; CI's host-contract opencode job checks this load as scenario A1")
     return found
 
 
