@@ -231,6 +231,24 @@ test("a main session's dispatch is attested, gated and sent as written, and its 
   expect(synthetics).toEqual([{ sessionID: "ses-child", text: "# Your Contract\ncontract_id: c1", description: "Gaia dispatch kernel" }])
 })
 
+test("a child's first prompt carries the skills its agent preloads, for OpenCode to inline; a later prompt none", async () => {
+  const { ctx, hooks, subagent } = host((id) => (id === "ses-child" ? "ses-main" : undefined))
+  answer = (event) =>
+    event.event === "identity.attest" ? { action: "allow", attestation: "tok" }
+    : event.event === "subagent.start" ? { additional_context: "# Your Contract", skills: ["agent-protocol", "security-tiers"] }
+    : { action: "allow" }
+  await plugin.setup(ctx)
+  await subagent.execute({ agent: "developer", prompt: "project=gaia do x" }, { sessionID: "ses-main", agent: "gaia-orchestrator", id: "call-9", progress: async () => {} })
+  const first = { sessionID: "ses-child", prompt: { text: "do x", skills: [{ id: "human-register" }] } }
+  const second = { sessionID: "ses-child", prompt: { text: "more" } }
+
+  await hooks.get("session.prompt")!(first)
+  await hooks.get("session.prompt")!(second)
+
+  expect(first.prompt.skills).toEqual([{ id: "human-register" }, { id: "agent-protocol" }, { id: "security-tiers" }])
+  expect(second.prompt).toEqual({ text: "more" })
+})
+
 test("a refused dispatch throws before the child exists, and a child of another session cannot be continued", async () => {
   const { ctx, subagent, launched } = host((id) => (id === "ses-other-child" ? "ses-other" : undefined))
   answer = (event) =>

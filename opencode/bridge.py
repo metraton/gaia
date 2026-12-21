@@ -343,6 +343,15 @@ def handle(raw: dict[str, object], *, shell_env_transport: bool = False) -> dict
             os.environ["GAIA_HOST"] = previous_host
 
 
+def _preloaded_skills(agent: str) -> list[str]:
+    """The shipped skills *agent*'s definition preloads, which the plugin attaches to its child's first prompt."""
+    from modules.context.kernel_builder import agent_frontmatter
+
+    declared = agent_frontmatter(agent, None).get("skills")
+    names = [str(name).strip() for name in declared] if isinstance(declared, list) else []
+    return [name for name in names if (_ROOT / "skills" / name / "SKILL.md").is_file()]
+
+
 _REFUSING_ACTIONS = {"deny", "approval_required"}
 
 
@@ -404,7 +413,10 @@ def _handle(raw: dict[str, object], *, shell_env_transport: bool) -> dict[str, o
     elif kind == "SessionStart":
         response = adapter.format_bootstrap_response(adapter.adapt_session_start(event.payload))
     elif kind == "SubagentStart":
-        response = adapter.format_context_response(adapter.adapt_subagent_start(event.payload))
+        started = adapter.adapt_subagent_start(event.payload)
+        response = adapter.format_context_response(started)
+        if started.context_injected and raw.get("event") == "subagent.start":
+            return {**response.output, "skills": _preloaded_skills(str(raw.get("agent") or ""))}
     elif kind == "UserPromptSubmit":
         response = adapter.adapt_user_prompt_submit(event)
     elif kind == "PreCompact":
