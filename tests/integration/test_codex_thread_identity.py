@@ -1,4 +1,5 @@
-"""A real Codex main-session shell's CODEX_THREAD_ID equals CODEX_SESSION_ID and the exec thread id."""
+"""A real Codex main-session shell's CODEX_THREAD_ID equals CODEX_SESSION_ID and the exec thread id, and the
+agent tools Codex offers a model it does not know."""
 
 from __future__ import annotations
 
@@ -16,6 +17,9 @@ from cli import _codex_load  # noqa: E402
 from tests.integration.test_codex_load import binary  # noqa: E402,F401
 
 STEP = "echo HC_IDS thread=$CODEX_THREAD_ID session=$CODEX_SESSION_ID"
+# A model Codex does not know, as _codex_config names, gets these; hooks.codex's V1_CONTINUE_TOOLS refuses two.
+V1_AGENT_TOOLS = ["multi_agent_v1.close_agent", "multi_agent_v1.resume_agent", "multi_agent_v1.send_input",
+                  "multi_agent_v1.spawn_agent", "multi_agent_v1.wait_agent"]
 
 
 def test_the_main_thread_is_the_session(binary, tmp_path):  # noqa: F811
@@ -40,3 +44,5 @@ def test_the_main_thread_is_the_session(binary, tmp_path):  # noqa: F811
     assert ids, (run["exit"], run["stderr"][-2000:])
     thread, session = ids.groups()
     assert thread and thread == session == _codex_load._thread_id(run["stdout"]), ids.group(0)
+    offered = sorted(_codex_load._tools(server.state["requests"][0]))
+    assert [name for name in offered if name.startswith("multi_agent_v1.")] == V1_AGENT_TOOLS, offered

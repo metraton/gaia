@@ -34,6 +34,8 @@ MCP_TOOL_PREFIX = "mcp__"
 # A model Codex knows gets the collaboration tools; any other model gets multi_agent_v1, whose spawn reaches hooks bare.
 SPAWN_TOOLS = frozenset({"collaborationspawn_agent", "spawn_agent", "multi_agent_v1spawn_agent"})
 CONTINUE_TOOLS = frozenset({"collaborationfollowup_task", "collaborationsend_message"})
+# multi_agent_v1's continuations name an agent id no contract is bound to; how hooks spell them is unmeasured.
+V1_CONTINUE_TOOLS = frozenset({"send_input", "resume_agent", "multi_agent_v1send_input", "multi_agent_v1resume_agent"})
 WAIT_TOOLS = frozenset({"collaborationwait_agent", "collaborationlist_agents", "multi_agent_v1wait_agent"})
 NATIVE_AGENTS = frozenset({"default", "worker", "explorer"})
 # Codex 0.178.0 starts a spawned child 0.07 s after the call (probe d08); one unstarted past this never will.
@@ -60,6 +62,10 @@ def is_codex_tool(tool_name: str) -> bool:
 
 
 SPAWN_FROM_CHILD = "[CODEX_SPAWN] Only the orchestrator dispatches; a specialist hands the need back in its contract."
+V1_CONTINUE_REFUSED = (
+    "[CODEX_CONTINUE] This model gets Codex's multi_agent_v1 tools, whose {tool} reaches a child with no contract "
+    "Gaia can hand back, so it did not run. Spawn the agent again with the whole goal."
+)
 SPAWN_WAITS = (
     "[CODEX_SPAWN] A {agent} spawned earlier has not started yet, and Codex's start names no call, so a second "
     "{agent} now could take the first one's contract. Wait for it (wait_agent), then spawn again; one that has not "
@@ -69,7 +75,7 @@ SPAWN_WAITS = (
 
 def _gated_here(tool_name: str) -> bool:
     return tool_name in (PATCH_TOOL, IMAGE_TOOL) or tool_name in SPAWN_TOOLS or tool_name in CONTINUE_TOOLS \
-        or tool_name.startswith(MCP_TOOL_PREFIX)
+        or tool_name in V1_CONTINUE_TOOLS or tool_name.startswith(MCP_TOOL_PREFIX)
 
 
 def spawn_key(session_id: str, agent_type: str) -> str:
@@ -272,6 +278,8 @@ class CodexAdapter(ClaudeCodeAdapter):
                 return failure_verdict(exc)
         if not _gated_here(tool_name):
             return super()._decide_before_call(event)
+        if tool_name in V1_CONTINUE_TOOLS:
+            return PolicyVerdict(decision="deny", reason=V1_CONTINUE_REFUSED.format(tool=tool_name))
         try:
             from modules.orchestrator.delegate_mode import check_delegate_mode
 

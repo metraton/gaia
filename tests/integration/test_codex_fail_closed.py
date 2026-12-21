@@ -206,7 +206,7 @@ def _call(step: dict, tools: dict, call_id: str):
         if full is None:
             return None
         properties = (tools[full].get("parameters") or {}).get("properties") or {}
-        arguments = {"message": f"{CHILD} run the floor steps"}
+        arguments = {"message": f"{CHILD} project=none run the floor steps", "agent_type": "developer"}
         if "task_name" in properties:
             arguments["task_name"] = "floor_child"
         if "fork_turns" in properties:
@@ -435,6 +435,17 @@ def test_a_child_allowed_command_runs_once_and_a_crashing_permission_request_run
         assert _count(workspace / "allowed.txt") == 0, result["outputs"]
         return
     assert _count(workspace / "allowed.txt") == 1, result["outputs"]
+
+
+def test_codex_refuses_a_second_child_under_a_task_name_in_use(installed, binary):
+    """One task name, one child per session: what lets a followup's target name a single contract."""
+    steps = {"main": [{"id": "spawn", "kind": "spawn"}, {"id": "wait", "kind": "wait"},
+                      {"id": "again", "kind": "spawn"}]}
+    result = _session(installed, binary, steps)
+    print(json.dumps({"exit": result["exit"], "outputs": result["outputs"]}, indent=1))
+
+    assert '/root/floor_child' in result["outputs"].get("main_spawn", ""), result["outputs"]
+    assert "agent path `/root/floor_child` already exists" in result["outputs"].get("main_again", ""), result["outputs"]
 
 
 def _texts(body: dict) -> list:

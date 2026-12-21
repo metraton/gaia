@@ -107,6 +107,13 @@ def test_a_specialist_cannot_spawn(codex, name):
     assert "[CODEX_SPAWN]" in denied(child_call(codex, spawned, tool_name=name))
 
 
+@pytest.mark.parametrize("name", ["send_input", "multi_agent_v1send_input", "resume_agent", "multi_agent_v1resume_agent"])
+def test_a_multi_agent_v1_continuation_is_refused(codex, name):
+    born(codex)
+
+    assert "[CODEX_CONTINUE]" in denied(pre_tool(codex, "main", name, {"id": CHILD, "message": "go on"}))
+
+
 def test_a_spawn_codex_never_started_stops_blocking_once_it_is_past_the_start_window(codex):
     import sqlite3
 

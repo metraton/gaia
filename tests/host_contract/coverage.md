@@ -119,7 +119,8 @@ The CC column gives the same scenario's cell on Claude Code.
 | CX:T13, T14 | covered E1, E2 |
 | CX:T15 | later 1424 |
 | CX:C01-C07 | later 1424 |
-| CX:D01-D05, D08-D11, D13, D14 | covered E1, E2, E5, E6, E7, B9, F5a; D04's one unstarted spawn per agent is excluded from E4 (`matrix.py`) and pinned, with its 30 s release, in `tests/hooks/adapters/test_codex_identity_binding.py` |
+| CX:D01-D05, D08-D11, D13, D14 | covered E1, E2, E5, E6, E7, B9, F5a; D04's one unstarted spawn per agent is excluded from E4 (`matrix.py`) and pinned, with its 30 s release, in `tests/hooks/adapters/test_codex_identity_binding.py`; two children under one task name is excluded from E7, since Codex refuses the second ("agent path ... already exists", measured in `tests/integration/test_codex_fail_closed.py`), so a `followup_task` target names one contract |
+| Codex multi_agent_v1 continuations (no map row) | excluded from E7: a model Codex does not know gets `multi_agent_v1` (its tool set is measured in `tests/integration/test_codex_thread_identity.py`), and Gaia refuses its `send_input` and `resume_agent` under every hook spelling, since they name an agent id that no contract is bound to (`test_a_multi_agent_v1_continuation_is_refused`) |
 | CX:D06 Gaia skills in the catalog | covered B10 |
 | CX:D07 Gaia agents in the spawn roles | covered B3 |
 | CX:D12, D18 | excluded (ledger exclusion: no Codex event) |
