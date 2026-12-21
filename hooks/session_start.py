@@ -27,11 +27,11 @@ from modules.core.workspace_bootstrap import ensure_workspace_hooks_link
 def _detect_headless(proc_root: Optional[Path] = None) -> bool:
     """Whether this session runs without an interactive TUI.
 
-    Signals, in order: CLAUDE_HEADLESS=1, CI=true or NONINTERACTIVE=1; a parent
-    ``claude`` process started with ``-p``/``--print`` or ``--output-format``
-    (print mode sets no CLAUDE_HEADLESS); a ``codex exec`` ancestor; no TTY on stdout and stdin. The
-    /proc read is Linux-only and a probe error falls through to the TTY check,
-    so detection never blocks session start.
+    Signals, in order: CLAUDE_HEADLESS=1, CI=true or NONINTERACTIVE=1; an
+    ancestor ``claude`` started with ``-p``/``--print`` or ``--output-format``
+    (print mode sets no CLAUDE_HEADLESS), or ``codex exec``. A hook's stdin
+    and stdout are always pipes, so they say nothing. The /proc read is
+    Linux-only and a probe error counts as no signal, so detection never blocks session start.
 
     Args:
         proc_root: Override for /proc (test injection). Defaults to /proc.
@@ -43,39 +43,11 @@ def _detect_headless(proc_root: Optional[Path] = None) -> bool:
     if os.environ.get("NONINTERACTIVE") == "1":
         return True
 
-    if proc_root is None:
-        proc_root = Path("/proc")
     try:
-        if proc_root.exists():
-            ppid = os.getppid()
-            cmdline_path = proc_root / str(ppid) / "cmdline"
-            if cmdline_path.exists():
-                raw = cmdline_path.read_bytes().decode("utf-8", errors="replace")
-                argv = [a for a in raw.split("\x00") if a]
-                if argv:
-                    exe = Path(argv[0]).name.lower()
-                    if "claude" in exe:
-                        for arg in argv[1:]:
-                            if arg in ("-p", "--print"):
-                                return True
-                            if arg.startswith("--output-format"):
-                                return True
+        return any(_is_claude_print(argv) or _is_codex_exec(argv)
+                   for argv in _ancestor_argvs(Path("/proc") if proc_root is None else proc_root))
     except (OSError, ValueError, UnicodeDecodeError):
-        pass
-
-    try:
-        if any(_is_codex_exec(argv) for argv in _ancestor_argvs(proc_root)):
-            return True
-    except (OSError, ValueError, UnicodeDecodeError):
-        pass
-
-    try:
-        if not sys.stdout.isatty() and not sys.stdin.isatty():
-            return True
-    except (AttributeError, ValueError):
-        pass
-
-    return False
+        return False
 
 
 _ANCESTOR_DEPTH = 4
@@ -90,7 +62,15 @@ def _ancestor_argvs(proc_root: Path):
             return
         raw = (entry / "cmdline").read_bytes().decode("utf-8", errors="replace")
         yield [arg for arg in raw.split("\x00") if arg]
+        if not (entry / "stat").exists():
+            return
         pid = int((entry / "stat").read_text(encoding="utf-8").rpartition(")")[2].split()[1])
+
+
+def _is_claude_print(argv: list) -> bool:
+    if not argv or "claude" not in Path(argv[0]).name.lower():
+        return False
+    return any(arg in ("-p", "--print") or arg.startswith("--output-format") for arg in argv[1:])
 
 
 def _is_codex_exec(argv: list) -> bool:
