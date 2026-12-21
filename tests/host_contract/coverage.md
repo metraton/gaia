@@ -43,7 +43,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:A7 install integrity notice | pending A7 (OpenCode's install records no manifest; 1398) | covered A7 |
 | OC:A8 parity ledger | covered `ledger.py` (X9) | n/a |
 | OC:B1 start maintenance, session registry | covered A1 | covered A1 |
-| OC:B2 birth block once | covered B1 | pending B1 (a resumed session gets a second SessionStart block) |
+| OC:B2 birth block once | covered B1 | covered B1 (a resume adds only its resume point and a fresh Environment) |
 | OC:B3 resume point | open | open |
 | OC:B4 per-prompt lines | covered B4 | covered B4 (the notification turn counts as an orchestrator turn) |
 | OC:B5 heartbeat | covered B5 | final sitting (one message per `claude -p` process, and SessionEnd unregisters it on exit) |
@@ -101,7 +101,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | CX:R06 uninstall | covered A6 |
 | CX:R07 version probe writes nothing | covered A3 (the footprint spans CODEX_HOME) |
 | CX:R08 parity | covered `ledger.py` |
-| CX:B01 the birth block reaches the model, and a resume adds only its resume point | covered B1 |
+| CX:B01 the birth block reaches the model, and a resume adds only its resume point and a fresh Environment | covered B1 |
 | CX:B02-B04, B06, B08 | later 1422 |
 | CX:B05 child TMPDIR is the launcher's | later 1423 (B7 needs a dispatched child) |
 | CX:B07 systemMessage | final sitting: Codex shows it to the user in the TUI and never sends it to the model |
@@ -143,7 +143,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | A4 outside the folder runs bare | covered | covered | covered |
 | A6 uninstall unloads | covered (no controls) | covered (no controls) | covered (no controls) |
 | A7 install integrity notice | covered | pending (no manifest; 1398) | covered (`.codex/gaia-manifest.json`) |
-| B1 birth.block_once | pending (second SessionStart block on resume) | covered | covered |
+| B1 birth.block_once | covered (a resume adds only its resume point and a fresh Environment) | covered | covered |
 | B2 context.whole_at_size | covered | covered | later 1423 |
 | B3 birth.identity_main_only | covered | covered | later 1423 |
 | B4 prompt lines once | covered | covered | later 1423 |

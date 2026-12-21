@@ -95,7 +95,8 @@ def test_the_birth_block_reaches_codex_in_its_schema_once(codex):
     resumed = context(hook(codex, "SessionStart", source="resume"))
 
     assert "host=codex" in birth and "# Gaia session context (source: startup)" in birth
-    assert "host=codex" not in resumed and "## Environment" not in resumed
+    assert resumed.count("## Environment") == 1 and "host=codex" in resumed
+    assert "# Gaia session context" not in resumed and "## For the summarizer" not in resumed
 
 
 def test_each_prompt_carries_each_line_once_and_a_taken_line_is_not_repeated(codex):

@@ -48,7 +48,8 @@ def child_rows(host, agent: str = "developer") -> list:
 
 
 @scenario("B1", "birth.block_once", "the main session's first request carries Gaia's birth block once, with an "
-          "absolute cli= under the installed folder, and a later prompt does not repeat it")
+          "absolute cli= under the installed folder, and a later prompt adds at most a resume point and a fresh "
+          "Environment")
 def b1_birth_once(host):
     host.script.on("main", 1, say("HC_B1_ONE"))
     host.script.on("main", 2, say("HC_B1_TWO"))
@@ -63,8 +64,11 @@ def b1_birth_once(host):
     expect(cli and cli.group(1).startswith(str(host.workspace)),
            "the birth block's cli= is not the installed folder's", cli and cli.group(1))
     last = host.script.of("main")[-1].context()
-    expect(last.count(marker) == 1, f"{marker} appears {last.count(marker)} times by the second prompt",
-           host.evidence())
+    for once in ("## For the summarizer", "## Workspaces I manage", "## User memory", "## Resume point"):
+        expect(heading(last, once) <= max(heading(opening, once), 1),
+               f"{once} heads {heading(last, once)} sections by the second prompt", host.evidence())
+    expect(heading(last, "## Environment") <= heading(opening, "## Environment") + 1,
+           f"## Environment heads {heading(last, '## Environment')} sections by the second prompt", host.evidence())
 
 
 @scenario("B3", "birth.identity_main_only", "the main session speaks as gaia-orchestrator and a dispatched child as "

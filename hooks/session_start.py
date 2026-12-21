@@ -132,7 +132,6 @@ if __name__ == "__main__":
             pinned_build=_pinned_build(),
             workspace_dir=Path.cwd(),
             approvals_bypassed=on_codex and event_data.get("permission_mode") == "bypassPermissions",
-            resume_keeps_birth=on_codex,
         ))
 
         # Codex 0.178.0 drops a SessionStart output holding a key outside its schema, context included.
