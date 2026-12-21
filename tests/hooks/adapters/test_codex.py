@@ -107,5 +107,11 @@ def test_the_main_sessions_mutative_mcp_call_is_denied_and_a_read_runs(codex):
     assert pre_tool(codex, "main", "mcp__tracker__get_issue", {"id": "1"}).get("permissionDecision") != "deny"
 
 
+def test_the_main_sessions_shell_reaches_its_gaia_only_lane(codex):
+    reason = denied(pre_tool(codex, "main", "Bash", {"command": "touch notes.txt"}))
+
+    assert "DELEGATION REQUIRED" not in reason and "gaia" in reason.lower(), reason
+
+
 def test_the_main_session_cannot_patch(codex):
     assert "DELEGATION REQUIRED" in denied(pre_tool(codex, "main", "apply_patch", patch("*** Add File: x", "+y")))

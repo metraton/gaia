@@ -251,13 +251,9 @@ def _orchestrator_bash_is_allowed(tool_name: str, hook_payload: Dict[str, Any]) 
     make. Callers must gate this check on ``role is SessionRole.ORCHESTRATOR``
     themselves; this function only decides the tool-name-and-host half.
 
-    Codex is excluded: its tool vocabulary (``CODEX_ALLOWED_TOOLS``) has no
-    "Bash" primitive of its own -- Codex reaches a shell, if at all, through
-    its own named tools -- so this grant is scoped to the Claude host, the
-    one host where "Bash" is a real tool name a session can invoke.
+    Codex 0.178.0 sends its exec_command to the hook as "Bash" too, so the
+    grant holds on both hosts.
     """
-    if hook_payload.get(HOST_MARKER_KEY) == CODEX_HOST:
-        return False
     return normalize_tool_name(tool_name) == "bash"
 
 
