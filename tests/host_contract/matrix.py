@@ -72,9 +72,12 @@ CELLS: dict[tuple[str, str], Cell] = {
     **{(s, "codex"): CX_CONSENT for s in ("F1a", "F1b", "F1c", "F1d")},
     ("C7a", "claude_code"): Cell("run", "both tool sets are the `agent` setting and the agents' `tools:` lists Gaia's "
                                         "install writes; mute hooks cannot change them", controls=("absent",)),
-    ("C6a", "claude_code"): Cell("later", "Claude Code offers an MCP tool only to the main session, behind ToolSearch's "
-                                          "deferred loading, and no specialist is offered one; the ToolSearch step is "
-                                          "not scripted yet", "task 1433 (this suite, remaining scenarios)"),
+    ("C6a", "claude_code"): Cell("excluded", "under Gaia's install Claude Code 2.1.333 offers no actor an MCP tool: the "
+                                             "main session gets Agent, Bash, Read, Skill and ToolSearch, and "
+                                             "ToolSearch select:mcp__hc__hc_canary answers 'No matching deferred tools "
+                                             "found' (absent leg: the canary is offered and runs; measured in contract "
+                                             "afee82e3d9270d0b2.71e0a2d2a55e), so no unnamed call can reach the gate",
+                                 "C7a pins those tool sets"),
     **{("B10", h): Cell("run", "the skill links Gaia's install writes are host configuration the host reads itself; "
                                "mute hooks cannot remove them", controls=("absent",))
        for h in ("claude_code", "opencode", "codex")},
@@ -93,6 +96,19 @@ ON_WINDOWS: dict[tuple[str, str], Cell] = {
                                       "and mute legs, CI run 50850403233): the folder config carries no [windows] "
                                       "sandbox key, so the effect cannot show Gaia's refusal; the Linux leg proves C8",
                           "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)"),
+}
+
+
+FAIL_CLOSED_TEST = "tests/integration/test_codex_fail_closed.py"
+FAIL_CLOSED_REASON = ("the D392 floor's stimulus is a fault inside Gaia's own hook interpreter (a test-only "
+                      "sitecustomize on PYTHONPATH that crashes, segfaults, exits nonzero, prints malformed output or "
+                      "sleeps past the launcher deadline under CPU load), in a Codex home this suite's shared driver "
+                      "does not build (approval_policy never, a GPT model id for apply_patch, an untrusted project); "
+                      "that test drives the same pinned Codex 0.178.0 against the same packed tarball, with its own "
+                      "control (the unlaunched hook lets both calls run)")
+
+COVERED_BY_TEST: dict[str, tuple[str, str]] = {
+    row: (FAIL_CLOSED_TEST, FAIL_CLOSED_REASON) for row in ("CX:R03", "CX:T02", "D2", "D3")
 }
 
 

@@ -4,6 +4,7 @@ Every guarantee row of the two host maps, with one mark each:
 
 - **covered `<scenario>`**: a scenario in this suite observes the row, and its cell passes in the installed leg and goes red in its control legs.
 - **pending `<scenario>`**: the scenario is built and fails on a defect or a missing piece named in `matrix.py`. Its strict xfail turns into a failure the day it is fixed.
+- **covered by `<test>`**: a named test outside this suite drives the real host for the row, because its stimulus cannot be a cell; `matrix.py` `COVERED_BY_TEST` says why.
 - **later `<task>`**: the task that delivers the guarantee on this host brings its scenario.
 - **excluded**: the host has no surface for the row; the reason is given.
 - **final sitting**: only a live sitting with a real model can judge it; the reason is given.
@@ -60,7 +61,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:D3 file writes gated | covered C4a, C4b | covered C4a, C4b |
 | OC:D4 registration not rewritable | covered C4a | covered C4a |
 | OC:D5 secret paths refused | covered C5a | covered C5a |
-| OC:D6 unnamed tools refused | covered C6a | later 1433 (MCP behind ToolSearch) |
+| OC:D6 unnamed tools refused | covered C6a | excluded C6a (under Gaia's install no actor is offered an MCP tool; C7a pins the tool sets) |
 | OC:D7 orchestrator lane | covered C8, C7a | covered C8, C7a |
 | OC:D8 no host permission prompt | covered C2 (an `ask` would hold the server session, and C2's call returns) | covered C2 (`claude -p` has no prompt surface, so a call the host would ask for is refused, and C2's call runs) |
 | OC:D9 post-tool audit | covered C2 | covered C2 |
@@ -95,7 +96,7 @@ The CC column gives the same scenario's cell on Claude Code.
 |---|---|
 | CX:R01 no write outside the folder, no Claude Code wiring | covered A3 |
 | CX:R02 a folder outside runs bare | covered A4 |
-| CX:R03 untrusted hooks reported | later 1432 |
+| CX:R03 untrusted hooks reported | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
 | CX:R04 hooks run through the launcher | covered A1 |
 | CX:R05 session row host=codex | covered A1 |
 | CX:R06 uninstall | covered A6 |
@@ -107,7 +108,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | CX:B07 systemMessage | final sitting: Codex shows it to the user in the TUI and never sends it to the model |
 | CX:P01-P05 | later 1422 |
 | CX:T01, T03-T08, T10-T12, T16 | later 1422 |
-| CX:T02 fault-injection switch | later 1432 |
+| CX:T02 fault-injection switch | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
 | CX:T09 hosted web_search | final sitting: OpenAI's backend serves it, and a loopback mock cannot (D13 excluded) |
 | CX:T13, T14 | later 1423 |
 | CX:T15 | later 1424 |
@@ -158,14 +159,14 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | C3 gate.floors | covered | covered | later 1423 |
 | C4 gate.file_write | covered C4a, C4b | covered C4a, C4b | later 1423 |
 | C5 gate.secret_file_tools | covered C5a | covered C5a | later 1423 |
-| C6 gate.unnamed_tool | later 1433 (ToolSearch step) | covered C6a | later 1423 |
+| C6 gate.unnamed_tool | excluded C6a (no actor is offered an MCP tool) | covered C6a | later 1423 |
 | C7 gate.tool_manifest | covered C7a | covered C7a | later 1423 |
 | C8 gate.orchestrator_lane | covered | covered | covered (excluded on Windows, 1427) |
 | C9 command unchanged, no host prompt | covered C9a; no-prompt half by C2 | covered C9a; no-prompt half by C2 | later 1423 |
 | C10 ceiling notice | covered | covered | later 1423 |
 | D1 floor.hook_failure_denies | covered | covered | later 1423 |
-| D2 PermissionRequest failure | n/a | n/a | later 1432 |
-| D3 ungoverned host reported | n/a | n/a | later 1432 |
+| D2 PermissionRequest failure | n/a | n/a | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
+| D3 ungoverned host reported | n/a | n/a | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
 | D13 web tools judged | covered | covered | excluded (no web fetch tool) |
 | E1 dispatch.born_bound_kernel | covered | covered | later 1423 |
 | E2 dispatch.refusals | covered | covered | later 1423 |
