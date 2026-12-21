@@ -29,7 +29,7 @@ def _detect_headless(proc_root: Optional[Path] = None) -> bool:
 
     Signals, in order: CLAUDE_HEADLESS=1, CI=true or NONINTERACTIVE=1; a parent
     ``claude`` process started with ``-p``/``--print`` or ``--output-format``
-    (print mode sets no CLAUDE_HEADLESS); neither stdout nor stdin a TTY. The
+    (print mode sets no CLAUDE_HEADLESS); a ``codex exec`` ancestor; no TTY on stdout and stdin. The
     /proc read is Linux-only and a probe error falls through to the TTY check,
     so detection never blocks session start.
 
@@ -64,12 +64,39 @@ def _detect_headless(proc_root: Optional[Path] = None) -> bool:
         pass
 
     try:
+        if any(_is_codex_exec(argv) for argv in _ancestor_argvs(proc_root)):
+            return True
+    except (OSError, ValueError, UnicodeDecodeError):
+        pass
+
+    try:
         if not sys.stdout.isatty() and not sys.stdin.isatty():
             return True
     except (AttributeError, ValueError):
         pass
 
     return False
+
+
+_ANCESTOR_DEPTH = 4
+
+
+def _ancestor_argvs(proc_root: Path):
+    """Each ancestor's argv from the parent up, so ``codex exec`` is seen above the launcher's shell; stops at init."""
+    pid = os.getppid()
+    for _ in range(_ANCESTOR_DEPTH):
+        entry = proc_root / str(pid)
+        if pid <= 1 or not (entry / "cmdline").exists():
+            return
+        raw = (entry / "cmdline").read_bytes().decode("utf-8", errors="replace")
+        yield [arg for arg in raw.split("\x00") if arg]
+        pid = int((entry / "stat").read_text(encoding="utf-8").rpartition(")")[2].split()[1])
+
+
+def _is_codex_exec(argv: list) -> bool:
+    if not argv or "codex" not in Path(argv[0]).name.lower():
+        return False
+    return "exec" in argv[1:] or argv[1:2] == ["e"]
 
 from modules.core.stdin import has_stdin_data
 from modules.core.hook_trace import record_hook_invocation
@@ -134,18 +161,23 @@ if __name__ == "__main__":
             approvals_bypassed=on_codex and event_data.get("permission_mode") == "bypassPermissions",
         ))
 
+        context = outcome.context
+        if on_codex:
+            from adapters.codex import with_main_identity
+
+            context = with_main_identity(context, event_data.get("source", ""))
         # Codex 0.178.0 drops a SessionStart output holding a key outside its schema, context included.
         response = {} if on_codex else {"session_type": "startup"}
         if outcome.setup_message and not on_codex:
             response["setup_message"] = outcome.setup_message
         if outcome.notices:
             response["systemMessage"] = "\n\n".join(outcome.notices.values())
-        if outcome.context:
+        if context:
             response["hookSpecificOutput"] = {
                 "hookEventName": "SessionStart",
-                "additionalContext": outcome.context,
+                "additionalContext": context,
             }
-            logger.info("SessionStart context injected (%d chars)", len(outcome.context))
+            logger.info("SessionStart context injected (%d chars)", len(context))
 
         print(json.dumps(response))
         record_hook_invocation("session_start", payload=event_data)

@@ -178,6 +178,44 @@ class TestSdkCliProbe:
             assert session_start._detect_headless(proc_root=proc_root) is False
 
 
+def _make_process_chain(tmp_path: Path, chain: list[tuple[int, list[str]]]) -> Path:
+    proc_root = tmp_path / "proc"
+    for (pid, argv), parent in zip(chain, [pid for pid, _ in chain[1:]] + [1]):
+        entry = proc_root / str(pid)
+        entry.mkdir(parents=True)
+        (entry / "cmdline").write_bytes(b"\x00".join(a.encode("utf-8") for a in argv) + b"\x00")
+        (entry / "stat").write_text(f"{pid} ({Path(argv[0]).name}) S {parent} 0 0", encoding="utf-8")
+    return proc_root
+
+
+class TestCodexExecProbe:
+    """``codex exec`` sits above the launcher's shell; the TUI does not register as headless."""
+
+    @pytest.fixture(autouse=True)
+    def _clear_env(self, monkeypatch):
+        for name in ("CLAUDE_HEADLESS", "CI", "NONINTERACTIVE"):
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setattr(os, "getppid", lambda: 300)
+
+    @pytest.mark.parametrize("codex", [
+        ["/opt/codex/codex", "exec", "--json", "say hi"],
+        ["codex-x86_64-unknown-linux-musl", "-c", "model=x", "exec", "resume", "--last"],
+        ["codex", "e", "say hi"],
+    ])
+    def test_a_codex_exec_ancestor_is_headless(self, tmp_path, codex):
+        proc_root = _make_process_chain(tmp_path, [(300, ["sh", "-c", "sh codex_launch.sh"]), (200, codex)])
+        with patch.object(sys.stdout, "isatty", return_value=True), \
+             patch.object(sys.stdin, "isatty", return_value=True):
+            assert session_start._detect_headless(proc_root=proc_root) is True
+
+    @pytest.mark.parametrize("codex", [["/opt/codex/codex"], ["codex", "resume", "--last"], ["bash", "exec"]])
+    def test_an_interactive_codex_or_other_ancestor_is_not(self, tmp_path, codex):
+        proc_root = _make_process_chain(tmp_path, [(300, ["sh", "-c", "sh codex_launch.sh"]), (200, codex)])
+        with patch.object(sys.stdout, "isatty", return_value=True), \
+             patch.object(sys.stdin, "isatty", return_value=True):
+            assert session_start._detect_headless(proc_root=proc_root) is False
+
+
 # ---------------------------------------------------------------------------
 # TTY tertiary signal (Priority 3)
 # ---------------------------------------------------------------------------
