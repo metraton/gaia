@@ -44,9 +44,6 @@ CELLS: dict[tuple[str, str], Cell] = {
     ("G3", "claude_code"): Cell("excluded", "Claude Code offers no tool that schedules a compaction; the user types "
                                             "/compact, which G1 drives", "OpenCode map row C4 (OpenCode only)"),
     ("G3", "codex"): Cell("excluded", "Codex has no compaction Gaia can schedule", "codex map row K06"),
-    ("A7", "opencode"): Cell("pending", "OpenCode's install records no .claude/gaia-manifest.json, so the integrity "
-                                        "check has nothing to compare and never speaks",
-                             "task 1398 (gaia-on-opencode-2 order 9)"),
     ("F2", "codex"): CX_CONSENT,
     **{("B5", h): Cell("human", "the driver sends one message per host process, and SessionEnd unregisters the "
                                 "session as it exits, so a second message always opens a fresh row; a live row's "

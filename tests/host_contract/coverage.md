@@ -40,7 +40,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:A4 doctor reports the load | later 1398 (map: missing) | open |
 | OC:A5 release gate fails an unloadable tarball | later 1398 (map: missing) | n/a |
 | OC:A6 uninstall removes the registration | covered A6 | covered A6 |
-| OC:A7 install integrity notice | pending A7 (OpenCode's install records no manifest; 1398) | covered A7 |
+| OC:A7 install integrity notice | covered A7 (`.opencode/gaia-manifest.json`) | covered A7 |
 | OC:A8 parity ledger | covered `ledger.py` (X9) | n/a |
 | OC:B1 start maintenance, session registry | covered A1 | covered A1 |
 | OC:B2 birth block once | covered B1 | covered B1 (a resume adds only its resume point and a fresh Environment) |
@@ -142,7 +142,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | A3 install footprint in the folder | covered (no controls) | covered (no controls) | covered (no controls; no `.claude` left) |
 | A4 outside the folder runs bare | covered | covered | covered |
 | A6 uninstall unloads | covered (no controls) | covered (no controls) | covered (no controls) |
-| A7 install integrity notice | covered | pending (no manifest; 1398) | covered (`.codex/gaia-manifest.json`) |
+| A7 install integrity notice | covered | covered (`.opencode/gaia-manifest.json`) | covered (`.codex/gaia-manifest.json`) |
 | B1 birth.block_once | covered (a resume adds only its resume point and a fresh Environment) | covered | covered |
 | B2 context.whole_at_size | covered | covered | later 1423 |
 | B3 birth.identity_main_only | covered | covered | later 1423 |
