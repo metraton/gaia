@@ -157,6 +157,16 @@ def test_session_maintenance_turn_end_keeps_the_main_session_alive_and_a_killed_
     assert "ses-oc" not in _live()
 
 
+def test_session_start_pins_the_build_the_bridge_runs_for_doctor(db):
+    from gaia.hooks_build import build_content_hash
+
+    _send("chat.message", "ses-oc")
+
+    pinned = _registry()["ses-oc"]["pinned_build"]
+    assert Path(pinned["hooks_path"]) == _ROOT / "hooks"
+    assert pinned["build_hash"] == build_content_hash(_ROOT)
+
+
 def test_session_maintenance_protects_each_hosts_live_worktrees_from_the_other(db):
     from gaia.retention.worktree_collector import worktree_collect_reason
     from modules.session.session_lifecycle import SessionStart, run_start_maintenance

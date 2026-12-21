@@ -29,9 +29,6 @@ CELLS: dict[tuple[str, str], Cell] = {
     **{("A5", h): Cell("excluded", "the version floor this scenario stubs is OpenCode's (OpenCode 2, 2.6.1 or later); "
                                    "this host's install checks no host version", "OpenCode map row A3")
        for h in ("claude_code", "codex")},
-    ("A8", "opencode"): Cell("run", "OpenCode logs loading the mute leg's plugin file as it logs Gaia's, and doctor "
-                                    "reports the load OpenCode logged; mute hooks cannot remove that record",
-                             controls=("absent",)),
     ("A8", "codex"): Cell("excluded", "the Codex map has no doctor load row (its install rows are R01-R08), and "
                                       "doctor's Codex check reports the wiring and the trust records, not a load",
                           "codex map rows R01-R08"),

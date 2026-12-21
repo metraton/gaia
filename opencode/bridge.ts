@@ -13,7 +13,9 @@ export type BridgeResponse = {
   contract_valid?: boolean
   repair_prompt?: string
   parent_line?: string
-  shell_env?: { session_id: string; call_id: string; agent_type: string; turn?: string; tmpdir?: string; bin?: string }
+  shell_env?: {
+    session_id: string; root_session_id?: string; call_id: string; agent_type: string; turn?: string; tmpdir?: string; bin?: string
+  }
   form?: SignatureForm
   detailsForm?: SignatureForm
   requesterSessionID?: string

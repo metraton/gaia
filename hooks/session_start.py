@@ -94,13 +94,8 @@ def _pinned_build() -> Optional[dict]:
     ``.claude/hooks`` points; doctor compares the digest to tell a restart is due.
     """
     try:
-        from gaia.hooks_build import build_content_hash, hooks_content_hash
-        running_hooks_dir = Path(__file__).resolve().parent
-        return {
-            "hooks_path": str(running_hooks_dir),
-            "hooks_hash": hooks_content_hash(running_hooks_dir),
-            "build_hash": build_content_hash(running_hooks_dir.parent),
-        }
+        from gaia.hooks_build import pinned_build
+        return pinned_build(Path(__file__).resolve().parent)
     except Exception as exc:
         logger.debug("pinned_build computation failed (non-fatal): %s", exc)
         return None

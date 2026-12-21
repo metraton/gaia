@@ -295,6 +295,7 @@ export default {
       const env = event.env
       env.PATH = [delivered.bin, env.PATH ?? process.env.PATH].filter(Boolean).join(delimiter)
       env.GAIA_HOST_SESSION_ID = call.sessionID
+      if (delivered.root_session_id) env.GAIA_HOST_ROOT_SESSION_ID = delivered.root_session_id
       if (delivered.tmpdir) env.TMPDIR = delivered.tmpdir
       if (delivered.turn) {
         env.GAIA_DISPATCH_AGENT = delivered.agent_type

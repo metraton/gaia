@@ -937,18 +937,57 @@ def check_machine_wide_registration(project_root: Path) -> dict:
 
 @register_check("OpenCode plugin load", order=39)
 def check_opencode_plugin_load(project_root: Path) -> dict:
-    """Report what OpenCode's own server log says about loading this workspace's Gaia plugin since the copy was installed."""
+    """Pass when OpenCode logged loading this workspace's Gaia copy and Gaia's plugin pinned its build for this shell's session: the log line alone fits any file."""
     name = "OpenCode plugin load"
     report = _install_report(project_root)
     channel = next((c for c in report["channels"] if c["channel"] == "opencode"), None)
-    hosts = [entry["host"] for entry in (channel or {}).get("entries", []) if entry.get("host")]
-    if not hosts:
+    entries = [entry for entry in (channel or {}).get("entries", []) if entry.get("host")]
+    if not entries:
         return _result(name, "info", "OpenCode loads no Gaia plugin directory in this workspace")
-    host = next((h for h in hosts if h["state"] == "failed"), None) or hosts[0]
+    entry = next((e for e in entries if e["host"]["state"] == "failed"), None) or entries[0]
+    host = entry["host"]
     severity = {"loaded": "pass", "failed": "error"}.get(host["state"], "info")
-    return _result(name, severity, f"{host['state']}: {host['detail']}",
-                   "`gaia doctor --channels` shows the registration; "
-                   f"`gaia install --workspace {command_arg(str(project_root))}` rewires it")
+    detail = f"{host['state']}: {host['detail']}"
+    fix = ("`gaia doctor --channels` shows the registration; "
+           f"`gaia install --workspace {command_arg(str(project_root))}` rewires it")
+    if severity == "pass":
+        severity, ran = _opencode_session_build(Path(entry["root"]))
+        detail = f"{detail}; {ran}"
+        if severity != "pass":
+            fix = f"run it from a shell of an OpenCode session started in {project_root} with Gaia loaded; {fix}"
+    return _result(name, severity, detail, fix)
+
+
+_OPENCODE_SESSION_ENV_VARS = ("GAIA_HOST_ROOT_SESSION_ID", "GAIA_HOST_SESSION_ID")
+
+
+def _opencode_session_build(root: Path) -> "tuple[str, str]":
+    """``pass`` when this shell's OpenCode root session, the one the registry holds, pinned *root*'s current build; else why not."""
+    session_id = next((os.environ[v] for v in _OPENCODE_SESSION_ENV_VARS if os.environ.get(v)), None)
+    if not session_id:
+        return "info", ("no OpenCode session in this shell's environment, so nothing shows Gaia's plugin ran: "
+                        "OpenCode logs loading any plugin file at that path, Gaia's or not")
+    marker = (_registry_entry(session_id) or {}).get("pinned_build")
+    if not isinstance(marker, dict) or not marker.get("build_hash"):
+        return "info", f"no pinned build marker for OpenCode session {session_id}: Gaia's plugin did not start it"
+    running = Path(marker.get("hooks_path") or "").parent
+    if running.resolve() != root.resolve():
+        return "warning", f"session {session_id} runs Gaia from {running}, not from the copy OpenCode loaded"
+    from gaia.hooks_build import build_content_hash  # noqa: PLC0415
+
+    current = build_content_hash(running)
+    if current != marker["build_hash"]:
+        return "warning", f"STALE -- session {session_id} runs build {marker['build_hash']} but {running} now holds {current}"
+    return "pass", f"session {session_id} runs Gaia build {current} from {running}"
+
+
+def _registry_entry(session_id: str) -> "dict | None":
+    from gaia.paths.resolver import data_dir  # noqa: PLC0415
+
+    registry_path = _SESSION_REGISTRY_PATH or data_dir() / "session_registry.json"
+    registry = _read_json(registry_path) if registry_path.is_file() else None
+    entry = (registry.get("sessions") or {}).get(session_id) if isinstance(registry, dict) else None
+    return entry if isinstance(entry, dict) else None
 
 
 @register_check("Codex", order=41)
@@ -3362,14 +3401,7 @@ def check_hooks_active_fresh(project_root: Path) -> dict:
             f"cannot verify live freshness",
         )
 
-    from gaia.paths.resolver import data_dir  # noqa: PLC0415
-
-    registry_path = _SESSION_REGISTRY_PATH or data_dir() / "session_registry.json"
-    registry = _read_json(registry_path) if registry_path.is_file() else None
-    entry = None
-    if isinstance(registry, dict):
-        entry = (registry.get("sessions") or {}).get(session_id)
-    marker = entry.get("pinned_build") if isinstance(entry, dict) else None
+    marker = (_registry_entry(session_id) or {}).get("pinned_build")
     if not isinstance(marker, dict) or not marker.get("hooks_hash"):
         return _result(
             name, "info",

@@ -188,7 +188,7 @@ def test_the_child_shell_carries_its_turn_agent_and_session_temporaries(isolated
     _bind(CHILD, "dispatch-1")
     allowed = _shell(CHILD, "shell-read", "git status")
     env = allowed["shell_env"]
-    assert (env["session_id"], env["turn"], env["agent_type"]) == (CHILD, CHILD, "developer")
+    assert (env["session_id"], env["root_session_id"], env["turn"], env["agent_type"]) == (CHILD, MAIN, CHILD, "developer")
     tmp = Path(env["tmpdir"])
     assert tmp.is_dir() and tmp.parent == Path(os.environ["GAIA_DATA_DIR"]).resolve() / "tmp"
     assert Path(env["bin"], "gaia").is_file()
