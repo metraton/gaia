@@ -113,5 +113,10 @@ def test_the_main_sessions_shell_reaches_its_gaia_only_lane(codex):
     assert "DELEGATION REQUIRED" not in reason and "gaia" in reason.lower(), reason
 
 
+def test_a_childs_shell_left_reading_stdin_is_refused(codex):
+    assert "CODEX_STDIN" in denied(pre_tool(codex, "child", "Bash", {"command": "python3"}))
+    assert pre_tool(codex, "child", "Bash", {"command": "echo ok"}).get("permissionDecision") != "deny"
+
+
 def test_the_main_session_cannot_patch(codex):
     assert "DELEGATION REQUIRED" in denied(pre_tool(codex, "main", "apply_patch", patch("*** Add File: x", "+y")))
