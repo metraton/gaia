@@ -77,10 +77,10 @@ Flags:
                      fails or is skipped.
 
 Every file and settings key install writes is recorded in the workspace's
-manifest, `.claude/gaia-manifest.json` (`cli/_manifest.py`), which
-`gaia uninstall` reverts exactly. A workspace wired by an install that
-predates the manifest is adopted on the next install. `gaia update` is an
-alias of this command.
+manifest (`cli/_manifest.py`): `.claude/gaia-manifest.json`, or `.codex/` or
+`.opencode/` without a Claude Code channel. `gaia uninstall` reverts it exactly.
+A workspace wired by an install that predates the manifest is adopted on the
+next install. `gaia update` is an alias of this command.
 """
 
 from __future__ import annotations

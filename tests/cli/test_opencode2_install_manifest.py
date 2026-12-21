@@ -68,3 +68,25 @@ def test_drift_of_a_written_key_is_named_and_a_user_key_is_not(installed, drift)
     config_path.write_text(json.dumps(config))
 
     assert "opencode.json" in integrity_notice(workspace)
+
+
+def test_an_install_without_claude_code_records_its_manifest_in_opencode_and_names_a_moved_skill_link(tmp_path):
+    workspace = tmp_path / "ws"
+    package = _workspace_package(workspace)
+    baseline, _ = _manifest.baseline_for(workspace)
+    _install_helpers.configure_opencode_plugin(workspace, package)
+    _manifest.record(workspace, baseline, channel=_manifest.OPENCODE_CHANNEL, version="test",
+                     package_channels=[_manifest.OPENCODE_CHANNEL])
+
+    assert (workspace / ".opencode" / _manifest.MANIFEST_NAME).is_file()
+    assert not (workspace / ".claude").exists()
+    entry = next(e for e in _manifest.load(workspace)["entries"] if e["path"] == ".opencode/skills/sample")
+    assert entry["written"]["type"] == "symlink"
+    assert integrity_notice(workspace) == ""
+
+    link = workspace / ".opencode" / "skills" / "sample"
+
+    link.unlink()
+    link.symlink_to(tmp_path)
+
+    assert ".opencode/skills/sample" in integrity_notice(workspace)
