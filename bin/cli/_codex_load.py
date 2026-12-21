@@ -1,6 +1,6 @@
 """Codex's load of Gaia, observed: a packed tarball installed with `gaia install --channel codex` into an isolated folder,
-one `codex exec` turn against a loopback scripted model, and the session row and hook trace lines the hooks left in that
-folder's own Gaia store. Used by tests/integration/test_codex_load.py and release check's codex:load gate.
+one `codex exec` turn against a loopback scripted model, the birth block that model received, and the hook trace lines
+the hooks left in that folder's own Gaia store. Used by tests/integration/test_codex_load.py and release check's codex:load gate.
 """
 
 from __future__ import annotations
@@ -159,14 +159,13 @@ def _thread_id(stdout: str) -> "str | None":
     return None
 
 
-def verdict(thread: "str | None", sessions: dict, trace: list) -> dict:
-    """``loaded`` when the turn's session has a host-codex row and a SessionStart trace line."""
+def verdict(thread: "str | None", requests: list, trace: list) -> dict:
+    """``loaded`` when the turn's first model request carries a birth block naming host codex and the session traced SessionStart."""
     problems = []
-    row = sessions.get(thread) if thread else None
     if thread is None:
         problems.append("codex exec printed no thread.started event")
-    elif not isinstance(row, dict) or row.get("host") != "codex":
-        problems.append(f"the session registry holds no host-codex row for session {thread}: {row!r}")
+    elif not requests or "host=codex" not in json.dumps(requests[0]):
+        problems.append(f"the first model request of session {thread} carries no birth block naming host=codex")
     starts = [line for line in trace if line.get("hook") == "session_start" and line.get("session") == thread]
     if thread is not None and not starts:
         problems.append(f"the hook trace holds no session_start line for session {thread}")
@@ -211,11 +210,11 @@ def check_tarball(tarball: Path, *, binary: "str | None" = None, prepare=None, t
             sessions = {}
         trace = _lines(root / "data" / "logs" / "hook-trace.jsonl")
         thread = _thread_id(run["stdout"])
-        result = verdict(thread, sessions, trace)
+        requests = server.state["requests"]
+        result = verdict(thread, requests, trace)
         if run["exit"] != 0:
             result["problems"].append(f"codex exec exited {run['exit']}: {run['stderr'][-1500:]}")
             result["loaded"] = False
-        requests = server.state["requests"]
         return {**result, "thread": thread, "sessions": sessions, "trace": trace, "run": run,
                 "requests": len(requests), "tools": sorted(_tools(requests[0])) if requests else [],
                 "shell_sent": server.state["shell_sent"]}
