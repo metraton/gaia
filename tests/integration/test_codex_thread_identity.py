@@ -1,5 +1,4 @@
-"""A real Codex main-session shell's CODEX_THREAD_ID equals CODEX_SESSION_ID and the exec thread id, and the
-agent tools Codex offers a model it does not know."""
+"""A real Codex main session: its thread is its session, and the agent tools an unknown model gets."""
 
 from __future__ import annotations
 
@@ -17,7 +16,6 @@ from cli import _codex_load  # noqa: E402
 from tests.integration.test_codex_load import binary  # noqa: E402,F401
 
 STEP = "echo HC_IDS thread=$CODEX_THREAD_ID session=$CODEX_SESSION_ID"
-# A model Codex does not know, as _codex_config names, gets these; hooks.codex's V1_CONTINUE_TOOLS refuses two.
 V1_AGENT_TOOLS = ["multi_agent_v1.close_agent", "multi_agent_v1.resume_agent", "multi_agent_v1.send_input",
                   "multi_agent_v1.spawn_agent", "multi_agent_v1.wait_agent"]
 
