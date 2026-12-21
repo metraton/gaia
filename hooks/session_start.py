@@ -130,6 +130,8 @@ if __name__ == "__main__":
             is_headless=_detect_headless(),
             pinned_build=_pinned_build(),
             workspace_dir=Path.cwd(),
+            approvals_bypassed=os.environ.get("GAIA_HOST") == "codex"
+            and event_data.get("permission_mode") == "bypassPermissions",
         ))
 
         response = {"session_type": "startup"}

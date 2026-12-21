@@ -1,6 +1,6 @@
 #!/bin/sh
-# sh codex_launch.sh <Event> <entry>. PreToolUse runs under a 55 s deadline (Codex waits 60 s) and
-# codex_floor.py turns every outcome but a pass into a JSON deny; without Python or timeout, a fixed deny.
+# sh codex_launch.sh <Event> <entry>. PreToolUse and PermissionRequest run under a 55 s deadline (Codex waits
+# 60 s) and codex_floor.py turns every outcome but a pass into a JSON deny; without Python or timeout, a fixed deny.
 event=$1
 entry=$2
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
@@ -10,7 +10,11 @@ export PYTHONUTF8=1
 export GAIA_STORE_ENTRY_POINT=hooks
 
 fixed_deny() {
-  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"GAIA_FLOOR %s"}}\n' "$1"
+  if [ "$event" = PermissionRequest ]; then
+    printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"GAIA_FLOOR %s"}}}\n' "$1"
+  else
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"GAIA_FLOOR %s"}}\n' "$1"
+  fi
   exit 0
 }
 
@@ -28,7 +32,7 @@ if [ -z "$python" ] && command -v py >/dev/null 2>&1; then
   version=-3
 fi
 
-if [ "$event" != PreToolUse ]; then
+if [ "$event" != PreToolUse ] && [ "$event" != PermissionRequest ]; then
   if [ -z "$python" ]; then
     echo "gaia: no Python 3 found on PATH (tried python3, python, py -3)" >&2
     exit 1
@@ -42,7 +46,7 @@ dir=$(mktemp -d) || fixed_deny "no temporary folder for the hook output"
 cat > "$dir/in"
 timeout -k 1 "$deadline" "$python" $version "$root/$entry" < "$dir/in" > "$dir/out" 2> "$dir/err"
 rc=$?
-"$python" $version "$root/hooks/codex_floor.py" "$dir" "$rc" "$deadline" > "$dir/verdict" 2>/dev/null
+"$python" $version "$root/hooks/codex_floor.py" "$dir" "$rc" "$deadline" "$event" > "$dir/verdict" 2>/dev/null
 floor=$?
 if [ "$floor" -eq 0 ]; then
   cat "$dir/verdict"

@@ -1,8 +1,8 @@
 # Runs a Gaia hook entry for Codex on Windows, the port of codex_launch.sh:
 #   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File codex_launch.ps1 <Event> <entry>
 # Stdin and stdout are copied as raw bytes: a text writer would add a UTF-8 BOM the hook cannot parse.
-# PreToolUse is the gate: the hook runs under a 55 s deadline, codex_floor.py turns every outcome but a
-# pass into a JSON deny, and a gate that cannot start the floor prints a fixed deny itself.
+# PreToolUse and PermissionRequest are gates: the hook runs under a 55 s deadline, codex_floor.py turns every
+# outcome but a pass into a JSON deny, and a gate that cannot start the floor prints a fixed deny itself.
 param([string]$HookEvent, [string]$Entry)
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -10,7 +10,7 @@ $deadline = 55
 $env:GAIA_HOST = 'codex'
 $env:PYTHONUTF8 = '1'
 $env:GAIA_STORE_ENTRY_POINT = 'hooks'
-$gate = $HookEvent -eq 'PreToolUse'
+$gate = $HookEvent -eq 'PreToolUse' -or $HookEvent -eq 'PermissionRequest'
 
 function Write-Bytes([byte[]]$bytes) {
     $stdout = [Console]::OpenStandardOutput()
@@ -20,7 +20,11 @@ function Write-Bytes([byte[]]$bytes) {
 
 function Deny([string]$why) {
     $reason = ($why -replace '[\\"]', "'")
-    $text = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"GAIA_FLOOR ' + $reason + '"}}' + "`n"
+    if ($HookEvent -eq 'PermissionRequest') {
+        $text = '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"GAIA_FLOOR ' + $reason + '"}}}' + "`n"
+    } else {
+        $text = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"GAIA_FLOOR ' + $reason + '"}}' + "`n"
+    }
     Write-Bytes ([Text.Encoding]::UTF8.GetBytes($text))
     exit 0
 }
@@ -82,7 +86,7 @@ try {
     New-Item -ItemType Directory -Path $folder | Out-Null
     [IO.File]::WriteAllBytes((Join-Path $folder 'out'), $run.Out)
     [IO.File]::WriteAllText((Join-Path $folder 'err'), $run.Err)
-    $floor = Invoke-Python $python @((Join-Path $root 'hooks\codex_floor.py'), $folder, [string]$run.Rc, [string]$deadline) ([byte[]]@()) 0
+    $floor = Invoke-Python $python @((Join-Path $root 'hooks\codex_floor.py'), $folder, [string]$run.Rc, [string]$deadline, $HookEvent) ([byte[]]@()) 0
     Remove-Item -Recurse -Force $folder -ErrorAction SilentlyContinue
     if ($floor.Rc -ne 0) { Deny ('the floor check exited ' + $floor.Rc + ' after the hook exited ' + $run.Rc) }
     Write-Bytes $floor.Out

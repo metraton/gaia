@@ -16,6 +16,8 @@ for _path in (_REPO / "bin", _REPO / "hooks"):
 
 from cli import _codex_install, doctor  # noqa: E402
 
+_UNPATCHED_SUPPORT_FINDING = _codex_install.support_finding
+
 
 @pytest.fixture
 def workspace(tmp_path, monkeypatch):
@@ -26,6 +28,7 @@ def workspace(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex_home"))
     (tmp_path / "codex_home").mkdir()
     monkeypatch.setattr(_codex_install, "codex_version", lambda binary=None: _codex_install.MIN_VERSION)
+    monkeypatch.setattr(_codex_install, "support_finding", lambda: None)
     return folder
 
 
@@ -91,6 +94,17 @@ def test_the_rewire_hint_is_a_bare_install_that_picks_codex_up_from_the_folder(w
 
     assert result["fix"].startswith(f"`gaia install --workspace {workspace}`"), result["fix"]
     assert "codex" in install.detect_channels(workspace)
+
+
+def test_a_trusted_folder_where_the_floor_does_not_hold_is_not_called_supported(workspace, monkeypatch):
+    _trust(workspace, project=True, hooks=True)
+    finding = _UNPATCHED_SUPPORT_FINDING("linux", lambda name: name != "timeout")
+    monkeypatch.setattr(_codex_install, "support_finding", lambda: finding)
+
+    result = doctor.check_codex(workspace)
+
+    assert result["severity"] == "warning", result
+    assert "Codex is not supported here: no timeout on PATH" in result["detail"]
 
 
 def test_a_codex_below_the_minimum_warns(workspace, monkeypatch):

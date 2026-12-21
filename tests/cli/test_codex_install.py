@@ -26,7 +26,8 @@ from cli import install as install_mod  # noqa: E402
 
 _CONTEXT_EVENTS = {"SessionStart", "UserPromptSubmit", "SubagentStart", "PreToolUse", "PostToolUse"}
 _GAIA_VERDICT_DEADLINE = 50.0  # hooks/pre_tool_use.py::_JUDGE_SECONDS_DEFAULT
-_SHIPPED = ("hooks/codex_launch.sh", "hooks/codex_launch.ps1", "hooks/codex_floor.py", "hooks/codex_mcp.py")
+_SHIPPED = ("hooks/codex_launch.sh", "hooks/codex_launch.ps1", "hooks/codex_floor.py",
+            "hooks/codex_permission_request.py", "hooks/codex_mcp.py")
 
 
 def _package(workspace: Path) -> Path:
@@ -318,3 +319,44 @@ def test_the_launcher_turns_every_failure_of_the_gate_into_a_json_deny(tmp_path,
     verdict, _, reason = expected.partition(":")
     assert decision["permissionDecision"] == verdict
     assert reason in decision.get("permissionDecisionReason", "")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the POSIX launcher")
+@pytest.mark.parametrize("body,expected", [
+    ("import json; print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PermissionRequest', "
+     "'decision': {'behavior': 'allow'}}}))", "allow:"),
+    ("import sys; sys.stdin.read()", "deny:GAIA_FLOOR the hook made no decision"),
+    ("print('{\"hookSpecificOutput\": {}}')", "deny:GAIA_FLOOR malformed hook output"),
+    ("raise SystemExit('boom')", "deny:boom"),
+    ("import sys; sys.exit(3)", "deny:GAIA_FLOOR the hook exited 3"),
+], ids=["decision-passes", "silence-denies", "undecided-object-denies", "crash", "other-exit"])
+def test_a_permission_request_passes_only_a_decision(tmp_path, body, expected):
+    root = tmp_path / "pkg"
+    for relative in _SHIPPED:
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(_REPO / relative, root / relative)
+    (root / "hooks" / "probe.py").write_text(body + "\n")
+
+    run = subprocess.run(["sh", str(root / "hooks" / "codex_launch.sh"), "PermissionRequest", "hooks/probe.py"],
+                         input=b'{"tool_name": "Bash"}', capture_output=True, timeout=60)
+
+    assert run.returncode == 0, run.stderr
+    output = json.loads(run.stdout)["hookSpecificOutput"]
+    behavior, _, message = expected.partition(":")
+    assert output["hookEventName"] == "PermissionRequest"
+    assert output["decision"]["behavior"] == behavior
+    assert message in output["decision"].get("message", "")
+
+
+def test_the_permission_request_entry_denies_every_escalation_with_the_reason(tmp_path):
+    fixture = json.loads((_REPO / "tests/hooks/adapters/fixtures/codex/linux/0.178.0/PermissionRequest.main.json")
+                         .read_text(encoding="utf-8"))
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GAIA_", "CLAUDE", "CODEX"))}
+    run = subprocess.run([sys.executable, str(_REPO / "hooks" / "codex_permission_request.py")],
+                         input=json.dumps(fixture["payload"]), capture_output=True, text=True, timeout=60,
+                         env={**env, "GAIA_HOST": "codex", "GAIA_DATA_DIR": str(tmp_path), "HOME": str(tmp_path)})
+
+    assert run.returncode == 0, run.stderr
+    decision = json.loads(run.stdout)["hookSpecificOutput"]["decision"]
+    assert decision["behavior"] == "deny"
+    assert "mcp__gaia_probe__probe_echo" in decision["message"]

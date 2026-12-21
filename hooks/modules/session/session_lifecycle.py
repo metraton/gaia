@@ -23,6 +23,15 @@ class SessionStart:
     is_headless: bool
     pinned_build: Optional[dict]
     workspace_dir: Path
+    approvals_bypassed: bool = False
+
+
+BYPASS_NOTICE = (
+    "Codex started this session with its approvals turned off (permission_mode bypassPermissions: "
+    "approval_policy never, or --dangerously-bypass-approvals-and-sandbox). Gaia's hooks still judge every "
+    "tool call, but Codex will not stop at its own sandbox boundary to ask. Gaia's install sets approval_policy "
+    "on-request in this folder's .codex/config.toml; start Codex without the bypass to restore it."
+)
 
 
 @dataclass(frozen=True)
@@ -54,6 +63,7 @@ def start_session(start: SessionStart) -> StartOutcome:
         "## Database upgrade": upgrade_notice,
         "## Data home": data_home_notice,
         "## Workspace": workspace_notice,
+        "## Approvals bypassed": BYPASS_NOTICE if start.approvals_bypassed else "",
         **reading_notices(start.workspace_dir),
     }
     shown = {title: text for title, text in notices.items() if text}

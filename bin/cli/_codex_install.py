@@ -30,6 +30,7 @@ HOOK_ENTRIES = {
     "UserPromptSubmit": "hooks/user_prompt_submit.py",
     "SubagentStart": "hooks/subagent_start.py",
     "PreToolUse": "hooks/pre_tool_use.py",
+    "PermissionRequest": "hooks/codex_permission_request.py",
     "PostToolUse": "hooks/post_tool_use.py",
     "SubagentStop": "hooks/subagent_stop.py",
     "Stop": "hooks/stop_hook.py",
@@ -43,7 +44,7 @@ CONTEXT_EVENTS = ("SessionStart", "UserPromptSubmit", "SubagentStart", "PreToolU
 _POSIX_LAUNCHER = "hooks/codex_launch.sh"
 _WINDOWS_LAUNCHER = "hooks/codex_launch.ps1"
 _MCP_SERVER = "hooks/codex_mcp.py"
-_SHIPPED = (_POSIX_LAUNCHER, _WINDOWS_LAUNCHER, "hooks/codex_floor.py", _MCP_SERVER)
+_SHIPPED = (_POSIX_LAUNCHER, _WINDOWS_LAUNCHER, "hooks/codex_floor.py", "hooks/codex_permission_request.py", _MCP_SERVER)
 _POWERSHELL = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File"
 
 CONFIG_MARKER = "# Written by gaia install --channel codex; gaia uninstall takes it back."

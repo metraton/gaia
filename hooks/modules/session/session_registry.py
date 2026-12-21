@@ -269,6 +269,12 @@ def is_session_alive(session_id: str) -> bool:
     return session_id in data["sessions"]
 
 
+def registered_host(session_id: str) -> Optional[str]:
+    """The host the registry records for *session_id*, "" for a row with none, None when it holds no row."""
+    entry = _load_registry()["sessions"].get(session_id) if session_id else None
+    return str(entry.get("host") or "") if isinstance(entry, dict) else None
+
+
 def touch_session(session_id: str) -> None:
     """Refresh ``last_heartbeat`` for ``session_id``.
 

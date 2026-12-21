@@ -76,6 +76,7 @@
     "hooks/codex_launch.sh",
     "hooks/codex_launch.ps1",
     "hooks/codex_floor.py",
+    "hooks/codex_permission_request.py",
     "hooks/codex_mcp.py",
     "gaia/",
     "scripts/bootstrap_database.py",

@@ -974,6 +974,9 @@ def check_codex(project_root: Path) -> dict:
         "Codex with Gaia opens only from this folder",
     ]
     detail = "; ".join(parts) + (f" ({trust['problem']})" if trust.get("problem") else "")
+    unsupported = _codex_install.support_finding()
+    if unsupported:
+        return _result(name, "warning", f"{detail}; Codex is not supported here: {unsupported}")
     if state["below_minimum"] or state["version"] is None:
         return _result(name, "warning", detail, f"install Codex {minimum} or later")
     if trust["project"] != "trusted" or not trust["hooks_trusted"]:

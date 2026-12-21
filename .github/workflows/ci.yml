@@ -613,7 +613,7 @@ jobs:
         run: |
           pip install pytest==8.3.5 pytest-xdist
           export GAIA_CODEX_TARBALL="$(python -c 'import glob, os; (t,) = glob.glob("pack-out/*.tgz"); print(os.path.abspath(t))')"
-          python -m pytest -q -n0 --tb=short tests/integration/test_codex_load.py tests/cli/test_release_codex_gate.py
+          python -m pytest -q -n0 --tb=short tests/integration/test_codex_load.py tests/integration/test_codex_fail_closed.py tests/cli/test_release_codex_gate.py
 
   # Every published database base (the dumps under
   # tests/fixtures/published_bases, one per release that changed the schema)
