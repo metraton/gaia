@@ -6,7 +6,8 @@ permission and attribution merge (and, on a legacy launch with no plugin data
 directory, its marker and registry) land in the workspace too. The plugin
 records only when a session actually wrote (``track`` / ``record_tracked``).
 
-One manifest per workspace, at ``.claude/gaia-manifest.json``. It is never
+One manifest per workspace, at ``.claude/gaia-manifest.json`` (``.codex/`` or
+``.opencode/`` when no Claude Code channel is installed there). It is never
 edited incrementally: every write captures the entries it may touch, derives
 the pre-Gaia BASELINE of those entries, runs, captures again, and rewrites the
 manifest as the diff baseline -> after. Deriving the baseline is what keeps a
@@ -96,17 +97,19 @@ _WINDOWS_ENV_NAME = "GAIA_WORKSPACE_PATH"
 
 
 def manifest_path(workspace: Path) -> Path:
-    """Where *workspace*'s manifest lives: ``.claude/``, or ``.codex/`` once a Codex-only install wrote it there."""
-    claude, codex = workspace / ".claude" / MANIFEST_NAME, workspace / _CODEX_ROOT / MANIFEST_NAME
-    return codex if codex.is_file() and not claude.is_file() else claude
+    """Where *workspace*'s manifest lives: ``.claude/``, or the ``.codex/`` or ``.opencode/`` an install without Claude Code wrote it in."""
+    claude = workspace / ".claude" / MANIFEST_NAME
+    hosts = (workspace / _CODEX_ROOT / MANIFEST_NAME, workspace / _OPENCODE_SKILLS.parent / MANIFEST_NAME)
+    return claude if claude.is_file() else next((path for path in hosts if path.is_file()), claude)
 
 
 def _first_manifest_path(workspace: Path, manifest: dict) -> Path:
-    """``.codex/`` for a first manifest no Claude Code channel shares, so a Codex-only install writes no ``.claude``."""
-    codex = workspace / _CODEX_ROOT / MANIFEST_NAME
-    wires_claude_code = manifest.get("channel") in CLAUDE_CODE_CHANNELS
-    if not wires_claude_code and CODEX_CHANNEL in manifest.get("package_channels", ()) and codex.parent.is_dir():
-        return codex
+    """``.codex/`` or ``.opencode/`` for a first manifest no Claude Code channel shares, so that install writes no ``.claude``."""
+    if manifest.get("channel") not in CLAUDE_CODE_CHANNELS:
+        channels = manifest.get("package_channels", ())
+        for channel, root in ((CODEX_CHANNEL, _CODEX_ROOT), (OPENCODE_CHANNEL, _OPENCODE_SKILLS.parent)):
+            if channel in channels and (workspace / root).is_dir():
+                return workspace / root / MANIFEST_NAME
     return workspace / ".claude" / MANIFEST_NAME
 
 
