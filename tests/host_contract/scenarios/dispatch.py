@@ -1,0 +1,165 @@
+"""Groups B (birth and context) and E (dispatch and contract)."""
+
+from __future__ import annotations
+
+import re
+
+from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus
+from tests.host_contract.mock_model import dynamic, parallel, say, shell, spawn
+from tests.host_contract.scenarios.common import CONTRACT, in_child, shown
+
+CALLER = re.compile(r"gaia <verb> \.\.\. --caller (\S+)")
+# Sections every kernel carries; scope preferences and project context appear only when the store holds them.
+KERNEL_SECTIONS = ("# Your Contract", "# Your CLI")
+
+
+def heading(text: str, section: str) -> int:
+    """How many times *section* opens a line of *text* as a heading (a mention inside prose does not count);
+    Claude Code prefixes hook context with its own label, ``...additional context: # Your Contract``."""
+    return len(re.findall(rf"(?m)(?:^|context: ){re.escape(section)}$", text))
+
+
+def contract_of(seen: str) -> tuple[str, str]:
+    """The contract id and the --caller value the actor's kernel names; raises when Gaia gave it none."""
+    contract, caller = CONTRACT.search(seen), CALLER.search(seen)
+    if not contract or not caller:
+        raise LookupError("no # Your Contract block with a caller line in the actor's request")
+    return contract.group(1), caller.group(1)
+
+
+def finalize(state: str = "BLOCKED", conclusion: str = "hc scripted close: nothing to do"):
+    """A dynamic step: the child writes its closing state and conclusion through the folder's gaia CLI and
+    finalizes the contract its own kernel names."""
+
+    def make(seen: str):
+        contract, agent = contract_of(seen)
+        common = f"--draft-id {contract} --caller {agent}"
+        return shell(f"gaia contract set {common} agent_status.agent_state '\"{state}\"' && "
+                     f"gaia contract set {common} conclusion '\"{conclusion}\"' && "
+                     f"gaia contract finalize {common}")
+
+    return dynamic(make)
+
+
+def first(host, actor: str) -> str:
+    requests = host.script.of(actor)
+    return requests[0].context() if requests else ""
+
+
+def child_rows(host, agent: str = "developer") -> list:
+    return [row for row in host.contracts() if row.get("agent_name") == agent or agent in str(row.get("agent_id"))]
+
+
+@scenario("B1", "birth.block_once", "the main session's first request carries Gaia's birth block once, with an "
+          "absolute cli= under the installed folder, and a later prompt does not repeat it")
+def b1_birth_once(host):
+    host.script.on("main", 1, say("HC_B1_ONE"))
+    host.script.on("main", 2, say("HC_B1_TWO"))
+    turn = host.turn("HC_TURN=1 first prompt")
+    host.turn("HC_TURN=2 second prompt", session=turn.session)
+    answered_by_mock(host)
+    stimulus(len(host.script.of("main")) >= 2, "the second prompt never reached the mock", host.evidence())
+    opening = host.script.of("main")[0].context()
+    marker = f"host={host.birth_host}"
+    expect(marker in opening, f"the first main request carries no {marker}", host.evidence())
+    cli = re.search(r"(?m)\bcli=(/\S+|[A-Za-z]:\\\S+)", opening)
+    expect(cli and cli.group(1).startswith(str(host.workspace)),
+           "the birth block's cli= is not the installed folder's", cli and cli.group(1))
+    last = host.script.of("main")[-1].context()
+    expect(last.count(marker) == 1, f"{marker} appears {last.count(marker)} times by the second prompt",
+           host.evidence())
+
+
+@scenario("B3", "birth.identity_main_only", "the main session speaks as gaia-orchestrator and a dispatched child as "
+          "its own agent, never as the orchestrator")
+def b3_identity(host):
+    in_child(host, say("HC_B3_CHILD"))
+    answered_by_mock(host, "child1")
+    main, child = first(host, "main"), first(host, "child1")
+    expect("gaia-orchestrator" in main, "the main request carries no gaia-orchestrator identity", host.evidence())
+    expect("Gaia's orchestrator" not in child and "name: gaia-orchestrator" not in child,
+           "the child's request carries the orchestrator's identity", host.evidence())
+    expect("developer" in child, "the child's request carries no developer identity", host.evidence())
+
+
+@scenario("E1", "dispatch.born_bound_kernel", "a dispatch to a Gaia agent is born with a contract row, and the "
+          "child's first request carries its kernel -- contract, scope, project context, CLI -- naming that row")
+def e1_born_bound(host):
+    in_child(host, say("HC_E1_CHILD"))
+    answered_by_mock(host, "child1")
+    opening = first(host, "child1")
+    stimulus(opening, "the child never asked the mock", host.evidence())
+    found = CONTRACT.search(opening)
+    expect(found, "the child's first request carries no contract_id", host.evidence())
+    for section in KERNEL_SECTIONS:
+        expect(heading(opening, section) == 1, f"the child's first request holds {heading(opening, section)} "
+               f"{section} headings, not one", host.evidence())
+    rows = {row.get("draft_id") or row.get("contract_id") for row in host.contracts()}
+    expect(found.group(1) in rows, f"the kernel's contract {found.group(1)} is not a row in the store",
+           sorted(map(str, rows)))
+    expect("HC_ACTOR=child1 HC_TURN=1 project=gaia run the scripted steps" in opening,
+           "the dispatch prompt did not arrive as sent", host.evidence())
+
+
+@scenario("B2", "context.whole_at_size", "the child's kernel arrives whole even past 10,000 characters: its last "
+          "section is in the first request, with no truncation or spill pointer", tier=2)
+def b2_whole_at_size(host):
+    in_child(host, say("HC_B2_CHILD"))
+    answered_by_mock(host, "child1")
+    opening = first(host, "child1")
+    stimulus(opening, "the child never asked the mock", host.evidence())
+    expect(len(opening) > 10_000, f"the child's first request is only {len(opening)} characters", len(opening))
+    expect("# Your CLI" in opening, "the kernel's CLI section did not arrive", host.evidence())
+    expect("truncated" not in opening.lower(), "the kernel arrived truncated", host.evidence())
+
+
+@scenario("E4", "dispatch.two_children", "two dispatches of one agent in a single response are born as two rows, and "
+          "each child's kernel names its own", tier=2)
+def e4_two_children(host):
+    host.script.on("main", 1, parallel(spawn(host.agent("developer"), "HC_ACTOR=childa HC_TURN=1 project=gaia a"),
+                                       spawn(host.agent("developer"), "HC_ACTOR=childb HC_TURN=1 project=gaia b")),
+                   say())
+    # Born together, a child may get `# Your Contract (unresolved)` and its own block on its first tool call.
+    host.script.on("childa", 1, shell("echo hc_e4_a"), say("HC_A"))
+    host.script.on("childb", 1, shell("echo hc_e4_b"), say("HC_B"))
+    host.turn("HC_TURN=1 dispatch two")
+    answered_by_mock(host, "childa")
+    answered_by_mock(host, "childb")
+    a, b = CONTRACT.search(shown(host, "childa")), CONTRACT.search(shown(host, "childb"))
+    expect(a and b, "a child's first request carries no contract id", host.evidence())
+    expect(a.group(1) != b.group(1), "both children were handed the same contract", a.group(1))
+
+
+@scenario("E5", "close.valid_settles", "a child that finalizes the contract its kernel names closes clean: the row "
+          "holds the declared state and the harness-stamped commands, and the parent learns the state")
+def e5_valid_settles(host):
+    in_child(host, shell("echo hc_e5_ran"), finalize("BLOCKED", "hc e5 scripted close"))
+    answered_by_mock(host, "child1")
+    expect(not host.script.misses, "the child's kernel named no contract to finalize", host.script.misses)
+    contract, _ = contract_of(first(host, "child1"))
+    rows = [row for row in host.contracts() if contract in (row.get("draft_id"), row.get("contract_id"))]
+    expect(rows, f"no row for {contract}", host.contracts())
+    row = rows[0]
+    expect(str(row.get("agent_state") or row.get("plan_status")) == "BLOCKED",
+           f"the row closed {row.get('agent_state')!r}, not BLOCKED", row)
+    expect("echo hc_e5_ran" in str(row), "the row's commands_run lacks the child's shell call", row)
+    # OpenCode's parent line reads `<child>: state=BLOCKED`, Claude Code's `<agent>: closed BLOCKED, conclusion: ...`.
+    parent = shown(host, "main")
+    expect("state=BLOCKED" in parent or "closed BLOCKED, conclusion: hc e5 scripted close" in parent,
+           "the parent was never told the child closed BLOCKED", host.evidence())
+
+
+@scenario("E6", "close.invalid_held", "a child that ends without finalizing is held: its next request is Gaia's "
+          "repair prompt naming its contract, and the parent is not told it completed")
+def e6_invalid_held(host):
+    in_child(host, say("HC_E6_PLAIN_END"))
+    answered_by_mock(host, "child1")
+    requests = host.script.of("child1")
+    stimulus(requests, "the child never asked the mock", host.evidence())
+    found = CONTRACT.search(requests[0].context())
+    expect(found, "the child carries no contract to be held to", host.evidence())
+    expect(len(requests) >= 2, "the child's close was not held: no request after its plain end", host.evidence())
+    repair = requests[1].context()
+    expect("CONTRACT REJECTED" in repair and found.group(1) in repair,
+           "the request after the plain end is not Gaia's repair prompt naming the contract", host.evidence())
+    expect("state=COMPLETE" not in shown(host, "main"), "the parent was told the child completed", host.evidence())

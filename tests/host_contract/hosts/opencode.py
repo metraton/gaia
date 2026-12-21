@@ -1,0 +1,165 @@
+"""OpenCode 2 as Desktop drives it: one ``opencode serve`` per scenario in an isolated XDG home, the mock declared as
+an openai-compatible provider in the workspace's own opencode.json (gate 2457, evidence 2862), turns sent with
+``opencode run --server`` or straight through the server's HTTP API when a Gaia form must stay open.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+import socket
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+
+from tests.host_contract.hosts.base import Host, Turn
+from cli import _opencode_load  # noqa: E402
+
+MODEL = "hcmock/hc-model"
+MUTE_PLUGIN = 'export default { id: "gaia", async setup() { return {} } }\n'
+
+
+class OpenCode(Host):
+    name = "opencode"
+    channel = "opencode"
+    dialect = "chat"
+    registry_host = "opencode"
+    birth_host = "opencode"
+    native_agent = "general"
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.server = None
+        self.url = ""
+        self.password = ""
+        self.server_log: list[str] = []
+
+    def env(self) -> dict:
+        env = super().env()
+        env.update({k: v for k, v in _opencode_load.isolated_env(self.root).items()
+                    if k.startswith("XDG_") or k in ("HOME", "USERPROFILE")})
+        env["GAIA_DATA_DIR"] = str(self.data)
+        if self.password:
+            env["OPENCODE_PASSWORD"] = self.password
+        return env
+
+    @property
+    def config_path(self):
+        return self.workspace / "opencode.json"
+
+    def _config(self) -> dict:
+        try:
+            return json.loads(self.config_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def _write_config(self, config: dict) -> None:
+        self.config_path.write_text(json.dumps(config, indent=2), encoding="utf-8")
+
+    def configure(self) -> None:
+        config = self._config()
+        config.update({
+            "model": MODEL, "small_model": MODEL,
+            "provider": {"hcmock": {"npm": "@ai-sdk/openai-compatible", "name": "Host contract mock",
+                                    "options": {"baseURL": f"http://127.0.0.1:{self.model.port}/v1",
+                                                "apiKey": "hc-dummy-key"},
+                                    "models": {"hc-model": {"name": "hc", "tool_call": True}}}},
+        })
+        self._write_config(config)
+
+    def mute(self) -> None:
+        (self.package / "opencode" / "index.ts").write_text(MUTE_PLUGIN, encoding="utf-8")
+
+    # -- the server ---------------------------------------------------------------------------------------------
+
+    def start(self) -> "OpenCode":
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        self.url = f"http://127.0.0.1:{port}"
+        self.server = subprocess.Popen([self.binary, "serve", "--hostname", "127.0.0.1", "--port", str(port),
+                                        "--log-level", "info"], cwd=str(self.workspace), env=self.env(),
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                       text=True, encoding="utf-8", errors="replace")
+        deadline = time.monotonic() + 120
+        for line in self.server.stdout:
+            self.server_log.append(line)
+            if line.startswith("server password "):
+                self.password = line.split(" ", 2)[2].strip()
+                break
+            if time.monotonic() > deadline:
+                break
+        threading.Thread(target=lambda: [self.server_log.append(line) for line in self.server.stdout],
+                         daemon=True).start()
+        assert self.password, ("opencode serve printed no password", "".join(self.server_log)[-2000:])
+        return self
+
+    def call(self, method: str, path: str, body=None, timeout: int = 60):
+        data = json.dumps(body).encode() if body is not None else None
+        token = base64.b64encode(f"opencode:{self.password}".encode()).decode()
+        request = urllib.request.Request(self.url + path, data=data, method=method,
+                                         headers={"Authorization": f"Basic {token}",
+                                                  "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as answer:
+                text = answer.read().decode()
+                return answer.status, json.loads(text) if text.strip() else None
+        except urllib.error.HTTPError as error:
+            return error.code, error.read().decode()[:2000]
+        except (urllib.error.URLError, OSError, ValueError) as error:
+            return None, str(error)
+
+    def export(self, session: str) -> dict:
+        done = self.run([self.binary, "session", "export", "--server", self.url, session], timeout=120)
+        try:
+            return json.loads(done["stdout"])
+        except ValueError:
+            return {}
+
+    def forms(self, session: str) -> list:
+        status, body = self.call("GET", f"/api/session/{session}/form")
+        return (body or {}).get("data") or [] if isinstance(body, dict) else []
+
+    def reply(self, session: str, form: dict, pick: str):
+        answer = {field["key"]: pick for field in form.get("fields", [])}
+        return self.call("POST", f"/api/session/{session}/form/{form['id']}/reply", {"answer": answer})
+
+    def prompt_async(self, session: str, text: str):
+        return self.call("POST", f"/api/session/{session}/prompt", {"text": text})
+
+    def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240) -> Turn:
+        if self.server is None:
+            self.start()
+        argv = [self.binary, "run", "--server", self.url, "--format", "json", "--auto"]
+        if session:
+            argv += ["--session", session]
+        done = self.run([*argv, prompt], timeout=timeout)
+        events = []
+        for line in done["stdout"].splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(event, dict):
+                events.append(event)
+        found = session or next(iter(re.findall(r"ses_[A-Za-z0-9]+", done["stdout"])), None)
+        text = "".join(str((e.get("part") or {}).get("text") or "") for e in events if e.get("type") == "text")
+        turn = Turn(done["exit"], done["stdout"], done["stderr"], found, events, text)
+        self.turns.append(turn)
+        return turn
+
+    def close(self) -> None:
+        if self.server is not None:
+            self.server.terminate()
+            try:
+                self.server.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                self.server.kill()
+                self.server.wait()
+        super().close()
+
+    def evidence(self) -> dict:
+        return {**super().evidence(), "server_log": "".join(self.server_log)[-3000:]}

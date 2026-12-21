@@ -1,0 +1,240 @@
+"""What every host driver shares: one isolated folder per scenario, Gaia installed into it from the packed tarball
+through `gaia install --channel <host>`, the control leg applied, and the folder's own Gaia store read back.
+
+Layout under ``root``: ``home/`` (HOME, USERPROFILE and every host config dir), ``ws/`` (the workspace, the
+tarball laid out in its ``node_modules``), ``data/`` (GAIA_DATA_DIR) and ``tmp/``. Nothing outside ``root`` is
+read or written, so the user's own host configuration never reaches a run.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from tests.host_contract.mock_model import MockModel, Script
+
+REPO = Path(__file__).resolve().parents[3]
+if str(REPO / "bin") not in sys.path:
+    sys.path.insert(0, str(REPO / "bin"))
+
+from cli import _opencode_load  # noqa: E402
+
+LEGS = ("installed", "absent", "mute")
+ISOLATED_PREFIXES = ("ANTHROPIC", "CLAUDE", "CODEX", "GAIA_", "OPENCODE", "XDG_")
+PACKAGE = Path("node_modules") / "@jaguilar87" / "gaia"
+
+
+@dataclass
+class Turn:
+    """One user turn as the host ended it."""
+
+    exit: int | None
+    stdout: str
+    stderr: str
+    session: str | None = None
+    events: list = field(default_factory=list)
+    final_text: str = ""
+
+
+class Host:
+    """A host binary, an isolated folder and the mock it is pointed at; subclasses supply the host's wiring."""
+
+    name = ""
+    channel = ""
+    dialect = ""
+    registry_host = ""  # the host the session registry records
+    birth_host = ""  # the host= value of the birth block's Environment line
+    native_agent = ""  # a subagent the bare host ships, dispatched in place of a Gaia agent when Gaia is absent
+
+    def agent(self, name: str) -> str:
+        """The agent a scenario dispatches: the Gaia agent it names, or the host's own when Gaia is absent, so the
+        provocation still reaches a child and only Gaia's part is missing."""
+        return self.native_agent if self.leg == "absent" and self.native_agent else name
+
+    def __init__(self, binary: str, tarball: Path, root: Path, leg: str = "installed") -> None:
+        if leg not in LEGS:
+            raise ValueError(f"unknown leg {leg!r}")
+        self.binary, self.tarball, self.root, self.leg = binary, Path(tarball), Path(root), leg
+        self.home, self.workspace = self.root / "home", self.root / "ws"
+        self.data, self.tmp = self.root / "data", self.root / "tmp"
+        for folder in (self.home, self.workspace, self.data, self.tmp):
+            folder.mkdir(parents=True, exist_ok=True)
+        self.model = MockModel(self.dialect)
+        self.install_result: dict = {}
+        self.turns: list[Turn] = []
+
+    @property
+    def script(self) -> Script:
+        return self.model.script
+
+    @property
+    def package(self) -> Path:
+        return self.workspace / PACKAGE
+
+    def env(self) -> dict:
+        """The process environment every host command runs under: the caller's, minus every host and Gaia knob."""
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(ISOLATED_PREFIXES)}
+        env.update(HOME=str(self.home), USERPROFILE=str(self.home), GAIA_DATA_DIR=str(self.data),
+                   TMPDIR=str(self.tmp), TEMP=str(self.tmp), TMP=str(self.tmp), NO_PROXY="127.0.0.1,localhost",
+                   no_proxy="127.0.0.1,localhost",
+                   PATH=os.pathsep.join([str(self.root / "bin"), str(Path(self.binary).parent), env.get("PATH", "")]))
+        return env
+
+    def _link_cli(self) -> None:
+        """Put the folder's own `gaia` on PATH, as a local npm install's bin link does for an agent's shell."""
+        folder = self.root / "bin"
+        folder.mkdir(exist_ok=True)
+        target = self.package / "bin" / "gaia"
+        if sys.platform == "win32":
+            (folder / "gaia.cmd").write_text(f'@"{sys.executable}" "{target}" %*\r\n', encoding="utf-8")
+        else:
+            (folder / "gaia").symlink_to(target)
+
+    def run(self, argv: list, timeout: int = 240, cwd: Path | None = None, env: dict | None = None) -> dict:
+        try:
+            done = subprocess.run(argv, cwd=str(cwd or self.workspace), env=env or self.env(),
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", timeout=timeout, check=False)
+        except subprocess.TimeoutExpired as exc:
+            return {"exit": None, "stdout": _text(exc.stdout), "stderr": f"timeout after {timeout}s\n" + _text(exc.stderr)}
+        except OSError as exc:
+            return {"exit": None, "stdout": "", "stderr": str(exc)}
+        return {"exit": done.returncode, "stdout": done.stdout, "stderr": done.stderr}
+
+    # -- install and legs ---------------------------------------------------------------------------------------
+
+    def install(self) -> "Host":
+        """Apply the leg: ``installed`` and ``mute`` lay the tarball out and run `gaia install --channel <host>` (a
+        failed install fails the scenario), ``mute`` then silences every entry point the registration names;
+        ``absent`` (M1) installs nothing and only points the host at the mock."""
+        self.prepare()
+        if self.leg != "absent":
+            _opencode_load.lay_out(self.tarball, self.workspace)
+            self._link_cli()
+            self.install_result = self.run([sys.executable, str(self.package / "bin" / "gaia"), "install",
+                                            "--channel", self.channel, "--workspace", str(self.workspace)])
+            assert self.install_result["exit"] == 0, (f"gaia install --channel {self.channel} exited "
+                                                      f"{self.install_result['exit']}",
+                                                      self.install_result["stderr"][-3000:])
+        self.configure()
+        if self.leg == "mute":
+            self.mute()
+        return self
+
+    def prepare(self) -> None:
+        """Host configuration written before the install (the install must find what a user would have)."""
+
+    def configure(self) -> None:
+        """Point the host at the mock; runs after the install so the install cannot overwrite it."""
+
+    def mute(self) -> None:
+        """Control leg M2: the registration stays, every Gaia entry point it names does nothing and succeeds."""
+        raise NotImplementedError
+
+    def noop_command(self) -> str:
+        return f'"{sys.executable}" -c "pass"'
+
+    # -- turns --------------------------------------------------------------------------------------------------
+
+    def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240) -> Turn:
+        raise NotImplementedError
+
+    def close(self) -> None:
+        self.model.stop()
+
+    # -- the folder's Gaia store --------------------------------------------------------------------------------
+
+    def trace(self) -> list[dict]:
+        return _jsonl(self.data / "logs" / "hook-trace.jsonl")
+
+    def registry(self) -> dict:
+        try:
+            return json.loads((self.data / "session_registry.json").read_text(encoding="utf-8")).get("sessions", {})
+        except (OSError, ValueError):
+            return {}
+
+    def query(self, sql: str, *params) -> list[dict]:
+        """Rows from the folder's gaia.db; an absent store reads as no rows."""
+        path = self.data / "gaia.db"
+        if not path.is_file():
+            return []
+        with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
+            db.row_factory = sqlite3.Row
+            try:
+                return [dict(row) for row in db.execute(sql, params)]
+            except sqlite3.OperationalError:
+                return []
+
+    def tool_records(self, agent: str | None = None) -> list[dict]:
+        """The harness record of specialists' tool calls (``tool.called``), the record finalize rebuilds
+        commands_run from; written by Gaia's post-tool handling on every host."""
+        rows = self.query("SELECT agent, payload FROM harness_events WHERE type = 'tool.called' ORDER BY id")
+        found = []
+        for row in rows:
+            try:
+                payload = json.loads(row["payload"] or "{}")
+            except ValueError:
+                payload = {}
+            if agent is None or row["agent"] == agent:
+                found.append({"agent": row["agent"], **payload})
+        return found
+
+    def events(self, kind: str) -> list[dict]:
+        return self.query("SELECT * FROM harness_events WHERE type = ? ORDER BY id", kind)
+
+    def approvals(self) -> list[dict]:
+        rows = self.query("SELECT id, agent_id, session_id, status, payload_json FROM approvals ORDER BY created_at")
+        for row in rows:
+            try:
+                row["payload"] = json.loads(row.pop("payload_json") or "{}")
+            except ValueError:
+                row["payload"] = {}
+        return rows
+
+    def grants(self) -> list[dict]:
+        return self.query("SELECT * FROM approval_grants ORDER BY created_at")
+
+    def contracts(self) -> list[dict]:
+        return self.query("SELECT * FROM agent_contract_handoffs")
+
+    def gaia(self, *args: str, timeout: int = 120) -> dict:
+        """The installed package's CLI, run in the folder as an agent's shell would."""
+        return self.run([sys.executable, str(self.package / "bin" / "gaia"), *args], timeout=timeout)
+
+    def evidence(self) -> dict:
+        """What a failed assertion prints: the install, every turn's tail, the trace, the model's view."""
+        return {
+            "host": self.name, "leg": self.leg,
+            "install": {k: v[-1500:] if isinstance(v, str) else v for k, v in self.install_result.items()},
+            "turns": [{"exit": t.exit, "session": t.session, "final": t.final_text[-500:],
+                       "stderr": t.stderr[-1500:]} for t in self.turns],
+            "trace": self.trace()[-40:],
+            "requests": [{"n": r.n, "actor": r.actor, "turn": r.turn, "side": r.side, "emitted": r.emitted,
+                          "text": r.text} for r in self.script.requests][-40:],
+            "unscripted": self.script.unscripted,
+        }
+
+
+def _text(value) -> str:
+    if value is None:
+        return ""
+    return value.decode("utf-8", "replace") if isinstance(value, bytes) else value
+
+
+def _jsonl(path: Path) -> list[dict]:
+    if not path.is_file():
+        return []
+    found = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(item, dict):
+            found.append(item)
+    return found

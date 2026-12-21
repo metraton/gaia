@@ -196,6 +196,7 @@ NIGHTLY_ONLY = (
 LAYER1_EXCLUDED = (
     "tests/layer2_llm_evaluation",
     "tests/layer3_e2e",
+    "tests/host_contract",
     "tests/test_notifications_old_install.py",
     *NIGHTLY_ONLY,
 )

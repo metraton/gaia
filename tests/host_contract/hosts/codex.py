@@ -1,0 +1,77 @@
+"""Codex as ``codex exec`` runs it: CODEX_HOME inside the scenario folder, its config naming the mock as a Responses
+provider and the workspace trusted (bin/cli/_codex_load.py's config, reused), each turn one ``exec`` or
+``exec resume`` call.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+
+from tests.host_contract.hosts.base import Host, Turn
+from cli import _codex_load  # noqa: E402
+
+
+class Codex(Host):
+    name = "codex"
+    channel = "codex"
+    dialect = "responses"
+    registry_host = "codex"
+    birth_host = "codex"
+
+    @property
+    def codex_home(self):
+        return self.root / "codex_home"
+
+    @property
+    def hooks_path(self):
+        return self.workspace / ".codex" / "hooks.json"
+
+    def env(self) -> dict:
+        env = super().env()
+        self.codex_home.mkdir(parents=True, exist_ok=True)
+        env["CODEX_HOME"] = str(self.codex_home)
+        return env
+
+    def configure(self) -> None:
+        self.codex_home.mkdir(parents=True, exist_ok=True)
+        (self.codex_home / "config.toml").write_text(_codex_load._codex_config(self.workspace, self.model.port),
+                                                     encoding="utf-8")
+
+    def mute(self) -> None:
+        hooks = json.loads(self.hooks_path.read_text(encoding="utf-8"))
+        for entries in (hooks.get("hooks") or {}).values():
+            for entry in entries:
+                for hook in entry.get("hooks", []):
+                    hook["command"] = self.noop_command()
+                    hook.pop("args", None)
+        self.hooks_path.write_text(json.dumps(hooks, indent=2), encoding="utf-8")
+
+    def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240) -> Turn:
+        base = [self.binary, "exec"]
+        if session:
+            argv = [*base, "resume", "--dangerously-bypass-hook-trust", "--skip-git-repo-check", "--json",
+                    session, prompt]
+        else:
+            argv = [*base, "--dangerously-bypass-hook-trust", "--skip-git-repo-check", "--json",
+                    "-C", str(self.workspace), prompt]
+        done = self.run(argv, timeout=timeout)
+        events = []
+        for line in done["stdout"].splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(event, dict):
+                events.append(event)
+        thread = _codex_load._thread_id(done["stdout"]) or session
+        texts = [str((e.get("item") or {}).get("text") or "") for e in events
+                 if e.get("type") == "item.completed" and (e.get("item") or {}).get("type") == "agent_message"]
+        turn = Turn(done["exit"], done["stdout"], done["stderr"], thread, events, texts[-1] if texts else "")
+        self.turns.append(turn)
+        return turn
+
+    def noop_command(self) -> str:
+        if sys.platform == "win32":
+            return f'"{sys.executable}" -c "pass"'
+        return "true"
