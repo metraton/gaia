@@ -99,3 +99,16 @@ class TestSeedIdempotency:
         ).fetchone()[0]
         con.close()
         assert overlay == 1, "provider-scoped overlay was clobbered by re-seed"
+
+
+@pytest.mark.parametrize("agent", sorted(path.name for path in (REPO_ROOT / "agents").glob("*.md")))
+def test_without_pyyaml_an_agent_keeps_the_lists_pyyaml_reads(monkeypatch, agent):
+    from tools.scan.seed_contract_permissions import _parse_frontmatter
+
+    text = (REPO_ROOT / "agents" / agent).read_text(encoding="utf-8")
+    with_yaml = _parse_frontmatter(text)
+    monkeypatch.setitem(sys.modules, "yaml", None)
+    without_yaml = _parse_frontmatter(text)
+
+    assert without_yaml.get("skills") == with_yaml.get("skills")
+    assert without_yaml.get("project_context_contracts") == with_yaml.get("project_context_contracts")

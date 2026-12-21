@@ -67,6 +67,9 @@ from cli.cleanup import _find_project_root  # type: ignore  # noqa: E402
 from gaia.paths import create_snapshot  # noqa: E402
 from gaia.paths import snapshot_dir as _resolver_snapshot_dir  # noqa: E402
 
+# Imported before the uninstall removes the package this CLI may be running from.
+from gaia import install_folders  # noqa: E402
+
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_DB_PATH = Path.home() / ".gaia" / "gaia.db"
 DEFAULT_SNAPSHOT_DIR = _resolver_snapshot_dir()
@@ -239,8 +242,6 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     except Exception as exc:  # noqa: BLE001
         result["cleanup_error"] = str(exc)
     if not dry_run and "manifest" in result and not result["manifest"].get("remaining"):
-        from gaia import install_folders  # noqa: PLC0415
-
         result["install_folder_forgotten"] = install_folders.forget(workspace)
 
     # A failed backup never blocks the cleanup; the snapshot rotates old
