@@ -30,6 +30,12 @@ IMAGE_TOOL = "view_image"
 MCP_TOOL_PREFIX = "mcp__"
 
 _PATCH_TARGET = re.compile(r"(?m)^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$")
+_PIPE = re.compile(r"(?<!\|)\|(?!\|)")
+_INFO_FLAGS = frozenset({"--version", "-V", "--help", "-h"})
+STDIN_LEFT_OPEN = (
+    "[CODEX_STDIN] This command starts a shell or interpreter with no program, so it would wait on input "
+    "Codex never sends, and it did not run. Name the program: a script file, -c or -e, or a heredoc."
+)
 PATCH_UNREAD = (
     "[CODEX_PATCH_UNREAD] This apply_patch names no file Gaia can read, so it did not run. "
     "Send the patch with its *** Add File, Update File or Delete File lines."
@@ -43,6 +49,21 @@ def is_codex_tool(tool_name: str) -> bool:
 
 def _gated_here(tool_name: str) -> bool:
     return tool_name in (PATCH_TOOL, IMAGE_TOOL) or tool_name.startswith(MCP_TOOL_PREFIX)
+
+
+def reads_stdin(command: str) -> bool:
+    """Whether *command* starts a shell or interpreter naming no program, with no pipe, redirect or heredoc feeding it."""
+    from modules.security.mutative_verbs import _argv_runs_unnamed_program
+    from modules.tools.shell_parser import parse_command, shell_words
+
+    if _PIPE.search(command):
+        return False
+    for component in parse_command(command):
+        words = shell_words(component)
+        if words and "<" not in component and not _INFO_FLAGS.intersection(words) \
+                and _argv_runs_unnamed_program(tuple(words)):
+            return True
+    return False
 
 
 def patch_targets(patch: str, cwd: str) -> List[str]:
@@ -99,6 +120,13 @@ class CodexAdapter(ClaudeCodeAdapter):
         """Delegate mode first, then a patch through the write gate per target and an image through the read guard."""
         payload = event.payload
         tool_name = str(payload.get("tool_name") or "")
+        if tool_name == SHELL_TOOL:
+            command = (payload.get("tool_input") or {}).get("command") if isinstance(payload.get("tool_input"), dict) else ""
+            try:
+                if isinstance(command, str) and reads_stdin(command):
+                    return PolicyVerdict(decision="deny", reason=STDIN_LEFT_OPEN)
+            except Exception as exc:
+                return failure_verdict(exc)
         if not _gated_here(tool_name):
             return super()._decide_before_call(event)
         try:

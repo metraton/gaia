@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT / "hooks") not in sys.path:
     sys.path.insert(0, str(ROOT / "hooks"))
 
-from adapters.codex import CodexAdapter, is_codex_tool, patch_targets  # noqa: E402
+from adapters.codex import CodexAdapter, is_codex_tool, patch_targets, reads_stdin  # noqa: E402
 from adapters.registry import get_adapter  # noqa: E402
 from adapters.types import HookEventType, HostCapability  # noqa: E402
 
@@ -61,6 +61,17 @@ def test_a_patch_names_every_file_it_adds_updates_deletes_or_moves_to():
 
     assert patch_targets(body, "/ws") == ["/ws/a.txt", "/ws/src/b.py", "/ws/src/c.py", "/ws/d.md"]
     assert patch_targets("*** Add File: /abs/e\n", "/ws") == ["/abs/e"]
+
+
+@pytest.mark.parametrize("command", ["python3", "bash", "sh -s", "node", "echo a && sh", "python3 -i"])
+def test_a_shell_or_interpreter_left_reading_stdin_is_named(command):
+    assert reads_stdin(command)
+
+
+@pytest.mark.parametrize("command", ["python3 -c 'print(1)'", "python3 x.py", "bash < s.sh", "cat x | python3",
+                                     "python3 - <<'EOF'\nprint(1)\nEOF", "ls -la", "node --version", "sh -c 'ls'"])
+def test_a_named_or_fed_program_is_not_left_reading_stdin(command):
+    assert not reads_stdin(command)
 
 
 @pytest.mark.parametrize("text", ["b07\n", "Exit code: 1\nboom\n", ""])
