@@ -374,8 +374,8 @@ test("an allowed shell starts with the child's session, agent, turn and temporar
   const { ctx, hooks, shell } = host(childOfMain, agents)
   answer = (event) =>
     event.event === "identity.attest" ? { action: "allow", attestation: "tok" }
-    : { action: "allow", shell_env: { session_id: "ses-child", call_id: "call-7", agent_type: "developer", turn: "ses-child",
-        tmpdir: "/home/u/.gaia/tmp/s-abc", bin: "/gaia/bin" } }
+    : { action: "allow", shell_env: { session_id: "ses-child", root_session_id: "ses-main", call_id: "call-7", agent_type: "developer",
+        turn: "ses-child", tmpdir: "/home/u/.gaia/tmp/s-abc", bin: "/gaia/bin" } }
   await plugin.setup(ctx)
 
   await hooks.get("tool.execute.before")!({ tool: "shell", sessionID: "ses-child", id: "call-7", agent: "developer", input: { command: "ls" } })
@@ -383,7 +383,7 @@ test("an allowed shell starts with the child's session, agent, turn and temporar
 
   expect(created.command).toBe("ls")
   expect(created.env).toEqual({
-    PATH: "/gaia/bin:/usr/bin", GAIA_HOST_SESSION_ID: "ses-child", TMPDIR: "/home/u/.gaia/tmp/s-abc",
+    PATH: "/gaia/bin:/usr/bin", GAIA_HOST_SESSION_ID: "ses-child", GAIA_HOST_ROOT_SESSION_ID: "ses-main", TMPDIR: "/home/u/.gaia/tmp/s-abc",
     GAIA_DISPATCH_AGENT: "developer", GAIA_DISPATCH_TURN: "ses-child",
   })
   await expect(shell.execute({ command: "ls" }, { sessionID: "ses-child", id: "call-8" })).rejects.toThrow("no verdict")

@@ -525,8 +525,23 @@ _LATER = datetime.now(timezone.utc) + timedelta(minutes=5)
 _EARLIER = datetime.now(timezone.utc) - timedelta(days=1)
 
 
+def _opencode_session(tmp_path, monkeypatch, root: Path, *, env: bool = True, pinned: "Path | None" = None) -> None:
+    from gaia.hooks_build import pinned_build  # noqa: PLC0415
+
+    _write(root / "hooks" / "pre_tool_use.py", "")
+    entry = {"host": "opencode", "last_heartbeat": 0}
+    if pinned is not None:
+        entry["pinned_build"] = pinned_build(pinned / "hooks")
+    registry = _write(tmp_path / "session_registry.json", {"sessions": {"ses_root": entry}})
+    monkeypatch.setattr(doctor_mod, "_SESSION_REGISTRY_PATH", registry)
+    for name, value in (("GAIA_HOST_SESSION_ID", "ses_child"), ("GAIA_HOST_ROOT_SESSION_ID", "ses_root")):
+        monkeypatch.setenv(name, value) if env else monkeypatch.delenv(name, raising=False)
+
+
 def test_doctor_reads_the_server_log_load_line_with_the_host_version(tmp_path, monkeypatch):
     box, machine = _opencode_box(tmp_path, lambda d: _server_run("47fbae96", d, _LATER, "loaded"))
+    root = box.npm_entry().parent
+    _opencode_session(tmp_path, monkeypatch, root, pinned=root)
 
     report = state.read(machine, store_plan=box.store_plan)
 
@@ -537,7 +552,27 @@ def test_doctor_reads_the_server_log_load_line_with_the_host_version(tmp_path, m
     assert "not observable" not in printed
     monkeypatch.setattr(doctor_mod, "_install_report", lambda root: report)
     check = doctor_mod.check_opencode_plugin_load(box.ws)
-    assert check["severity"] == "pass" and "OpenCode 2.6.1" in check["detail"]
+    assert check["severity"] == "pass", check
+    assert "OpenCode 2.6.1" in check["detail"] and str(tmp_path / "opencode.log") in check["detail"]
+    assert "session ses_root" in check["detail"] and str(root) in check["detail"]
+
+
+@pytest.mark.parametrize("session", ["no-session-in-this-shell", "session-never-pinned", "pinned-from-another-copy"])
+def test_a_logged_load_is_no_pass_unless_gaias_plugin_ran_in_this_session(tmp_path, monkeypatch, session):
+    """OpenCode logs loading a plugin file that runs none of Gaia (host contract A8's mute leg) as it logs Gaia's."""
+    box, machine = _opencode_box(tmp_path, lambda d: _server_run("47fbae96", d, _LATER, "loaded"))
+    root = box.npm_entry().parent
+    other = _package(tmp_path / "other-copy", "5.9.0")
+    _write(other / "hooks" / "pre_tool_use.py", "# another build\n")
+    _opencode_session(tmp_path, monkeypatch, root, env=session != "no-session-in-this-shell",
+                      pinned={"session-never-pinned": None, "pinned-from-another-copy": other}.get(session, root))
+    report = state.read(machine, store_plan=box.store_plan)
+    monkeypatch.setattr(doctor_mod, "_install_report", lambda root: report)
+
+    check = doctor_mod.check_opencode_plugin_load(box.ws)
+
+    assert check["severity"] != "pass", check
+    assert "OpenCode 2.6.1" in check["detail"], check
 
 
 def test_a_load_failure_after_the_load_line_is_an_error(tmp_path):

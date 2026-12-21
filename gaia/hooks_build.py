@@ -81,6 +81,16 @@ def build_content_hash(package_root: Path) -> str:
     return _digest(files, root) if files else ""
 
 
+def pinned_build(hooks_dir: Path) -> dict:
+    """The session registry's ``pinned_build`` marker for the hooks tree a host session runs: its path, hooks and build digests."""
+    hooks_dir = Path(hooks_dir)
+    return {
+        "hooks_path": str(hooks_dir),
+        "hooks_hash": hooks_content_hash(hooks_dir),
+        "build_hash": build_content_hash(hooks_dir.parent),
+    }
+
+
 def _digest(files: list, base: Path) -> str:
     agg = hashlib.sha256()
     for p in files:
@@ -91,4 +101,4 @@ def _digest(files: list, base: Path) -> str:
     return agg.hexdigest()[:8]
 
 
-__all__ = ["build_content_hash", "hooks_content_hash"]
+__all__ = ["build_content_hash", "hooks_content_hash", "pinned_build"]

@@ -110,8 +110,8 @@ def a7_integrity(host):
 
 
 @scenario("A8", "install.doctor_reports_load", "`gaia doctor`, run by a specialist in a live session, passes the "
-          "host's load of Gaia: OpenCode's server-log record of loading the plugin, or the build the Claude Code "
-          "session pinned at start")
+          "host's load of Gaia: the build the session pinned at start, with OpenCode's server-log record of "
+          "loading the plugin on OpenCode")
 def a8_doctor_reports_load(host):
     name = LOAD_CHECKS[host.name]
     in_child(host, shell("gaia doctor --json"))

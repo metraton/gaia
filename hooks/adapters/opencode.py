@@ -411,7 +411,7 @@ class OpenCodeAdapter(HookAdapter):
             session_id=session_id,
             source=source,
             is_headless=False,
-            pinned_build=None,
+            pinned_build=self._pinned_build(),
             workspace_dir=Path.cwd(),
         ))
         if source == "fork":
@@ -422,6 +422,17 @@ class OpenCodeAdapter(HookAdapter):
             notices = session_lifecycle.reading_notices(Path.cwd())
             context = session_lifecycle.birth_context(source, session_id, notices)
         return BootstrapResult(session_type=source, additional_context=context)
+
+    @staticmethod
+    def _pinned_build() -> dict | None:
+        """The hooks tree this bridge runs, pinned as Claude Code's SessionStart pins its own; doctor reads it as proof Gaia's plugin ran."""
+        try:
+            from gaia.hooks_build import pinned_build
+
+            return pinned_build(Path(__file__).resolve().parents[1])
+        except Exception:
+            logger.debug("OpenCode pinned_build computation failed (non-fatal)", exc_info=True)
+            return None
 
     def adapt_user_prompt_submit(self, event: HookEvent) -> HookResponse:
         """One main-session message: the birth ``opencode_birth.take`` owes it when marked ``main``, then heartbeat and per-prompt lines."""
@@ -605,12 +616,14 @@ class OpenCodeAdapter(HookAdapter):
             return self._adapt_task(policy, policy_event)
         translated = self._format_policy_verdict(policy.pre_tool_verdict(policy_event))
         if env_identity is not None and isinstance(translated.output, dict) and translated.output.get("action") == "allow":
+            root_session = str(payload.get("rootSessionID") or event.session_id)
             translated.output["shell_env"] = {
                 "session_id": event.session_id,
+                "root_session_id": root_session,
                 "call_id": event.call_id,
                 "agent_type": env_identity.role,
                 "turn": payload["agent_id"],
-                "tmpdir": self._session_tmpdir(str(payload.get("rootSessionID") or event.session_id)),
+                "tmpdir": self._session_tmpdir(root_session),
                 "bin": str(Path(__file__).resolve().parents[2] / "bin"),
             }
         return translated

@@ -126,7 +126,7 @@ fi
 # The sandbox has its own HOME and database, so it is no turn of the caller's host session:
 # an inherited session id makes bin/gaia refuse `gaia install` and doctor compare the parent's build.
 if [[ "${TARGET}" == "sandbox" ]]; then
-  unset GAIA_HOST_SESSION_ID CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID
+  unset GAIA_HOST_SESSION_ID GAIA_HOST_ROOT_SESSION_ID CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID
 fi
 
 # Default to @rc when no install source given.

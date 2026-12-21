@@ -37,7 +37,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:A1 load from the installed folder | covered A1 | covered A1 |
 | OC:A2 outside the folder runs bare | covered A4 | covered A4 |
 | OC:A3 install refuses an old host | covered A5 (a stub `opencode` reporting 1.18.32; no controls) | n/a |
-| OC:A4 doctor reports the load | covered A8 (absent control: OpenCode logs loading the mute leg's plugin file too) | covered A8 (Hooks active & fresh passes the build the session pinned) |
+| OC:A4 doctor reports the load | covered A8 (OpenCode plugin load passes the logged load and the build Gaia's plugin pinned for the session) | covered A8 (Hooks active & fresh passes the build the session pinned) |
 | OC:A5 release gate fails an unloadable tarball | covered by tests/cli/test_release_opencode2_gate.py (matrix.py COVERED_BY_TEST) | n/a |
 | OC:A6 uninstall removes the registration | covered A6 | covered A6 |
 | OC:A7 install integrity notice | covered A7 (`.opencode/gaia-manifest.json`) | covered A7 |
@@ -153,7 +153,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | A6 uninstall unloads | covered (no controls) | covered (no controls) | covered (no controls) |
 | A7 install integrity notice | covered | covered (`.opencode/gaia-manifest.json`) | covered (`.codex/gaia-manifest.json`) |
 | A5 install.refuses_old_host | excluded (no host version floor) | covered (no controls) | excluded (no host version floor) |
-| A8 install.doctor_reports_load | covered | covered (absent control) | excluded (no Codex map row) |
+| A8 install.doctor_reports_load | covered | covered | excluded (no Codex map row) |
 | B1 birth.block_once | covered (a resume adds only its resume point and a fresh Environment) | covered | covered |
 | B2 context.whole_at_size | covered | covered | covered |
 | B3 birth.identity_main_only | covered | covered | covered |
