@@ -79,7 +79,9 @@ CAPABILITIES: Tuple[Capability, ...] = (
     Capability(
         name="memory skill load", row="D15",
         claude_code=_registrations("PostToolUse", "Skill"),
-        codex_event="PostToolUse",
+        exclusion="Codex has no skill tool and its main session's shell is the gaia lane, so no load can be seen; "
+                  "on Codex the memory-skill guard is lifted and the human-register reminder is not shown "
+                  "(memory_skill_guard.skill_loads_observable).",
     ),
     Capability(
         name="contract summary after dispatch", row="D10",
@@ -148,4 +150,4 @@ CAPABILITIES: Tuple[Capability, ...] = (
     ),
 )
 
-EXCLUDED_ROWS: FrozenSet[str] = frozenset({"B05", "T09", "D12", "D18", "K06", "A02"})
+EXCLUDED_ROWS: FrozenSet[str] = frozenset({"B05", "T09", "D12", "D15", "D18", "K06", "A02"})

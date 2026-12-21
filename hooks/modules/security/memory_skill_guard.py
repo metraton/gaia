@@ -30,6 +30,16 @@ REJECTION_MESSAGE = (
 )
 
 
+HOSTS_WITHOUT_SKILL_LOADS = frozenset({"codex"})
+
+
+def skill_loads_observable() -> bool:
+    """False on a host with no skill tool whose main shell is the gaia lane, so no load can be seen (codex_parity D15)."""
+    from adapters.registry import active_host
+
+    return active_host() not in HOSTS_WITHOUT_SKILL_LOADS
+
+
 def is_memory_skill(tool_name: str, tool_input: object) -> bool:
     """True when the call loads the memory skill (Claude Code ``skill``, OpenCode ``name``)."""
     if tool_name not in SKILL_TOOL_NAMES or not isinstance(tool_input, dict):
@@ -64,7 +74,7 @@ def check(command: str, *, is_subagent: bool, session_id: str) -> Tuple[bool, Op
     Fails open with a warning when the session state cannot be read: failing
     closed would stop all curation for as long as the database is unavailable.
     """
-    if is_subagent or not is_memory_write_attempt(command, verbs=GUARDED_VERBS):
+    if is_subagent or not is_memory_write_attempt(command, verbs=GUARDED_VERBS) or not skill_loads_observable():
         return True, None
     try:
         from gaia.store.reader import latest_session_event_type

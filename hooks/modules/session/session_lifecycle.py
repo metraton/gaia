@@ -316,10 +316,12 @@ def preferences_line(session_id: str) -> str:
         from gaia.store.reader import user_memory_rows
         from modules.context.user_sections import is_conversation_preference
         from modules.context.user_sections import preferences_line as render
+        from modules.security.memory_skill_guard import skill_loads_observable
         from modules.session import register_skill
 
         rows = [row for row in user_memory_rows() if is_conversation_preference(row)]
-        return render(rows, remind_register=not register_skill.loaded(session_id)) if rows else ""
+        remind = skill_loads_observable() and not register_skill.loaded(session_id)
+        return render(rows, remind_register=remind) if rows else ""
     except Exception as exc:
         logger.warning("preferences line failed (advisory, skipping): %s", exc)
         return ""

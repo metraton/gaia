@@ -60,7 +60,8 @@ def test_codex_parity_alarm_answers_every_claude_code_registration():
 
 
 def test_codex_exclusions_are_the_declared_rows():
-    assert {c.row for c in CAPABILITIES if c.exclusion} == EXCLUDED_ROWS == {"B05", "T09", "D12", "D18", "K06", "A02"}
+    assert {c.row for c in CAPABILITIES if c.exclusion} == EXCLUDED_ROWS == {
+        "B05", "T09", "D12", "D15", "D18", "K06", "A02"}
 
 
 def test_codex_parity_alarm_names_an_unanswered_registration():
