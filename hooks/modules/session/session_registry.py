@@ -140,11 +140,8 @@ def _load_registry() -> dict:
 
 
 def _save_registry(data: dict) -> None:
-    """Save the registry atomically: a sibling .tmp file replaces the target, so readers never see a partial write.
-
-    os.replace overwrites on Windows too, where os.rename refuses an existing target; a reader holding the file there
-    makes the replace fail with PermissionError for a moment, so it is retried briefly.
-    """
+    """A sibling .tmp file replaces the target, so readers never see a partial write; os.replace, unlike os.rename,
+    overwrites on Windows, where a reader holding the file refuses it for a moment, so it is retried."""
     path = _get_registry_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -153,8 +150,7 @@ def _save_registry(data: dict) -> None:
             f"session_registry: cannot create directory {path.parent}: {exc}"
         ) from exc
 
-    # Per-call tmp suffix so concurrent writers don't stomp on each other's
-    # tmp file before the replace.
+    # Per-call tmp suffix so concurrent writers don't stomp on each other's tmp file.
     tmp_path = path.with_suffix(f".tmp.{os.getpid()}.{os.urandom(4).hex()}")
     try:
         tmp_path.write_text(json.dumps(data, indent=2), encoding="utf-8")

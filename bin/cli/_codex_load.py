@@ -169,8 +169,7 @@ def _registry_sessions(path: Path) -> dict:
 
 
 def verdict(thread: "str | None", live_sessions: dict, requests: list, trace: list) -> dict:
-    """``loaded`` when the session had a host-codex row while it called the model, its first request carried a birth
-    block naming host codex, and it traced SessionStart."""
+    """``loaded`` when the live session had a host-codex row, its first request a host-codex birth, and a SessionStart trace."""
     problems = []
     row = live_sessions.get(thread) if thread else None
     if thread is None:
