@@ -36,6 +36,12 @@ class ClaudeCode(Host):
     def settings(self) -> Path:
         return self.workspace / ".claude" / "settings.local.json"
 
+    def deny_shell(self, command: str) -> None:
+        settings = json.loads(self.settings.read_text(encoding="utf-8")) if self.settings.is_file() else {}
+        settings.setdefault("permissions", {}).setdefault("deny", []).append(f"Bash({command})")
+        self.settings.parent.mkdir(parents=True, exist_ok=True)
+        self.settings.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+
     def env(self) -> dict:
         env = super().env()
         env.update(CLAUDE_CONFIG_DIR=str(self.config_dir), ANTHROPIC_BASE_URL=f"http://127.0.0.1:{self.model.port}",

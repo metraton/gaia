@@ -107,6 +107,15 @@ class OpenCode(Host):
         config.setdefault("mcp", {})[name] = {"type": "local", "command": list(argv), "enabled": True}
         self._write_config(config)
 
+    def deny_shell(self, command: str) -> None:
+        """The deny goes last in the folder's shell rules and in every agent's, since OpenCode's last match wins."""
+        config = self._config()
+        for holder in (config, *(a for a in (config.get("agent") or {}).values() if isinstance(a, dict))):
+            rules = holder.setdefault("permission", {})
+            shell = rules.get("bash", {})
+            rules["bash"] = {**({"*": shell} if isinstance(shell, str) else shell), command: "deny"}
+        self._write_config(config)
+
     # -- the server ---------------------------------------------------------------------------------------------
 
     def start(self) -> "OpenCode":
