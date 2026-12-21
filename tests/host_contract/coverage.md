@@ -73,7 +73,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:E3 row bound to the child | covered E1, E5 | covered E1, E5 |
 | OC:E4 kernel delivered | covered E1, B2 | covered E1, B2 |
 | OC:E5 agents reach the host | covered B3 | covered B3 |
-| OC:E6 skills reach the host | covered B10; pending B9 (bodies at birth; 1398) | covered B10, B9 |
+| OC:E6 skills reach the host | covered B10, B9 | covered B10, B9 |
 | OC:E7 writes attributed | covered F5a | covered F5a |
 | OC:E8 invalid close held | covered E6 | covered E6 |
 | OC:E9 valid close settles | covered E5 | covered E5 |
@@ -151,7 +151,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | B6 session end unregisters | covered | covered | covered |
 | B7 session TMPDIR | covered | covered | later 1423 |
 | B8 skill load recorded | covered | covered | later 1422 |
-| B9 skills at birth | covered (absent control) | pending (catalog, not bodies; 1398) | later 1423 |
+| B9 skills at birth | covered (absent control) | covered | later 1423 |
 | B10 skills in the catalog | covered (absent control) | covered (absent control) | covered (absent control) |
 | C1 gate.t3_denied_before_effect | covered | covered | later 1423 |
 | C2 gate.t0_runs | covered | covered | later 1423 |

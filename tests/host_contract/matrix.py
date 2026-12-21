@@ -57,9 +57,6 @@ CELLS: dict[tuple[str, str], Cell] = {
        for h in ("claude_code", "codex")},
     ("B9", "claude_code"): Cell("run", "the host preloads the skills from the agent files Gaia's install writes; "
                                        "mute hooks cannot remove them", controls=("absent",)),
-    ("B9", "opencode"): Cell("pending", "an OpenCode child's birth holds the skill catalog, not the bodies its agent's "
-                                        "skills: list preloads, though opencode_parity counts skills at birth as "
-                                        "transported", "task 1398 (gaia-on-opencode-2 order 9)"),
     ("B8", "codex"): Cell("later", "the mock has no Codex skill call and Codex's skill-load record is not wired",
                           "task 1422 (gaia-on-codex order 8, row D15)"),
     **{(s, "codex"): CX_CONSENT for s in ("F1a", "F1b", "F1c", "F1d")},
