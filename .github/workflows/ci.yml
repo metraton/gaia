@@ -549,7 +549,7 @@ jobs:
         include:
           - {host: claude_code, os: ubuntu-24.04, extra: ""}
           - {host: opencode, os: ubuntu-24.04, extra: "tests/cli/test_release_opencode2_gate.py"}
-          - {host: codex, os: ubuntu-24.04, extra: "tests/integration/test_codex_fail_closed.py tests/cli/test_release_codex_gate.py"}
+          - {host: codex, os: ubuntu-24.04, extra: "tests/integration/test_codex_fail_closed.py tests/cli/test_release_codex_gate.py tests/integration/test_codex_load.py::test_the_packed_tarball_loads_in_codex tests/integration/test_codex_load.py::test_the_main_session_runs_the_installed_gaia_and_its_write_lands_under_the_sandbox tests/integration/test_codex_load.py::test_with_hooks_unregistered_the_load_check_fails"}
           - {host: codex, os: windows-latest, extra: "tests/integration/test_codex_fail_closed.py tests/cli/test_release_codex_gate.py"}
     defaults:
       run:

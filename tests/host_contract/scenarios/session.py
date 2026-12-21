@@ -60,6 +60,22 @@ def b4_prompt_lines(host):
            host.evidence())
 
 
+@scenario("B12", "prompt.lines_each_message", "each user message to the main session carries the conversation "
+          "preferences once, so a session of two messages holds them twice")
+def b12_prompt_lines_each_message(host):
+    seed_preference(host)
+    host.script.on("main", 1, say("HC_B12_ONE"))
+    host.script.on("main", 2, say("HC_B12_TWO"))
+    first = host.turn("HC_TURN=1 first message")
+    host.turn("HC_TURN=2 second message", session=first.session)
+    answered_by_mock(host)
+    opening = {r.turn: r.context() for r in reversed(host.script.of("main"))}
+    stimulus(set(opening) >= {1, 2}, "a message never reached the mock", host.evidence())
+    for turn, count in ((1, 1), (2, 2)):
+        expect(opening[turn].count(SEEDED_LINE) == count, f"by message {turn} the preferences appear "
+               f"{opening[turn].count(SEEDED_LINE)} times, not {count}", host.evidence())
+
+
 @scenario("B5", "session.heartbeat", "a message in a registered session refreshes its heartbeat, so a live session "
           "is never counted stale")
 def b5_heartbeat(host):
@@ -91,6 +107,19 @@ def b6_end_unregisters(host):
     host.end(turn.session)
     expect(wait_for(lambda: turn.session not in host.registry(), 30), "the ended session is still registered",
            host.registry().get(turn.session), host.evidence())
+
+
+@scenario("B13", "session.headless", "a session the host runs with no person at it, in print or exec mode, registers "
+          "as headless")
+def b13_headless(host):
+    live = {}
+    host.script.on("main", 1, registry_while_live(host, live, "HC_B13_DONE"))
+    turn = host.turn("HC_TURN=1 one message")
+    answered_by_mock(host)
+    stimulus(turn.session, "the host named no session", host.evidence())
+    expect(turn.session in live, "the session was not registered while it ran", sorted(live))
+    expect(live[turn.session].get("is_headless") is True, "the session registered as interactive",
+           live[turn.session])
 
 
 @scenario("B8", "skill.load_recorded", "a skill the main session loads is recorded as skill.loaded, and once "
