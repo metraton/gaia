@@ -117,7 +117,11 @@ def _mcp_command(package_root: Path) -> tuple[str, list[str]]:
 
 
 def config_document(package_root: Path, data_folder: Path) -> str:
-    """``.codex/config.toml`` for this folder; no ``[windows]`` sandbox key until Windows is supported."""
+    """``.codex/config.toml`` for this folder; no ``[windows]`` sandbox key until Windows is supported.
+
+    Codex starts an MCP server with a short default environment, so the question server is told the data folder
+    the hooks write, or it would read another store and find no recorded question.
+    """
     from modules.context.compact_context_builder import build_summary_instructions  # type: ignore  # noqa: PLC0415
 
     command, args = _mcp_command(package_root)
@@ -135,6 +139,9 @@ def config_document(package_root: Path, data_folder: Path) -> str:
         "[mcp_servers.gaia]",
         f"command = {_toml_string(command)}",
         f"args = [{', '.join(_toml_string(arg) for arg in args)}]",
+        "",
+        "[mcp_servers.gaia.env]",
+        f"GAIA_DATA_DIR = {_toml_string(str(data_folder))}",
         "",
     ])
 

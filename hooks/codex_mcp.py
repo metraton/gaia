@@ -72,6 +72,10 @@ class Server:
         if not isinstance(arguments, dict) or set(arguments) != {"approval_id"}:
             return _text("The signature tool takes only the approval_id; nothing was asked.", error=True)
         approval_id = str(arguments["approval_id"])
+        if form_question.in_host_sandbox():
+            return _text(f"This question server runs inside Codex's sandbox, so a shell started it, not Codex; it "
+                         f"takes no question and settles nothing. {approval_id} stays pending: the user can approve "
+                         f"it from their own terminal with gaia approvals approve {approval_id}.", error=True)
         if "elicitation" not in self._client_capabilities:
             return _text("This Codex offers its MCP servers no form, so Gaia's question cannot be asked here; "
                          "the request stays pending.", error=True)

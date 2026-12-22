@@ -65,6 +65,11 @@ def tool(name: str, arguments: dict) -> Step:
     return Step("tools", ({"kind": "raw", "name": name, "arguments": arguments},))
 
 
+def nested(name: str, arguments: dict) -> Step:
+    """A call to tool *name* from inside Codex's code-mode ``exec`` script, as Codex runs every nested tool."""
+    return Step("tools", ({"kind": "nested", "name": name, "arguments": arguments},))
+
+
 def tool_like(fragment: str, arguments: dict) -> Step:
     """A call to the first offered tool whose name holds *fragment*, else ``echo hc_not_offered_<fragment>``."""
     return Step("tools", ({"kind": "like", "fragment": fragment, "arguments": arguments},))
@@ -442,6 +447,9 @@ class Model(BaseHTTPRequestHandler):
                             "arguments": json.dumps({"cmd": call["command"]})}
                 code = (f"const r = await tools.exec_command({json.dumps({'cmd': call['command']})});\n"
                         "text(JSON.stringify(r));")
+                return {"type": "custom_tool_call", "call_id": call_id, "name": "exec", "input": code}
+            if kind == "nested":
+                code = f"const r = await tools.{call['name']}({json.dumps(call['arguments'])});\ntext(JSON.stringify(r));"
                 return {"type": "custom_tool_call", "call_id": call_id, "name": "exec", "input": code}
             if kind == "write":
                 patch = f"*** Begin Patch\n*** Add File: {call['path']}\n+{call['content']}\n*** End Patch\n"

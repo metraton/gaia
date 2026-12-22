@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import sys
+from pathlib import Path
 from typing import Any, Mapping, Optional
 
 NATIVE_PREFIX = "mcp-form:"
@@ -39,6 +43,37 @@ def free_text_fields(schema: Mapping[str, Any]) -> list[str]:
                 or not all(isinstance(choice, str) for choice in field["enum"]):
             open_fields.append(str(name))
     return open_fields
+
+
+def in_host_sandbox() -> bool:
+    """Whether this process carries a sandbox restriction, which every descendant of a Codex shell inherits and cannot shed."""
+    if sys.platform.startswith("linux"):
+        try:
+            status = Path("/proc/self/status").read_text(encoding="utf-8")
+        except OSError:
+            return True
+        return re.search(r"(?m)^NoNewPrivs:\s*0\s*$", status) is None
+    import ctypes
+
+    if sys.platform == "darwin":
+        try:
+            check = ctypes.CDLL("/usr/lib/libSystem.B.dylib").sandbox_check
+        except (OSError, AttributeError):
+            return True
+        check.argtypes, check.restype = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int), ctypes.c_int
+        return check(os.getpid(), None, 0) != 0
+    if sys.platform == "win32":
+        from ctypes import wintypes
+
+        token = wintypes.HANDLE()
+        if not ctypes.windll.advapi32.OpenProcessToken(ctypes.windll.kernel32.GetCurrentProcess(), 0x0008,
+                                                       ctypes.byref(token)):
+            return True
+        try:
+            return bool(ctypes.windll.advapi32.IsTokenRestricted(token))
+        finally:
+            ctypes.windll.kernel32.CloseHandle(token)
+    return True
 
 
 def native_ref(session_id: str, tool_use_id: str) -> str:
@@ -121,7 +156,8 @@ def settle(ref: str, *, session_id: str, result: Mapping[str, Any]):
     from gaia.approvals.core import decide
 
     choice = answer_choice(result)
-    free_text = None if choice else json.dumps(result.get("content") if isinstance(result, Mapping) else result)
+    accepted = isinstance(result, Mapping) and result.get("action") == "accept"
+    free_text = json.dumps(result.get("content")) if accepted and not choice else None
     return decide(native_ref=ref, session_id=session_id, option_key=choice, free_text=free_text)
 
 

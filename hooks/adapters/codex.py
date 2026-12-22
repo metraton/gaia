@@ -70,8 +70,6 @@ NATIVE_QUESTION_REFUSED = (
     "[CODEX_SIGNATURE] request_user_input_async is never a signature surface: the user can type an answer and "
     "the model reads it first. Ask a pending signature with {tool} and its approval_id."
 )
-SERVER_FROM_SHELL = ("[CODEX_SIGNATURE] Gaia's question server is started by Codex alone; a shell that starts it "
-                     "could answer the form itself, so this did not run.")
 _APPROVAL_ID = re.compile(r"P-[0-9a-f]{32}")
 
 
@@ -438,8 +436,6 @@ class CodexAdapter(ClaudeCodeAdapter):
 
         command = str(parameters.get("command") or "")
         payload = hook_data or {}
-        if "mcp-question" in command:
-            return PolicyVerdict(decision="deny", reason=SERVER_FROM_SHELL)
         agent_type = str(payload.get("agent_type") or "") or (
             "" if payload.get("agent_id") else self.PRIMARY_AGENT_TYPE)
         try:

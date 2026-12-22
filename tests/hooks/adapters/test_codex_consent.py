@@ -63,16 +63,25 @@ def events(codex, approval_id: str, kind: str) -> list[dict]:
     return [{**json.loads(payload or "{}"), **json.loads(metadata or "{}")} for payload, metadata in rows]
 
 
+SERVER = [sys.executable, "-I", str(ROOT / "bin" / "gaia"), "approvals", "mcp-question", "--caller", "main"]
+
+
+def sandbox():
+    """Set no_new_privs in the child, as Codex's Linux sandbox does for every shell it runs; the kernel never clears it."""
+    import ctypes
+
+    assert ctypes.CDLL(None, use_errno=True).prctl(38, 1, 0, 0, 0) == 0
+
+
 def ask(codex, approval_id: str, answer: dict | None, *, record: bool = True, arguments: dict | None = None,
-        capabilities: dict | None = None) -> tuple[dict, list]:
+        capabilities: dict | None = None, argv: list | None = None, sandboxed: bool = False) -> tuple[dict, list]:
     """The orchestrator's question as Codex runs it: PreToolUse of the call, then the server, the form answered with *answer*."""
     if record:
         verdict = pre_tool(codex, "main", QUESTION, {"approval_id": approval_id})
         assert verdict.get("permissionDecision") != "deny", verdict
     server = subprocess.Popen(
-        [sys.executable, "-I", str(ROOT / "bin" / "gaia"), "approvals", "mcp-question", "--caller", "main"],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=codex.workspace,
-        env=codex.env)
+        argv or SERVER, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        cwd=codex.workspace, env=codex.env, preexec_fn=sandbox if sandboxed else None)
     forms = []
 
     def send(message: dict) -> None:
@@ -186,7 +195,36 @@ def test_only_the_orchestrator_asks_and_a_child_cannot(codex, target):
     approval_id = requested(codex, "rm -r hc_target")
 
     assert "CODEX_SIGNATURE" in denied(child_call(codex, {"approval_id": approval_id}, tool_name=QUESTION))
-    assert "CODEX_SIGNATURE" in denied(child_call(codex, "gaia approvals mcp-question --caller " + CHILD))
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="no_new_privs is Linux's sandbox mark")
+@pytest.mark.parametrize("spelling", [
+    SERVER,
+    [sys.executable, "-I", "-c", "import runpy, sys; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], "
+     "run_name='__main__')", str(ROOT / "bin" / "gaia"), "approvals", "mcp-" + "question", "--caller", "main"],
+    ["env", f"PYTHONPATH={ROOT}", "GAIA_STORE_ENTRY_POINT=1", sys.executable, str(ROOT / "hooks" / "codex_mcp.py")],
+], ids=["bin-gaia", "runpy", "hook-file"])
+def test_a_question_server_a_shell_starts_settles_nothing_whatever_its_spelling(codex, target, spelling):
+    approval_id = presentable(codex, "rm -r hc_target")
+    approved = {"action": "accept", "content": {"decision": "approve"}}
+    result, forms = ask(codex, approval_id, approved, argv=spelling, sandboxed=True)
+
+    assert result["isError"] and "inside Codex's sandbox" in result["content"][0]["text"] and not forms, result
+    assert status(codex, approval_id) == "pending"
+    result, forms = ask(codex, approval_id, approved, record=False)
+    assert forms and status(codex, approval_id) == "approved", result
+
+
+def test_a_respelled_command_never_runs_on_the_grant(codex, target):
+    approval_id = requested(codex, "rm -r hc_target")
+    approve(codex, approval_id)
+
+    for respelled in ("rm -r -v hc_target", "rm  -r hc_target", "env rm -r hc_target", "rm -r hc_target ",
+                      "'rm' -r hc_target", "rm -r 'hc_target'", "rm -r ./hc_target", "rm -r hc_target/"):
+        verdict = child_call(codex, respelled)
+        assert verdict.get("permissionDecision") == "deny", (respelled, verdict)
+    assert status(codex, approval_id) == "approved" and target.is_dir()
+    assert run_step(codex, approval_id).returncode == 0 and not target.exists()
 
 
 def test_another_child_or_a_second_run_is_refused(codex, target):
