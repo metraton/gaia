@@ -38,10 +38,14 @@ class Turn:
 
 def admit_user(folder: Path) -> None:
     """Grant *folder* to the user's own account on Windows, as a user's folder is and pytest's 0700 ones are not."""
-    if sys.platform == "win32":
-        # Those admit only Administrators, which Codex's sandbox token drops.
-        icacls = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
-        subprocess.run([str(icacls), str(folder), "/grant", f"{os.environ['USERNAME']}:(OI)(CI)F"], check=True,
+    if sys.platform != "win32":
+        return
+    # Those admit only Administrators, which Codex's sandbox token drops; PowerShell reads the parents to find its folder.
+    names = [parent.name.startswith("gaia-pytest-") for parent in folder.parents]
+    parents = list(folder.parents)[:names.index(True) + 1] if True in names else []
+    icacls = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
+    for granted, right in ((folder, "(OI)(CI)F"), *((parent, "RX") for parent in parents)):
+        subprocess.run([str(icacls), str(granted), "/grant", f"{os.environ['USERNAME']}:{right}"], check=True,
                        capture_output=True, timeout=60)
 
 
