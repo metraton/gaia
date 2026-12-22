@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -17,6 +18,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "codex" / "linux" / "0.178.0"
 LAUNCHER = ROOT / "hooks" / "codex_launch.sh"
+RUNTIME = [os.path.realpath(sys.executable), os.path.realpath(shutil.which("timeout") or "/usr/bin/timeout")]
 SESSION = "01a28629-54ec-7032-b8fc-db35adf3df79"
 IDENTITY_HEADING = "# Your identity: gaia-orchestrator"
 
@@ -40,7 +42,7 @@ def codex(tmp_path):
 def run(codex, event: str, entry: str, actor: str, **fields) -> dict:
     payload = {**json.loads((FIXTURES / f"{event}.{actor}.json").read_text(encoding="utf-8"))["payload"],
                "cwd": str(codex.workspace), "session_id": SESSION, **fields}
-    done = subprocess.run(["sh", str(LAUNCHER), event, entry], input=json.dumps(payload), text=True,
+    done = subprocess.run(["sh", str(LAUNCHER), event, entry, *RUNTIME], input=json.dumps(payload), text=True,
                           capture_output=True, cwd=codex.workspace, env=codex.env, timeout=120, check=False)
     assert done.returncode == 0, done.stderr[-3000:]
     return json.loads(done.stdout) if done.stdout.strip() else {}

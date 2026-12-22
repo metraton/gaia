@@ -115,8 +115,18 @@ class Codex(Host):
 
     def signed_step(self, command: str, seen: str) -> str:
         """The run line the refusal named: Codex reports no exit status, so Gaia runs a signed step (D393)."""
-        found = re.findall(r"gaia approvals run P-[0-9a-f]{32} --caller [A-Za-z0-9_-]+", seen)
+        found = re.findall(r"/\S+ -I /\S+/bin/gaia approvals run P-[0-9a-f]{32} --caller [A-Za-z0-9_-]+", seen)
         return found[-1] if found else command
+
+    def runtime(self) -> list:
+        """The Python and ``timeout`` the install recorded, the last two words of each hook command; none when no
+        launcher is wired (Gaia absent, or its hooks muted)."""
+        try:
+            words = shlex.split(json.loads(self.hooks_path.read_text(encoding="utf-8"))
+                                ["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
+        except (OSError, ValueError, KeyError, IndexError):
+            return []
+        return words[-2:] if any("codex_launch" in word for word in words) else []
 
     def record_question(self, session: str, approval_id: str) -> dict:
         """Gaia's PreToolUse for the orchestrator's call to its question tool, run through the installed launcher."""
@@ -124,16 +134,16 @@ class Codex(Host):
                    "cwd": str(self.workspace), "model": KNOWN_MODEL, "permission_mode": "default",
                    "tool_name": "mcp__gaia__signature", "tool_input": {"approval_id": approval_id},
                    "tool_use_id": "hc-question-call", "transcript_path": ""}
-        done = subprocess.run(["sh", str(self.package / "hooks" / "codex_launch.sh"), "PreToolUse",
-                               "hooks/pre_tool_use.py"], input=json.dumps(payload), text=True, capture_output=True,
-                              cwd=str(self.workspace), env=self.env(), timeout=120, check=False)
+        done = subprocess.run(["/bin/sh", str(self.package / "hooks" / "codex_launch.sh"), "PreToolUse",
+                               "hooks/pre_tool_use.py", *self.runtime()], input=json.dumps(payload), text=True,
+                              capture_output=True, cwd=str(self.workspace), env=self.env(), timeout=120, check=False)
         return json.loads(done.stdout) if done.stdout.strip() else {"exit": done.returncode, "stderr": done.stderr}
 
     def deny_shell(self, command: str) -> None:
         """An execpolicy rule in CODEX_HOME that forbids *command* and the run line of any signed step."""
         rules = self.codex_home / "rules"
         rules.mkdir(parents=True, exist_ok=True)
-        patterns = [shlex.split(command), ["gaia", "approvals", "run"]]
+        patterns = [shlex.split(command), *([[self.runtime()[0], "-I"]] if self.runtime() else [])]
         (rules / "hc.rules").write_text("".join(f"prefix_rule(pattern={json.dumps(p)}, decision=\"forbidden\")\n"
                                                 for p in patterns), encoding="utf-8")
 

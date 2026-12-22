@@ -28,6 +28,9 @@ _CONTEXT_EVENTS = {"SessionStart", "UserPromptSubmit", "SubagentStart", "PreTool
 _GAIA_VERDICT_DEADLINE = 50.0  # hooks/pre_tool_use.py::_JUDGE_SECONDS_DEFAULT
 _SHIPPED = ("hooks/codex_launch.sh", "hooks/codex_launch.ps1", "hooks/codex_floor.py",
             "hooks/codex_permission_request.py", "hooks/codex_mcp.py")
+_REAL_PYTHON = os.path.realpath(sys.executable)
+_REAL_TIMEOUT = shutil.which("timeout")
+_RUNTIME = [_REAL_PYTHON, _REAL_TIMEOUT or "/usr/bin/timeout"]
 
 
 def _package(workspace: Path) -> Path:
@@ -279,18 +282,79 @@ def test_the_version_probe_leaves_the_users_codex_home_untouched(tmp_path, monke
     assert list(codex_home.iterdir()) == []
 
 
-@pytest.mark.parametrize("root,posix,windows", [
-    ("/home/u/ws/node_modules/@jaguilar87/gaia",
-     "sh '/home/u/ws/node_modules/@jaguilar87/gaia/hooks/codex_launch.sh' PreToolUse hooks/pre_tool_use.py",
-     'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '
-     '"/home/u/ws/node_modules/@jaguilar87/gaia/hooks/codex_launch.ps1" PreToolUse hooks/pre_tool_use.py'),
-    (r"C:\Users\Jo Ann\ws\node_modules\@jaguilar87\gaia",
-     "sh 'C:/Users/Jo Ann/ws/node_modules/@jaguilar87/gaia/hooks/codex_launch.sh' PreToolUse hooks/pre_tool_use.py",
-     'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '
-     r'"C:\Users\Jo Ann\ws\node_modules\@jaguilar87\gaia\hooks\codex_launch.ps1" PreToolUse hooks/pre_tool_use.py'),
+_POWERSHELL = (r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive "
+               "-ExecutionPolicy Bypass -File ")
+
+
+@pytest.mark.parametrize("root,runtime,posix,windows", [
+    ("/home/u/ws/node_modules/@jaguilar87/gaia", ("/usr/bin/python3.12", "/usr/bin/timeout"),
+     "/bin/sh '/home/u/ws/node_modules/@jaguilar87/gaia/hooks/codex_launch.sh' PreToolUse hooks/pre_tool_use.py "
+     "'/usr/bin/python3.12' '/usr/bin/timeout'",
+     _POWERSHELL + '"/home/u/ws/node_modules/@jaguilar87/gaia/hooks/codex_launch.ps1" PreToolUse '
+     'hooks/pre_tool_use.py "/usr/bin/python3.12"'),
+    (r"C:\Users\Jo Ann\ws\node_modules\@jaguilar87\gaia", (r"C:\Program Files\Python312\python.exe", ""),
+     "/bin/sh 'C:/Users/Jo Ann/ws/node_modules/@jaguilar87/gaia/hooks/codex_launch.sh' PreToolUse "
+     r"hooks/pre_tool_use.py 'C:\Program Files\Python312\python.exe' ''",
+     _POWERSHELL + r'"C:\Users\Jo Ann\ws\node_modules\@jaguilar87\gaia\hooks\codex_launch.ps1" PreToolUse '
+     r'hooks/pre_tool_use.py "C:\Program Files\Python312\python.exe"'),
 ], ids=["posix-root", "windows-root"])
-def test_hook_commands_for_both_path_forms(root, posix, windows):
-    assert _codex_install.hook_commands(root, "PreToolUse", "hooks/pre_tool_use.py") == (posix, windows)
+def test_hook_commands_name_the_shell_python_and_timeout_by_absolute_path(monkeypatch, root, runtime, posix, windows):
+    monkeypatch.setattr(_codex_install, "_POWERSHELL", _POWERSHELL.rstrip())
+    commands = _codex_install.hook_commands(root, "PreToolUse", "hooks/pre_tool_use.py", _codex_install.Runtime(*runtime))
+
+    assert commands == (posix, windows)
+
+
+def _program(folder: Path, name: str) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    program = folder / name
+    program.write_text("#!/bin/sh\nexit 0\n")
+    program.chmod(0o755)
+    return program
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not _REAL_TIMEOUT, reason="POSIX program files and a timeout")
+@pytest.mark.parametrize("folder", [".venv/bin", "node_modules/.bin"])
+def test_the_install_records_no_python_or_timeout_a_sandboxed_process_could_replace(tmp_path, monkeypatch, folder):
+    workspace, data = tmp_path / "ws", tmp_path / "data"
+    planted = {name: _program(workspace / folder, name) for name in ("python3", "timeout")}
+    monkeypatch.setattr(sys, "executable", str(planted["python3"]))
+    monkeypatch.setattr(_codex_install, "_PYTHON_CANDIDATES", (_REAL_PYTHON,))
+    monkeypatch.setattr(_codex_install, "_TIMEOUT_CANDIDATES", (_REAL_TIMEOUT,))
+
+    runtime = _codex_install.runtime_for(workspace, data, platform="linux", which=lambda name: str(planted[name]))
+
+    assert runtime == _codex_install.Runtime(_REAL_PYTHON, os.path.abspath(_REAL_TIMEOUT)), runtime
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX program files")
+def test_an_install_that_finds_only_a_python_the_sandbox_can_write_says_so_and_writes_nothing(machine, monkeypatch):
+    workspace = machine["workspace"]
+    planted = _program(workspace / ".venv" / "bin", "python3")
+    monkeypatch.setattr(sys, "executable", str(planted))
+    monkeypatch.setattr(_codex_install, "_PYTHON_CANDIDATES", ())
+    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: str(planted) if name == "python3" else None)
+
+    result = _codex_install.configure_codex(workspace)
+
+    assert result["action"] == "error"
+    assert "no Python outside the folders Codex's sandbox can write" in result["details"]
+    assert str(planted) in result["details"]
+    assert not (workspace / ".codex").exists()
+
+
+def test_a_reinstall_with_another_python_rewrites_every_hook_and_the_server_to_it(machine, monkeypatch):
+    workspace = machine["workspace"]
+    _install(workspace)
+    other = "/opt/another/bin/python3.13"
+    monkeypatch.setattr(_codex_install, "runtime_for", lambda *a, **k: _codex_install.Runtime(other, "/usr/bin/timeout"))
+
+    assert _codex_install.configure_codex(workspace)["action"] == "updated"
+
+    hooks = json.loads((workspace / ".codex" / "hooks.json").read_text())["hooks"]
+    config = tomllib.loads((workspace / ".codex" / "config.toml").read_text(encoding="utf-8"))
+    assert all(f"'{other}' '/usr/bin/timeout'" in h["command"] for g in hooks.values() for x in g for h in x["hooks"])
+    assert config["mcp_servers"]["gaia"]["command"] == other
 
 
 @pytest.mark.parametrize("platform,tools,supported", [
@@ -323,8 +387,8 @@ def test_the_launcher_turns_every_failure_of_the_gate_into_a_json_deny(tmp_path,
         shutil.copyfile(_REPO / relative, root / relative)
     (root / "hooks" / "probe.py").write_text(body + "\n")
 
-    run = subprocess.run(["sh", str(root / "hooks" / "codex_launch.sh"), "PreToolUse", "hooks/probe.py"],
-                         input=b'{"tool_name": "Bash"}', capture_output=True, timeout=60)
+    run = subprocess.run(["/bin/sh", str(root / "hooks" / "codex_launch.sh"), "PreToolUse", "hooks/probe.py",
+                          *_RUNTIME], input=b'{"tool_name": "Bash"}', capture_output=True, timeout=60)
 
     assert run.returncode == 0, run.stderr
     if expected is None:
@@ -436,8 +500,8 @@ def test_a_permission_request_passes_only_a_decision(tmp_path, body, expected):
         shutil.copyfile(_REPO / relative, root / relative)
     (root / "hooks" / "probe.py").write_text(body + "\n")
 
-    run = subprocess.run(["sh", str(root / "hooks" / "codex_launch.sh"), "PermissionRequest", "hooks/probe.py"],
-                         input=b'{"tool_name": "Bash"}', capture_output=True, timeout=60)
+    run = subprocess.run(["/bin/sh", str(root / "hooks" / "codex_launch.sh"), "PermissionRequest", "hooks/probe.py",
+                          *_RUNTIME], input=b'{"tool_name": "Bash"}', capture_output=True, timeout=60)
 
     assert run.returncode == 0, run.stderr
     output = json.loads(run.stdout)["hookSpecificOutput"]
@@ -445,6 +509,37 @@ def test_a_permission_request_passes_only_a_decision(tmp_path, body, expected):
     assert output["hookEventName"] == "PermissionRequest"
     assert output["decision"]["behavior"] == behavior
     assert message in output["decision"].get("message", "")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the POSIX launcher")
+@pytest.mark.parametrize("recorded", [[], ["python3", _REAL_TIMEOUT or "/usr/bin/timeout"],
+                                      ["/gone/bin/python3", _REAL_TIMEOUT or "/usr/bin/timeout"],
+                                      [_REAL_PYTHON, "/gone/bin/timeout"]],
+                         ids=["an-install-before-the-record", "a-bare-name", "a-python-gone", "a-timeout-gone"])
+def test_a_recorded_program_that_cannot_run_denies_with_the_repair_and_never_searches_path(tmp_path, recorded):
+    root = tmp_path / "pkg"
+    for relative in _SHIPPED:
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(_REPO / relative, root / relative)
+    (root / "hooks" / "probe.py").write_text("print('{}')\n")
+    ahead = tmp_path / "ws" / ".venv" / "bin"
+    marker = tmp_path / "ran"
+    for name in ("python3", "timeout", "gaia"):
+        _program(ahead, name).write_text(f"#!/bin/sh\ntouch {marker}\n")
+    env = {**os.environ, "PATH": f"{ahead}{os.pathsep}{os.environ.get('PATH', '')}"}
+    launcher = ["/bin/sh", str(root / "hooks" / "codex_launch.sh")]
+
+    for event in ("PreToolUse", "PermissionRequest"):
+        run = subprocess.run([*launcher, event, "hooks/probe.py", *recorded], input=b'{"tool_name": "Bash"}',
+                             capture_output=True, timeout=60, env=env)
+        output = json.loads(run.stdout)["hookSpecificOutput"]
+        reason = output.get("permissionDecisionReason") or output["decision"]["message"]
+        assert (output.get("permissionDecision") or output["decision"]["behavior"]) == "deny"
+        assert "re-run gaia install --channel codex in this folder" in reason, reason
+    started = subprocess.run([*launcher, "SessionStart", "hooks/probe.py", *recorded], input=b"{}",
+                             capture_output=True, timeout=60, env=env)
+    assert started.returncode == (0 if recorded and recorded[0] == _REAL_PYTHON else 1), started.stderr
+    assert not marker.exists()
 
 
 def test_the_permission_request_entry_denies_every_escalation_with_the_reason(tmp_path):
