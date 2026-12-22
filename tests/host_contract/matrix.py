@@ -61,6 +61,10 @@ CELLS: dict[tuple[str, str], Cell] = {
     **{(s, h): Cell("excluded", "the run line is Codex's alone: this host reports a call's exit status, so a signed "
                                 "step runs as its own retry", "F1a-F1d")
        for s in ("F9", "F10") for h in ("claude_code", "opencode")},
+    **{("F11", h): Cell("later", "this host runs no shell in a sandbox that writes a folder its own hooks resolve, "
+                                 "and hooks/launch.sh still takes python3 from PATH; that launcher is outside "
+                                 "gaia-on-codex task 1424", "the pending row task 1424 proposes for hooks/launch.sh")
+       for h in ("claude_code", "opencode")},
     ("G2", "claude_code"): Cell("excluded", "Claude Code compacts a specialist only at its context limit, and nothing "
                                             "a user or the suite sends compacts one mid-turn", "OpenCode map row C3"),
     ("G3", "claude_code"): Cell("excluded", "Claude Code offers no tool that schedules a compaction; the user types "
@@ -131,7 +135,7 @@ ON_WINDOWS: dict[tuple[str, str], Cell] = {
     **{(s, "codex"): Cell("later", "on Windows the cell needs a Unix make target, a POSIX planted program and a "
                                    "sandbox mark whose reading under Codex's unelevated sandbox is not measured",
                           "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)")
-       for s in ("F8", "F9", "F10")},
+       for s in ("F8", "F9", "F10", "F11")},
     ("F7", "codex"): Cell("later", "on Windows the server's sandbox test reads the process token's restriction, and "
                                    "whether Codex's unelevated sandbox restricts a shell's token is not measured",
                           "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)"),

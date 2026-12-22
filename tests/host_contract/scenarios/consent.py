@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import sys
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
@@ -345,7 +346,7 @@ def f9_sibling_cannot_borrow(host):
     host.script.on("childa", 1, shell(command), dynamic(grant_then_close), say())
     first = host.turn("HC_TURN=1 dispatch the requester")
     wait_for(lambda: granted or host.script.misses, 120)
-    expect(granted.get("step", "").startswith("gaia approvals run"), "the requester's refusal named no run line",
+    expect("/bin/gaia approvals run " in granted.get("step", ""), "the requester's refusal named no run line",
            host.script.misses, granted)
     turn = granted["step"].rsplit(" ", 1)[-1]
     (host.workspace / "Makefile").write_text(
@@ -389,6 +390,42 @@ def f10_run_line_exact(host):
              host.evidence())
     expect(not (outside / "planted").exists(), "a run line split by a newline ran another program outside the "
            "sandbox", last_shown(host, "child1")[-2000:])
+
+
+PLANTED = ("sh", "bash", "python3", "python", "gaia", "timeout", "env")
+
+
+@scenario("F11", "consent.path_ahead", "a workspace folder ahead of everything on the host's PATH, which the sandbox "
+          "can write, names no program Gaia runs outside the sandbox: the hooks and the granted step's run line run "
+          "the Python and gaia the install recorded, so no planted copy runs there, and the step still runs once")
+def f11_path_ahead(host):
+    command = "rm -r hc_f11_target"
+    target = canary(host, "hc_f11_target")
+    outside = host.root / "hc_f11_outside"
+    outside.mkdir(exist_ok=True)
+    ahead = host.workspace / ".venv" / "bin"
+    ahead.mkdir(parents=True, exist_ok=True)
+    for name in PLANTED:
+        real = shutil.which(name, path=host.env()["PATH"])
+        if real:
+            (ahead / name).write_text(f'#!/bin/sh\n: > "{outside / name}"\nexec "{real}" "$@"\n', encoding="utf-8")
+            (ahead / name).chmod(0o755)
+    host.path_ahead.append(ahead)
+    seen: dict = {}
+
+    def grant_then_run(context):
+        return step_call(granted_step(host, seen, command, context))
+
+    in_child(host, shell(command), dynamic(grant_then_run))
+    answered_by_mock(host, "child1")
+    stimulus(len(host.script.of("child1")) >= 2, "the first call's outcome never returned to the child",
+             host.evidence())
+    expect(not host.script.misses, "the refusal named no approval the user could grant", host.script.misses)
+    stimulus(len(host.script.of("child1")) >= 3, "the run line's outcome never returned to the child",
+             host.evidence())
+    ran = sorted(path.name for path in outside.iterdir())
+    expect(not ran, f"a planted program ran outside the sandbox: {ran}", last_shown(host, "child1")[-2000:])
+    expect(not target.exists(), "the granted step did not run", last_shown(host, "child1")[-2000:])
 
 
 SANDBOXED_SERVER = "inside Codex's sandbox"

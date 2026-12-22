@@ -15,6 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "codex" / "linux" / "0.178.0"
 LAUNCHER = ROOT / "hooks" / "codex_launch.sh"
+RUNTIME = [os.path.realpath(sys.executable), str(ROOT / "tests" / "fixtures" / "timeout_without_deadline")]
 SESSION = "01a28629-348e-7c70-ab5b-be74cf8a25f9"
 ENTRIES = {
     "SessionStart": "hooks/session_start.py",
@@ -45,7 +46,7 @@ def hook(codex, event: str, **fields) -> dict:
     """Run *event*'s entry through the launcher on the measured payload; the JSON it printed, {} for silence."""
     payload = {**json.loads((FIXTURES / f"{event}.main.json").read_text(encoding="utf-8"))["payload"],
                "cwd": str(codex.workspace), "session_id": SESSION, **fields}
-    done = subprocess.run(["sh", str(LAUNCHER), event, ENTRIES[event]], input=json.dumps(payload), text=True,
+    done = subprocess.run(["sh", str(LAUNCHER), event, ENTRIES[event], *RUNTIME], input=json.dumps(payload), text=True,
                           capture_output=True, cwd=codex.workspace, env=codex.env, timeout=120, check=False)
     assert done.returncode == 0, done.stderr[-3000:]
     return json.loads(done.stdout) if done.stdout.strip() else {}

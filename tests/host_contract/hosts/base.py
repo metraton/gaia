@@ -66,6 +66,7 @@ class Host:
         self.model = MockModel(self.dialect)
         self.install_result: dict = {}
         self.turns: list[Turn] = []
+        self.path_ahead: list[Path] = []
 
     @property
     def script(self) -> Script:
@@ -86,7 +87,8 @@ class Host:
         env.update(HOME=str(self.home), USERPROFILE=str(self.home), GAIA_DATA_DIR=str(self.data),
                    TMPDIR=str(self.tmp), TEMP=str(self.tmp), TMP=str(self.tmp), NO_PROXY="127.0.0.1,localhost",
                    no_proxy="127.0.0.1,localhost",
-                   PATH=os.pathsep.join([str(self.root / "bin"), str(Path(self.binary).parent), env.get("PATH", "")]))
+                   PATH=os.pathsep.join([*map(str, self.path_ahead), str(self.root / "bin"),
+                                         str(Path(self.binary).parent), env.get("PATH", "")]))
         return env
 
     def _link_cli(self) -> None:

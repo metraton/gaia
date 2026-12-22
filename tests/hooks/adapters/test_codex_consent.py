@@ -4,25 +4,33 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import subprocess
 import sys
 
 import pytest
 
-from tests.hooks.adapters.test_codex import ROOT, SESSION, codex, denied, pre_tool, run  # noqa: F401
+from tests.hooks.adapters.test_codex import ROOT, RUNTIME, SESSION, codex, denied, pre_tool, run  # noqa: F401
 from tests.hooks.adapters.test_codex_identity_binding import CHILD, SIBLING, born, child_call, gaia
 
 APPROVAL = re.compile(r"P-[0-9a-f]{32}")
 QUESTION = "mcp__gaia__signature"
+GAIA = str(ROOT / "bin" / "gaia")
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the POSIX launcher; Windows runs codex_launch.ps1")
+
+
+def run_line(approval_id: str, turn: str = CHILD) -> str:
+    """The run line Gaia names: the recorded Python and this package's bin/gaia, both by absolute path."""
+    return f"{shlex.quote(RUNTIME[0])} -I {shlex.quote(GAIA)} approvals run {approval_id} --caller {turn}"
 
 
 def requested(codex, command: str) -> str:
     """The approval id the child's refused command names; the refusal also names the run line."""
     reason = denied(child_call(codex, command))
-    assert "gaia approvals run" in reason and f"--caller {CHILD}" in reason, reason
-    return APPROVAL.findall(reason)[-1]
+    approval_id = APPROVAL.findall(reason)[-1]
+    assert run_line(approval_id) in reason, reason
+    return approval_id
 
 
 def presentable(codex, command: str) -> str:
@@ -128,7 +136,7 @@ def ask(codex, approval_id: str, answer: dict | None, *, record: bool = True, ar
 
 
 def run_step(codex, approval_id: str, caller: str = CHILD, thread: str = CHILD) -> subprocess.CompletedProcess:
-    line = f"gaia approvals run {approval_id} --caller {caller}"
+    line = run_line(approval_id, caller)
     assert child_call(codex, line).get("permissionDecision") != "deny", line
     return gaia(codex, "approvals", "run", approval_id, "--caller", caller, thread=thread)
 
@@ -248,7 +256,7 @@ def test_another_child_or_a_second_run_is_refused(codex, target):
     approve(codex, approval_id)
     other = gaia(codex, "approvals", "run", approval_id, "--caller", CHILD, thread=SIBLING)
     foreign = run(codex, "PreToolUse", "hooks/pre_tool_use.py", "child", agent_id=SIBLING, agent_type="developer",
-                  tool_name="Bash", tool_input={"command": f"gaia approvals run {approval_id} --caller {CHILD}"})
+                  tool_name="Bash", tool_input={"command": run_line(approval_id)})
 
     assert other.returncode != 0 and target.is_dir(), other.stderr
     assert foreign["hookSpecificOutput"]["permissionDecision"] == "deny"
@@ -264,8 +272,8 @@ def test_the_run_line_records_the_steps_real_exit_and_never_one_read_from_post_t
     failing, passing = requested(codex, "python3 exit3.py"), requested(codex, "rm -r hc_target")
     for approval_id in (failing, passing):
         approve(codex, approval_id)
-    line = f"gaia approvals run {failing} --caller {CHILD}"
-    call = {"tool_name": "Bash", "tool_input": {"command": line}, "tool_use_id": "exec-run-3"}
+    line = run_line(failing)
+    call ={"tool_name": "Bash", "tool_input": {"command": line}, "tool_use_id": "exec-run-3"}
 
     assert run_step(codex, failing).returncode == 3
     run(codex, "PostToolUse", "hooks/post_tool_use.py", "child", agent_id=CHILD, agent_type="developer",
@@ -278,7 +286,7 @@ def test_the_run_line_records_the_steps_real_exit_and_never_one_read_from_post_t
 
 def test_permission_request_allows_only_gaias_question_and_a_live_run_line(codex, target):
     approval_id = requested(codex, "rm -r hc_target")
-    line = {"command": f"gaia approvals run {approval_id} --caller {CHILD}"}
+    line = {"command": run_line(approval_id)}
 
     assert permission(codex, QUESTION, {"approval_id": approval_id}, actor="main")["behavior"] == "allow"
     assert permission(codex, QUESTION, {"approval_id": approval_id})["behavior"] == "deny"
@@ -286,8 +294,7 @@ def test_permission_request_allows_only_gaias_question_and_a_live_run_line(codex
     assert permission(codex, "Bash", line)["behavior"] == "deny"
     approve(codex, approval_id)
     assert permission(codex, "Bash", line)["behavior"] == "allow"
-    assert permission(codex, "Bash", {"command": f"gaia approvals run {approval_id} --caller {SIBLING}"})[
-        "behavior"] == "deny"
+    assert permission(codex, "Bash", {"command": run_line(approval_id, SIBLING)})["behavior"] == "deny"
     assert target.is_dir() and status(codex, approval_id) == "approved"
 
 
@@ -351,20 +358,91 @@ def test_nothing_a_codex_shell_starts_reaches_approved_while_the_users_terminal_
     assert status(codex, approval_id) == "approved"
 
 
-@pytest.mark.parametrize("marks,expected", [
-    (OSError("prctl"), True), ((1, 2), True), ((1, 1), True), ((1, 0), False), ((0, 2), False), ((0, 0), False)],
-    ids=["unreadable", "codex-sandbox", "strict-seccomp", "no-new-privs-only", "seccomp-only", "unmarked"])
-def test_linux_reads_the_sandbox_from_no_new_privs_with_seccomp_and_an_unreadable_mark_as_sandboxed(
-        monkeypatch, marks, expected):
+def _reads(value):
+    def read():
+        if isinstance(value, Exception):
+            raise value
+        return value
+    return read
+
+
+@pytest.mark.parametrize("marks,initial,recorded,expected", [
+    (OSError("prctl"), True, False, True), ((1, 2), False, False, True), ((1, 1), False, False, True),
+    ((1, 2), OSError("ns"), False, True), ((1, 2), True, True, True), ((1, 2), True, ValueError("corrupt"), True),
+    ((1, 2), True, False, False), ((1, 0), False, True, False), ((0, 2), False, True, False),
+    ((0, 0), False, True, False)],
+    ids=["unreadable", "codex-sandbox", "strict-seccomp", "namespace-unreadable", "codex-recorded",
+         "registry-unreadable", "hardened-container", "no-new-privs-only", "seccomp-only", "unmarked"])
+def test_linux_reads_the_sandbox_from_both_marks_then_the_namespace_then_the_record(
+        monkeypatch, marks, initial, recorded, expected):
     from gaia.approvals import host_sandbox
 
-    def read():
-        if isinstance(marks, Exception):
-            raise marks
-        return marks
     monkeypatch.setattr(host_sandbox.sys, "platform", "linux")
-    monkeypatch.setattr(host_sandbox, "_linux_marks", read)
+    monkeypatch.setattr(host_sandbox, "_linux_marks", _reads(marks))
+    monkeypatch.setattr(host_sandbox, "_initial_user_namespace", _reads(initial))
+    monkeypatch.setattr(host_sandbox, "_codex_recorded", _reads(recorded))
     assert host_sandbox.in_host_sandbox() is expected
+
+
+@pytest.mark.parametrize("registry,expected", [
+    (None, False), ({"sessions": {}}, False), ({"sessions": {"a": {"host": "claude-code"}, "b": {}}}, False),
+    ({"sessions": {"a": {"host": "opencode"}, "b": {"host": "codex"}}}, True), ("{not json", ValueError),
+    ({"other": {}}, KeyError), ({"sessions": []}, ValueError)],
+    ids=["missing", "empty", "other-hosts", "a-codex-session", "corrupt", "no-sessions", "sessions-not-a-table"])
+def test_the_record_is_the_session_registry_beside_the_store(tmp_path, monkeypatch, registry, expected):
+    from gaia.approvals import host_sandbox
+
+    monkeypatch.setenv("GAIA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("GAIA_DB", str(tmp_path / "gaia.db"))
+    if registry is not None:
+        (tmp_path / "session_registry.json").write_text(
+            registry if isinstance(registry, str) else json.dumps(registry), encoding="utf-8")
+    if isinstance(expected, bool):
+        assert host_sandbox._codex_recorded() is expected
+    else:
+        with pytest.raises(expected):
+            host_sandbox._codex_recorded()
+
+
+def test_a_store_moved_away_from_the_data_folder_still_reads_the_codex_record(tmp_path, monkeypatch):
+    from gaia.approvals import host_sandbox
+
+    store, empty = tmp_path / "store", tmp_path / "empty"
+    store.mkdir()
+    empty.mkdir()
+    (store / "session_registry.json").write_text(json.dumps({"sessions": {"a": {"host": "codex"}}}), encoding="utf-8")
+    monkeypatch.setenv("GAIA_DATA_DIR", str(empty))
+    monkeypatch.setenv("GAIA_DB", str(store / "gaia.db"))
+    assert host_sandbox._codex_recorded() is True
+
+
+def in_child_namespace():
+    """Codex's bubblewrap sandbox as the kernel shows it: a child user namespace, then both marks."""
+    import ctypes
+
+    if ctypes.CDLL(None, use_errno=True).unshare(0x10000000) != 0:
+        raise OSError(ctypes.get_errno(), "unshare(CLONE_NEWUSER)")
+    sandbox()
+
+
+def _child_namespaces() -> bool:
+    try:
+        return subprocess.run([sys.executable, "-c", "pass"], preexec_fn=in_child_namespace, timeout=60).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux's user namespaces")
+def test_a_child_user_namespace_with_both_marks_is_refused_with_no_codex_session_recorded(codex, target):
+    if not _child_namespaces():
+        pytest.skip("this kernel lets no unprivileged process open a user namespace")
+    approval_id = requested(codex, "rm -r hc_target")
+    (codex.data / "session_registry.json").write_text(json.dumps({"sessions": {}}), encoding="utf-8")
+    done = subprocess.run([sys.executable, GAIA, "approvals", "approve", approval_id, "--yes"], text=True,
+                          capture_output=True, cwd=codex.workspace, env=codex.env, timeout=120,
+                          preexec_fn=in_child_namespace, check=False)
+
+    assert status(codex, approval_id) == "pending" and "refused" in done.stderr, done.stderr[-2000:]
 
 
 def windows_api(monkeypatch, *, opened: int = 1, answered: int = 1, restricting: int = 0):
@@ -401,7 +479,7 @@ def test_a_sibling_never_spends_another_childs_grant_from_a_hidden_shell(codex, 
     approval_id = requested(codex, "rm -r hc_target")
     approve(codex, approval_id)
     (codex.workspace / "Makefile").write_text(
-        f"all: one\none: two\ntwo:\n\t@{shed}gaia approvals run {approval_id} --caller {CHILD}\n", encoding="utf-8")
+        f"all: one\none: two\ntwo:\n\t@{shed}{run_line(approval_id)}\n", encoding="utf-8")
     borrowed = in_codex_shell(codex, "make all", thread=SIBLING)
 
     assert borrowed.returncode != 0 and target.is_dir(), borrowed.stdout + borrowed.stderr
@@ -421,21 +499,31 @@ def test_a_run_no_host_event_names_is_refused_with_nothing_spent(codex, target):
     assert run_step(codex, approval_id).returncode == 0 and not target.exists()
 
 
-@pytest.mark.parametrize("spelling", [
-    "gaia\napprovals run {id} --caller {turn}", "gaia approvals run {id} --caller\n{turn}",
-    "gaia approvals run {id} --caller {turn}\n", "gaia approvals run {id} --caller {turn} extra",
-    "gaia approvals  run {id} --caller {turn}", "gaia approvals run {id} --caller={turn}",
-    "'gaia' approvals run {id} --caller {turn}", "gaia approvals run {id} --caller {turn};id",
-    "env X=1 gaia approvals run {id} --caller {turn}", "/tmp/gaia approvals run {id} --caller {turn}",
-], ids=["newline-after-gaia", "newline-before-turn", "trailing-newline", "extra-word", "double-space",
-        "caller-equals", "quoted-program", "chained", "env-prefix", "other-gaia"])
+SPELLINGS = {
+    "newline-after-gaia": lambda line: line.replace("gaia approvals", "gaia\napprovals"),
+    "newline-before-turn": lambda line: line.replace("--caller ", "--caller\n"),
+    "trailing-newline": lambda line: line + "\n",
+    "extra-word": lambda line: line + " extra",
+    "double-space": lambda line: line.replace("approvals run", "approvals  run"),
+    "caller-equals": lambda line: line.replace("--caller ", "--caller="),
+    "quoted-program": lambda line: line.replace(f"{RUNTIME[0]} ", f"'{RUNTIME[0]}' ", 1),
+    "chained": lambda line: line + ";id",
+    "env-prefix": lambda line: "env X=1 " + line,
+    "other-gaia": lambda line: line.replace(GAIA, "/tmp/gaia"),
+    "bare-gaia": lambda line: line[line.index("approvals run"):].join(["gaia ", ""]),
+    "bare-python": lambda line: line.replace(RUNTIME[0], "python3", 1),
+    "workspace-python": lambda line: line.replace(RUNTIME[0], ".venv/bin/python3", 1),
+    "unisolated": lambda line: line.replace(" -I ", " ", 1),
+}
+
+
+@pytest.mark.parametrize("spelling", SPELLINGS)
 def test_only_the_exact_run_line_leaves_the_sandbox(codex, target, spelling):
     approval_id = requested(codex, "rm -r hc_target")
     approve(codex, approval_id)
 
-    assert permission(codex, "Bash", {"command": spelling.format(id=approval_id, turn=CHILD)})["behavior"] == "deny"
-    assert permission(codex, "Bash", {"command": f"gaia approvals run {approval_id} --caller {CHILD}"})[
-        "behavior"] == "allow"
+    assert permission(codex, "Bash", {"command": SPELLINGS[spelling](run_line(approval_id))})["behavior"] == "deny"
+    assert permission(codex, "Bash", {"command": run_line(approval_id)})["behavior"] == "allow"
 
 
 def test_a_signature_shaped_native_question_is_refused(codex, target):
@@ -457,16 +545,17 @@ LINUX_SANDBOX = pytest.mark.skipif(not sys.platform.startswith("linux"), reason=
 def signed(codex, command: str = "rm -r hc_target") -> tuple[str, str]:
     approval_id = requested(codex, command)
     approve(codex, approval_id)
-    return approval_id, f"gaia approvals run {approval_id} --caller {CHILD}"
+    return approval_id, run_line(approval_id)
 
 
 def escalated(codex, approval_id: str, **env: str) -> subprocess.CompletedProcess:
-    """The requester's run line sent with escalation: its PreToolUse, then the line outside the sandbox under *env*."""
-    assert child_call(codex, f"gaia approvals run {approval_id} --caller {CHILD}").get("permissionDecision") != "deny"
-    return subprocess.run(
-        [sys.executable, str(ROOT / "bin" / "gaia"), "approvals", "run", approval_id, "--caller", CHILD], text=True,
-        capture_output=True, cwd=codex.workspace, timeout=120, check=False,
-        env={**codex.env, "CODEX_SESSION_ID": SESSION, "CODEX_THREAD_ID": CHILD, **env})
+    """The requester's run line sent with escalation: its PreToolUse, then the words of the line run outside the
+    sandbox under *env*."""
+    line = run_line(approval_id)
+    assert child_call(codex, line).get("permissionDecision") != "deny"
+    return subprocess.run(shlex.split(line), text=True, capture_output=True, cwd=codex.workspace,
+                          timeout=120, check=False,
+                          env={**codex.env, "CODEX_SESSION_ID": SESSION, "CODEX_THREAD_ID": CHILD, **env})
 
 
 def hidden(codex, line: str) -> str:

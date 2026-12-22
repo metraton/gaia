@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import ntpath
 import os
+import shlex
 import subprocess
 import sys
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
 TERMINAL_EVENT = "gaia approvals run"
@@ -33,9 +35,19 @@ class Claim:
     reserved: bool
 
 
-def run_line(approval_id: str, turn: str) -> str:
-    """The exact command the requesting *turn* runs to execute the step *approval_id* signs."""
-    return f"gaia approvals run {approval_id} --caller {turn}"
+def _quoted(text: str, *, windows: bool) -> str:
+    return "'" + text.replace("'", "''") + "'" if windows else shlex.quote(text)
+
+
+def run_line(approval_id: str, turn: str) -> Optional[str]:
+    python = os.environ.get("GAIA_PYTHON") or ""
+    windows = sys.platform == "win32"
+    if not (ntpath.isabs(python) if windows else os.path.isabs(python)):
+        return None
+    gaia = str(Path(os.path.abspath(__file__)).parents[2] / "bin" / "gaia")
+    call = "& " if windows else ""
+    return (f"{call}{_quoted(python, windows=windows)} -I {_quoted(gaia, windows=windows)} "
+            f"approvals run {approval_id} --caller {turn}")
 
 
 def _grant(approval_id: str) -> Optional[dict]:

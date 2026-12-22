@@ -24,7 +24,8 @@ def workspace(tmp_path, monkeypatch):
     """A folder whose .codex/hooks.json is Gaia's, an isolated CODEX_HOME, and a codex at the minimum version."""
     folder = tmp_path / "ws"
     (folder / ".codex").mkdir(parents=True)
-    (folder / ".codex" / "hooks.json").write_text(json.dumps(_codex_install.hooks_document(tmp_path / "pkg")))
+    runtime = _codex_install.Runtime("/usr/bin/python3", "/usr/bin/timeout")
+    (folder / ".codex" / "hooks.json").write_text(json.dumps(_codex_install.hooks_document(tmp_path / "pkg", runtime)))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex_home"))
     (tmp_path / "codex_home").mkdir()
     monkeypatch.setattr(_codex_install, "codex_version", lambda binary=None: _codex_install.MIN_VERSION)
