@@ -54,12 +54,13 @@ def _token_restricted() -> bool:
 
     advapi32, kernel32 = ctypes.windll.advapi32, ctypes.windll.kernel32
     token = ctypes.c_void_p()
-    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), TOKEN_QUERY, ctypes.byref(token)):
+    process = ctypes.c_void_p(kernel32.GetCurrentProcess())
+    if not advapi32.OpenProcessToken(process, TOKEN_QUERY, ctypes.byref(token)):
         return True
     try:
         needed = ctypes.c_uint32(0)
         advapi32.GetTokenInformation(token, TOKEN_RESTRICTED_SIDS, None, 0, ctypes.byref(needed))
-        buffer = ctypes.create_string_buffer(max(needed.value, 16))
+        buffer = ctypes.create_string_buffer(max(needed.value, 4096))
         if not advapi32.GetTokenInformation(token, TOKEN_RESTRICTED_SIDS, buffer, len(buffer), ctypes.byref(needed)):
             return True
         return ctypes.c_uint32.from_buffer(buffer).value > 0
