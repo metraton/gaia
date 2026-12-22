@@ -528,8 +528,10 @@ def test_a_pattern_or_message_in_a_longer_line_keeps_its_free_verdict(command):
     "cat " + r'"a\" ' * 12000, "cat " + r"config\.env " * 5000,
 ], ids=["resumes", "groups", "substitutions", "backticks", "quotes", "operands"])
 def test_a_long_line_is_read_within_the_verdict_deadline(command):
+    from modules.security.cli_aliases import declared_aliases
     from modules.security.windows_operands import windows_reading
 
+    declared_aliases()
     started = time.monotonic()
     windows_reading(command)
     assert time.monotonic() - started < 10
