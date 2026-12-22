@@ -36,7 +36,7 @@ def launch(package, code_page: str) -> dict:
     shell = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
     line = (f'chcp {code_page} >nul & {shell} -NoProfile -NonInteractive -ExecutionPolicy Bypass '
             f'-File "{hooks / "codex_launch.ps1"}" SessionStart hooks/probe.py "{python}"')
-    done = subprocess.run(f'cmd.exe /d /s /c "{line}"', input=b'{"a": "\xc3\xa9"}', capture_output=True,
+    done = subprocess.run(line, shell=True, input=b'{"a": "\xc3\xa9"}', capture_output=True,
                           timeout=120, check=False, creationflags=subprocess.CREATE_NEW_CONSOLE)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
