@@ -178,5 +178,7 @@ COVERED_BY_TEST: dict[str, tuple[str, str]] = {
 
 def cell(scenario_id: str, host: str) -> Cell:
     if sys.platform == "win32" and (scenario_id, host) in ON_WINDOWS:
+        if ON_WINDOWS[(scenario_id, host)].kind == "later":  # PROBE 1436, reverted before the merge
+            return Cell("run", "probe", controls=())
         return ON_WINDOWS[(scenario_id, host)]
     return CELLS.get((scenario_id, host), RUN)

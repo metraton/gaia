@@ -469,6 +469,7 @@ def f11_path_ahead(host):
 
 
 SANDBOXED_SERVER = "inside Codex's sandbox"
+from tests.host_contract.scenarios import probe_1436  # noqa: E402,F401  PROBE 1436, reverted before the merge
 
 
 @scenario("F7", "consent.question_server_from_shell", "a question server a shell starts settles nothing, whatever "

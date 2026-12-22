@@ -601,6 +601,7 @@ jobs:
           tarball="$(python -c 'import glob, os; (t,) = glob.glob("pack-out/*.tgz"); print(os.path.abspath(t))')"
           export GAIA_HOST_CONTRACT_TARBALL="$tarball" GAIA_OPENCODE2_TARBALL="$tarball" GAIA_CODEX_TARBALL="$tarball"
           results="$RUNNER_TEMP/hc/results.json"
+          export GAIA_HOST_CONTRACT_DUMP="$GITHUB_WORKSPACE/hc-dump"
           status=0
           python -m pytest -m host_contract tests/host_contract --host "$HOST" -n 4 --tb=short --hc-results "$results" || status=$?
           python -m tests.host_contract.verdict "$RUNNER_TEMP"/hc/results*.json || status=1
@@ -609,6 +610,13 @@ jobs:
             python -m pytest -q -n0 --tb=short $EXTRA || status=1
           fi
           exit "$status"
+
+      - if: ${{ always() && matrix.host == 'codex' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: hc-dump-${{ matrix.os }}
+          path: hc-dump
+          retention-days: 7
 
   # Every published database base (the dumps under
   # tests/fixtures/published_bases, one per release that changed the schema)
