@@ -36,6 +36,15 @@ class Turn:
     final_text: str = ""
 
 
+def admit_user(folder: Path) -> None:
+    """Grant *folder* to the user's own account on Windows, as a user's folder is and pytest's 0700 ones are not."""
+    if sys.platform == "win32":
+        # Those admit only Administrators, which Codex's sandbox token drops.
+        icacls = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
+        subprocess.run([str(icacls), str(folder), "/grant", f"{os.environ['USERNAME']}:(OI)(CI)F"], check=True,
+                       capture_output=True, timeout=60)
+
+
 class Host:
     """A host binary, an isolated folder and the mock it is pointed at; subclasses supply the host's wiring."""
 
@@ -63,11 +72,7 @@ class Host:
         self.data, self.tmp = self.root / "data", self.root / "tmp"
         for folder in (self.home, self.workspace, self.data, self.tmp):
             folder.mkdir(parents=True, exist_ok=True)
-        if sys.platform == "win32":
-            # pytest's 0700 folders admit only Administrators, which Codex's sandbox token drops; a user's own admit him.
-            icacls = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
-            subprocess.run([str(icacls), str(self.root), "/grant", f"{os.environ['USERNAME']}:(OI)(CI)F"], check=True,
-                           capture_output=True, timeout=60)
+        admit_user(self.root)
         self.model = MockModel(self.dialect)
         self.install_result: dict = {}
         self.turns: list[Turn] = []

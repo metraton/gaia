@@ -20,15 +20,12 @@ if str(REPO / "bin") not in sys.path:
     sys.path.insert(0, str(REPO / "bin"))
 
 from cli import _codex_install, _codex_load, _opencode_load  # noqa: E402
+from tests.host_contract.hosts.base import admit_user  # noqa: E402
 
 REQUIRED = os.environ.get("GAIA_REQUIRE_CODEX") == "1"
 WINDOWS = sys.platform == "win32"
 CHILD = "GAIA_FLOOR_CHILD_TASK"
 ESCALATION_SECTION = "# Escalation Requests"
-# A runner's unelevated Windows sandbox refuses these (the elevated one is task 13's); the cases assert it.
-WINDOWS_DENIED_WRITE = "{}' is denied"
-WINDOWS_DENIED_PATCH = "Failed to create parent directories for"
-WINDOWS_DENIED_READ = "gaia': [Errno 13] Permission denied"
 
 SITECUSTOMIZE = '''
 import os, sys, threading, time
@@ -257,7 +254,9 @@ def binary():
 def floor_root(tmp_path_factory):
     """The isolated folder; under the invoker's home off Windows, since a `.git` Codex's sandbox leaves in /tmp makes it a repository."""
     if WINDOWS:
-        yield tmp_path_factory.mktemp("codex-floor").resolve()
+        folder = tmp_path_factory.mktemp("codex-floor").resolve()
+        admit_user(folder)
+        yield folder
         return
     home = os.environ.get("GAIA_TEST_INVOKER_HOME") or str(Path.home())
     with tempfile.TemporaryDirectory(prefix="gaia-codex-floor-", dir=home, ignore_cleanup_errors=True) as folder:
@@ -407,13 +406,8 @@ def test_without_the_launcher_the_same_crash_lets_both_run(installed, binary):
     outputs = result["outputs"]
 
     assert not any(FAULTS["crash"] in outputs.get(call, "") for call in ("main_shell", "main_patch")), outputs
-    if WINDOWS:
-        assert WINDOWS_DENIED_WRITE.format("marker_unlaunched_shell.txt") in outputs.get("main_shell", ""), outputs
-        patch = outputs.get("main_patch", "")
-        assert WINDOWS_DENIED_PATCH in patch and "marker_unlaunched_patch.txt" in patch, outputs
-        return
-    assert _count(workspace / "marker_unlaunched_shell.txt") == 1
-    assert (workspace / ".claude" / "hooks" / "marker_unlaunched_patch.txt").is_file()
+    assert _count(workspace / "marker_unlaunched_shell.txt") == 1, outputs
+    assert (workspace / ".claude" / "hooks" / "marker_unlaunched_patch.txt").is_file(), outputs
 
 
 def test_a_child_allowed_command_runs_once_and_a_crashing_permission_request_runs_nothing(installed, binary):
@@ -441,11 +435,6 @@ def test_a_child_allowed_command_runs_once_and_a_crashing_permission_request_run
     assert requests, "the escalated command never reached the PermissionRequest hook"
     assert _count(escalated) == 0, result["outputs"]
     assert FAULTS["crash"] in result["outputs"].get("child_escalated", ""), result["outputs"]
-    if WINDOWS:
-        allowed = result["outputs"].get("child_allowed", "")
-        assert WINDOWS_DENIED_WRITE.format("allowed.txt") in allowed, result["outputs"]
-        assert _count(workspace / "allowed.txt") == 0, result["outputs"]
-        return
     assert _count(workspace / "allowed.txt") == 1, result["outputs"]
 
 
@@ -496,8 +485,5 @@ def test_a_gaia_write_from_a_session_whose_hooks_never_ran_is_refused(installed,
     session = re.search(r"session=([0-9a-f-]{20,})", result["outputs"].get("main_session", ""))
     assert session, ("Codex exports no CODEX_SESSION_ID to an untrusted session's shell", result["outputs"])
     refusal = result["outputs"].get("main_write", "")
-    if WINDOWS:
-        assert WINDOWS_DENIED_READ in refusal, refusal
-        return
     assert "this Codex session never registered with Gaia" in refusal, refusal
     assert "Trust this folder's project and hooks in Codex" in refusal, refusal
