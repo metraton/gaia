@@ -97,7 +97,11 @@ class Host:
         folder.mkdir(exist_ok=True)
         target = self.package / "bin" / "gaia"
         if sys.platform == "win32":
-            (folder / "gaia.cmd").write_text(f'@"{sys.executable}" "{target}" %*\r\n', encoding="utf-8")
+            # The form npm writes, whose %dp0% path Gaia's CLI guard follows to the package; the interpreter is pinned.
+            (folder / "gaia.cmd").write_text(
+                "@ECHO off\nGOTO start\n:find_dp0\nSET dp0=%~dp0\nEXIT /b\n:start\nSETLOCAL\nCALL :find_dp0\n"
+                f'"{sys.executable}"  "%dp0%\\{os.path.relpath(target, folder)}" %*\n',
+                encoding="utf-8", newline="\r\n")
         else:
             (folder / "gaia").symlink_to(target)
 
