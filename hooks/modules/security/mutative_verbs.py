@@ -741,10 +741,8 @@ CONSENT_REDUCING_SUBCOMMAND_EXCEPTIONS: Dict[Tuple[str, str], FrozenSet[str]] = 
 
 
 # Actions exempted by name under a group whose other actions stay gated: verbs proven not to write, or (approvals)
-# only to store a request for the user's decision; the stored command is judged when it runs. `approvals run`
-# runs only a step the user already signed for the --caller the hook holds to the payload, so its signature is
-# the one it spends. Every other verb, including one added later, still falls to the scan, which reads option
-# values such as --what as words.
+# only to store a request for the user's decision; the stored command is judged when it runs. Every other verb,
+# including one added later, still falls to the scan, which reads option values such as --what as words.
 #
 # Key:   (base_cmd, group)  -- group is non_flag_tokens[0].
 # Value: {verb: category}.
