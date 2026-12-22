@@ -618,7 +618,6 @@ jobs:
           path: hc-dump
           retention-days: 7
 
-  # PROBE 1436, reverted before the merge: B6 repeated, and the launcher test against the launcher of a836d39a.
   probe-1436:
     name: Probe 1436 (windows-latest)
     needs: pack

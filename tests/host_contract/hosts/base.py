@@ -64,8 +64,7 @@ class Host:
         for folder in (self.home, self.workspace, self.data, self.tmp):
             folder.mkdir(parents=True, exist_ok=True)
         if sys.platform == "win32":
-            # pytest's 0700 temp folders admit Administrators only, which Codex's sandbox token drops; a user's folder
-            # names the user.
+            # pytest's 0700 folders admit only Administrators, which Codex's sandbox token drops; a user's own admit him.
             subprocess.run(["icacls", str(self.root), "/grant", f"{os.environ['USERNAME']}:(OI)(CI)F"], check=True,
                            capture_output=True, timeout=60)
         self.model = MockModel(self.dialect)
