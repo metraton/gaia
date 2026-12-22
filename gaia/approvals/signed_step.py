@@ -1,10 +1,4 @@
-"""One signed step run by Gaia itself, so its record carries the step's real exit status (D393).
-
-A host whose terminal event reports no exit status (Codex 0.178.0) never runs a signed step from the
-model's retry: the requesting turn runs ``gaia approvals run <id> --caller <turn>``, which claims the
-grant through the approvals core, runs the sealed bytes unchanged in the sealed folder, and closes the
-step with the exit status the process returned.
-"""
+"""One signed step run by Gaia itself, once, so its record carries the step's real exit status (D393)."""
 
 from __future__ import annotations
 
@@ -17,9 +11,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Optional
 
-#: ``terminal_event`` of the EXECUTED or FAILED event a step run here records.
 TERMINAL_EVENT = "gaia approvals run"
-#: The variable that marks a process as one of Gaia's store entry points; the signed bytes do not inherit it.
 _ENTRY_POINT_ENV = "GAIA_STORE_ENTRY_POINT"
 
 

@@ -1,21 +1,12 @@
-"""Gaia's signature asked as an MCP elicitation form: recorded by the host's hook, settled by Gaia's MCP server.
-
-The hook that judges the orchestrator's call to Gaia's question tool records which pending request it
-asks (:func:`record_asked`); the server takes that record once (:func:`take_asked`), shows the request in
-a form whose every field is a closed choice, and settles the answer through :func:`gaia.approvals.core.decide`
-(:func:`settle`). An answer the hook did not record, or one carrying anything but a choice, decides nothing.
-"""
+"""Gaia's signature as an MCP elicitation form: the hook records the question, the server settles only that one."""
 
 from __future__ import annotations
 
 import json
 from typing import Any, Mapping, Optional
 
-#: ``native_ref`` prefix of a presentation asked through an elicitation form.
 NATIVE_PREFIX = "mcp-form:"
-#: ``metadata_json.kind`` of the NOOP event recording that the server took a presentation.
 TAKEN_KIND = "form_taken"
-#: A recorded question older than this was not asked by the call that recorded it.
 ASK_SECONDS = 120
 DECISION_FIELD = "decision"
 CHOICES = (("approve", "Approve: run it once"), ("reject", "Reject: run nothing"))
