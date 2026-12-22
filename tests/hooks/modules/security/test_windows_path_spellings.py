@@ -512,6 +512,7 @@ TEXT_SHAPES = [
     r'docker exec c sh -c "grep process\.env /srv/app.js"',
     r"git -C . grep process\.env", r"git -C . grep -n -e process\.env -- src", r"git grep process\.env HEAD src", r"gh -R a/b search code process\.env",
     r"docker exec c curl --data process\.env http://localhost", r"less +/process\.env a.js", r"less -p process\.env a.js", r"vim +/process\.env a.js",
+    r'echo "\$(cp a.py .claude/hooks/a.py)"', r'echo "\`cat .ssh/id_rsa\`"', r'printf "\$(cat config/.env)"',
     r"ag -G \.js process\.env", r"echo it\'s process\.env", r"bash -c 'grep '\''process\.env'\'' a.js'",
     "bash <<'EOF'\ngrep process\\.env a.js\nsed -i s/process\\.env/x/ a.js\nEOF", "git commit -F - <<'EOF'\nfix config\\.env reading\nEOF",
 ]

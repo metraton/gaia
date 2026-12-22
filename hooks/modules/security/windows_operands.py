@@ -136,7 +136,7 @@ def _edit(
     for index, quote in word.slashes:
         following = text[index + 1:index + 2]
         leading = index == word.start
-        if following == '"' and (in_double or role == PRINTED and not literal):
+        if following == '"' and in_double or role == PRINTED and not literal and following in ('"', "$", "`"):
             continue
         if following in ("'", '"') and (not quote and not literal or text[index - 1:index + 3] == r"'\''"):
             continue
