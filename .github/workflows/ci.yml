@@ -601,7 +601,6 @@ jobs:
           tarball="$(python -c 'import glob, os; (t,) = glob.glob("pack-out/*.tgz"); print(os.path.abspath(t))')"
           export GAIA_HOST_CONTRACT_TARBALL="$tarball" GAIA_OPENCODE2_TARBALL="$tarball" GAIA_CODEX_TARBALL="$tarball"
           results="$RUNNER_TEMP/hc/results.json"
-          if [ "$RUNNER_OS" = "Windows" ]; then export GAIA_HOST_CONTRACT_DUMP="$GITHUB_WORKSPACE/hc-dump"; fi
           status=0
           python -m pytest -m host_contract tests/host_contract --host "$HOST" -n 4 --tb=short --hc-results "$results" || status=$?
           python -m tests.host_contract.verdict "$RUNNER_TEMP"/hc/results*.json || status=1
@@ -610,68 +609,6 @@ jobs:
             python -m pytest -q -n0 --tb=short $EXTRA || status=1
           fi
           exit "$status"
-
-      - if: ${{ always() && matrix.host == 'codex' && runner.os == 'Windows' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: hc-dump-${{ matrix.os }}
-          path: hc-dump
-          retention-days: 7
-
-  probe-1436:
-    name: Probe 1436 (windows-latest)
-    needs: pack
-    runs-on: windows-latest
-    timeout-minutes: 40
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "20"
-      - uses: actions/download-artifact@v8
-        with:
-          name: package
-          path: pack-out
-      - run: pip install pytest==8.3.5 pytest-xdist pyyaml
-      - name: The launcher test fails on the launcher of a836d39a
-        run: |
-          git fetch --depth 1 origin a836d39ab06d82d0b84b3343b314f2801c37e6d3
-          git show a836d39ab06d82d0b84b3343b314f2801c37e6d3:hooks/codex_launch.ps1 > old.ps1
-          cp hooks/codex_launch.ps1 new.ps1
-          cp old.ps1 hooks/codex_launch.ps1
-          status=0
-          python -m pytest -q -n0 --tb=line tests/hooks/adapters/test_codex_launch_windows.py || status=$?
-          cp new.ps1 hooks/codex_launch.ps1
-          test "$status" = 1
-      - name: B6 fourteen times
-        if: always()
-        env:
-          GAIA_REQUIRE_CODEX: "1"
-        run: |
-          cache="$(cygpath -w "$RUNNER_TEMP/host-binaries")"
-          bin="$(python -m tests.host_contract.pins fetch codex --cache "$cache" | tail -n 1)"
-          export GAIA_HOST_BINARIES="$cache" GAIA_CODEX_BIN="$bin"
-          tarball="$(python -c 'import glob, os; (t,) = glob.glob("pack-out/*.tgz"); print(os.path.abspath(t))')"
-          export GAIA_HOST_CONTRACT_TARBALL="$tarball" GAIA_CODEX_TARBALL="$tarball"
-          failed=0
-          for n in $(seq 1 14); do
-            export GAIA_HOST_CONTRACT_DUMP="$GITHUB_WORKSPACE/b6-dump/$n"
-            python -m pytest -q -n0 --tb=short -m host_contract tests/host_contract --host codex --leg installed -k "B6-" || failed=$((failed + 1))
-          done
-          echo "B6 failed $failed of 14"
-          test "$failed" = 0
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: b6-dump
-          path: b6-dump
-          retention-days: 7
 
   # Every published database base (the dumps under
   # tests/fixtures/published_bases, one per release that changed the schema)
