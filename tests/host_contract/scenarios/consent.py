@@ -30,8 +30,7 @@ def approve(host, seen: str) -> str:
 
 
 def granted_step(host, seen: dict, command: str, context: str) -> str:
-    """Approve the refusal's request and name the step that runs *command* on it, both once: a repeated request
-    rebuilds a dynamic step, and a second approval would grant the scenario a second run."""
+    """Approve the refusal's request and name the step that runs *command*, once however often Codex repeats it."""
     if "step" not in seen:
         seen["approval"] = approve(host, context)
         seen["step"] = host.signed_step(command, context)

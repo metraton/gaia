@@ -117,11 +117,7 @@ def _mcp_command(package_root: Path) -> tuple[str, list[str]]:
 
 
 def config_document(package_root: Path, data_folder: Path) -> str:
-    """``.codex/config.toml`` for this folder; no ``[windows]`` sandbox key until Windows is supported.
-
-    Codex starts an MCP server with a short default environment, so the question server is told the data folder
-    the hooks write, or it would read another store and find no recorded question.
-    """
+    """``.codex/config.toml`` for this folder; no ``[windows]`` sandbox key until Windows is supported."""
     from modules.context.compact_context_builder import build_summary_instructions  # type: ignore  # noqa: PLC0415
 
     command, args = _mcp_command(package_root)
