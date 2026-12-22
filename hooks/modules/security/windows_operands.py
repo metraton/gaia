@@ -29,7 +29,7 @@ _NOT_IN_A_PATH = re.compile(r"[<>|\n]|\\\"|^'[^']*\"")
 
 _BLOCK_RUNNERS = frozenset({"foreach-object", "foreach", "%", "where-object", "where", "?", "invoke-command", "icm"})
 _TEXT_RUNNERS = frozenset({"eval", "invoke-expression", "iex", "powershell", "pwsh", "npx", "uvx", "wsl"})
-_BACKSLASH_LITERAL =frozenset({"sls", "findstr", "sc", "ac", "write"})
+_BACKSLASH_LITERAL = frozenset({"sls", "findstr", "sc", "ac", "write"})
 _OTHER_FILE_PROGRAMS = frozenset({
     "cd", "chdir", "sl", "pushd", "popd", "set-location", "push-location", "sqlite3", "sqlite",
 })
@@ -47,22 +47,58 @@ _CONTENT_PARAMETERS = frozenset({"path", "literalpath", "encoding", "filter", "i
 _PRINTERS = frozenset({"echo", "printf"})
 _TEXT_COMMANDS = frozenset({
     "write", "write-output", "write-host", "write-verbose", "write-warning", "write-error", "write-information",
-    "write-debug", "[[", "expr", "case", "logger", "notify-send",
+    "write-debug", "[[", "expr", "case", "logger", "notify-send", "throw", "tr", "tldr", "get-help", "get-command",
 })
 _TEXT_OPTIONS = frozenset({
-    "title", "body", "message", "description", "notes", "subject", "comment", "reason", "label", "labels", "text",
-    "prompt", "summary", "value", "inputobject", "jq", "format", "pretty", "jsonpath", "grep", "regex",
-    "regexp", "pattern", "deselect", "filter", "query", "search", "header", "user-agent", "json","set", "set-string", "selector", "match", "notmatch", "cmatch", "imatch", "replace",
-    "creplace", "ireplace", "like", "notlike", "split", "csplit",
+    "title", "body", "message", "description", "notes", "subject", "reason", "label", "labels", "prompt", "value",
+    "inputobject", "jq", "jql", "q", "format", "jsonpath", "grep", "deselect", "query", "search", "user-agent",
+    "set", "set-string", "selector", "match", "replace", "exclude", "exclude-dir", "extend-exclude",
 })
-_BODY_OPTIONS = frozenset({"data", "data-raw", "data-binary", "data-urlencode"})
-_BODY_SENDERS = frozenset({"curl", "wget", "http", "https", "xh"})
-_FORGE_LETTERS =frozenset("tbqSlmdn")
-_TEXT_LETTERS: Dict[str, frozenset] = {
-    "gh": _FORGE_LETTERS, "glab": _FORGE_LETTERS, "tea": _FORGE_LETTERS, "az": _FORGE_LETTERS,
-    "git": frozenset("mSG"), "hg": frozenset("m"), "jj": frozenset("m"), "pytest": frozenset("km"), "jest": frozenset("t"),
-    "curl": frozenset("dHAu"), "less": frozenset("p"),
+_TEXT_OPTION_ENDING = re.compile(r"(?!no-).*(?:pattern|regexp?|filter)s?")
+_COMPARISONS = frozenset({
+    "match", "notmatch", "cmatch", "imatch", "replace", "creplace", "ireplace", "like", "notlike", "split", "csplit",
+    "eq", "ne", "ceq", "cne", "contains", "notcontains",
+})
+_FILTER_PARAMETERS = frozenset({"value", "inputobject", "filter", "include", "exclude", "exclude-dir"})
+_BODY_FLAGS = "--data --data-raw --data-binary --data-urlencode --header"
+_FORGE_FLAGS = "-t -b -q -S -l -m -n --comment --add-label --remove-label"
+_TRACKER_FLAGS = "-s --summary --comment --text"
+_PICKAXE_FLAGS = "-S -G"
+_FLAGS_BY_COMMAND: Dict[str, str] = {
+    "gh": _FORGE_FLAGS, "gh gist": "-d", "gh repo": "-d", "gh label": "-d",
+    "glab": _FORGE_FLAGS + " -d", "tea": _FORGE_FLAGS + " -d", "az": _FORGE_FLAGS + " -d",
+    "acli": _TRACKER_FLAGS, "jira": _TRACKER_FLAGS, "linear": _TRACKER_FLAGS, "slackcat": "--text",
+    "git commit": "-m", "git tag": "-m", "git merge": "-m", "git notes": "-m", "git stash": "-m",
+    "git log": _PICKAXE_FLAGS, "git diff": _PICKAXE_FLAGS, "git show": _PICKAXE_FLAGS, "git rev-list": _PICKAXE_FLAGS,
+    "git whatchanged": _PICKAXE_FLAGS, "git format-patch": _PICKAXE_FLAGS,
+    "hg commit": "-m", "hg tag": "-m", "hg log": "-k", "jj": "-m",
+    "pytest": "-k -m", "jest": "-t", "vitest": "-t", "mocha": "-g", "playwright": "-g", "rspec": "-e",
+    "ctest": "-R -E", "go test": "-run -bench -skip -fuzz", "gradle": "--tests", "gradlew": "--tests",
+    "mvn": "-Dtest", "mvnw": "-Dtest", "cargo nextest": "-E",
+    "semgrep": "-e", "ast-grep": "-p", "sg": "-p", "stern": "-i -e --include", "jscodeshift": "--find --name",
+    "cloc": "--match-f --not-match-f", "nodemon": "--ignore", "watchexec": "--ignore", "cspell": "--words",
+    "eslint": "--rule", "invoke-scriptanalyzer": "-ExcludeRule -IncludeRule",
+    "curl": "-d -H -A -u --json " + _BODY_FLAGS, "wget": "--post-data --header", "http": _BODY_FLAGS, "https": _BODY_FLAGS,
+    "xh": _BODY_FLAGS, "less": "-p", "man": "-k", "journalctl": "-g", "fzf": "-q -f", "lnav": "-c", "openssl": "-subj",
+    "claude": "-p", "gemini": "-p", "gitleaks": "--log-opts", "nl": "-b", "tac": "-s", "split": "-p", "tree": "-I -P", "diff": "-I --ignore-matching-lines",
 }
+_FLAGGED_PROGRAMS = frozenset(command.split()[0] for command in _FLAGS_BY_COMMAND)
+_ASSIGNING_BUILTINS = frozenset({"alias", "declare", "export", "local", "readonly", "set", "trap", "typeset"})
+_TEXT_OPERANDS = frozenset({"cargo test", "cargo bench", "cargo nextest", "gh label", "npm config"})
+_PROMPT_COMMANDS = frozenset({"bq query", "codex exec", "opencode run"})
+_PATTERN_OPERANDS: Dict[str, Tuple[int, Optional[int]]] = {
+    "sd": (0, 2), "comby": (0, 2), "csplit": (1, None), "stern": (0, 1), "ngrep": (0, 1),
+}
+_SCRIPT_RUNNERS = frozenset({"npm", "pnpm", "yarn", "bun", "turbo"})
+_EDITORS = frozenset({"vi", "vim", "nvim", "view"})
+_FILE_NAME = re.compile(
+    r"(?:file|path|dir|folder|config|conf|env|cert|key|cred|credentials|secret|source|src|input|output|dest|target|template"
+    r"|db|database|store|log|data|script)s?$"
+    r"|^-*(?:f|i|o|c|in|out|if|of)$", re.I,
+)
+_FIELD = re.compile(r"([\w.][\w.-]*)=")
+_FILE_ADDRESS = re.compile(r"(?:^|=)fileb?:", re.I)
+_ADDRESS = re.compile(r"(?:^|=)[a-z][a-z0-9+.-]+://|\?[\w.-]+=", re.I)
 _GAIA_FILE_OPTION = re.compile(r"--(?:[a-z-]*-)?(?:file|path|dir|db|repo|target)")
 
 
@@ -364,10 +400,39 @@ def _command_roles(raws: List[str]) -> List[str]:
     if positional:
         return positional(program, values)
     if program in _file_programs():
-        letters = _TEXT_LETTERS.get(program, frozenset())
-        return [TEXT if value.startswith(_SEARCH_JUMP) or index and values[index - 1][1:] in letters else FILE
-                for index, value in enumerate(values)]
+        flags = _flags_at(values, 0)
+        return [FILE] + [
+            TEXT if values[index].startswith(_SEARCH_JUMP) or _filters(_option_of(values, index), flags) else FILE
+            for index in range(1, len(values))
+        ]
     return _unmodelled_roles(program, raws, values)
+
+
+def _option_of(values: List[str], index: int) -> str:
+    """The option whose value the word at *index* is: its own ``--name=``, else the word before it."""
+    value = values[index]
+    option = value if value.startswith("-") and ("=" in value or ":" in value) else values[index - 1]
+    return re.split(r"[=:]", option, maxsplit=1)[0]
+
+
+def _filters(option: str, flags: frozenset) -> bool:
+    return option in flags or option.startswith("-") and option.lstrip("-").lower() in _FILTER_PARAMETERS
+
+
+def _subcommand_index(values: List[str], start: int) -> int:
+    return next((index for index in range(start + 1, len(values))
+                 if not values[index].startswith("-") and values[index - 1] not in _FOLDER_OPTIONS), len(values))
+
+
+def _flags_at(values: List[str], start: int) -> frozenset:
+    from .cli_aliases import is_cli
+
+    program = "gh" if start == 0 and is_cli(command_name(values[0]), "gh") else command_name(values[start])
+    if program not in _FLAGGED_PROGRAMS:
+        return frozenset()
+    subcommand = "".join(values[_subcommand_index(values, start):][:1])
+    flags = _FLAGS_BY_COMMAND.get(program, "") + " " + _FLAGS_BY_COMMAND.get(f"{program} {subcommand}", "")
+    return frozenset(flags.split())
 
 
 def _positional_roles(program: str) -> "Optional[Callable[[str, List[str]], List[str]]]":
@@ -384,8 +449,27 @@ def _positional_roles(program: str) -> "Optional[Callable[[str, List[str]], List
     if program in _PRINTERS:
         return lambda _program, values: [FILE] + [PRINTED] * (len(values) - 1)
     if program in _TEXT_COMMANDS:
-        return lambda _program, values: [FILE] + [TEXT] * (len(values) - 1)
+        return lambda name, values: [FILE] + [
+            FILE if name == "logger" and previous in ("-f", "--file") else TEXT for previous in values[:-1]
+        ]
+    if program in _PATTERN_OPERANDS:
+        return _pattern_operand_roles
     return None
+
+
+def _pattern_operand_roles(program: str, values: List[str]) -> List[str]:
+    first, last = _PATTERN_OPERANDS[program]
+    flags = _flags_at(values, 0)
+    roles = [FILE]
+    operands = 0
+    for index in range(1, len(values)):
+        option = _option_of(values, index)
+        operand = not values[index].startswith("-") and (option in flags or not _FILE_NAME.search(option)
+                                                         or not option.startswith("-"))
+        pattern = operand and option not in flags and operands >= first and (last is None or operands < last)
+        operands += operand and option not in flags
+        roles.append(TEXT if pattern or option in flags else FILE)
+    return roles
 
 
 @lru_cache(maxsize=1)
@@ -451,7 +535,7 @@ def _find_roles(raws: List[str], values: List[str]) -> List[str]:
 
 def _search_roles(program: str, values: List[str]) -> List[str]:
     """The program or pattern a searcher applies is text, given by an option or as its first operand; the rest are files."""
-    from .sensitive_read_guard import _GREP_GRAMMAR, _PROGRAM_TEXT_GRAMMARS, _YQ_SUBCOMMANDS
+    from .sensitive_read_guard import _GREP_GRAMMAR, _PROGRAM_TEXT_GRAMMARS, _YQ_SUBCOMMANDS, _program_text_index
 
     default = _NO_GRAMMAR if program in _NAME_SEARCHERS else _GREP_GRAMMAR
     _letters, _switches, arities, program_options = _PROGRAM_TEXT_GRAMMARS.get(program, default)
@@ -481,12 +565,17 @@ def _search_roles(program: str, values: List[str]) -> List[str]:
             text = "file" not in name and "from" not in name and name != "-L"
             roles[index:index + count + 1] = [TEXT if text else FILE] * len(roles[index:index + count + 1])
             index += count
-        elif value and (value == "-" or not value.startswith("-")):
+        elif name == "--files" and program == "rg":
+            given = True
+        elif value == "-" or not value.startswith("-"):
             operands.append(index)
         index += 1
     if program == "yq" and operands and values[operands[0]] in _YQ_SUBCOMMANDS:
         operands = operands[1:]
-    if operands and not given:
+    bsd_suffix = program == "sed" and len(operands) > 2 and values[operands[0]] == "" and values[operands[0] - 1] == "-i"
+    operands = operands[bsd_suffix:]
+    lone_yq_file = program == "yq" and len(operands) == 1 and _program_text_index(program, values[1:]) is None
+    if operands and not given and not lone_yq_file:
         roles[operands[0]] = TEXT
     return roles
 
@@ -560,27 +649,58 @@ def _unmodelled_roles(program: str, raws: List[str], values: List[str]) -> List[
     from .mutative_verbs import INLINE_CODE_MAP
 
     forge = is_cli(program, "gh")
-    letters = _TEXT_LETTERS.get("gh" if forge else program, frozenset())
+    flags = _flags_at(values, 0)
     code_options = INLINE_CODE_MAP.get(program, frozenset())
-    options = _TEXT_OPTIONS | _BODY_OPTIONS if _BODY_SENDERS.intersection(values) else _TEXT_OPTIONS
-    subcommand = next((index for index in range(1, len(values))
-                       if not values[index].startswith("-") and values[index - 1] not in _FOLDER_OPTIONS), len(values))
+    subcommand = _subcommand_index(values, 0)
     if values[subcommand:subcommand + 1] == ["grep"]:
         return _unmodelled_roles(program, raws[:subcommand], values[:subcommand]) + _search_roles("grep", values[subcommand:])
     searching = values[subcommand:subcommand + 1] == ["search"]
+    command = " ".join(["gh" if forge else program] + values[subcommand:subcommand + 1])
+    compares = program in _BLOCK_RUNNERS or raws[0][:1] in tuple("$([@\"'")
+    keeps_files = program in _ASSIGNING_BUILTINS or program in _runners() and any(
+        command_name(value) in _file_programs() for value in values[1:])
     roles = [FILE]
     for index in range(1, len(raws)):
         value, previous = values[index], values[index - 1]
-        letters = letters | _TEXT_LETTERS.get(value, frozenset())
-        option = value if value.startswith("-") and ("=" in value or ":" in value) else previous
-        name = re.split(r"[=:]", option, maxsplit=1)[0]
+        if program in _runners() or program in INLINE_CODE_MAP and index == subcommand:
+            flags = flags | _flags_at(values, index)
+        if program in _SCRIPT_RUNNERS and value.partition(":")[0] == "test":
+            flags = flags | {"-t"}
+        name = _option_of(values, index)
         query = searching and index > subcommand and not value.startswith("-")
         text = (
-            name.startswith("-") and name.lstrip("-").lower() in options
-            or re.fullmatch(r"-[A-Za-z]", name) is not None and name[1] in letters
-            or name in code_options or re.fullmatch(r"-[A-Za-z]{2,}", name) is not None and f"-{name[-1]}" in code_options
+            _takes_text(name, flags) or compares and name[:1] == "-" and name[1:].lower() in _COMPARISONS
+            or index - 1 <= subcommand and (
+                name in code_options or re.fullmatch(r"-[A-Za-z]{2,}", name) is not None and f"-{name[-1]}" in code_options)
             or query or value.startswith(_SEARCH_JUMP) or _NOT_IN_A_PATH.search(raws[index]) is not None
+            or previous == "-c" and program in _EDITORS and value.startswith(("/", "?"))
+            or index > subcommand and not value.startswith("-") and not _FILE_NAME.search(previous) and (
+                command in _TEXT_OPERANDS and (previous == "--" or not previous.startswith("-"))
+                or command in _PROMPT_COMMANDS and "\\ " in raws[index])
+            or not keeps_files and _reads_as_text(value, name)
         )
         searching = searching and (forge or not query)
-        roles.append(TEXT if text and not re.match(r"@|[\w.-]+=[@<]", value) else FILE)
+        roles.append(TEXT if text and not _names_a_sent_file(name, value) else FILE)
     return roles
+
+
+def _takes_text(option: str, flags: frozenset) -> bool:
+    if option in flags:
+        return True
+    name = option.lstrip("-").lower()
+    if not option.startswith("-") or len(name) < 2 and not option.startswith("--"):
+        return False
+    return name in _TEXT_OPTIONS or _TEXT_OPTION_ENDING.fullmatch(name) is not None
+
+
+def _reads_as_text(value: str, option: str) -> bool:
+    if _ADDRESS.search(value):
+        return True
+    names_file = option.startswith("--") and option != "--env" and _FILE_NAME.search(option) is not None
+    field = _FIELD.match(value)
+    return field is not None and not names_file and not _FILE_NAME.search(field.group(1))
+
+
+def _names_a_sent_file(option: str, value: str) -> bool:
+    return (re.match(r"@|[\w.-]+=[@<]", value) is not None or _FILE_ADDRESS.search(value) is not None
+            or option == "--data-urlencode" and "@" in value.partition("=")[0])

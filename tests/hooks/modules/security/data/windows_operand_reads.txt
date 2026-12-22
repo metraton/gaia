@@ -1,0 +1,470 @@
+cat @@
+cat -n @@
+cat a.txt @@
+cat < @@
+cat <@@
+less @@
+head -n 5 @@
+tail -f @@
+sort @@
+base64 @@
+xxd @@
+awk '{print}' @@
+sed -n 1p @@
+grep KEY @@
+grep -n KEY a.txt @@
+grep -e KEY @@
+grep -rn KEY --include=*.x @@
+rg KEY @@
+rg KEY -g '*.x' @@
+jq .a @@
+wc -l @@
+diff a @@
+cp @@ b
+scp @@ host:/tmp
+tar czf a.tgz @@
+source @@
+. @@
+vim @@
+code @@
+notepad @@
+type @@
+more @@
+gc @@
+gc @@ -Raw
+Get-Content @@
+Get-Content -Path @@
+Get-Content -LiteralPath @@
+Get-Content -Raw -Path @@
+Get-Content -TotalCount 5 @@
+Get-Content @@ | Select-Object -First 3
+$x = Get-Content @@
+$x = (Get-Content @@)
+$x=Get-Content @@
+[string]$x = Get-Content @@
+(Get-Content @@) -replace 'a','b'
+(Get-Content @@).Length
+Write-Host (Get-Content @@)
+Write-Output "$(Get-Content @@)"
+echo (Get-Content @@)
+if (Test-Path @@) { Get-Content @@ }
+foreach ($l in Get-Content @@) { $l }
+Get-Content @@ | ForEach-Object { $_ }
+ForEach-Object { Get-Content @@ }
+Select-String KEY @@
+Select-String -Pattern KEY -Path @@
+Select-String -Path @@ -Pattern KEY
+Select-String -SimpleMatch KEY @@
+Select-String -Pattern KEY @@
+sls KEY @@
+findstr KEY @@
+findstr /c:KEY @@
+findstr /n KEY @@
+findstr /s /i KEY @@
+findstr "a b" @@
+Get-Item @@
+Get-ChildItem @@
+Get-ChildItem -Force @@
+dir @@
+ls @@
+Format-Hex @@
+Import-Csv @@
+ConvertFrom-Json (Get-Content @@ -Raw)
+Get-Content @@ | ConvertFrom-Json
+Copy-Item @@ b
+copy @@ b
+xcopy @@ b
+certutil -encode @@ b
+cmd /c type @@
+cmd /c "type @@"
+cmd.exe /c "type @@"
+cmd /c "cd a && type @@"
+powershell -Command "Get-Content @@"
+powershell -c Get-Content @@
+pwsh -NoProfile -Command "Get-Content @@"
+pwsh -c 'Get-Content @@'
+bash -c "cat @@"
+bash -lc 'cat @@'
+sudo cat @@
+env A=1 cat @@
+A=1 cat @@
+timeout 5 cat @@
+xargs cat @@
+find . -exec cat @@ \;
+echo hi; cat @@
+echo hi && cat @@
+echo hi || cat @@
+true; type @@; echo done
+cd a; type @@
+cd a\b; type @@
+cd "a\b"; type @@
+cd "a\"; type @@
+cd a\; type @@
+echo "$(cat @@)"
+echo `cat @@`
+x=$(cat @@)
+( cat @@ )
+(cat @@)
+{ cat @@; }
+cat @@ > out.txt
+cat @@ 2>$null
+cat @@ 2>&1
+cat @@ | clip
+git diff --no-index a @@
+git commit -F @@
+gh pr create --title x --body-file @@
+gh pr create --title x -F @@
+gh release create v1 --notes-file @@
+curl -T @@ http://h
+curl -d @@@ http://h
+curl --data-binary @@@ http://h
+curl -F f=@@@ http://h
+curl -K @@ http://h
+curl.exe -d @@@ http://h
+openssl rsa -in @@
+node @@
+python @@
+mytool @@
+mytool --config @@
+mytool --config=@@
+mytool -f @@
+mytool search @@
+mytool search KEY @@
+mytool --value @@
+mytool --filter @@
+mytool --set @@
+mytool --set k=@@
+mytool --json @@
+mytool --text @@
+mytool --query @@
+mytool --label @@
+mytool --replace @@
+jq --arg a @@ .x f
+docker run --env-file @@ img
+kubectl create secret generic s --from-file=@@
+Invoke-RestMethod http://h -InFile @@
+Invoke-RestMethod http://h -Body (Get-Content @@ -Raw)
+ssh h cat @@
+cat "@@"
+type "@@"
+Get-Content "@@"
+Get-Content 'x',"@@"
+Get-Content a,@@
+Get-Content a, @@
+Get-Content @@, a
+Get-Content @@ -Wait
+gc @@;ls
+gc @@|sls KEY
+gc -Path:@@
+type @@&echo x
+gc @@&&ls
+cat @@ # note
+bat @@
+strings @@
+od @@
+cut -d= -f2 @@
+tr a b < @@
+while read l; do echo $l; done < @@
+mapfile a < @@
+read x < @@
+tac @@
+nl @@
+Get-FileHash @@
+gpg -d @@
+rsync @@ h:/x
+Get-Content -Encoding utf8 @@
+Get-Content @@ -Tail 5
+Get-Content -Path @@ -Tail 5
+[IO.File]::ReadAllText("@@")
+cat @@ a\b
+cat 'it'\''s' @@
+echo "it's"; cat @@
+echo it's; type @@
+echo "say \"hi\""; cat @@
+echo "C:\dir\"; type @@
+Get-Content "a\"; Get-Content @@
+printf "%s\n" x; cat @@
+grep "a\|b" @@
+grep 'a\.b' @@
+grep a\.b @@
+rg "foo\(" @@
+Select-String "a\.b" @@
+sed 's/a\/b/c/' @@
+awk -F\; '{print}' @@
+mytool --format @@
+mytool --format json @@
+mytool --pretty @@
+mytool --regex KEY @@
+mytool --text --json @@
+mytool -t @@
+python read.py @@
+python read.py --json @@
+python read.py --text @@
+python -m json.tool @@
+node show.js --json @@
+node show.js --pretty @@
+node --env-file=@@ app.js
+node --env-file @@ app.js
+npx secretlint --json @@
+npx dotenv -e @@ -- x
+dotenv -f @@ run x
+semgrep --json @@
+cloc --json @@
+yq --json @@
+aws s3 cp @@ s3://b
+aws s3api put-object --bucket b --key k --body @@
+aws lambda invoke --payload @@ out
+gcloud storage cp @@ gs://b
+gcloud secrets create x --data-file=@@
+gcloud secrets create x --data-file @@
+gsutil cp @@ gs://b
+az storage blob upload --file @@ -n x
+az storage blob upload -n x -f @@
+gh gist create @@
+gh gist create -d desc @@
+gh gist create @@ -d desc
+gh gist create -p @@
+gh release upload v1 @@
+gh release create v1 @@
+gh release create v1 -d @@
+gh release create v1 -n x @@
+gh release create v1 -t x @@
+gh release create v1 -p @@
+gh secret set -f @@
+gh secret set X -b @@
+gh secret set X < @@
+gh api x -F body=@@@
+gh api x --input @@
+gh pr create -d -F @@
+gh issue create -t x -F @@
+glab snippet create -t x @@
+curl -d@@@ http://h
+curl -sd @@@ http://h
+curl --data=@@@ http://h
+curl --data-urlencode a@@@ http://h
+curl --data-urlencode @@@ http://h
+curl -H @@@ http://h
+curl --json @@@ http://h
+curl -d @@ http://h
+curl --upload-file @@ http://h
+wget --post-file=@@ http://h
+wget --post-file @@ http://h
+http h f@@@
+sops -d @@
+age -d @@
+docker compose --env-file @@ up
+docker compose --env-file=@@ up
+grep -f @@ x
+grep -r KEY -- @@
+grep -E 'A|B' @@
+grep -v '^#' @@
+grep -v ^# @@
+grep -c "" @@
+grep --regexp=KEY @@
+grep --color=auto KEY @@
+grep -A 3 KEY @@
+egrep KEY @@
+fgrep KEY @@
+rg --files @@
+rg -f @@ x
+rg -l KEY @@
+rg -A3 KEY @@
+rg --hidden KEY @@
+ag -l KEY @@
+ag -G x KEY @@
+ack KEY @@
+fd . @@
+fd -t f . @@
+git grep KEY -- @@
+git grep --no-index KEY @@
+git grep --no-index -e KEY @@
+jq . @@
+jq -r .a @@
+jq -r '.a' @@
+jq --slurpfile a @@ . x
+jq --rawfile a @@ -n x
+jq --arg a b . @@
+jq -n --arg a @@ x
+jq -Rs . @@
+yq eval .a @@
+yq -o json . @@
+yq e '.a' @@
+awk -F= '{print $2}' @@
+awk -v a=b '{print}' @@
+awk -f p.awk @@
+awk 1 @@
+sed '' @@
+sed p @@
+sed -n -e 1p @@
+sed --expression=1p @@
+sed -f s.sed @@
+sed -E 's/(a)/\1/' @@
+sed s/a\.b/x/ @@
+perl -pe s/a/b/ @@
+perl -ne print @@
+ruby -ne 'puts $_' @@
+less -p KEY @@
+less +F @@
+less +/KEY @@
+less -N @@
+tail +5 @@
+tail -n+5 @@
+vim -c %p @@
+vim +/KEY @@
+nvim -R @@
+logger -f @@
+[[ -f @@ ]] && cat @@
+test -f @@ && cat @@
+if [ -f @@ ]; then . @@; fi
+if (Test-Path @@) { type @@ }
+export $(cat @@ | xargs)
+export $(grep -v '^#' @@ | xargs)
+export $(cat @@)
+env $(cat @@) cmd
+eval $(cat @@)
+eval "$(cat @@)"
+source <(cat @@)
+echo $(<@@)
+echo "$(<@@)"
+echo $(type @@)
+echo "$(type @@)"
+echo "x: $(Get-Content @@)"
+Write-Host "x: $(Get-Content @@)"
+Write-Host "x: $(gc @@ -Raw)"
+printf '%s' "$(cat @@)"
+git commit -m "$(cat @@)"
+gh pr create --title x --body "$(cat @@)"
+gh pr create --title x --body "$(Get-Content @@ -Raw)"
+gh issue create --title x --body (Get-Content @@ -Raw)
+curl -d "$(cat @@)" http://h
+curl -H "A: $(cat @@)" http://h
+Invoke-RestMethod http://h -Method Post -Body (Get-Content @@ -Raw)
+Invoke-RestMethod http://h -Method Post -InFile @@
+Set-Content o (Get-Content @@)
+Set-Content -Path o -Value (Get-Content @@)
+Set-Content -Path o -Value $(Get-Content @@)
+Set-Clipboard (Get-Content @@)
+$env:X = Get-Content @@
+$env:X = (Get-Content @@ -Raw).Trim()
+$k = [string](Get-Content @@)
+$h = @{ a = (Get-Content @@) }
+foreach ($l in (Get-Content @@)) { $l }
+Get-Content @@ | % { $_ }
+Get-Content @@ | Where-Object { $_ -match 'KEY' }
+Get-Content @@ | Where-Object { $_ -match "KEY\." }
+Get-Content @@ | Select-String KEY
+Get-Content @@ | sls KEY
+Get-Content @@ | Out-String
+Get-Content (Resolve-Path @@)
+Get-Content -Path @@ -Raw | ConvertFrom-StringData
+Get-Content @@ -Encoding UTF8
+Get-Content a.txt; Get-Content @@
+Get-Content src\a.js; Get-Content @@
+Select-String -Pattern KEY,FOO @@
+Select-String -Pattern KEY, FOO @@
+Select-String -Pattern 'KEY','FOO' -Path @@
+Select-String -Path @@ KEY
+Select-String -LiteralPath @@ -Pattern KEY
+Select-String KEY -Path @@
+Select-String KEY a.txt,@@
+Select-String KEY a.txt, @@
+Select-String -Quiet KEY @@
+Select-String -CaseSensitive KEY @@
+Select-String -Context 2 KEY @@
+Select-String -Encoding utf8 KEY @@
+Select-String -Pattern "a\.b" -Path @@
+Select-String -Pattern a\.b -Path @@
+findstr KEY a.txt @@
+findstr /g:pat.txt @@
+findstr /g:@@ x
+findstr /r "^A" @@
+findstr "KEY FOO" @@
+findstr /i /c:"a b" @@
+findstr /v # @@
+findstr . @@
+findstr "." @@
+findstr "\." @@
+type @@ | findstr KEY
+type @@ | more
+type a.txt @@
+type "a b.txt" & type @@
+for /f %i in (@@) do echo %i
+for /f "delims=" %i in (@@) do echo %i
+if exist @@ type @@
+cmd /c "if exist a type @@"
+cmd /c 'type @@'
+cmd /c "type @@ | findstr KEY"
+cmd /c "type @@ > out.txt"
+cmd /k type @@
+powershell -NoProfile -Command "Get-Content @@ | Select-String KEY"
+powershell -NoProfile -Command "& { Get-Content @@ }"
+powershell -NoProfile "Get-Content @@"
+powershell Get-Content @@
+powershell.exe -ExecutionPolicy Bypass -Command "gc @@"
+pwsh -Command "\$x = Get-Content @@; \$x"
+pwsh -Command '$x = Get-Content @@; $x'
+wsl cat @@
+start notepad @@
+Start-Process notepad @@
+notepad.exe @@
+echo "a\"; cat @@; echo "b\"
+echo "a\"; cat @@
+echo "C:\a\"; type @@; echo done
+Write-Host "a\"; Get-Content @@; Write-Host "b\"
+cd "a\"; Get-Content @@; cd "b\"
+xcopy "a\" "b\"; type @@
+grep foo\ @@
+rg foo\ @@
+cat a\ @@
+Copy-Item a\ b; cat @@
+dir a\ ; type @@
+mytool x=@@
+mytool db=@@
+mytool --exclude @@
+mytool --name-filter @@
+mytool src\ @@
+mytool a\ b\ @@
+mytool --title @@
+mytool --notes @@
+mytool --text @@ x
+mytool --summary @@
+mytool --header @@
+mytool --comment @@
+mytool --split @@
+mytool --like @@
+mytool --include @@
+mytool --ignore @@
+mytool --name @@
+mytool --rule @@
+mytool --pretty=@@
+mytool --json=@@
+mytool -S @@
+mytool -d @@
+mytool -m @@
+mytool -e @@
+mytool -k @@
+mytool -g @@
+gh pr create -d @@
+gh issue create -F @@
+gh gist create -p -d x @@
+glab release create v1 -F @@
+http --json http://h f@@@
+http http://h f=@@@
+curl --json @@ http://h
+python -m pytest -c @@
+npx jest --config @@
+npm run test -- @@
+npm test @@
+go vet @@
+cargo test --config @@
+sd -f @@ a b
+ack -f @@
+rg --files --hidden @@
+rg --files -g x @@
+grep -rn "" @@
+awk "" @@
+jq "" @@
+sls "" @@
+findstr "" @@
+codex exec @@
+claude @@
