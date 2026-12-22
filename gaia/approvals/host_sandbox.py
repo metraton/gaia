@@ -58,11 +58,19 @@ def _token_restricted() -> bool:
     if not advapi32.OpenProcessToken(process, TOKEN_QUERY, ctypes.byref(token)):
         return True
     try:
-        needed = ctypes.c_uint32(0)
-        advapi32.GetTokenInformation(token, TOKEN_RESTRICTED_SIDS, None, 0, ctypes.byref(needed))
-        buffer = ctypes.create_string_buffer(max(needed.value, 4096))
-        if not advapi32.GetTokenInformation(token, TOKEN_RESTRICTED_SIDS, buffer, len(buffer), ctypes.byref(needed)):
-            return True
-        return ctypes.c_uint32.from_buffer(buffer).value > 0
+        return restricting_sids(token) != 0
     finally:
         kernel32.CloseHandle(token)
+
+
+def restricting_sids(token) -> int:
+    """How many restricting SIDs the Windows *token* carries, or -1 when the API cannot say."""
+    import ctypes
+
+    advapi32 = ctypes.windll.advapi32
+    needed = ctypes.c_uint32(0)
+    advapi32.GetTokenInformation(token, TOKEN_RESTRICTED_SIDS, None, 0, ctypes.byref(needed))
+    buffer = ctypes.create_string_buffer(max(needed.value, 4096))
+    if not advapi32.GetTokenInformation(token, TOKEN_RESTRICTED_SIDS, buffer, len(buffer), ctypes.byref(needed)):
+        return -1
+    return ctypes.c_uint32.from_buffer(buffer).value
