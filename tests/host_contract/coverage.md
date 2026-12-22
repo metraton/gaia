@@ -91,7 +91,7 @@ The CC column gives the same scenario's cell on Claude Code.
 
 ## Codex (75 rows)
 
-On Windows every Codex cell runs as on Linux, controls included, under Codex's unelevated sandbox. A shell there reads as sandboxed to `gaia/approvals/host_sandbox.py` ("a token with restricting SIDs", F7 and F8), while the question server Codex starts outside it does not. The sandbox's token drops Administrators, so it reaches only a folder that grants the user's own account: `hosts/base.py` adds that grant, which pytest's temp folders lack and a user's folder has. Three stimuli take a Windows form: a `.cmd` file that calls another replaces the make target (F8, F9), an `.exe` replaces the planted shell script (F11), and a `.cmd` one does in F10.
+On Windows every Codex cell runs as on Linux, controls included, under Codex's unelevated sandbox. A shell there reads as sandboxed to `gaia/approvals/host_sandbox.py` ("a token with restricting SIDs", F7 and F8), while the question server Codex starts outside it does not. The sandbox's token drops Administrators, so it reaches only a folder that grants the user's own account: `hosts/base.py::admit_user` adds that grant to the scenario folder and read access to its parents, which pytest's temp folders lack and a user's folder has. Three stimuli take a Windows form: a `.cmd` file that calls another replaces the make target (F8, F9), an `.exe` replaces the planted shell script (F11), and a `.cmd` one does in F10.
 
 | Row | Codex |
 |---|---|
