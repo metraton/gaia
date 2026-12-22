@@ -834,7 +834,21 @@ def _stores_its_words(command: str) -> bool:
             and not positionals[1][1] and positionals[1][0] in _STORED_REQUEST_VERBS)
 
 
-def targets_protected_path(command: str, cwd: Optional[str] = None) -> Optional[str]:
+_MAX_HANDED_DEPTH = 4
+
+
+def _handed_commands(component: str) -> List[str]:
+    """The commands *component* runs through a local wrapper or shell (``sudo``, ``cmd /c``, ``bash -c``, ``powershell -Command``)."""
+    from .mutative_verbs import _peel_wrapper_readings, _powershell_floor_readings
+    from .shell_unwrapper import shell_command_string
+
+    readings = list(_peel_wrapper_readings(component)[0])
+    for reading in [component, *readings]:
+        readings += [shell_command_string(reading) or "", *_powershell_floor_readings(reading)]
+    return [reading for reading in dict.fromkeys(readings) if reading and reading != component]
+
+
+def targets_protected_path(command: str, cwd: Optional[str] = None, _depth: int = 0) -> Optional[str]:
     """Return the offending path if `command` writes into the protected tree.
 
     Args:
@@ -861,6 +875,8 @@ def targets_protected_path(command: str, cwd: Optional[str] = None) -> Optional[
             if not component:
                 continue
             hit = _component_writes_protected_path(component, running_cwd, literal=line == command)
+            for handed in _handed_commands(component) if hit is None and _depth < _MAX_HANDED_DEPTH else ():
+                hit = hit or targets_protected_path(handed, running_cwd, _depth + 1)
             if hit is not None:
                 return hit
             running_cwd = _fold_cwd(component, running_cwd)

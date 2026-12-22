@@ -27,7 +27,12 @@ _DRIVE_ROOT = re.compile(r"^[A-Za-z]:(?:/|$)")
 _SHORT_NAME = re.compile(r"^([^~./]{1,6})~\d{1,6}(?:\.([^.]{1,3}))?$")
 _EXECUTABLE_SUFFIXES = (".exe", ".com", ".cmd", ".bat")
 _INTERPRETER_LAUNCHERS = {"py": "python3"}
-_PATH_CHARACTER = re.compile(r"[^$`\"'\s;|&<>()]")
+_WINDOWS_PATH = re.compile(
+    r"(?<![^\s\"'=:,(<>|;&])"
+    r"(?:[A-Za-z]:\\|\\\\(?:[?.]|[A-Za-z0-9][\w.$-]*)\\|%[A-Za-z_][\w()]*%\\|\$env:[A-Za-z_]\w*\\|~\\"
+    r"|(?:\.\.?\\)?\.claude\\)"
+    r"[^\s\"'`|;&<>()]*"
+)
 
 
 def git_bash_to_windows(path: str) -> str:
@@ -59,28 +64,39 @@ def _windows_form(path: str) -> str:
     return head + "/".join(_windows_segment(segment) for segment in path[len(head):].split("/"))
 
 
-def windows_reading(command: str) -> Optional[str]:
-    """*command* with each unquoted backslash before a path character read as the separator Windows shells take it for; None when none is."""
-    out, quote, index = [], "", 0
-    while index < len(command):
-        char = command[index]
-        if quote == "'" and char == "'":
-            quote = ""
-        elif quote == "'":
-            pass
-        elif char == "\\" and not quote and _PATH_CHARACTER.match(command, index + 1):
-            char = "/"
-        elif char == "\\":
-            out.append(command[index:index + 2])
-            index += 2
+def _single_quoted_spans(command: str) -> Iterable[Tuple[int, int]]:
+    i, double = 0, False
+    while i < len(command):
+        ch = command[i]
+        if ch == "\\":
+            i += 2
             continue
-        elif char == quote:
-            quote = ""
-        elif not quote and char in "'\"":
-            quote = char
-        out.append(char)
-        index += 1
-    reading = "".join(out)
+        if ch == '"':
+            double = not double
+        elif ch == "'" and not double:
+            end = command.find("'", i + 1)
+            end = len(command) if end == -1 else end
+            yield i, end
+            i = end
+        i += 1
+
+
+def windows_reading(command: str) -> Optional[str]:
+    """*command* with the backslashes of each Windows path (rooted, or a relative ``.claude\\``), quoted or not, read as separators; None when it names none.
+
+    Inside bash single quotes a backslash right before ``"`` stays, so a JSON ``\\"`` keeps its meaning.
+    """
+    quoted = list(_single_quoted_spans(command))
+
+    def separators(match: "re.Match[str]") -> str:
+        path = match.group(0)
+        if path.endswith("\\") and command.startswith('"', match.end()) and any(
+            start < match.start() < end for start, end in quoted
+        ):
+            return path[:-1].replace("\\", "/") + "\\"
+        return path.replace("\\", "/")
+
+    reading = _WINDOWS_PATH.sub(separators, command)
     return reading if reading != command else None
 
 
