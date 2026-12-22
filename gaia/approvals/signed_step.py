@@ -13,6 +13,8 @@ from typing import Optional
 
 TERMINAL_EVENT = "gaia approvals run"
 _ENTRY_POINT_ENV = "GAIA_STORE_ENTRY_POINT"
+RUN_TAKEN = "run_taken"
+ADMIT_SECONDS = 120
 
 
 class StepRefused(ValueError):
@@ -93,6 +95,57 @@ def _requested(approval_id: str, turn: str) -> dict:
     return row
 
 
+def admit(approval_id: str, *, turn: str, session_id: str, tool_use_id: str) -> None:
+    """Record that the host's PreToolUse let *turn*'s exact run line for *approval_id* through, as call *tool_use_id*."""
+    from gaia.approvals import store
+    from gaia.approvals.chain import RUN_ADMITTED
+
+    if not (turn and session_id and tool_use_id):
+        raise StepRefused("the host event names no turn, session or call to admit the run line for")
+    store.record_event(approval_id, "NOOP", session_id=session_id, agent_id=turn, metadata_json=json.dumps(
+        {"kind": RUN_ADMITTED, "turn": turn, "tool_use_id": tool_use_id}, sort_keys=True))
+
+
+def _take_admission(approval_id: str, *, turn: str, session_id: str) -> None:
+    """Take the newest admission the host recorded for *turn* in *session_id*, or raise :class:`StepRefused`."""
+    from gaia.approvals import store
+    from gaia.approvals.chain import RUN_ADMITTED
+    from gaia.approvals.form_question import _within
+    from gaia.store.writer import _now_iso
+
+    con = store._open_db()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        admitted = con.execute(
+            "SELECT id, json_extract(metadata_json, '$.tool_use_id'), created_at FROM approval_events "
+            "WHERE approval_id = ? AND event_type = 'NOOP' AND json_extract(metadata_json, '$.kind') = ? "
+            "AND json_extract(metadata_json, '$.turn') = ? AND session_id = ? ORDER BY id DESC",
+            (approval_id, RUN_ADMITTED, turn, session_id),
+        ).fetchall()
+        taken = {row_id for (row_id,) in con.execute(
+            "SELECT json_extract(metadata_json, '$.admission') FROM approval_events WHERE approval_id = ? "
+            "AND event_type = 'NOOP' AND json_extract(metadata_json, '$.kind') = ?", (approval_id, RUN_TAKEN),
+        ).fetchall()}
+        fresh = next((row for row in admitted if row[0] not in taken
+                      and _within(row[2], _now_iso(), ADMIT_SECONDS)), None)
+        if fresh is None:
+            con.rollback()
+            raise StepRefused(
+                f"no host event admitted this run of {approval_id} for {turn}: a step runs only as the run line "
+                "its requester sends as its own tool call"
+            )
+        store.record_event(approval_id, "NOOP", session_id=session_id, agent_id=turn, metadata_json=json.dumps(
+            {"kind": RUN_TAKEN, "admission": fresh[0], "tool_use_id": fresh[1]}, sort_keys=True), con=con)
+        con.commit()
+    except StepRefused:
+        raise
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
 def claim(approval_id: str, *, session_id: str, turn: str) -> Claim:
     """Spend the next step of *approval_id* for *turn*, or raise :class:`StepRefused` with nothing spent."""
     from gaia.approvals.core import match_command
@@ -104,6 +157,7 @@ def claim(approval_id: str, *, session_id: str, turn: str) -> Claim:
         raise StepRefused(f"{approval_id} carries no grant to run")
     if session_id and grant["session_id"] != session_id:
         raise StepRefused(f"{approval_id} was signed for the session {grant['session_id']}, not {session_id}")
+    _take_admission(approval_id, turn=turn, session_id=grant["session_id"] or "")
     sealed = json.loads(grant["command_set_json"] or "[]")
     if grant["scope"] == "COMMAND_SET":
         index = int(grant["next_index"] or 0)

@@ -8154,6 +8154,13 @@ def resolve_move_candidate(
 import json as _json
 
 
+def _refuse_grant_inside_sandbox(approval_id: str) -> None:
+    """A grant row is minted only outside a host's sandbox, whatever code a sandboxed shell runs to mint one."""
+    from gaia.approvals.host_sandbox import refuse_inside_sandbox
+
+    refuse_inside_sandbox(f"minting a grant for {approval_id}")
+
+
 def insert_approval_grant(
     approval_id: str,
     command_set: list[dict],
@@ -8180,6 +8187,7 @@ def insert_approval_grant(
     Returns:
         {"status": "applied"} on success, {"status": "error", "reason": ...} on failure.
     """
+    _refuse_grant_inside_sandbox(approval_id)
     con = _connect(db_path)
     try:
         con.execute("BEGIN")
@@ -8319,6 +8327,7 @@ def insert_plan_command_set(
     con: sqlite3.Connection | None = None,
 ) -> dict:
     """Persist an approved plan-first COMMAND_SET, failing closed on any error."""
+    _refuse_grant_inside_sandbox(approval_id)
     connection = con if con is not None else _connect(db_path)
     owned = con is None
     created_at = _now_iso()
@@ -9367,6 +9376,7 @@ def insert_semantic_grant(
     """
     from datetime import datetime, timezone, timedelta
 
+    _refuse_grant_inside_sandbox(approval_id)
     now = datetime.now(timezone.utc)
     created_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     expires_at = (now + timedelta(minutes=ttl_minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -9692,6 +9702,7 @@ def insert_file_path_grant(
     """
     from datetime import datetime, timezone, timedelta
 
+    _refuse_grant_inside_sandbox(approval_id)
     now = datetime.now(timezone.utc)
     created_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     expires_at = (now + timedelta(minutes=ttl_minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")

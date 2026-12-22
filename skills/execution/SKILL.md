@@ -42,9 +42,11 @@ source changes. The same prohibition applies to fixtures and bulk operations.
    status for a call, so Gaia refuses that retry with `[CODEX_SIGNED_STEP]`,
    spends nothing, and names the line to run instead,
    `gaia approvals run <approval_id> --caller <your turn>`. Run that line
-   exactly as printed: it runs the sealed bytes once, in their sealed folder,
-   and exits with their own exit status, which it records. A second run, or
-   one under another turn's `--caller`, is refused with `[GAIA_STEP_REFUSED]`
+   exactly as printed, as its own tool call, never from a script, a make
+   target or a line with anything added: it runs the sealed bytes once, in
+   their sealed folder, and exits with their own exit status, which it
+   records. A second run, one under another turn's `--caller`, or one that is
+   not your own call of the exact line, is refused with `[GAIA_STEP_REFUSED]`
    and runs nothing.
 3. After every result, checkpoint the exact command, index and exit status
    on the contract `# Your Contract (resumed)` names, and close that one. In
