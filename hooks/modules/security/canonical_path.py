@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Iterable, Tuple
+from typing import Iterable, Optional, Tuple
 
 ON_WINDOWS = os.name == "nt"
 
@@ -27,6 +27,7 @@ _DRIVE_ROOT = re.compile(r"^[A-Za-z]:(?:/|$)")
 _SHORT_NAME = re.compile(r"^([^~./]{1,6})~\d{1,6}(?:\.([^.]{1,3}))?$")
 _EXECUTABLE_SUFFIXES = (".exe", ".com", ".cmd", ".bat")
 _INTERPRETER_LAUNCHERS = {"py": "python3"}
+_PATH_BACKSLASH = re.compile(r"\\(?=[^$`\"'\s;|&<>()])")
 
 
 def git_bash_to_windows(path: str) -> str:
@@ -56,6 +57,12 @@ def _windows_form(path: str) -> str:
     drive = _DRIVE.match(path)
     head = drive.group(0) if drive else ""
     return head + "/".join(_windows_segment(segment) for segment in path[len(head):].split("/"))
+
+
+def windows_reading(command: str) -> Optional[str]:
+    """*command* with each backslash before a path character read as the separator Windows shells take it for; None when none is."""
+    reading = _PATH_BACKSLASH.sub("/", command)
+    return reading if reading != command else None
 
 
 def native_path(path: str, windows: bool = ON_WINDOWS) -> str:

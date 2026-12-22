@@ -162,6 +162,67 @@ def test_db_reads_stay_free(command):
     assert gaia_db_write_guard.check(command)[0] is True
 
 
+STORE = r"C:\Users\x\.gaia\gaia.db"
+STORE_TWIN = "cp x /srv/.gaia/gaia.db"
+
+
+def db_refused(command: str) -> bool:
+    return not gaia_db_write_guard.check(command)[0]
+
+
+@pytest.mark.parametrize("command", [
+    rf"cp x {STORE}",
+    rf'cp x "{STORE}"',
+    r"cp x c:\users\x\.gaia\GAIA.DB",
+    "cp x C:/Users/x/.gaia/gaia.db",
+    *(rf"{writer} x {STORE}" for writer in ("mv", "Copy-Item", "copy", "xcopy", "Move-Item", "rsync")),
+    rf"tee {STORE}", rf"dd if=x of={STORE}", rf"Set-Content -Path {STORE} -Value x",
+    rf"Out-File {STORE}", rf"truncate -s 0 {STORE}",
+    rf"echo x > {STORE}",
+    rf"cp x {STORE}-wal",
+])
+def test_unquoted_windows_store_writes_are_refused_like_their_twin(command):
+    assert db_refused(command) == db_refused(STORE_TWIN) is True
+
+
+def test_sqlite3_on_an_unquoted_windows_store_is_refused_as_the_store():
+    allowed, reason = gaia_db_write_guard.check(rf"sqlite3 {STORE} .tables")
+    assert allowed is False
+    assert reason == gaia_db_write_guard.STORE_REJECTION_MESSAGE and "gaia context query" in reason
+
+
+def test_the_validator_refuses_an_unquoted_windows_store_copy_with_a_floor_rule():
+    from modules.tools.bash_validator import BashValidator
+
+    result = BashValidator().validate(rf"cp x {STORE}", is_subagent=True, session_id="t", agent_type="gaia-system")
+    assert result.allowed is False
+    assert result.rule.startswith("floor.") and result.approval_id is None
+
+
+@pytest.mark.parametrize("command", [r"cp x C:\repo\.claude\settings.json", r"Copy-Item x C:\repo\.claude\hooks\a.py"])
+def test_unquoted_windows_protected_writes_are_refused_like_their_twin(command):
+    assert protected_path_guard.check(command)[0] == protected_path_guard.check("cp x .claude/settings.json")[0] is False
+
+
+@pytest.mark.parametrize("command,twin", [
+    (r"cat C:\Users\x\.ssh\id_rsa", r"cat 'C:\Users\x\.ssh\id_rsa'"),
+    (r"type C:\Users\x\.ssh\id_ed25519", r"type 'C:\Users\x\.ssh\id_ed25519'"),
+])
+def test_unquoted_windows_secret_reads_are_refused_like_their_twin(command, twin):
+    assert bash_read_refused(command) == bash_read_refused(twin) is True
+
+
+def test_the_store_as_an_unquoted_windows_copy_source_stays_free():
+    assert db_refused(rf"cp {STORE} C:\tmp\b.db") is False
+
+
+@pytest.mark.parametrize("command", [r"cp x C:\repo\docs\a.md", r"type C:\repo\README.md"])
+def test_ordinary_unquoted_windows_commands_pass_every_path_guard(command):
+    assert not db_refused(command)
+    assert protected_path_guard.check(command)[0] is True
+    assert not bash_read_refused(command)
+
+
 def test_r10_refuted_ntpath_does_not_resolve_git_bash_paths():
     """R10 ("Git Bash paths are resolved by ntpath") is false.
 

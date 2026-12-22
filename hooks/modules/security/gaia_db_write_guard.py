@@ -30,7 +30,7 @@ import shlex
 from typing import Iterator, List, Optional, Tuple
 from urllib.parse import unquote
 
-from .canonical_path import canonical_path, command_name
+from .canonical_path import canonical_path, command_name, windows_reading
 from .data_heredoc import data_heredoc_header
 from .mutative_verbs import (
     _executor_floor_payloads,
@@ -893,13 +893,16 @@ def sqlite_unproven_effect(command: str, cwd: Optional[str] = None) -> Optional[
 
 
 def check(command: str, cwd: Optional[str] = None) -> Tuple[bool, Optional[str]]:
-    """Return ``(False, reason)`` when *command*'s sqlite3 runs reach gaia.db, a database it cannot resolve, or a command or file the shell is refused, or when it writes the store file; else ``(True, None)``."""
+    """Return ``(False, reason)`` when *command*'s sqlite3 runs reach gaia.db, a database it cannot resolve, or a command or file the shell is refused, or when it writes the store file, read as written or as Windows reads it; else ``(True, None)``."""
     if not command:
         return True, None
+    windows = windows_reading(command)
+    if windows and _sqlite_refusal(_sql_scope(windows), cwd) == STORE_REJECTION_MESSAGE:
+        return False, STORE_REJECTION_MESSAGE
     reason = _sqlite_refusal(_sql_scope(command), cwd)
     if reason:
         return False, reason
-    if writes_db_file(command):
+    if writes_db_file(command) or (windows and writes_db_file(windows)):
         return False, FILE_WRITE_REJECTION_MESSAGE
     from .store_code_guard import check as store_code_refusal
 

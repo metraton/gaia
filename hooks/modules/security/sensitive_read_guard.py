@@ -37,7 +37,7 @@ from .sensitive_paths import (
     sensitive_path_label,
     sensitive_read_denial,
 )
-from .canonical_path import command_name
+from .canonical_path import command_name, windows_reading
 from .data_heredoc import data_heredoc_header, is_gaia_cli
 from .nested_executors import nested_run
 from .program_heredoc import heredoc_program
@@ -643,7 +643,12 @@ def check(command: str, cwd: Optional[str] = None, program: Optional[str] = None
     header = data_heredoc_header(program or command)
     if header is not None:
         command = program = header
-    hit = reads_sensitive_path(command, cwd) or code_reads_sensitive(program or command, cwd)
+    windows = windows_reading(command)
+    hit = (
+        reads_sensitive_path(command, cwd)
+        or (windows and reads_sensitive_path(windows, cwd))
+        or code_reads_sensitive(program or command, cwd)
+    )
     if not hit:
         return True, None
     return False, sensitive_read_denial(hit, sensitive_path_label(hit, cwd) or "directory holding credentials")

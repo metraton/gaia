@@ -65,7 +65,7 @@ import shlex
 from typing import List, Optional, Tuple
 from urllib.parse import unquote, urlsplit
 
-from .canonical_path import command_name
+from .canonical_path import command_name, windows_reading
 from .data_heredoc import _literal_words, is_gaia_cli
 from .flag_classifiers import AWK_PROGRAMS, OUTCOME_READ_ONLY, classify_by_flags
 from .mutative_verbs import UNKNOWN_CWD, cwd_after_component, detect_mutative_command
@@ -928,10 +928,14 @@ def check(command: str, cwd: Optional[str] = None) -> Tuple[bool, Optional[str]]
     Returns:
         (allowed, reason)
         - (True, None)  if command does not write the protected tree
-        - (False, msg)  if command writes into the protected .claude/ tree
+        - (False, msg)  if command, read as written or as Windows reads it,
+          writes into the protected .claude/ tree
     """
+    windows = windows_reading(command or "")
     with install_roots_ignored():
         hit = targets_protected_path(command, cwd)
+        if hit is None and windows:
+            hit = targets_protected_path(windows, cwd)
     if hit is not None:
         return False, rejection_message(hit)
     return True, None
