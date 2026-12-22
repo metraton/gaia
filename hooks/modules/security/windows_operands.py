@@ -52,7 +52,7 @@ _TEXT_COMMANDS = frozenset({
 _TEXT_OPTIONS = frozenset({
     "title", "body", "message", "description", "notes", "subject", "comment", "reason", "label", "labels", "text",
     "prompt", "summary", "value", "inputobject", "jq", "format", "pretty", "jsonpath", "grep", "regex",
-    "regexp", "pattern", "filter", "query", "search", "header", "user-agent", "json","set", "set-string", "selector", "match", "notmatch", "cmatch", "imatch", "replace",
+    "regexp", "pattern", "deselect", "filter", "query", "search", "header", "user-agent", "json","set", "set-string", "selector", "match", "notmatch", "cmatch", "imatch", "replace",
     "creplace", "ireplace", "like", "notlike", "split", "csplit",
 })
 _BODY_OPTIONS = frozenset({"data", "data-raw", "data-binary", "data-urlencode"})

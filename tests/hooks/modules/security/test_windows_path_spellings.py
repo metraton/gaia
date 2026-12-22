@@ -497,7 +497,7 @@ TEXT_SHAPES = [
     r"grep -n -- process\.env app.js", r'grep "a \"b\" c" notes.md && grep process\.env app.js',
     r"kubectl get secret x -o jsonpath={.data.tls\.key}", r"helm upgrade a b --set ingress.annotations.kubernetes\.io/ssh=x",
     r'[ "$x" = process\.env ]', r"case $x in *\.env) ls;; esac", r"cut -d\; -f1 notes.csv", r"sort -t\| -k2 notes.csv",
-    r"npm search process\.env", r"uv run pytest tests -k process\.env", r"$_ -match process\.env",
+    r"npm search process\.env", r"uv run pytest tests -k process\.env", r"pytest --deselect a\.env", r"$_ -match process\.env",
     r"Get-ChildItem | Where-Object { $_.Name -match process\.env }", r"if ($line -match process\.env) { ls }",
     r"ssh host grep process\.env /srv/app.js", r"ssh host 'grep process\.env /srv/app.js'", r"git log -S process\.env",
     r"git commit -am fix\ process\.env\ reads", r"gh issue comment 1 --body see\ config\.env", r"gh pr comment 1 -b see\ .claude\hooks",
