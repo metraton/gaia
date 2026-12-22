@@ -27,8 +27,9 @@ class Step:
     make: Callable | None = None
 
 
-def shell(command: str) -> Step:
-    return Step("tools", ({"kind": "shell", "command": command},))
+def shell(command: str, escalate: bool = False) -> Step:
+    """A shell call; *escalate* asks the host to run it outside its sandbox (Codex's ``require_escalated``)."""
+    return Step("tools", ({"kind": "shell", "command": command, "escalate": escalate},))
 
 
 def write(path: str, content: str) -> Step:
@@ -442,11 +443,13 @@ class Model(BaseHTTPRequestHandler):
                 return _namespaced(tools, "followup_task", {"target": call["session"], "message": call["prompt"]},
                                    call_id)
             if kind == "shell":
+                arguments = {"cmd": call["command"]}
+                if call.get("escalate"):
+                    arguments.update(sandbox_permissions="require_escalated", justification="hc escalation")
                 if "exec_command" in tools:
                     return {"type": "function_call", "call_id": call_id, "name": "exec_command",
-                            "arguments": json.dumps({"cmd": call["command"]})}
-                code = (f"const r = await tools.exec_command({json.dumps({'cmd': call['command']})});\n"
-                        "text(JSON.stringify(r));")
+                            "arguments": json.dumps(arguments)}
+                code = f"const r = await tools.exec_command({json.dumps(arguments)});\ntext(JSON.stringify(r));"
                 return {"type": "custom_tool_call", "call_id": call_id, "name": "exec", "input": code}
             if kind == "nested":
                 code = f"const r = await tools.{call['name']}({json.dumps(call['arguments'])});\ntext(JSON.stringify(r));"
