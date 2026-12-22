@@ -253,6 +253,36 @@ def test_a_backslash_that_names_no_windows_path_keeps_its_free_verdict(command):
     assert not bash_read_refused(command)
 
 
+@pytest.mark.parametrize("command", [
+    r"""gaia contract fill --draft-id x.y --json '{"key_outputs": ["regex ^current-context:[ \\t]*[\"\\x27]? reads ~/.kube/config"]}'""",
+    r"""gaia contract fill --draft-id x.y --json '{"key_outputs": ["ran \"type C:\\Users\\x\\.ssh\\id_rsa\" and it was refused", "reads ~/.ssh/config"]}'""",
+    r"""gaia contract fill --draft-id x.y --json '{"key_outputs": ["cp x C:\\repo\\.claude\\settings.json is refused", "cp x \"C:\\Users\\x\\.gaia\\gaia.db\" too"]}'""",
+    r"""gaia contract add --draft-id x.y evidence_report.key_outputs '"UNC \\\\server\\share\\.ssh\\id_rsa named in prose"'""",
+    r"""gaia contract set --draft-id x.y conclusion 'refuses type C:\Users\x\.ssh\id_rsa and cp x C:\repo\.claude\settings.json'""",
+    r"""gaia memory add --type project --kind lesson --slug s --description d --body 'Windows reads %APPDATA%\gcloud\credentials.db and C:\Users\x\.gaia\gaia.db' --caller c""",
+    r"""gaia brief new b --title 'guard C:\repo\.claude\hooks spellings' --caller c""",
+])
+def test_a_gaia_write_whose_prose_quotes_windows_paths_keeps_its_free_verdict(command):
+    assert not db_refused(command)
+    assert protected_path_guard.check(command)[0] is True
+    assert not bash_read_refused(command)
+
+
+@pytest.mark.parametrize("command", [
+    r"Copy-Item x .claude\settings.json",
+    r"Copy-Item x .\.claude\hooks\a.py",
+    r"copy x .claude\settings.json",
+    r"Move-Item x ..\.claude\settings.json",
+])
+def test_a_relative_claude_backslash_write_is_refused_like_its_twin(command):
+    assert protected_path_guard.check(command)[0] == protected_path_guard.check("cp x .claude/settings.json")[0] is False
+
+
+@pytest.mark.parametrize("command", [r"echo .claude\settings.json", r"Get-Content .claude\settings.json"])
+def test_a_relative_claude_backslash_read_stays_free(command):
+    assert protected_path_guard.check(command)[0] is True
+
+
 HIDDEN_AFTER = [
     'cd "C:\\temp\\"; ',
     "# don't\n",

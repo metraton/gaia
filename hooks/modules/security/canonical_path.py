@@ -27,9 +27,10 @@ _DRIVE_ROOT = re.compile(r"^[A-Za-z]:(?:/|$)")
 _SHORT_NAME = re.compile(r"^([^~./]{1,6})~\d{1,6}(?:\.([^.]{1,3}))?$")
 _EXECUTABLE_SUFFIXES = (".exe", ".com", ".cmd", ".bat")
 _INTERPRETER_LAUNCHERS = {"py": "python3"}
-_ROOTED_WINDOWS_PATH = re.compile(
+_WINDOWS_PATH = re.compile(
     r"(?<![^\s\"'=:,(<>|;&])"
-    r"(?:[A-Za-z]:\\|\\\\|%[A-Za-z_][\w()]*%\\|\$env:[A-Za-z_]\w*\\|~\\)"
+    r"(?:[A-Za-z]:\\|\\\\(?:[?.]|[A-Za-z0-9][\w.$-]*)\\|%[A-Za-z_][\w()]*%\\|\$env:[A-Za-z_]\w*\\|~\\"
+    r"|(?:\.\.?\\)?\.claude\\)"
     r"[^\s\"'`|;&<>()]*"
 )
 
@@ -63,9 +64,39 @@ def _windows_form(path: str) -> str:
     return head + "/".join(_windows_segment(segment) for segment in path[len(head):].split("/"))
 
 
+def _single_quoted_spans(command: str) -> Iterable[Tuple[int, int]]:
+    i, double = 0, False
+    while i < len(command):
+        ch = command[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == '"':
+            double = not double
+        elif ch == "'" and not double:
+            end = command.find("'", i + 1)
+            end = len(command) if end == -1 else end
+            yield i, end
+            i = end
+        i += 1
+
+
 def windows_reading(command: str) -> Optional[str]:
-    """*command* with the backslashes of each rooted Windows path, quoted or not, read as separators; None when it names none."""
-    reading = _ROOTED_WINDOWS_PATH.sub(lambda match: match.group(0).replace("\\", "/"), command)
+    """*command* with the backslashes of each Windows path (rooted, or a relative ``.claude\\``), quoted or not, read as separators; None when it names none.
+
+    Inside bash single quotes a backslash right before ``"`` stays, so a JSON ``\\"`` keeps its meaning.
+    """
+    quoted = list(_single_quoted_spans(command))
+
+    def separators(match: "re.Match[str]") -> str:
+        path = match.group(0)
+        if path.endswith("\\") and command.startswith('"', match.end()) and any(
+            start < match.start() < end for start, end in quoted
+        ):
+            return path[:-1].replace("\\", "/") + "\\"
+        return path.replace("\\", "/")
+
+    reading = _WINDOWS_PATH.sub(separators, command)
     return reading if reading != command else None
 
 
