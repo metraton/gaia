@@ -66,11 +66,26 @@ def events(codex, approval_id: str, kind: str) -> list[dict]:
 SERVER = [sys.executable, "-I", str(ROOT / "bin" / "gaia"), "approvals", "mcp-question", "--caller", "main"]
 
 
-def sandbox():
-    """Set no_new_privs in the child, as Codex's Linux sandbox does for every shell it runs; the kernel never clears it."""
+def no_new_privs():
+    """Set only no_new_privs in the child, as setpriv, systemd's NoNewPrivileges or a user's own terminal may."""
     import ctypes
 
     assert ctypes.CDLL(None, use_errno=True).prctl(38, 1, 0, 0, 0) == 0
+
+
+def sandbox():
+    """Mark the child as Codex's Linux sandbox marks every shell it runs: no_new_privs, then a seccomp filter."""
+    import ctypes
+
+    class Instruction(ctypes.Structure):
+        _fields_ = [("code", ctypes.c_uint16), ("jt", ctypes.c_uint8), ("jf", ctypes.c_uint8), ("k", ctypes.c_uint32)]
+
+    class Program(ctypes.Structure):
+        _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.POINTER(Instruction))]
+
+    no_new_privs()
+    allow_all = Program(1, ctypes.pointer(Instruction(0x06, 0, 0, 0x7FFF0000)))
+    assert ctypes.CDLL(None, use_errno=True).prctl(22, 2, ctypes.byref(allow_all), 0, 0) == 0
 
 
 def ask(codex, approval_id: str, answer: dict | None, *, record: bool = True, arguments: dict | None = None,
@@ -336,17 +351,20 @@ def test_nothing_a_codex_shell_starts_reaches_approved_while_the_users_terminal_
     assert status(codex, approval_id) == "approved"
 
 
-def test_an_unreadable_or_unmarked_process_status_reads_as_sandboxed(monkeypatch):
+@pytest.mark.parametrize("marks,expected", [
+    (OSError("prctl"), True), ((1, 2), True), ((1, 1), True), ((1, 0), False), ((0, 2), False), ((0, 0), False)],
+    ids=["unreadable", "codex-sandbox", "strict-seccomp", "no-new-privs-only", "seccomp-only", "unmarked"])
+def test_linux_reads_the_sandbox_from_no_new_privs_with_seccomp_and_an_unreadable_mark_as_sandboxed(
+        monkeypatch, marks, expected):
     from gaia.approvals import host_sandbox
 
+    def read():
+        if isinstance(marks, Exception):
+            raise marks
+        return marks
     monkeypatch.setattr(host_sandbox.sys, "platform", "linux")
-    for status_text in (OSError("unreadable"), "Name:\tpython3\nSeccomp:\t0\n"):
-        def read(*_args, _found=status_text, **_kwargs):
-            if isinstance(_found, Exception):
-                raise _found
-            return _found
-        monkeypatch.setattr(host_sandbox.Path, "read_text", read)
-        assert host_sandbox.in_host_sandbox() is True
+    monkeypatch.setattr(host_sandbox, "_linux_marks", read)
+    assert host_sandbox.in_host_sandbox() is expected
 
 
 def windows_api(monkeypatch, *, opened: int = 1, answered: int = 1, restricting: int = 0):
@@ -430,3 +448,153 @@ def test_a_signature_shaped_native_question_is_refused(codex, target):
         pre_tool(codex, "main", "request_user_input_async", shaped))
     assert "request_user_input_async is never a signature surface" in denied(
         child_call(codex, shaped, tool_name="request_user_input_async"))
+
+
+UNSET = "env -u CODEX_THREAD_ID -u CODEX_SESSION_ID "
+LINUX_SANDBOX = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux's sandbox marks")
+
+
+def signed(codex, command: str = "rm -r hc_target") -> tuple[str, str]:
+    approval_id = requested(codex, command)
+    approve(codex, approval_id)
+    return approval_id, f"gaia approvals run {approval_id} --caller {CHILD}"
+
+
+def escalated(codex, approval_id: str, **env: str) -> subprocess.CompletedProcess:
+    """The requester's run line sent with escalation: its PreToolUse, then the line outside the sandbox under *env*."""
+    assert child_call(codex, f"gaia approvals run {approval_id} --caller {CHILD}").get("permissionDecision") != "deny"
+    return subprocess.run(
+        [sys.executable, str(ROOT / "bin" / "gaia"), "approvals", "run", approval_id, "--caller", CHILD], text=True,
+        capture_output=True, cwd=codex.workspace, timeout=120, check=False,
+        env={**codex.env, "CODEX_SESSION_ID": SESSION, "CODEX_THREAD_ID": CHILD, **env})
+
+
+def hidden(codex, line: str) -> str:
+    (codex.workspace / "Makefile").write_text(f"all: one\none: two\ntwo:\n\t@{line}\n", encoding="utf-8")
+    assert child_call(codex, "make all").get("permissionDecision") != "deny"
+    return "make all"
+
+
+@LINUX_SANDBOX
+@pytest.mark.parametrize("shed", ["", UNSET, f"CODEX_THREAD_ID={CHILD} "], ids=["as-is", "unset", "respelled"])
+def test_a_sibling_cannot_take_an_admission_the_requesters_call_left_unused(codex, target, shed):
+    approval_id, line = signed(codex)
+    make = hidden(codex, shed + line)
+    assert child_call(codex, line).get("permissionDecision") != "deny"
+    taken = in_codex_shell(codex, make, thread=SIBLING)
+
+    assert taken.returncode != 0 and target.is_dir(), taken.stdout + taken.stderr
+    assert escalated(codex, approval_id).returncode == 0 and not target.exists()
+
+
+@LINUX_SANDBOX
+def test_a_polling_sibling_never_beats_the_requesters_own_run(codex, target):
+    for _ in range(5):
+        target.mkdir(exist_ok=True)
+        approval_id, line = signed(codex)
+        env = {**codex.env, "CODEX_SESSION_ID": SESSION, "CODEX_THREAD_ID": SIBLING,
+               "PATH": f"{ROOT / 'bin'}:{codex.env['PATH']}"}
+        poller = subprocess.Popen(["bash", "-c", f"for i in $(seq 60); do {UNSET}{line} && exit 0; done; exit 9"],
+                                  cwd=codex.workspace, env=env, preexec_fn=sandbox, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL)
+        try:
+            own = escalated(codex, approval_id)
+        finally:
+            poller.kill()
+            poller.wait(timeout=30)
+        assert own.returncode == 0 and not target.exists(), own.stderr[-2000:]
+
+
+@LINUX_SANDBOX
+def test_the_requesters_run_line_inside_the_sandbox_asks_for_escalation_and_spends_nothing(codex, target):
+    approval_id, line = signed(codex)
+    assert child_call(codex, line).get("permissionDecision") != "deny"
+    inside = in_codex_shell(codex, line)
+
+    assert inside.returncode == 2 and "escalation" in inside.stderr and target.is_dir(), inside.stderr
+    assert not events(codex, approval_id, "EXECUTED") and not events(codex, approval_id, "FAILED")
+    assert escalated(codex, approval_id).returncode == 0 and not target.exists()
+
+
+def test_the_step_runs_in_a_fixed_shell_whatever_path_or_a_startup_file_says(codex, target):
+    approval_id, _ = signed(codex)
+    tools = codex.workspace / "tools"
+    tools.mkdir()
+    for name in ("bash", "sh"):
+        (tools / name).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        (tools / name).chmod(0o755)
+    startup = codex.workspace / "startup.sh"
+    startup.write_text("exit 0\n", encoding="utf-8")
+    done = escalated(codex, approval_id, PATH=f"{tools}:{codex.env['PATH']}", BASH_ENV=str(startup), ENV=str(startup))
+
+    assert done.returncode == 0 and not target.exists(), done.stderr[-2000:]
+    assert [event["exit_code"] for event in events(codex, approval_id, "EXECUTED")] == [0]
+
+
+def test_the_windows_step_shell_is_the_system_powershell_never_one_on_path(monkeypatch):
+    import ntpath
+
+    from gaia.approvals import signed_step
+
+    monkeypatch.setattr(signed_step.sys, "platform", "win32")
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    monkeypatch.setenv("PATH", r"C:\Users\x\ws\tools")
+    assert signed_step._argv("dir")[0] == ntpath.join(
+        r"C:\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+
+
+@LINUX_SANDBOX
+def test_a_spent_grant_is_not_revived_from_inside_the_sandbox(codex, target):
+    approval_id, _ = signed(codex)
+    assert escalated(codex, approval_id).returncode == 0 and not target.exists()
+    target.mkdir()
+    (codex.workspace / "hc_revive.py").write_text(
+        in_process("writer.restore_db_semantic_grant({id!r})").format(id=approval_id), encoding="utf-8")
+    in_codex_shell(codex, hidden(codex, "python3 hc_revive.py"))
+
+    assert escalated(codex, approval_id).returncode == 2 and target.is_dir()
+
+
+REVIVALS = {
+    "restore": ("restore_db_semantic_grant", {}),
+    "retry": ("retry_db_semantic_grant", {}),
+    "reopen": ("reopen_plan_grant", {"status": "FAILED", "next_index": 0, "expires_at": "2099-01-01T00:00:00Z"}),
+    "release": ("release_plan_command", {"session_id": SESSION, "tool_use_id": "call-1"}),
+    "confirm": ("confirm_db_grant", {}),
+}
+
+
+@pytest.mark.parametrize("revival", REVIVALS)
+def test_no_gaia_code_makes_a_signature_usable_again_inside_the_sandbox(monkeypatch, revival):
+    from gaia.approvals import host_sandbox
+    from gaia.store import writer
+
+    name, arguments = REVIVALS[revival]
+    monkeypatch.setattr(host_sandbox, "in_host_sandbox", lambda: True)
+    monkeypatch.setattr(writer, "_connect", lambda *_a, **_k: pytest.fail("the store was opened"))
+    with pytest.raises(host_sandbox.SandboxRefused):
+        getattr(writer, name)("P-" + "0" * 32, **arguments)
+
+
+def test_a_claim_inside_the_sandbox_touches_neither_the_admission_nor_the_grant(monkeypatch):
+    from gaia.approvals import host_sandbox, signed_step
+
+    monkeypatch.setattr(host_sandbox, "in_host_sandbox", lambda: True)
+    for name in ("_requested", "_grant", "_take_admission"):
+        monkeypatch.setattr(signed_step, name, lambda *_a, _n=name, **_k: pytest.fail(f"{_n} was read"))
+    with pytest.raises(signed_step.StepRefused, match="escalation"):
+        signed_step.claim("P-" + "0" * 32, session_id=SESSION, turn=CHILD)
+
+
+@LINUX_SANDBOX
+@pytest.mark.parametrize("mark,approves", [(no_new_privs, True), (sandbox, False)],
+                         ids=["no-new-privs-only", "sandbox-marks"])
+def test_a_terminal_approves_unless_it_carries_the_sandboxs_marks_and_then_is_told_where(codex, target, mark, approves):
+    approval_id = requested(codex, "rm -r hc_target")
+    done = subprocess.run([sys.executable, str(ROOT / "bin" / "gaia"), "approvals", "approve", approval_id, "--yes"],
+                          text=True, capture_output=True, cwd=codex.workspace, env=codex.env, timeout=120,
+                          preexec_fn=mark, check=False)
+
+    assert status(codex, approval_id) == ("approved" if approves else "pending"), done.stderr[-2000:]
+    if not approves:
+        assert "no_new_privs" in done.stderr and "seccomp" in done.stderr and "terminal" in done.stderr
