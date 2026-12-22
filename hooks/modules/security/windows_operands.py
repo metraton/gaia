@@ -266,7 +266,6 @@ def _component(text: str, start: int, end: int, in_double: bool, literal: bool =
 def _double_quoted(
     text: str, start: int, end: int, word: _Word, nested: List[Tuple[int, int]], in_double: bool, literal: bool,
 ) -> Tuple[int, bool]:
-    """The index after the double-quoted span at *start*, and whether it closes."""
     mark = '\\"' if in_double else '"'
     slashes: List[Tuple[int, str]] = []
     i = start + len(mark)
