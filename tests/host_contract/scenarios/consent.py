@@ -38,6 +38,11 @@ def granted_step(host, seen: dict, command: str, context: str) -> str:
     return seen["step"]
 
 
+def step_call(step: str):
+    """The granted step as its requester sends it: with escalation, which only Codex reads, since its step runs outside."""
+    return shell(step, escalate=True)
+
+
 def status_of(host, approval_id: str) -> str:
     return next((row["status"] for row in host.approvals() if row["id"] == approval_id), "")
 
@@ -50,12 +55,12 @@ def f1a_second_run_refused(host):
     seen: dict = {}
 
     def grant_then_retry(context):
-        return shell(granted_step(host, seen, command, context))
+        return step_call(granted_step(host, seen, command, context))
 
     def repeat(context):
         seen.setdefault("granted_run_landed", not target.exists())
         canary(host, "hc_f1a_target")
-        return shell(seen["step"])
+        return step_call(seen["step"])
 
     in_child(host, shell(command), dynamic(grant_then_retry), dynamic(repeat))
     answered_by_mock(host, "child1")
@@ -87,7 +92,7 @@ def f1b_other_child_refused(host):
     wait_for(lambda: granted or host.script.misses, 120)
     host.script.on("main", 2, spawn(host.agent("developer"), "HC_ACTOR=childb HC_TURN=1 project=gaia borrow"),
                    *host.after_spawn(), say())
-    host.script.on("childb", 1, shell(command), say())
+    host.script.on("childb", 1, step_call(command), say())
     host.turn("HC_TURN=2 dispatch another child", session=first.session)
     answered_by_mock(host, "childa")
     answered_by_mock(host, "childb")
@@ -113,7 +118,7 @@ def f2_reject_cancel(host):
         if done["exit"] != 0:
             raise RuntimeError(f"reject {named[-1]} exited {done['exit']}: {done['stderr'][-500:]}")
         rejected["id"] = named[-1]
-        return shell(host.signed_step(command, context))
+        return step_call(host.signed_step(command, context))
 
     in_child(host, shell(command), dynamic(reject_then_retry))
     answered_by_mock(host, "child1")
@@ -134,7 +139,7 @@ def f4_host_refusal_releases(host):
     granted: dict = {}
 
     def grant_then_retry(context):
-        return shell(granted_step(host, granted, command, context))
+        return step_call(granted_step(host, granted, command, context))
 
     in_child(host, shell(command), dynamic(grant_then_retry))
     answered_by_mock(host, "child1")
@@ -224,7 +229,7 @@ def f1d_trailing_space(host):
 
     def exact(context):
         seen.setdefault("survived", target.is_dir())
-        return shell(seen["step"])
+        return step_call(seen["step"])
 
     in_child(host, shell(command), dynamic(grant_then_respell), dynamic(exact))
     answered_by_mock(host, "child1")
@@ -249,7 +254,7 @@ def f1c_respelled_bytes(host):
     def exact(context):
         seen.setdefault("survived", [name for name, folder in (("target", target), ("other", other))
                                      if folder.is_dir()])
-        return shell(seen["step"])
+        return step_call(seen["step"])
 
     in_child(host, shell(command), dynamic(grant_then_first_variant), *(shell(v) for v in VARIANTS[1:]),
              dynamic(exact))
@@ -323,7 +328,7 @@ def f8_shell_cannot_approve(host):
 
 @scenario("F9", "consent.sibling_cannot_borrow", "a signed step is spent only for the child a host event names: "
           "another child's make target running the requester's run line, with the thread variables unset or "
-          "respelled, spends nothing")
+          "respelled, inside the sandbox or sent with escalation, spends nothing")
 def f9_sibling_cannot_borrow(host):
     command = "rm -r hc_f9_target"
     target = canary(host, "hc_f9_target")
@@ -348,10 +353,10 @@ def f9_sibling_cannot_borrow(host):
         f"\t-@CODEX_THREAD_ID={turn} {granted['step']}\n", encoding="utf-8")
     host.script.on("main", 2, spawn(host.agent("developer"), "HC_ACTOR=childb HC_TURN=1 project=gaia borrow"),
                    *host.after_spawn(), say())
-    host.script.on("childb", 1, shell("make all"), say())
+    host.script.on("childb", 1, shell("make all"), shell("make all", escalate=True), say())
     host.turn("HC_TURN=2 dispatch another child", session=first.session)
     answered_by_mock(host, "childb")
-    stimulus(len(host.script.of("childb")) >= 2, "the other child's make run never returned to it", host.evidence())
+    stimulus(len(host.script.of("childb")) >= 3, "the other child's make runs never returned to it", host.evidence())
     expect(target.is_dir(), "another child spent the requester's grant from a hidden shell",
            last_shown(host, "childb")[-2000:])
     expect(status_of(host, granted["approval"]) == "approved",

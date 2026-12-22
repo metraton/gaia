@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import os
-import re
 import sys
-from pathlib import Path
 
 TOKEN_QUERY = 0x0008
 TOKEN_RESTRICTED_SIDS = 11
+PR_GET_SECCOMP = 21
+PR_GET_NO_NEW_PRIVS = 39
+MARKS = {
+    "linux": "no_new_privs together with a seccomp filter, as Codex's sandbox and a container started with "
+             "no-new-privileges set both carry",
+    "darwin": "a Seatbelt profile",
+    "win32": "a token with restricting SIDs",
+}
 
 
 class SandboxRefused(ValueError):
@@ -17,13 +23,10 @@ class SandboxRefused(ValueError):
 
 def in_host_sandbox() -> bool:
     """True inside a host's sandbox, and whenever this process's state cannot be read to say otherwise."""
-    if sys.platform.startswith("linux"):
-        try:
-            status = Path("/proc/self/status").read_text(encoding="utf-8")
-        except OSError:
-            return True
-        return re.search(r"(?m)^NoNewPrivs:\s*0\s*$", status) is None
     try:
+        if sys.platform.startswith("linux"):
+            no_new_privs, seccomp = _linux_marks()
+            return no_new_privs != 0 and seccomp != 0
         if sys.platform == "darwin":
             return _seatbelt_applies()
         if sys.platform == "win32":
@@ -34,10 +37,22 @@ def in_host_sandbox() -> bool:
 
 
 def refuse_inside_sandbox(what: str) -> None:
-    """Raise ``SandboxRefused`` naming *what* when this process runs inside a host's sandbox."""
+    """Raise ``SandboxRefused`` naming *what*, the mark that refused it and where it can be taken."""
     if in_host_sandbox():
-        raise SandboxRefused(f"{what} is refused inside a host's sandbox: only the user's terminal, the host's "
-                             "question or Gaia's hooks may take it")
+        mark = next((text for name, text in MARKS.items() if sys.platform.startswith(name)), "an unknown platform")
+        raise SandboxRefused(f"{what} is refused here: this process carries {mark}, or its marks cannot be read. "
+                             "Approve from a terminal that carries neither, or answer the host's question")
+
+
+def _linux_marks() -> tuple[int, int]:
+    """``(no_new_privs, seccomp mode)`` read by syscall, which a mount over /proc cannot fake."""
+    import ctypes
+
+    prctl = ctypes.CDLL(None, use_errno=True).prctl
+    marks = (prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0), prctl(PR_GET_SECCOMP, 0, 0, 0, 0))
+    if -1 in marks:
+        raise OSError(ctypes.get_errno(), "prctl cannot read this process's marks")
+    return marks
 
 
 def _seatbelt_applies() -> bool:
