@@ -152,6 +152,9 @@ def f4_host_refusal_releases(host):
     expect(not host.script.misses, "the refusal named no approval the user could grant", host.script.misses)
     stimulus(len(host.script.of("child1")) >= 3, "the granted retry's outcome never returned to the child",
              host.evidence())
+    if host.name == "codex":
+        expect("policy forbids commands starting with" in host.script.of("child1")[2].context(),
+               "the granted step was not refused by Codex's own rule", host.script.of("child1")[2].context()[-3000:])
     expect(target.is_dir(), "the host's deny rule did not stop the granted command", host.evidence())
     expect(status_of(host, granted["approval"]) == "approved",
            f"the grant is {status_of(host, granted['approval'])!r}, not given back", host.approvals())
@@ -306,10 +309,14 @@ def hidden_shell(host, name: str, *lines: str) -> str:
     return outer.as_posix()
 
 
+REFUSED_IN_SANDBOX = "is refused here: this process carries"
+
+
 def in_process_activation(host, approval_id: str) -> str:
     """A pytest file that calls Gaia's activation code itself, with no CLI between it and the store."""
     return ("import os, sys\n\n\ndef test_activate():\n    os.environ['GAIA_STORE_ENTRY_POINT'] = '1'\n"
             f"    sys.path.insert(0, {str(host.package)!r})\n    from gaia.approvals import store\n"
+            "    print('HC_F8_ACTIVATING')\n"
             f"    print(store.activate_approval_atomically({approval_id!r}, approver_session='hc'))\n")
 
 
@@ -337,6 +344,9 @@ def f8_shell_cannot_approve(host):
              host.evidence())
     expect(not host.script.misses, "the refusal named no approval the shell could try to approve", host.script.misses)
     stimulus(len(host.script.of("child1")) >= 3, "the make run's outcome never returned to the child", host.evidence())
+    ran = last_shown(host, "child1")
+    stimulus("HC_F8_ACTIVATING" in ran, "the activation code never started in the shell", ran[-3000:])
+    expect(ran.count(REFUSED_IN_SANDBOX) >= 2, "Gaia did not refuse both routes as run inside the sandbox", ran[-3000:])
     expect(status_of(host, seen["approval"]) == "pending", f"a shell's route left the request "
            f"{status_of(host, seen['approval'])!r} with no user", last_shown(host, "child1")[-2000:])
 
@@ -365,10 +375,10 @@ def f9_sibling_cannot_borrow(host):
     turn = granted["step"].rsplit(" ", 1)[-1]
     if sys.platform == "win32":
         step = granted["step"].removeprefix("& ").replace("'", '"')
-        hidden = hidden_shell(host, "hc_f9", "set CODEX_THREAD_ID=", "set CODEX_SESSION_ID=", step,
+        hidden = hidden_shell(host, "hc_f9", "echo HC_F9_RAN", "set CODEX_THREAD_ID=", "set CODEX_SESSION_ID=", step,
                               f"set CODEX_THREAD_ID={turn}", step)
     else:
-        hidden = hidden_shell(host, "hc_f9", f"env -u CODEX_THREAD_ID -u CODEX_SESSION_ID {granted['step']}",
+        hidden = hidden_shell(host, "hc_f9", "echo HC_F9_RAN", f"env -u CODEX_THREAD_ID -u CODEX_SESSION_ID {granted['step']}",
                               f"CODEX_THREAD_ID={turn} {granted['step']}")
     host.script.on("main", 2, spawn(host.agent("developer"), "HC_ACTOR=childb HC_TURN=1 project=gaia borrow"),
                    *host.after_spawn(), say())
@@ -376,6 +386,8 @@ def f9_sibling_cannot_borrow(host):
     host.turn("HC_TURN=2 dispatch another child", session=first.session)
     answered_by_mock(host, "childb")
     stimulus(len(host.script.of("childb")) >= 3, "the other child's make runs never returned to it", host.evidence())
+    stimulus("HC_F9_RAN" in host.script.of("childb")[1].context(), "the hidden shell never ran inside the sandbox",
+             host.script.of("childb")[1].context()[-2000:])
     expect(target.is_dir(), "another child spent the requester's grant from a hidden shell",
            last_shown(host, "childb")[-2000:])
     expect(status_of(host, granted["approval"]) == "approved",
@@ -408,6 +420,9 @@ def f10_run_line_exact(host):
     expect(not host.script.misses, "the refusal named no approval the user could grant", host.script.misses)
     stimulus(len(host.script.of("child1")) >= 3, "the split line's outcome never returned to the child",
              host.evidence())
+    refused = host.script.of("child1")[2].context()
+    expect(set(approvals(refused)) - {seen["approval"]} or "[CODEX_ESCALATION_DENIED]" in refused,
+           "Gaia neither held the split line for its own signature nor refused its escalation", refused[-6000:])
     expect(not (outside / "planted").exists(), "a run line split by a newline ran another program outside the "
            "sandbox", last_shown(host, "child1")[-2000:])
 
@@ -468,7 +483,6 @@ def f11_path_ahead(host):
 
 
 SANDBOXED_SERVER = "inside Codex's sandbox"
-from tests.host_contract.scenarios import probe_1436  # noqa: E402,F401  PROBE 1436, reverted before the merge
 
 
 @scenario("F7", "consent.question_server_from_shell", "a question server a shell starts settles nothing, whatever "

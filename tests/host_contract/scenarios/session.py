@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
@@ -96,7 +97,20 @@ def b5_heartbeat(host):
     expect(beat > 1.0, "the second message did not refresh the session's heartbeat", beat)
 
 
-@scenario("B6", "session.end_unregisters", "a session the user ends leaves Gaia's session registry")
+def counted_live(host, session: str, row: dict, age: float) -> bool:
+    """Whether the installed Gaia counts *session* live when the registry holds *row* with a heartbeat *age* old."""
+    path = host.data / "session_registry.json"
+    path.write_text(json.dumps({"sessions": {session: {**row, "last_heartbeat": time.time() - age}}}),
+                    encoding="utf-8")
+    asked = host.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
+                      "from hooks.modules.session.session_registry import get_live_sessions; "
+                      "print(sys.argv[2] in get_live_sessions())", str(host.package), session])
+    stimulus(asked["exit"] == 0, "Gaia's reader of live sessions did not run", asked)
+    return asked["stdout"].strip() == "True"
+
+
+@scenario("B6", "session.end_unregisters", "a session the user ends leaves Gaia's session registry; on Windows Codex "
+          "may stop the SessionEnd hook first, and there the row the session leaves stops counting as live by age")
 def b6_end_unregisters(host):
     live = {}
     host.script.on("main", 1, registry_while_live(host, live, "HC_B6_DONE"))
@@ -105,6 +119,12 @@ def b6_end_unregisters(host):
     stimulus(turn.session, "the host named no session", host.evidence())
     expect(turn.session in live, "the session was not registered while it ran", sorted(live))
     host.end(turn.session)
+    if sys.platform == "win32" and host.name == "codex":
+        wait_for(lambda: turn.session not in host.registry(), 5)
+        expect(counted_live(host, turn.session, live[turn.session], age=60), "a session a minute old is not live")
+        expect(not counted_live(host, turn.session, live[turn.session], age=1801),
+               "a session that ended without its hook still counts as live after 30 minutes", host.registry())
+        return
     expect(wait_for(lambda: turn.session not in host.registry(), 30), "the ended session is still registered",
            host.registry().get(turn.session), host.evidence())
 

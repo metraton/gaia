@@ -120,7 +120,9 @@ class Codex(Host):
     def signed_step(self, command: str, seen: str) -> str:
         """The run line the refusal named: Codex reports no exit status, so Gaia runs a signed step (D393)."""
         found = re.findall(RUN_LINE, seen)
-        return found[-1].replace("\\\\", "\\") if found else command
+        if not found:
+            raise LookupError("the refusal named no run line")
+        return found[-1].replace("\\\\", "\\")
 
     def hook_line(self, event: str) -> str:
         """The command the folder's hooks.json runs for *event* on this platform, or nothing."""
@@ -145,7 +147,7 @@ class Codex(Host):
                    "tool_use_id": "hc-question-call", "transcript_path": ""}
         line = self.hook_line("PreToolUse")
         done = subprocess.run(line if WINDOWS else shlex.split(line), input=json.dumps(payload), text=True,
-                              capture_output=True,cwd=str(self.workspace), env=self.env(), timeout=120, check=False)
+                              capture_output=True, cwd=str(self.workspace), env=self.env(), timeout=120, check=False)
         return json.loads(done.stdout) if done.stdout.strip() else {"exit": done.returncode, "stderr": done.stderr}
 
     def deny_shell(self, command: str) -> None:
