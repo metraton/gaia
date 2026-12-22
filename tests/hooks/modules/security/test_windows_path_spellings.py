@@ -526,7 +526,7 @@ def test_a_pattern_or_message_in_a_longer_line_keeps_its_free_verdict(command):
 @pytest.mark.parametrize("command", [
     "cat " + r"a\;" * 20000, "cat " + "(" * 60000 + r"a\b", "cat " + "$(" * 30000 + r"a\b", "cat " + "`" * 60001 + r"a\b",
     "cat " + r'"a\" ' * 12000, "cat " + r"config\.env " * 5000,
-])
+], ids=["resumes", "groups", "substitutions", "backticks", "quotes", "operands"])
 def test_a_long_line_is_read_within_the_verdict_deadline(command):
     from modules.security.windows_operands import windows_reading
 
