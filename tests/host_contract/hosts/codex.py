@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
+import subprocess
 import sys
 
 from tests.host_contract.hosts.base import Host, Turn
@@ -110,6 +112,30 @@ class Codex(Host):
         turn = Turn(done["exit"], done["stdout"], done["stderr"], thread, events, texts[-1] if texts else "")
         self.turns.append(turn)
         return turn
+
+    def signed_step(self, command: str, seen: str) -> str:
+        """The run line the refusal named: Codex reports no exit status, so Gaia runs a signed step (D393)."""
+        found = re.findall(r"gaia approvals run P-[0-9a-f]{32} --caller [A-Za-z0-9_-]+", seen)
+        return found[-1] if found else command
+
+    def record_question(self, session: str, approval_id: str) -> dict:
+        """Gaia's PreToolUse for the orchestrator's call to its question tool, run through the installed launcher."""
+        payload = {"hook_event_name": "PreToolUse", "session_id": session, "turn_id": "hc-question-turn",
+                   "cwd": str(self.workspace), "model": KNOWN_MODEL, "permission_mode": "default",
+                   "tool_name": "mcp__gaia__signature", "tool_input": {"approval_id": approval_id},
+                   "tool_use_id": "hc-question-call", "transcript_path": ""}
+        done = subprocess.run(["sh", str(self.package / "hooks" / "codex_launch.sh"), "PreToolUse",
+                               "hooks/pre_tool_use.py"], input=json.dumps(payload), text=True, capture_output=True,
+                              cwd=str(self.workspace), env=self.env(), timeout=120, check=False)
+        return json.loads(done.stdout) if done.stdout.strip() else {"exit": done.returncode, "stderr": done.stderr}
+
+    def deny_shell(self, command: str) -> None:
+        """An execpolicy rule in CODEX_HOME that forbids *command* and the run line of any signed step."""
+        rules = self.codex_home / "rules"
+        rules.mkdir(parents=True, exist_ok=True)
+        patterns = [shlex.split(command), ["gaia", "approvals", "run"]]
+        (rules / "hc.rules").write_text("".join(f"prefix_rule(pattern={json.dumps(p)}, decision=\"forbidden\")\n"
+                                                for p in patterns), encoding="utf-8")
 
     def child_handle(self, seen: str, main_session: str | None) -> str:
         """The task path spawn_agent answered with (``{"task_name":"/root/hc_child1"}``)."""

@@ -30,7 +30,8 @@ the Reject option's preview says `Nothing runs.` Template words are English;
 the Detail and the Details text are the specialist's, sealed when it requested
 (`subagent-request-approval`) and written in the user's language. Neither
 part is yours to write or change. OpenCode's question is being rebuilt for
-OpenCode 2 (brief `gaia-on-opencode-2`); this skill describes Claude Code's.
+OpenCode 2 (brief `gaia-on-opencode-2`); this skill describes Claude Code's,
+and Codex's own route is under "On Codex" below.
 You never print, copy, summarise or translate any part of it; you
 only run `gaia approvals question` and open what it gives you, unchanged. You
 can run it again at any time for the approvals still pending -- for example
@@ -88,6 +89,20 @@ refused outright: dispatch a specialist for it.
    `gaia approvals question --details <approval_id> ...`. Pass its output to
    the question tool the same way. If Gaia refuses a question, run
    `gaia approvals question` again for the ids it names.
+
+### On Codex
+
+Codex has no question tool Gaia can check, so Gaia asks through its own MCP
+server. For each pending signature, call `mcp__gaia__signature` with only
+`{"approval_id": "<P-...>"}`: one call per signature, never from a specialist.
+Gaia records the call, then opens its form, whose only answers are Approve and
+Reject; the call's result says what the user chose. Never ask a signature with
+`request_user_input_async`: the user could type an answer and you would read it
+first, so Gaia refuses any such question that names an approval. Codex reports
+no exit status for a command, so once Approved the specialist does not retry
+the command: it runs the line its denial named,
+`gaia approvals run <approval_id> --caller <its turn>`, which runs the signed
+bytes once and records how they ended.
 
 The user signs what the command does -- a push, an apply, a delete -- in the
 plain English every phrase was sealed in, seeing the whole route before the

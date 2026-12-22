@@ -747,7 +747,8 @@ CONSENT_REDUCING_SUBCOMMAND_EXCEPTIONS: Dict[Tuple[str, str], FrozenSet[str]] = 
 # Key:   (base_cmd, group)  -- group is non_flag_tokens[0].
 # Value: {verb: category}.
 SUBCOMMAND_VERB_TIER_EXCEPTIONS: Dict[Tuple[str, str], Dict[str, str]] = {
-    ("gaia", "approvals"): dict.fromkeys(("request-set", "request-file-write", "question", "show"), CATEGORY_READ_ONLY),
+    ("gaia", "approvals"): dict.fromkeys(("request-set", "request-file-write", "question", "show", "run"),
+                                         CATEGORY_READ_ONLY),
     ("gaia", "migrate"): {"plan": CATEGORY_SIMULATION, "diagnose": CATEGORY_SIMULATION},
     ("gh", "label"): {"list": CATEGORY_READ_ONLY},
 }

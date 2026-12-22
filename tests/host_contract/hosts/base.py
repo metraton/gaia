@@ -176,6 +176,11 @@ class Host:
         """A host permission rule that refuses *command* on the shell tool, whatever Gaia decides."""
         raise NotImplementedError
 
+    def signed_step(self, command: str, seen: str) -> str:
+        """What the requester sends to run *command* once it is granted: the command itself where the host reports
+        its exit status."""
+        return command
+
     def child_handle(self, seen: str, main_session: str | None) -> str:
         """The id the orchestrator resumes a finished child by, read from what the orchestrator was shown."""
         raise NotImplementedError

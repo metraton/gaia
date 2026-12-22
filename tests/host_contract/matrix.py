@@ -10,8 +10,6 @@ RUN = Cell("run")
 
 OC_HOST_RULES = ("absent",)
 
-CX_CONSENT = Cell("later", "Codex has no Gaia signature cycle yet, and its consent runs in a dispatched child",
-                  "task 1424 (gaia-on-codex order 10, rows C01-C07)")
 
 # A3, A6 and G3 have no control legs: their stimulus is Gaia's own install, uninstall or gaia_compact_when_idle
 # tool, which never happens without Gaia, so their red run is a mutation of the expectation, not a leg.
@@ -47,15 +45,20 @@ CELLS: dict[tuple[str, str], Cell] = {
                            "A2, C1, C4b (tests/host_contract/mock_model.py responses wire forms)"),
     ("F3", "claude_code"): Cell("human", "print mode has no surface to answer the signature question on",
                                 "the final sitting"),
-    ("F3", "codex"): CX_CONSENT,
-    ("F4", "codex"): CX_CONSENT,
+    ("F3", "codex"): Cell("later", "`codex exec` rejects every approval request it receives (its own warning, "
+                                   "measured under this suite), so Gaia's form has no surface outside the TUI; the "
+                                   "form's answers are pinned in tests/hooks/adapters/test_codex_consent.py",
+                          "task 1426 (gaia-on-codex order 12, C01 the form as the user sees it)"),
+    ("F7", "codex"): Cell("run", "the stimulus is Gaia's own question server started from a shell, which neither "
+                                 "control leg can host: absent has no server, and mute silences only the hooks, while "
+                                 "the refusal lives in the server", controls=()),
+    **{("F7", h): Cell("excluded", "Gaia's MCP question server is Codex's alone; this host asks through its own "
+                                   "question tool, judged by F3", "F3") for h in ("claude_code", "opencode")},
     ("G2", "claude_code"): Cell("excluded", "Claude Code compacts a specialist only at its context limit, and nothing "
                                             "a user or the suite sends compacts one mid-turn", "OpenCode map row C3"),
     ("G3", "claude_code"): Cell("excluded", "Claude Code offers no tool that schedules a compaction; the user types "
                                             "/compact, which G1 drives", "OpenCode map row C4 (OpenCode only)"),
     ("G3", "codex"): Cell("excluded", "Codex has no compaction Gaia can schedule", "codex map row K06"),
-    ("F2", "codex"): CX_CONSENT,
-    ("F6", "codex"): CX_CONSENT,
     ("G4", "opencode"): Cell("excluded", "OpenCode compacts automatically by its own default (compaction.auto); Gaia "
                                          "writes nothing to turn it on", "OpenCode map row C5"),
     ("G4", "codex"): Cell("excluded", "Codex has no setting that turns automatic compaction on: its own "
@@ -83,7 +86,6 @@ CELLS: dict[tuple[str, str], Cell] = {
                                       "skill load can be seen; the memory-skill guard is lifted and no human-register "
                                       "reminder is shown (memory_skill_guard.skill_loads_observable)",
                           "codex map row D15 (codex_parity.py exclusion)"),
-    **{(s, "codex"): CX_CONSENT for s in ("F1a", "F1b", "F1c", "F1d")},
     ("C7a", "claude_code"): Cell("run", "both tool sets are the `agent` setting and the agents' `tools:` lists Gaia's "
                                         "install writes; mute hooks cannot change them", controls=("absent",)),
     ("C6a", "claude_code"): Cell("excluded", "under Gaia's install Claude Code 2.1.333 offers no actor an MCP tool: the "
@@ -114,7 +116,14 @@ ON_WINDOWS: dict[tuple[str, str], Cell] = {
                                    "(a file, or the gaia CLI's write to the store) before Gaia's verdict counts, so "
                                    "the effect the cell judges never lands (CI run 50923839503)",
                           "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)")
-       for s in ("C4b", "E5", "F5a")},
+       for s in ("C4b", "E5", "F5a", "F1a", "F1b", "F1c", "F1d", "F2", "F4")},
+    ("F6", "codex"): Cell("later", "on Windows the main session's T3 denial showed no request-set line naming "
+                                   "--caller main in the installed leg (CI run 50941624110), and the run kept no "
+                                   "text of what Codex showed the model, so the cause is not measured",
+                          "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)"),
+    ("F7", "codex"): Cell("later", "on Windows the server's sandbox test reads the process token's restriction, and "
+                                   "whether Codex's unelevated sandbox restricts a shell's token is not measured",
+                          "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)"),
     ("C3", "codex"): Cell("later", "on Windows the specialist's cp onto the store's gaia.db is held for a signature "
                                    "(sign.lands) instead of refused by its floor rule (CI run 50923839503)",
                           "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)"),

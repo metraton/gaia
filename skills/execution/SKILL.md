@@ -38,6 +38,14 @@ source changes. The same prohibition applies to fixtures and bulk operations.
    `APPROVAL_REQUEST` and the same approval id; the orchestrator asks the
    user and resumes you after the answer. This is the same in Claude Code and
    OpenCode, and nothing is asked in your session.
+   On Codex you do not send the signed command itself: Codex reports no exit
+   status for a call, so Gaia refuses that retry with `[CODEX_SIGNED_STEP]`,
+   spends nothing, and names the line to run instead,
+   `gaia approvals run <approval_id> --caller <your turn>`. Run that line
+   exactly as printed: it runs the sealed bytes once, in their sealed folder,
+   and exits with their own exit status, which it records. A second run, or
+   one under another turn's `--caller`, is refused with `[GAIA_STEP_REFUSED]`
+   and runs nothing.
 3. After every result, checkpoint the exact command, index and exit status
    on the contract `# Your Contract (resumed)` names, and close that one. In
    Claude Code that block arrives as context on your first tool call

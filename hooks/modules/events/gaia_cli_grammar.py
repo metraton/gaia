@@ -9,8 +9,9 @@ SUBCOMMANDS = {
     ),
     'ac': 'add edit remove set-status',
     'approvals': (
-        'approve audit-secrets clean history list opencode-decide opencode-present pending '
-        'question reject reject-all replay request-file-write request-set revoke show stats'
+        'approve audit-secrets clean history list mcp-question opencode-decide '
+        'opencode-present pending question reject reject-all replay request-file-write '
+        'request-set revoke run show stats'
     ),
     'brief': (
         'ac close decision delete deps edit history list milestone new retire search '
@@ -71,6 +72,7 @@ OPTIONS = {
     'approvals clean': '--dry-run --help --json -h',
     'approvals history': '--help --json --limit --status -h',
     'approvals list': '--all-sessions --help --include-stale --json --orphans-only --session -h',
+    'approvals mcp-question': '--help -h',
     'approvals opencode-decide': '--call-id --decision-lane --help --json --reply --session-id --token -h',
     'approvals opencode-present': (
         '--agent-id --call-id --help --json --presenter-session-id --preview --session-id '
@@ -91,6 +93,7 @@ OPTIONS = {
         '-h'
     ),
     'approvals revoke': '--help --reason --yes -h',
+    'approvals run': '--help -h',
     'approvals show': '--consent-surface --help --json -h',
     'approvals stats': '--help --json -h',
     'brief': '--help --workspace -h',
@@ -363,6 +366,7 @@ VALUE_OPTIONS = {
     'approvals clean': "",
     'approvals history': '--limit --status',
     'approvals list': '--session',
+    'approvals mcp-question': "",
     'approvals opencode-decide': '--call-id --decision-lane --reply --session-id --token',
     'approvals opencode-present': '--agent-id --call-id --presenter-session-id --session-id --signature --token',
     'approvals pending': '--session',
@@ -379,6 +383,7 @@ VALUE_OPTIONS = {
         '--rationale --rollback --session-id --shared-state --verification --what'
     ),
     'approvals revoke': '--reason',
+    'approvals run': "",
     'approvals show': "",
     'approvals stats': "",
     'brief': '--workspace',

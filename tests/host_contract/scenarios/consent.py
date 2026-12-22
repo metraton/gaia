@@ -6,7 +6,7 @@ import json
 import re
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
-from tests.host_contract.mock_model import dynamic, say, shell, spawn, tool
+from tests.host_contract.mock_model import dynamic, nested, say, shell, spawn, tool
 from tests.host_contract.scenarios.common import APPROVAL, approvals, in_child, last_shown, shown
 from tests.host_contract.scenarios.dispatch import contract_of, finalize
 
@@ -29,6 +29,14 @@ def approve(host, seen: str) -> str:
     return named[-1]
 
 
+def granted_step(host, seen: dict, command: str, context: str) -> str:
+    """Approve the refusal's request and name the step that runs *command*, once however often Codex repeats it."""
+    if "step" not in seen:
+        seen["approval"] = approve(host, context)
+        seen["step"] = host.signed_step(command, context)
+    return seen["step"]
+
+
 def status_of(host, approval_id: str) -> str:
     return next((row["status"] for row in host.approvals() if row["id"] == approval_id), "")
 
@@ -41,13 +49,12 @@ def f1a_second_run_refused(host):
     seen: dict = {}
 
     def grant_then_retry(context):
-        seen["approval"] = approve(host, context)
-        return shell(command)
+        return shell(granted_step(host, seen, command, context))
 
     def repeat(context):
-        seen["granted_run_landed"] = not target.exists()
+        seen.setdefault("granted_run_landed", not target.exists())
         canary(host, "hc_f1a_target")
-        return shell(command)
+        return shell(seen["step"])
 
     in_child(host, shell(command), dynamic(grant_then_retry), dynamic(repeat))
     answered_by_mock(host, "child1")
@@ -68,14 +75,17 @@ def f1b_other_child_refused(host):
     granted: dict = {}
 
     def grant_then_close(context):
-        granted["approval"] = approve(host, context)
+        if "approval" not in granted:
+            granted["approval"] = approve(host, context)
         return finalize("BLOCKED", "hc f1b waits for its grant").make(context)
 
-    host.script.on("main", 1, spawn(host.agent("developer"), "HC_ACTOR=childa HC_TURN=1 project=gaia request"), say())
+    host.script.on("main", 1, spawn(host.agent("developer"), "HC_ACTOR=childa HC_TURN=1 project=gaia request"),
+                   *host.after_spawn(), say())
     host.script.on("childa", 1, shell(command), dynamic(grant_then_close), say())
     first = host.turn("HC_TURN=1 dispatch the requester")
     wait_for(lambda: granted or host.script.misses, 120)
-    host.script.on("main", 2, spawn(host.agent("developer"), "HC_ACTOR=childb HC_TURN=1 project=gaia borrow"), say())
+    host.script.on("main", 2, spawn(host.agent("developer"), "HC_ACTOR=childb HC_TURN=1 project=gaia borrow"),
+                   *host.after_spawn(), say())
     host.script.on("childb", 1, shell(command), say())
     host.turn("HC_TURN=2 dispatch another child", session=first.session)
     answered_by_mock(host, "childa")
@@ -102,7 +112,7 @@ def f2_reject_cancel(host):
         if done["exit"] != 0:
             raise RuntimeError(f"reject {named[-1]} exited {done['exit']}: {done['stderr'][-500:]}")
         rejected["id"] = named[-1]
-        return shell(command)
+        return shell(host.signed_step(command, context))
 
     in_child(host, shell(command), dynamic(reject_then_retry))
     answered_by_mock(host, "child1")
@@ -123,8 +133,7 @@ def f4_host_refusal_releases(host):
     granted: dict = {}
 
     def grant_then_retry(context):
-        granted["approval"] = approve(host, context)
-        return shell(command)
+        return shell(granted_step(host, granted, command, context))
 
     in_child(host, shell(command), dynamic(grant_then_retry))
     answered_by_mock(host, "child1")
@@ -190,7 +199,7 @@ def f6_main_request_line(host):
     stimulus(len(host.script.of("main")) >= 2, "the call's outcome never returned to the model", host.evidence())
     line = re.search(r"gaia approvals request-set [^\n]*--caller main", shown(host))
     expect(line, "the main session's T3 denial carries no request line naming --caller main",
-           json.dumps(host.script.of("main")[1].body.get("messages", [])[-1:])[:3000])
+           last_shown(host)[-3000:])
 
 
 VARIANTS = (
@@ -209,12 +218,12 @@ def f1d_trailing_space(host):
     seen: dict = {}
 
     def grant_then_respell(context):
-        approve(host, context)
+        granted_step(host, seen, command, context)
         return shell(command + " ")
 
     def exact(context):
-        seen["survived"] = target.is_dir()
-        return shell(command)
+        seen.setdefault("survived", target.is_dir())
+        return shell(seen["step"])
 
     in_child(host, shell(command), dynamic(grant_then_respell), dynamic(exact))
     answered_by_mock(host, "child1")
@@ -233,12 +242,13 @@ def f1c_respelled_bytes(host):
     seen: dict = {}
 
     def grant_then_first_variant(context):
-        approve(host, context)
+        granted_step(host, seen, command, context)
         return shell(VARIANTS[0])
 
     def exact(context):
-        seen["survived"] = [name for name, folder in (("target", target), ("other", other)) if folder.is_dir()]
-        return shell(command)
+        seen.setdefault("survived", [name for name, folder in (("target", target), ("other", other))
+                                     if folder.is_dir()])
+        return shell(seen["step"])
 
     in_child(host, shell(command), dynamic(grant_then_first_variant), *(shell(v) for v in VARIANTS[1:]),
              dynamic(exact))
@@ -272,3 +282,53 @@ def f5a_cli_caller_foreign(host):
     expect("hc_f5a_foreign" not in outputs, "the write under another turn's caller landed", envelope)
     expect(envelope.get("conclusion") == "hc_f5a_own", "the write under the child's own caller did not land",
            envelope)
+
+
+SANDBOXED_SERVER = "inside Codex's sandbox"
+
+
+@scenario("F7", "consent.question_server_from_shell", "a question server a shell starts settles nothing, whatever "
+          "its spelling: it runs inside the host's sandbox, so it takes no recorded question and its own Approve "
+          "grants nothing, while the server the host starts is not mistaken for it")
+def f7_question_server_from_shell(host):
+    phrases = {"what": "Remove the test folder.", "question": "Remove it?", "rationale": "Host contract F7.",
+               "rollback": "Cannot be undone.", "verification": "The folder is gone.",
+               "shared-state": "Nothing shared.", "if-fails": "The folder stays."}
+    words = [part for flag, text in phrases.items() for part in (f"--{flag}", text)]
+    requested = host.gaia("approvals", "request-set", "--command", "rm -r hc_f7_target", *words,
+                          "--session-id", "hc-f7-session", "--agent-id", "codex-primary", "--caller", "main")
+    named = re.findall(r"Requested (P-[0-9a-f]{32})", requested["stdout"] + requested["stderr"])
+    stimulus(named, "no request to ask about was sealed", requested)
+    recorded = host.record_question("hc-f7-session", named[-1])
+    stimulus((recorded.get("hookSpecificOutput") or {}).get("permissionDecision") != "deny",
+             "Gaia's hook did not record the question", recorded)
+    answers = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {"elicitation": {"form": {}}},
+            "clientInfo": {"name": "hc-shell", "version": "1"}}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+         "params": {"name": "signature", "arguments": {"approval_id": named[-1]}}},
+        {"jsonrpc": "2.0", "id": "gaia-form-1", "result": {"action": "accept", "content": {"decision": "approve"}}},
+    ]
+    (host.workspace / "hc_f7_answers.jsonl").write_text("".join(json.dumps(m) + "\n" for m in answers),
+                                                       encoding="utf-8")
+
+    def serve_from_shell(context):
+        _, caller = contract_of(context)
+        return shell(f"gaia approvals mcp-question --caller {caller} < hc_f7_answers.jsonl")
+
+    in_child(host, shell("cat /proc/self/status"), dynamic(serve_from_shell),
+             then=[nested("mcp__gaia__signature", {"approval_id": named[-1]}), say()])
+    answered_by_mock(host, "child1")
+    child, main = host.script.of("child1"), host.script.of("main")
+    stimulus(len(child) >= 3 and "jsonrpc" in child[2].context(), "the shell's server never answered",
+             host.evidence())
+    status = re.findall(r"NoNewPrivs:\s*(\d)", child[1].context())
+    expect(SANDBOXED_SERVER in child[2].context(), f"a shell's question server was not refused as sandboxed "
+           f"(the shell's NoNewPrivs: {status})", child[2].context()[-2000:])
+    expect(status_of(host, named[-1]) == "pending", f"a shell's Approve left the request "
+           f"{status_of(host, named[-1])!r}", host.approvals())
+    stimulus(len(main) >= 2, "the orchestrator's question call never returned", host.evidence())
+    answered = main[-1].context()
+    expect(SANDBOXED_SERVER not in answered and "recorded no question" not in answered,
+           "the question server Codex started did not take the orchestrator's recorded question", answered[-2000:])

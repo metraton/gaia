@@ -1641,13 +1641,14 @@ def _requester_identity(args) -> tuple[str, str]:
     """Resolve the requesting session and agent: the dispatch env, else explicit flags.
 
     The OpenCode plugin exports ``GAIA_HOST_SESSION_ID`` to a dispatched
-    shell, Claude Code exports ``CLAUDE_CODE_SESSION_ID``, and both hosts
-    inject ``GAIA_DISPATCH_AGENT``; neither is guessed. In a dispatched shell
+    shell, Claude Code exports ``CLAUDE_CODE_SESSION_ID``, Codex
+    ``CODEX_SESSION_ID``, and the agent is the exported or bound
+    ``GAIA_DISPATCH_AGENT``; neither is guessed. In a dispatched shell
     ``--agent-id``/``--session-id`` are refused: the hook matches the retry
     against the dispatch identity, so a grant sealed under a flag's identity
     could never be consumed.
     """
-    from gaia.agent_identity import canonical_agent_name, dispatch_agent_from_env
+    from gaia.agent_identity import canonical_agent_name, dispatch_agent_from_env, host_session_from_env
 
     dispatch_agent = dispatch_agent_from_env()
     flags = [
@@ -1660,13 +1661,7 @@ def _requester_identity(args) -> tuple[str, str]:
             "(GAIA_DISPATCH_AGENT), and Gaia seals the request under that identity "
             "so the retry can consume it"
         )
-    session_id = (
-        getattr(args, "session_id", None)
-        or os.environ.get("GAIA_HOST_SESSION_ID")
-        or os.environ.get("CLAUDE_CODE_SESSION_ID")
-        or os.environ.get("CLAUDE_SESSION_ID")
-        or ""
-    )
+    session_id = getattr(args, "session_id", None) or host_session_from_env()
     agent_id = canonical_agent_name(getattr(args, "agent_id", None)) or dispatch_agent
     return session_id, agent_id
 
@@ -2286,6 +2281,37 @@ def cmd_history(args) -> int:
     return 0
 
 
+def cmd_run(args) -> int:
+    """Run the next signed step of an approval as its requesting turn; exit with the step's own exit status."""
+    from gaia.agent_identity import bound_caller, host_session_from_env
+    from gaia.approvals import signed_step
+
+    approval_id = _require_canonical_approval_id(args.approval_id, args)
+    if approval_id is None:
+        return 2
+    turn = bound_caller()
+    if not turn:
+        _print_error("name the turn that requested the signature: --caller <turn id>, or main", args)
+        return 2
+    try:
+        return signed_step.run(approval_id, session_id=host_session_from_env(), turn=turn)
+    except signed_step.StepRefused as exc:
+        _print_error(f"[GAIA_STEP_REFUSED] {exc}. Nothing ran.", args)
+        return 2
+
+
+def cmd_mcp_question(args) -> int:
+    """Serve Gaia's signature question over MCP stdio until Codex closes the session."""
+    import sys as _sys
+
+    hooks_dir = str(_PLUGIN_ROOT / "hooks")
+    if hooks_dir not in _sys.path:
+        _sys.path.insert(0, hooks_dir)
+    import codex_mcp
+
+    return codex_mcp.main()
+
+
 def cmd_replay(args) -> int:
     """Show the commands of an executed approval; it never runs them.
 
@@ -2790,6 +2816,32 @@ def register(subparsers) -> None:
     p_replay.add_argument("--yes", action="store_true", help="Skip confirmation prompt")
     p_replay.add_argument("--json", action="store_true", help="JSON output")
     p_replay.set_defaults(func=cmd_replay)
+
+    p_run = sub.add_parser(
+        "run",
+        help="Run the next signed step of an approval once, recording its real exit status",
+        description=(
+            "Run the next step APPROVAL_ID signs, as the turn that requested it: the sealed\n"
+            "bytes, unchanged, in the folder they were sealed in. The step is spent before it\n"
+            "runs and closed with the exit status its process returns, which this command\n"
+            "exits with. A second run, another turn, or an approval not yet granted runs\n"
+            "nothing and exits 2. On Codex every signed step runs this way, since Codex\n"
+            "reports no exit status for a tool call."
+        ),
+    )
+    p_run.add_argument("approval_id", metavar="APPROVAL_ID", help="P-{uuid4hex} of the granted approval")
+    p_run.set_defaults(func=cmd_run)
+
+    p_mcp = sub.add_parser(
+        "mcp-question",
+        help="Serve Gaia's signature question to Codex over MCP stdio (Codex starts it)",
+        description=(
+            "Gaia's MCP server for Codex: its one tool, signature, asks the user the pending\n"
+            "request Gaia's PreToolUse recorded for that call, as a form with Approve and\n"
+            "Reject only. Codex starts it from the installed folder's .codex/config.toml."
+        ),
+    )
+    p_mcp.set_defaults(func=cmd_mcp_question)
 
     # reject
     p_reject = sub.add_parser(

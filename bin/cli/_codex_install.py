@@ -111,8 +111,9 @@ def _toml_string(value: str) -> str:
 
 
 def _mcp_command(package_root: Path) -> tuple[str, list[str]]:
-    """The Python that runs Gaia's MCP server, isolated so the server's folder shadows no module."""
-    return sys.executable or "python3", ["-I", str(package_root / _MCP_SERVER)]
+    """The isolated Python that runs Gaia's MCP server through ``bin/gaia``, so the server is a store entry point."""
+    return sys.executable or "python3", ["-I", str(package_root / "bin" / "gaia"), "approvals", "mcp-question",
+                                         "--caller", "main"]
 
 
 def config_document(package_root: Path, data_folder: Path) -> str:
@@ -134,6 +135,9 @@ def config_document(package_root: Path, data_folder: Path) -> str:
         "[mcp_servers.gaia]",
         f"command = {_toml_string(command)}",
         f"args = [{', '.join(_toml_string(arg) for arg in args)}]",
+        "",
+        "[mcp_servers.gaia.env]",
+        f"GAIA_DATA_DIR = {_toml_string(str(data_folder))}",
         "",
     ])
 
