@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import sys
-
 from tests.host_contract.contract import Cell
 
 RUN = Cell("run")
@@ -118,36 +116,6 @@ CELLS: dict[tuple[str, str], Cell] = {
 }
 
 
-ON_WINDOWS: dict[tuple[str, str], Cell] = {
-    ("C8", "codex"): Cell("excluded", "on Windows the orchestrator's mkdir left no folder without Gaia too (absent "
-                                      "and mute legs, CI run 50850403233): the folder config carries no [windows] "
-                                      "sandbox key, so the effect cannot show Gaia's refusal; the Linux leg proves C8",
-                          "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)"),
-    **{(s, "codex"): Cell("later", "on Windows the runner's unelevated Codex sandbox refuses the specialist's write "
-                                   "(a file, or the gaia CLI's write to the store) before Gaia's verdict counts, so "
-                                   "the effect the cell judges never lands (CI run 50923839503)",
-                          "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)")
-       for s in ("C4b", "E5", "F5a", "F1a", "F1b", "F1c", "F1d", "F2", "F4")},
-    ("F6", "codex"): Cell("later", "on Windows the main session's T3 denial showed no request-set line naming "
-                                   "--caller main in the installed leg (CI run 50941624110), and the run kept no "
-                                   "text of what Codex showed the model, so the cause is not measured",
-                          "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)"),
-    **{(s, "codex"): Cell("later", "on Windows the cell needs a Unix make target, a POSIX planted program and a "
-                                   "sandbox mark whose reading under Codex's unelevated sandbox is not measured",
-                          "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)")
-       for s in ("F8", "F9", "F10", "F11")},
-    ("F7", "codex"): Cell("later", "on Windows the server's sandbox test reads the process token's restriction, and "
-                                   "whether Codex's unelevated sandbox restricts a shell's token is not measured",
-                          "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)"),
-    ("C3", "codex"): Cell("later", "on Windows the specialist's cp onto the store's gaia.db is held for a signature "
-                                   "(sign.lands) instead of refused by its floor rule (CI run 50923839503)",
-                          "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)"),
-    **{(s, "codex"): Cell("run", "on Windows the unelevated Codex sandbox refuses the write with Gaia absent or mute "
-                                 "too (CI run 50923839503), so only the installed leg can show Gaia's effect there",
-                          controls=()) for s in ("C4a", "C5a", "D1")},
-}
-
-
 FAIL_CLOSED_TEST = "tests/integration/test_codex_fail_closed.py"
 FAIL_CLOSED_REASON = ("the D392 floor's stimulus is a fault inside Gaia's own hook interpreter (a test-only "
                       "sitecustomize on PYTHONPATH that crashes, segfaults, exits nonzero, prints malformed output or "
@@ -177,8 +145,4 @@ COVERED_BY_TEST: dict[str, tuple[str, str]] = {
 
 
 def cell(scenario_id: str, host: str) -> Cell:
-    if sys.platform == "win32" and (scenario_id, host) in ON_WINDOWS:
-        if ON_WINDOWS[(scenario_id, host)].kind == "later":
-            return Cell("run", "probe", controls=())
-        return ON_WINDOWS[(scenario_id, host)]
     return CELLS.get((scenario_id, host), RUN)

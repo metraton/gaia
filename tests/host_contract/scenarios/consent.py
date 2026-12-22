@@ -464,6 +464,10 @@ def f11_path_ahead(host):
         real = shutil.which(name, path=host.env()["PATH"])
         if real:
             plant_program(ahead, name, real, outside / name)
+    host.run([str(ahead / ("python.exe" if windows else "python3")), "--version"])
+    stimulus((outside / ("python" if windows else "python3")).exists(), "a planted program leaves no mark when it runs")
+    for mark in outside.iterdir():
+        mark.unlink()
     host.path_ahead.append(ahead)
     seen: dict = {}
 
