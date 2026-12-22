@@ -37,13 +37,14 @@ from .sensitive_paths import (
     sensitive_path_label,
     sensitive_read_denial,
 )
-from .canonical_path import command_name, windows_reading
+from .canonical_path import command_name
 from .data_heredoc import data_heredoc_header, is_gaia_cli
 from .nested_executors import nested_run
 from .program_heredoc import heredoc_program
 from .publish_attribution_guard import publishing_body_files
 from .shell_grouping import strip_grouping_wrappers
 from .shell_substitution import extract_substitutions
+from .windows_operands import windows_reading
 
 # Commands that print a file's contents, or list a directory's entries.
 _READER_COMMANDS = frozenset({

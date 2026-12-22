@@ -65,7 +65,7 @@ import shlex
 from typing import List, Optional, Tuple
 from urllib.parse import unquote, urlsplit
 
-from .canonical_path import command_name, windows_reading
+from .canonical_path import command_name
 from .data_heredoc import _literal_words, is_gaia_cli
 from .flag_classifiers import AWK_PROGRAMS, OUTCOME_READ_ONLY, classify_by_flags
 from .mutative_verbs import UNKNOWN_CWD, cwd_after_component, detect_mutative_command
@@ -80,6 +80,7 @@ from .sensitive_paths import expand_home
 from .shell_grouping import strip_grouping_wrappers
 from .shell_substitution import extract_substitutions
 from .shell_write_guard import downloader_paths
+from .windows_operands import windows_reading
 
 # ---------------------------------------------------------------------------
 # Write-capability sets
