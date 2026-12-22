@@ -29,8 +29,8 @@ _GAIA_VERDICT_DEADLINE = 50.0  # hooks/pre_tool_use.py::_JUDGE_SECONDS_DEFAULT
 _SHIPPED = ("hooks/codex_launch.sh", "hooks/codex_launch.ps1", "hooks/codex_floor.py",
             "hooks/codex_permission_request.py", "hooks/codex_mcp.py")
 _REAL_PYTHON = os.path.realpath(sys.executable)
-_REAL_TIMEOUT = shutil.which("timeout")
-_RUNTIME = [_REAL_PYTHON, _REAL_TIMEOUT or "/usr/bin/timeout"]
+_REAL_TIMEOUT = str(_REPO / "tests" / "fixtures" / "timeout_without_deadline")
+_RUNTIME = [_REAL_PYTHON, _REAL_TIMEOUT]
 
 
 def _package(workspace: Path) -> Path:
@@ -313,7 +313,7 @@ def _program(folder: Path, name: str) -> Path:
     return program
 
 
-@pytest.mark.skipif(sys.platform == "win32" or not _REAL_TIMEOUT, reason="POSIX program files and a timeout")
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX program files")
 @pytest.mark.parametrize("folder", [".venv/bin", "node_modules/.bin"])
 def test_the_install_records_no_python_or_timeout_a_sandboxed_process_could_replace(tmp_path, monkeypatch, folder):
     workspace, data = tmp_path / "ws", tmp_path / "data"
@@ -512,8 +512,8 @@ def test_a_permission_request_passes_only_a_decision(tmp_path, body, expected):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the POSIX launcher")
-@pytest.mark.parametrize("recorded", [[], ["python3", _REAL_TIMEOUT or "/usr/bin/timeout"],
-                                      ["/gone/bin/python3", _REAL_TIMEOUT or "/usr/bin/timeout"],
+@pytest.mark.parametrize("recorded", [[], ["python3", _REAL_TIMEOUT],
+                                      ["/gone/bin/python3", _REAL_TIMEOUT],
                                       [_REAL_PYTHON, "/gone/bin/timeout"]],
                          ids=["an-install-before-the-record", "a-bare-name", "a-python-gone", "a-timeout-gone"])
 def test_a_recorded_program_that_cannot_run_denies_with_the_repair_and_never_searches_path(tmp_path, recorded):

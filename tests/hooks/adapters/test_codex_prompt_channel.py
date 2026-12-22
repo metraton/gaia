@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -16,7 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "codex" / "linux" / "0.178.0"
 LAUNCHER = ROOT / "hooks" / "codex_launch.sh"
-RUNTIME = [os.path.realpath(sys.executable), os.path.realpath(shutil.which("timeout") or "/usr/bin/timeout")]
+RUNTIME = [os.path.realpath(sys.executable), str(ROOT / "tests" / "fixtures" / "timeout_without_deadline")]
 SESSION = "01a28629-348e-7c70-ab5b-be74cf8a25f9"
 ENTRIES = {
     "SessionStart": "hooks/session_start.py",
