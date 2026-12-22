@@ -27,7 +27,11 @@ _DRIVE_ROOT = re.compile(r"^[A-Za-z]:(?:/|$)")
 _SHORT_NAME = re.compile(r"^([^~./]{1,6})~\d{1,6}(?:\.([^.]{1,3}))?$")
 _EXECUTABLE_SUFFIXES = (".exe", ".com", ".cmd", ".bat")
 _INTERPRETER_LAUNCHERS = {"py": "python3"}
-_PATH_CHARACTER = re.compile(r"[^$`\"'\s;|&<>()]")
+_ROOTED_WINDOWS_PATH = re.compile(
+    r"(?<![^\s\"'=:,(<>|;&])"
+    r"(?:[A-Za-z]:\\|\\\\|%[A-Za-z_][\w()]*%\\|\$env:[A-Za-z_]\w*\\|~\\)"
+    r"[^\s\"'`|;&<>()]*"
+)
 
 
 def git_bash_to_windows(path: str) -> str:
@@ -60,27 +64,8 @@ def _windows_form(path: str) -> str:
 
 
 def windows_reading(command: str) -> Optional[str]:
-    """*command* with each unquoted backslash before a path character read as the separator Windows shells take it for; None when none is."""
-    out, quote, index = [], "", 0
-    while index < len(command):
-        char = command[index]
-        if quote == "'" and char == "'":
-            quote = ""
-        elif quote == "'":
-            pass
-        elif char == "\\" and not quote and _PATH_CHARACTER.match(command, index + 1):
-            char = "/"
-        elif char == "\\":
-            out.append(command[index:index + 2])
-            index += 2
-            continue
-        elif char == quote:
-            quote = ""
-        elif not quote and char in "'\"":
-            quote = char
-        out.append(char)
-        index += 1
-    reading = "".join(out)
+    """*command* with the backslashes of each rooted Windows path, quoted or not, read as separators; None when it names none."""
+    reading = _ROOTED_WINDOWS_PATH.sub(lambda match: match.group(0).replace("\\", "/"), command)
     return reading if reading != command else None
 
 

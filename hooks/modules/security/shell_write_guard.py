@@ -74,6 +74,8 @@ def _split_components(text: str) -> List[str]:
     opening quote -- making a redirect that was only ever QUOTED read as one
     being used.
     """
+    from ..tools.shell_parser import _ansi_c_body
+
     components: List[str] = []
     current: List[str] = []
     quote: Optional[str] = None
@@ -83,6 +85,14 @@ def _split_components(text: str) -> List[str]:
         if quote != "'" and char == "\\":
             current.append(text[index:index + 2])
             index += 2
+            continue
+        if quote is None and text.startswith("$'", index):
+            try:
+                end = _ansi_c_body(text, index + 2)[1]
+            except ValueError:
+                end = len(text)
+            current.append(text[index:end])
+            index = end
             continue
         if quote is None and char in ("'", '"'):
             quote = char

@@ -511,6 +511,7 @@ class ShellCommandParser:
         components = []
         current = []
         i = 0
+        heredocs: List["tuple[str, bool]"] = []
 
         in_single_quote = False
         in_double_quote = False
@@ -548,6 +549,24 @@ class ShellCommandParser:
             if in_single_quote or in_double_quote:
                 current.append(char)
                 i += 1
+                continue
+
+            # A heredoc body is split as a script of its own, so a quote it
+            # leaves open cannot swallow the commands after its delimiter.
+            if char == '\n' and heredocs:
+                if current:
+                    components.append(''.join(current))
+                    current = []
+                end = _heredoc_bodies_end(command, i + 1, heredocs)
+                components.extend(self._split_on_operators(command[i + 1:end]))
+                i, heredocs = end, []
+                continue
+
+            opener = None if command.startswith('<<<', i) else _HEREDOC_OPENER.match(command, i)
+            if opener:
+                heredocs.append((next(g for g in opener.groups()[1:] if g is not None), opener.group(1) == "-"))
+                current.append(opener.group(0))
+                i = opener.end()
                 continue
 
             if i + 1 < len(command):

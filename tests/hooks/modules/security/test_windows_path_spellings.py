@@ -223,6 +223,98 @@ def test_ordinary_unquoted_windows_commands_pass_every_path_guard(command):
     assert not bash_read_refused(command)
 
 
+@pytest.mark.parametrize("command", [
+    r"Select-String -Pattern process\.env app.js",
+    r"Select-String process\.env src\app.js",
+    r"findstr process\.env app.js",
+    r"findstr /c:process\.env app.js",
+    r"Get-Content app.js | Select-String process\.env",
+    r"Get-ChildItem -Recurse src | Select-String process\.env",
+    r"sls process\.env app.js",
+    r"type app.js | findstr process\.env",
+    r"find . -name '*.js' -exec grep -l process\.env {} +",
+    r"xargs grep process\.env",
+    r"gh pr create --title read\ process\.env --body x",
+    r"Select-String \.gaia\b notes.md",
+    r"sed -n s/\.env\b/x/p notes.md",
+    r"grep -rn \.claude\b src",
+    r"cp notes.md docs\.claude/hooks",
+    r'grep -n "\\.env" app.js',
+    r"grep -rnE '\\.env\b' src",
+    r'rg "\\.ssh\\b" notes.md',
+    r'Select-String -Pattern "\\.gaia\\gaia\.db" notes.md',
+    r'sed -i "s/a:\\.env/b/" notes.md',
+    r'printf "%s\\n" .envrc-notes',
+    r'echo ~\.ssh-notes',
+])
+def test_a_backslash_that_names_no_windows_path_keeps_its_free_verdict(command):
+    assert not db_refused(command)
+    assert protected_path_guard.check(command)[0] is True
+    assert not bash_read_refused(command)
+
+
+HIDDEN_AFTER = [
+    'cd "C:\\temp\\"; ',
+    "# don't\n",
+    "cat <<'EOF'\nit's\nEOF\n",
+    r"echo $'a\'b'; ",
+]
+
+
+@pytest.mark.parametrize("command", [
+    rf'cmd /c "copy x {STORE}"',
+    *(prefix + rf"cp x {STORE}" for prefix in HIDDEN_AFTER),
+    r"cp gaia.db C:\Users\x\.gaia" + "\\",
+])
+def test_a_windows_store_path_inside_a_payload_or_after_a_quote_is_refused(command):
+    assert db_refused(command) is True
+
+
+@pytest.mark.parametrize("command", [
+    r'cmd /c "copy x C:\repo\.claude\settings.json"',
+    'cmd /c "copy x .claude/settings.json"',
+    r'powershell -Command "Copy-Item x C:\repo\.claude\settings.json"',
+    'powershell -Command "Copy-Item x .claude/settings.json"',
+    'bash -c "cp x .claude/settings.json"',
+    "sudo cp x .claude/settings.json",
+    *(prefix + r"cp x C:\repo\.claude\settings.json" for prefix in HIDDEN_AFTER),
+    "cat <<'EOF'\nit's\nEOF\ncp x .claude/settings.json",
+])
+def test_a_protected_write_inside_a_payload_or_after_a_quote_is_refused(command):
+    assert protected_path_guard.check(command)[0] is False
+
+
+@pytest.mark.parametrize("command", [
+    'cmd /c "type .claude/settings.json"',
+    'powershell -Command "Get-Content .claude/settings.json"',
+    'bash -c "cat .claude/settings.json"',
+    "timeout 5 cat .claude/settings.json",
+])
+def test_a_wrapped_read_of_a_protected_path_stays_free(command):
+    assert protected_path_guard.check(command)[0] is True
+
+
+@pytest.mark.parametrize("command", [
+    r'cmd /c "copy x C:\repo\.claude\settings.json"',
+    "cat <<'EOF'\nit's\nEOF\n" + r"cp x C:\repo\.claude\settings.json",
+])
+def test_the_validator_refuses_a_payload_or_hidden_protected_write_with_a_floor_rule(command):
+    from modules.tools.bash_validator import BashValidator
+
+    result = BashValidator().validate(command, is_subagent=True, session_id="t", agent_type="gaia-system")
+    assert result.allowed is False
+    assert result.rule == "floor.protected-path" and result.approval_id is None
+
+
+@pytest.mark.parametrize("command", [
+    r'cmd /c "type C:\Users\x\.ssh\id_rsa"',
+    r'powershell -Command "Get-Content C:\Users\x\.ssh\id_rsa"',
+    *(prefix + r"type C:\Users\x\.ssh\id_rsa" for prefix in HIDDEN_AFTER),
+])
+def test_a_secret_read_inside_a_payload_or_after_a_quote_is_refused(command):
+    assert bash_read_refused(command) is True
+
+
 def test_r10_refuted_ntpath_does_not_resolve_git_bash_paths():
     """R10 ("Git Bash paths are resolved by ntpath") is false.
 
