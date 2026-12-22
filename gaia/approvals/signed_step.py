@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
+import ntpath
 import os
-import shutil
 import subprocess
 import sys
 import uuid
@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 TERMINAL_EVENT = "gaia approvals run"
-_ENTRY_POINT_ENV = "GAIA_STORE_ENTRY_POINT"
+_NOT_INHERITED = ("GAIA_STORE_ENTRY_POINT", "BASH_ENV", "ENV")
 RUN_TAKEN = "run_taken"
 ADMIT_SECONDS = 120
 
@@ -149,8 +149,14 @@ def _take_admission(approval_id: str, *, turn: str, session_id: str) -> None:
 def claim(approval_id: str, *, session_id: str, turn: str) -> Claim:
     """Spend the next step of *approval_id* for *turn*, or raise :class:`StepRefused` with nothing spent."""
     from gaia.approvals.core import match_command
+    from gaia.approvals.host_sandbox import SandboxRefused, refuse_inside_sandbox
     from gaia.store.writer import consume_db_semantic_grant
 
+    try:
+        refuse_inside_sandbox(f"running the step {approval_id} signs")
+    except SandboxRefused as exc:
+        raise StepRefused(f"{exc}. Send the run line with escalation (sandbox_permissions "
+                          "\"require_escalated\"), as its own tool call; Gaia lets only that line leave") from None
     _requested(approval_id, turn)
     grant = _grant(approval_id)
     if grant is None:
@@ -185,9 +191,14 @@ def claim(approval_id: str, *, session_id: str, turn: str) -> Claim:
 
 
 def _argv(command: str) -> list:
+    """The shell at a fixed system path, never one found on PATH, with no startup file of its own."""
     if sys.platform == "win32":
-        return ["powershell", "-NoProfile", "-Command", command]
-    return [shutil.which("bash") or "/bin/sh", "-c", command]
+        root = os.environ.get("SystemRoot") or r"C:\Windows"
+        shell = ntpath.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+        return [shell, "-NoProfile", "-NonInteractive", "-Command", command]
+    if os.path.isfile("/bin/bash"):
+        return ["/bin/bash", "--noprofile", "--norc", "-c", command]
+    return ["/bin/sh", "-c", command]
 
 
 def run(approval_id: str, *, session_id: str, turn: str) -> int:
@@ -195,7 +206,7 @@ def run(approval_id: str, *, session_id: str, turn: str) -> int:
     from gaia.approvals.core import close_call
 
     step = claim(approval_id, session_id=session_id, turn=turn)
-    env = {key: value for key, value in os.environ.items() if key != _ENTRY_POINT_ENV}
+    env = {key: value for key, value in os.environ.items() if key not in _NOT_INHERITED}
     error = ""
     try:
         exit_code = subprocess.run(_argv(step.command), cwd=step.cwd, env=env, check=False).returncode

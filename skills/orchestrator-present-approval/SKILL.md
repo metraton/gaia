@@ -100,9 +100,10 @@ Reject; the call's result says what the user chose. Never ask a signature with
 `request_user_input_async`: the user could type an answer and you would read it
 first, so Gaia refuses any such question that names an approval. Codex reports
 no exit status for a command, so once Approved the specialist does not retry
-the command: it runs the line its denial named,
-`gaia approvals run <approval_id> --caller <its turn>`, which runs the signed
-bytes once and records how they ended.
+the command: it sends the line its denial named,
+`gaia approvals run <approval_id> --caller <its turn>`, with escalation, and
+Gaia lets that line alone leave the sandbox, without a second question, to run
+the signed bytes once and record how they ended.
 
 The user signs what the command does -- a push, an apply, a delete -- in the
 plain English every phrase was sealed in, seeing the whole route before the

@@ -59,9 +59,11 @@ QUESTION_TOOL = "mcp__gaia__signature"
 NATIVE_QUESTION_TOOL = "request_user_input_async"
 SIGNED_STEP = (
     "[CODEX_SIGNED_STEP] {approval_id} signs this command, and Codex reports no exit status for a tool call, "
-    "so Gaia runs it and records how it ended. Nothing was spent. Run exactly:\n{line}"
+    "so Gaia runs it and records how it ended. Nothing was spent. Send exactly this line as its own shell call, "
+    "with escalation (sandbox_permissions \"require_escalated\"): a step never runs inside the sandbox.\n{line}"
 )
-RUN_HINT = "On Codex, once the user approves, run the step as `{line}`; a retry of the command itself is refused."
+RUN_HINT = ("On Codex, once the user approves, send `{line}` as its own shell call with escalation (sandbox_permissions "
+            "\"require_escalated\"); a retry of the command itself, or the line inside the sandbox, is refused.")
 QUESTION_FROM_CHILD = ("[CODEX_SIGNATURE] Only the orchestrator asks the user for a signature; hand the "
                        "approval_id back in your contract.")
 QUESTION_REFUSED = "[CODEX_SIGNATURE] Gaia did not ask this signature: {reason}. Call {tool} with only the approval_id."

@@ -8154,11 +8154,11 @@ def resolve_move_candidate(
 import json as _json
 
 
-def _refuse_grant_inside_sandbox(approval_id: str) -> None:
-    """A grant row is minted only outside a host's sandbox, whatever code a sandboxed shell runs to mint one."""
+def _refuse_grant_inside_sandbox(approval_id: str, act: str = "minting") -> None:
+    """A grant is minted, or made usable again, only outside a host's sandbox, whatever code a sandboxed shell runs."""
     from gaia.approvals.host_sandbox import refuse_inside_sandbox
 
-    refuse_inside_sandbox(f"minting a grant for {approval_id}")
+    refuse_inside_sandbox(f"{act} a grant for {approval_id}")
 
 
 def insert_approval_grant(
@@ -8873,6 +8873,7 @@ def release_plan_command(
     """
     if not session_id or not tool_use_id:
         return False
+    _refuse_grant_inside_sandbox(approval_id, "releasing")
     con = _connect(db_path)
     try:
         con.execute("BEGIN IMMEDIATE")
@@ -8917,6 +8918,7 @@ def reopen_plan_grant(
     db_path: Path | None = None,
 ) -> bool:
     """Compare-and-set a FAILED or lapsed plan-first grant back to PENDING at ``next_index`` until ``expires_at``."""
+    _refuse_grant_inside_sandbox(approval_id, "reopening")
     con = _connect(db_path)
     try:
         con.execute("BEGIN IMMEDIATE")
@@ -8943,6 +8945,7 @@ def restore_db_semantic_grant(
 
     Only a grant still inside its window is restored; an expired one stays spent.
     """
+    _refuse_grant_inside_sandbox(approval_id, "restoring")
     con = _connect(db_path)
     try:
         con.execute("BEGIN IMMEDIATE")
@@ -8976,6 +8979,7 @@ def retry_db_semantic_grant(
     stamps :data:`RETRY_SPENT_REASON`, a second leaves it CONSUMED so a partial
     side effect is never retried on one consent. An expired grant stays spent.
     """
+    _refuse_grant_inside_sandbox(approval_id, "retrying")
     con = _connect(db_path)
     try:
         con.execute("BEGIN IMMEDIATE")
@@ -9911,6 +9915,7 @@ def confirm_db_grant(
         {"status": "not_found"} when no PENDING row with that id exists.
         {"status": "error", "reason": ...} on unexpected failure.
     """
+    _refuse_grant_inside_sandbox(approval_id, "confirming")
     con = _connect(db_path)
     try:
         con.execute("BEGIN")
