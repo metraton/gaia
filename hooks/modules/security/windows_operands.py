@@ -80,8 +80,9 @@ _FLAGS_BY_COMMAND: Dict[str, str] = {
     "eslint": "--rule", "invoke-scriptanalyzer": "-ExcludeRule -IncludeRule",
     "curl": "-d -H -A -u --json " + _BODY_FLAGS, "wget": "--post-data --header", "http": _BODY_FLAGS, "https": _BODY_FLAGS,
     "xh": _BODY_FLAGS, "less": "-p", "man": "-k", "journalctl": "-g", "fzf": "-q -f", "lnav": "-c", "openssl": "-subj",
-    "claude": "-p", "gemini": "-p", "gitleaks": "--log-opts", "nl": "-b", "tac": "-s", "split": "-p", "tree": "-I -P", "diff": "-I --ignore-matching-lines",
+    "gitleaks": "--log-opts", "nl": "-b", "tac": "-s", "split": "-p", "tree": "-I -P", "diff": "-I --ignore-matching-lines",
 }
+_PROMPT_PROGRAMS = frozenset({"claude", "gemini"})
 _FLAGGED_PROGRAMS = frozenset(command.split()[0] for command in _FLAGS_BY_COMMAND)
 _ASSIGNING_BUILTINS = frozenset({"alias", "declare", "export", "local", "readonly", "set", "trap", "typeset"})
 _TEXT_OPERANDS = frozenset({"cargo test", "cargo bench", "cargo nextest", "gh label", "npm config"})
@@ -428,6 +429,8 @@ def _flags_at(values: List[str], start: int) -> frozenset:
     from .cli_aliases import is_cli
 
     program = "gh" if start == 0 and is_cli(command_name(values[0]), "gh") else command_name(values[start])
+    if program in _PROMPT_PROGRAMS:
+        return frozenset({"-p"})
     if program not in _FLAGGED_PROGRAMS:
         return frozenset()
     subcommand = "".join(values[_subcommand_index(values, start):][:1])
