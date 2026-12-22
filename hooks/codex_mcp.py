@@ -64,7 +64,7 @@ class Server:
         return {"jsonrpc": "2.0", "id": message["id"], "result": result}
 
     def _call(self, call_id, params: dict) -> dict:
-        from gaia.approvals import form_question
+        from gaia.approvals import form_question, host_sandbox
 
         arguments = params.get("arguments")
         if params.get("name") != TOOL_NAME:
@@ -72,7 +72,7 @@ class Server:
         if not isinstance(arguments, dict) or set(arguments) != {"approval_id"}:
             return _text("The signature tool takes only the approval_id; nothing was asked.", error=True)
         approval_id = str(arguments["approval_id"])
-        if form_question.in_host_sandbox():
+        if host_sandbox.in_host_sandbox():
             return _text(f"This question server runs inside Codex's sandbox, so a shell started it, not Codex; it "
                          f"takes no question and settles nothing. {approval_id} stays pending: the user can approve "
                          f"it from their own terminal with gaia approvals approve {approval_id}.", error=True)

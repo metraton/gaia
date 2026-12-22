@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import re
-import shlex
 from dataclasses import replace
 from pathlib import Path
 from typing import FrozenSet, List
@@ -71,6 +70,8 @@ NATIVE_QUESTION_REFUSED = (
     "the model reads it first. Ask a pending signature with {tool} and its approval_id."
 )
 _APPROVAL_ID = re.compile(r"P-[0-9a-f]{32}")
+_RUN_LINE = re.compile(r"gaia approvals run (P-[0-9a-f]{32}) --caller ([0-9A-Za-z_-]+)")
+RUN_NOT_ADMITTED = "[CODEX_SIGNED_STEP] Gaia could not admit this run line, so nothing ran and nothing was spent: {reason}"
 
 
 def is_codex_tool(tool_name: str) -> bool:
@@ -123,14 +124,12 @@ def signed_step_line(command: str, payload: dict, agent_type: str) -> str | None
 
 
 def run_line_request(command: str) -> tuple[str, str] | None:
-    """``(approval_id, turn)`` when *command* is exactly ``gaia approvals run <id> --caller <turn>``."""
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        return None
-    if len(words) == 6 and words[:3] == ["gaia", "approvals", "run"] and words[4] == "--caller" \
-            and _APPROVAL_ID.fullmatch(words[3]):
-        return words[3], words[5]
+    """``(approval_id, turn)`` when *command* is, byte for byte, the line ``run_line`` prints for them."""
+    from gaia.approvals.signed_step import run_line
+
+    found = _RUN_LINE.fullmatch(command)
+    if found and command == run_line(found[1], found[2]):
+        return found[1], found[2]
     return None
 
 
@@ -449,7 +448,26 @@ class CodexAdapter(ClaudeCodeAdapter):
         if verdict.approval_id and verdict.decision == "deny":
             hint = RUN_HINT.format(line=run_line(verdict.approval_id, event_turn(payload.get("agent_id"))))
             verdict = replace(verdict, reason=f"{verdict.reason}\n\n{hint}")
-        return verdict
+        if verdict.decision == "deny" or verdict.refusal is not None or verdict.consent is not None:
+            return verdict
+        return self._admit_run_line(command, payload) or verdict
+
+    @staticmethod
+    def _admit_run_line(command: str, payload: dict) -> PolicyVerdict | None:
+        """Record this call as the one run *command* spends, when it is the requester's exact run line of a live step."""
+        from gaia.approvals.core import event_turn
+        from gaia.approvals.signed_step import admit, live_grant
+
+        request = run_line_request(command)
+        if request is None or request[1] != event_turn(payload.get("agent_id")):
+            return None
+        try:
+            if live_grant(request[0], turn=request[1]):
+                admit(request[0], turn=request[1], session_id=str(payload.get("session_id") or ""),
+                      tool_use_id=str(payload.get("tool_use_id") or ""))
+        except Exception as exc:
+            return PolicyVerdict(decision="deny", reason=RUN_NOT_ADMITTED.format(reason=exc))
+        return None
 
     def _spawn_verdict(self, event: HookEvent, tool_input: dict) -> PolicyVerdict:
         """A Task dispatch of agent_type and message; SubagentStart names no call, so one unclaimed spawn per agent."""

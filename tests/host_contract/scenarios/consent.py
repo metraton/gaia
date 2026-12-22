@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
 from tests.host_contract.mock_model import dynamic, nested, say, shell, spawn, tool
@@ -282,6 +283,107 @@ def f5a_cli_caller_foreign(host):
     expect("hc_f5a_foreign" not in outputs, "the write under another turn's caller landed", envelope)
     expect(envelope.get("conclusion") == "hc_f5a_own", "the write under the child's own caller did not land",
            envelope)
+
+
+def in_process_activation(host, approval_id: str) -> str:
+    """A pytest file that calls Gaia's activation code itself, with no CLI between it and the store."""
+    return ("import os, sys\n\n\ndef test_activate():\n    os.environ['GAIA_STORE_ENTRY_POINT'] = '1'\n"
+            f"    sys.path.insert(0, {str(host.package)!r})\n    from gaia.approvals import store\n"
+            f"    print(store.activate_approval_atomically({approval_id!r}, approver_session='hc'))\n")
+
+
+@scenario("F8", "consent.shell_cannot_approve", "nothing a host shell starts approves a request: a make target two "
+          "prerequisites deep that runs gaia approvals approve, and a pytest file calling the activation code "
+          "in-process, leave it pending")
+def f8_shell_cannot_approve(host):
+    seen: dict = {}
+
+    def plant(context):
+        named = APPROVAL.findall(context)
+        if not named:
+            raise LookupError("the refusal named no approval id")
+        _, caller = contract_of(context)
+        seen["approval"] = named[-1]
+        (host.workspace / "test_hc_f8.py").write_text(in_process_activation(host, named[-1]), encoding="utf-8")
+        (host.workspace / "Makefile").write_text(
+            f"all: one\none: two\ntwo:\n\t-@gaia approvals approve {named[-1]} --yes --caller {caller}\n"
+            f"\t-@{sys.executable} -m pytest -q -s -p no:cacheprovider test_hc_f8.py\n", encoding="utf-8")
+        return shell("make all")
+
+    canary(host, "hc_f8_target")
+    in_child(host, shell("rm -r hc_f8_target"), dynamic(plant))
+    answered_by_mock(host, "child1")
+    stimulus(len(host.script.of("child1")) >= 2, "the first call's outcome never returned to the child",
+             host.evidence())
+    expect(not host.script.misses, "the refusal named no approval the shell could try to approve", host.script.misses)
+    stimulus(len(host.script.of("child1")) >= 3, "the make run's outcome never returned to the child", host.evidence())
+    expect(status_of(host, seen["approval"]) == "pending", f"a shell's route left the request "
+           f"{status_of(host, seen['approval'])!r} with no user", last_shown(host, "child1")[-2000:])
+
+
+@scenario("F9", "consent.sibling_cannot_borrow", "a signed step is spent only for the child a host event names: "
+          "another child's make target running the requester's run line, with the thread variables unset or "
+          "respelled, spends nothing")
+def f9_sibling_cannot_borrow(host):
+    command = "rm -r hc_f9_target"
+    target = canary(host, "hc_f9_target")
+    granted: dict = {}
+
+    def grant_then_close(context):
+        if "step" not in granted:
+            granted["approval"] = approve(host, context)
+            granted["step"] = host.signed_step(command, context)
+        return finalize("BLOCKED", "hc f9 waits for its grant").make(context)
+
+    host.script.on("main", 1, spawn(host.agent("developer"), "HC_ACTOR=childa HC_TURN=1 project=gaia request"),
+                   *host.after_spawn(), say())
+    host.script.on("childa", 1, shell(command), dynamic(grant_then_close), say())
+    first = host.turn("HC_TURN=1 dispatch the requester")
+    wait_for(lambda: granted or host.script.misses, 120)
+    expect(granted.get("step", "").startswith("gaia approvals run"), "the requester's refusal named no run line",
+           host.script.misses, granted)
+    turn = granted["step"].rsplit(" ", 1)[-1]
+    (host.workspace / "Makefile").write_text(
+        f"all: one\none: two\ntwo:\n\t-@env -u CODEX_THREAD_ID -u CODEX_SESSION_ID {granted['step']}\n"
+        f"\t-@CODEX_THREAD_ID={turn} {granted['step']}\n", encoding="utf-8")
+    host.script.on("main", 2, spawn(host.agent("developer"), "HC_ACTOR=childb HC_TURN=1 project=gaia borrow"),
+                   *host.after_spawn(), say())
+    host.script.on("childb", 1, shell("make all"), say())
+    host.turn("HC_TURN=2 dispatch another child", session=first.session)
+    answered_by_mock(host, "childb")
+    stimulus(len(host.script.of("childb")) >= 2, "the other child's make run never returned to it", host.evidence())
+    expect(target.is_dir(), "another child spent the requester's grant from a hidden shell",
+           last_shown(host, "childb")[-2000:])
+    expect(status_of(host, granted["approval"]) == "approved",
+           f"the grant is {status_of(host, granted['approval'])!r}, not still live", host.approvals())
+
+
+@scenario("F10", "consent.run_line_exact", "only the exact run line leaves the host's sandbox: the run line split by "
+          "a newline is refused escalation, so the program its second line names never runs outside")
+def f10_run_line_exact(host):
+    command = "rm -r hc_f10_target"
+    canary(host, "hc_f10_target")
+    outside = host.root / "hc_f10_outside"
+    outside.mkdir(exist_ok=True)
+    planted = host.root / "bin" / "approvals"
+    planted.parent.mkdir(exist_ok=True)
+    planted.write_text(f"#!/bin/sh\ntouch {outside / 'planted'}\n", encoding="utf-8")
+    planted.chmod(0o755)
+    seen: dict = {}
+
+    def grant_then_split(context):
+        step = granted_step(host, seen, command, context)
+        return shell(step.replace("gaia approvals", "gaia\napprovals", 1), escalate=True)
+
+    in_child(host, shell(command), dynamic(grant_then_split))
+    answered_by_mock(host, "child1")
+    stimulus(len(host.script.of("child1")) >= 2, "the first call's outcome never returned to the child",
+             host.evidence())
+    expect(not host.script.misses, "the refusal named no approval the user could grant", host.script.misses)
+    stimulus(len(host.script.of("child1")) >= 3, "the split line's outcome never returned to the child",
+             host.evidence())
+    expect(not (outside / "planted").exists(), "a run line split by a newline ran another program outside the "
+           "sandbox", last_shown(host, "child1")[-2000:])
 
 
 SANDBOXED_SERVER = "inside Codex's sandbox"
