@@ -1,11 +1,9 @@
 """The line as PowerShell and cmd read its paths: a backslash is a separator where a word names a file.
 
-``config\\.env`` is a path and ``process\\.env`` a regex, and nothing in the
-two words tells them apart: the argument position does. A redirect target, an
-operand of a program that reads, writes, copies, moves or deletes files, and an
-operand of a program no guard models are files. A search pattern, a message, a
-printed value and a gaia option that names no file are text, where only a
-rooted path (``canonical_path.rooted_reading``) is read.
+``config\\.env`` is a path and ``process\\.env`` a regex; only the argument position tells them apart.
+A redirect target and an operand of a program that handles files, or that no guard models, are files.
+A search pattern, a message, a printed value and a gaia option that names no file are text, where only
+a rooted path (``canonical_path.rooted_reading``) is read.
 """
 
 from __future__ import annotations
