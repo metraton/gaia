@@ -1,13 +1,21 @@
 #!/bin/sh
-# sh codex_launch.sh <Event> <entry>. PreToolUse and PermissionRequest run under a 55 s deadline (Codex waits
-# 60 s) and codex_floor.py turns every outcome but a pass into a JSON deny; without Python or timeout, a fixed deny.
+# sh codex_launch.sh <Event> <entry> <python> <timeout>, the last two the absolute files gaia install recorded:
+# Codex runs hooks outside its sandbox, so nothing here is found on PATH, which may name a folder the sandbox writes.
+# PreToolUse and PermissionRequest run under a 55 s deadline (Codex waits 60 s) and codex_floor.py turns every
+# outcome but a pass into a JSON deny; a recorded program that cannot run is a fixed deny naming the repair.
 event=$1
 entry=$2
-root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+python=$3
+timeout_program=$4
+system=/usr/bin:/bin
+missing=
+root=$(CDPATH='' cd -- "$(PATH=$system dirname -- "$0")/.." && pwd)
 deadline=55
 export GAIA_HOST=codex
 export PYTHONUTF8=1
 export GAIA_STORE_ENTRY_POINT=hooks
+export GAIA_PYTHON="$python"
+repair="re-run gaia install --channel codex in this folder to record it"
 
 fixed_deny() {
   if [ "$event" = PermissionRequest ]; then
@@ -18,40 +26,33 @@ fixed_deny() {
   exit 0
 }
 
-python=
-version=
-for candidate in python3 python; do
-  if command -v "$candidate" >/dev/null 2>&1 &&
-     "$candidate" -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1; then
-    python=$candidate
-    break
-  fi
-done
-if [ -z "$python" ] && command -v py >/dev/null 2>&1; then
-  python=py
-  version=-3
-fi
+runs() {
+  case $1 in /*) [ -f "$1" ] && [ -x "$1" ] ;; *) false ;; esac
+}
+
+runs "$python" || missing="the Python this folder's .codex/hooks.json records (${python:-none}) cannot run; $repair"
 
 if [ "$event" != PreToolUse ] && [ "$event" != PermissionRequest ]; then
-  if [ -z "$python" ]; then
-    echo "gaia: no Python 3 found on PATH (tried python3, python, py -3)" >&2
+  if [ -n "$missing" ]; then
+    echo "gaia: $missing" >&2
     exit 1
   fi
-  exec "$python" $version "$root/$entry"
+  exec "$python" "$root/$entry"
 fi
 
-[ -n "$python" ] || fixed_deny "no Python 3 found on PATH (tried python3, python, py -3)"
-command -v timeout >/dev/null 2>&1 || fixed_deny "no timeout command on PATH, so the hook deadline cannot be enforced"
-dir=$(mktemp -d) || fixed_deny "no temporary folder for the hook output"
-cat > "$dir/in"
-timeout -k 1 "$deadline" "$python" $version "$root/$entry" < "$dir/in" > "$dir/out" 2> "$dir/err"
+[ -z "$missing" ] || fixed_deny "$missing"
+runs "$timeout_program" ||
+  fixed_deny "the timeout this folder's .codex/hooks.json records (${timeout_program:-none}) cannot run, so the hook deadline cannot be enforced; $repair"
+dir=$(PATH=$system mktemp -d) || fixed_deny "no temporary folder for the hook output"
+PATH=$system cat > "$dir/in"
+"$timeout_program" -k 1 "$deadline" "$python" "$root/$entry" < "$dir/in" > "$dir/out" 2> "$dir/err"
 rc=$?
-"$python" $version "$root/hooks/codex_floor.py" "$dir" "$rc" "$deadline" "$event" > "$dir/verdict" 2>/dev/null
+"$python" "$root/hooks/codex_floor.py" "$dir" "$rc" "$deadline" "$event" > "$dir/verdict" 2>/dev/null
 floor=$?
 if [ "$floor" -eq 0 ]; then
-  cat "$dir/verdict"
-  rm -rf "$dir"
+  PATH=$system cat "$dir/verdict"
+  PATH=$system rm -rf "$dir"
   exit 0
 fi
-rm -rf "$dir"
+PATH=$system rm -rf "$dir"
 fixed_deny "the floor check exited $floor after the hook exited $rc"

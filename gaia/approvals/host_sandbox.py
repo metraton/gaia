@@ -9,9 +9,10 @@ TOKEN_QUERY = 0x0008
 TOKEN_RESTRICTED_SIDS = 11
 PR_GET_SECCOMP = 21
 PR_GET_NO_NEW_PRIVS = 39
+INITIAL_USER_NAMESPACE = 0xEFFFFFFD
 MARKS = {
-    "linux": "no_new_privs together with a seccomp filter, as Codex's sandbox and a container started with "
-             "no-new-privileges set both carry",
+    "linux": "no_new_privs together with a seccomp filter, in a child user namespace or beside a recorded Codex "
+             "session",
     "darwin": "a Seatbelt profile",
     "win32": "a token with restricting SIDs",
 }
@@ -22,16 +23,24 @@ class SandboxRefused(ValueError):
 
 
 def in_host_sandbox() -> bool:
-    """True inside a host's sandbox, and whenever this process's state cannot be read to say otherwise."""
+    """True inside a host's sandbox, and whenever this process's state cannot be read to say otherwise.
+
+    On Linux both marks are also what a container started with no-new-privileges carries, so under both the user
+    namespace decides: Codex's bubblewrap sandbox runs in a child one, a rootful container in the initial one. In
+    the initial one the record decides, since Codex can sandbox without a namespace: a Codex session in the
+    session registry, or a registry that cannot be read, is read as sandboxed.
+    """
     try:
         if sys.platform.startswith("linux"):
             no_new_privs, seccomp = _linux_marks()
-            return no_new_privs != 0 and seccomp != 0
+            if no_new_privs == 0 or seccomp == 0:
+                return False
+            return not _initial_user_namespace() or _codex_recorded()
         if sys.platform == "darwin":
             return _seatbelt_applies()
         if sys.platform == "win32":
             return _token_restricted()
-    except (AttributeError, OSError, ValueError):
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
         return True
     return True
 
@@ -53,6 +62,31 @@ def _linux_marks() -> tuple[int, int]:
     if -1 in marks:
         raise OSError(ctypes.get_errno(), "prctl cannot read this process's marks")
     return marks
+
+
+def _initial_user_namespace() -> bool:
+    """Whether this process runs in the kernel's initial user namespace, whose inode number is fixed."""
+    return os.stat("/proc/self/ns/user").st_ino == INITIAL_USER_NAMESPACE
+
+
+def _codex_recorded() -> bool:
+    """Whether a session registry beside the store, or in Gaia's data folder, records a Codex session; a registry
+    that exists and cannot be read raises, which reads as sandboxed."""
+    import json
+
+    from gaia.paths import data_dir, db_path
+
+    for folder in {db_path().parent, data_dir()}:
+        try:
+            text = (folder / "session_registry.json").read_text(encoding="utf-8")
+        except FileNotFoundError:
+            continue
+        sessions = json.loads(text)["sessions"]
+        if not isinstance(sessions, dict):
+            raise ValueError("the session registry holds no sessions table")
+        if any(isinstance(row, dict) and row.get("host") == "codex" for row in sessions.values()):
+            return True
+    return False
 
 
 def _seatbelt_applies() -> bool:

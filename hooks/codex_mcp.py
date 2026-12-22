@@ -90,8 +90,9 @@ class Server:
         result = self._elicit(call_id, form_question.message(approval_id), form_question.form_schema())
         decided = form_question.settle(ref, session_id=session_id, result=result or {})
         if decided.status == "activated":
-            return _text(f"Approved: {approval_id} is granted. The specialist that asked runs it with "
-                         f"gaia approvals run {approval_id} --caller <its turn>.")
+            return _text(f"Approved: {approval_id} is granted. The specialist that asked runs it with the run "
+                         f"line Gaia's refusal names: the recorded Python and bin/gaia, then approvals run "
+                         f"{approval_id} --caller <its turn>.")
         if decided.status == "rejected":
             return _text(f"Rejected: {approval_id} will not run.")
         return _text(f"No decision ({decided.reason or 'no answer'}): {approval_id} stays pending.")

@@ -1,9 +1,9 @@
-# Runs a Gaia hook entry for Codex on Windows, the port of codex_launch.sh:
-#   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File codex_launch.ps1 <Event> <entry>
+# Runs a Gaia hook entry for Codex on Windows, the port of codex_launch.sh, with the Python gaia install recorded:
+#   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File codex_launch.ps1 <Event> <entry> <python>
 # Stdin and stdout are copied as raw bytes: a text writer would add a UTF-8 BOM the hook cannot parse.
 # PreToolUse and PermissionRequest are gates: the hook runs under a 55 s deadline, codex_floor.py turns every
 # outcome but a pass into a JSON deny, and a gate that cannot start the floor prints a fixed deny itself.
-param([string]$HookEvent, [string]$Entry)
+param([string]$HookEvent, [string]$Entry, [string]$Python)
 
 $root = Split-Path -Parent $PSScriptRoot
 $deadline = 55
@@ -30,12 +30,8 @@ function Deny([string]$why) {
 }
 
 function Find-Python {
-    foreach ($candidate in @(@('python3'), @('python'), @('py', '-3'))) {
-        $command = Get-Command $candidate[0] -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if (-not $command) { continue }
-        $prefix = @($candidate | Select-Object -Skip 1)
-        & $command.Source @prefix -c 'import sys; sys.exit(sys.version_info[0] != 3)' 2>$null | Out-Null
-        if ($LASTEXITCODE -eq 0) { return , (@($command.Source) + $prefix) }
+    if ($Python -and [IO.Path]::IsPathRooted($Python) -and (Test-Path -LiteralPath $Python -PathType Leaf)) {
+        return , @($Python)
     }
     return $null
 }
@@ -70,10 +66,12 @@ try {
     $stdin = $buffer.ToArray()
     $python = Find-Python
     if (-not $python) {
-        if ($gate) { Deny 'no Python 3 found on PATH (tried python3, python, py -3)' }
-        [Console]::Error.WriteLine('gaia: no Python 3 found on PATH (tried python3, python, py -3)')
+        $missing = 'the Python this folder''s .codex/hooks.json records (' + $Python + ') cannot run; re-run gaia install --channel codex in this folder to record it'
+        if ($gate) { Deny $missing }
+        [Console]::Error.WriteLine('gaia: ' + $missing)
         exit 1
     }
+    $env:GAIA_PYTHON = $python[0]
     $script = Join-Path $root $Entry
     if (-not $gate) {
         $run = Invoke-Python $python @($script) $stdin 0

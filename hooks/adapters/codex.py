@@ -64,6 +64,11 @@ SIGNED_STEP = (
 )
 RUN_HINT = ("On Codex, once the user approves, send `{line}` as its own shell call with escalation (sandbox_permissions "
             "\"require_escalated\"); a retry of the command itself, or the line inside the sandbox, is refused.")
+RUNTIME_MISSING = (
+    "[CODEX_SIGNED_STEP] {approval_id} signs this command, but this hook runs without the Python gaia install "
+    "records, so Gaia cannot name the line that runs it. Nothing was spent. Re-run gaia install --channel codex "
+    "in this folder, then retry."
+)
 QUESTION_FROM_CHILD = ("[CODEX_SIGNATURE] Only the orchestrator asks the user for a signature; hand the "
                        "approval_id back in your contract.")
 QUESTION_REFUSED = "[CODEX_SIGNATURE] Gaia did not ask this signature: {reason}. Call {tool} with only the approval_id."
@@ -72,7 +77,7 @@ NATIVE_QUESTION_REFUSED = (
     "the model reads it first. Ask a pending signature with {tool} and its approval_id."
 )
 _APPROVAL_ID = re.compile(r"P-[0-9a-f]{32}")
-_RUN_LINE = re.compile(r"gaia approvals run (P-[0-9a-f]{32}) --caller ([0-9A-Za-z_-]+)")
+_RUN_LINE = re.compile(r" approvals run (P-[0-9a-f]{32}) --caller ([0-9A-Za-z_-]+)\Z")
 RUN_NOT_ADMITTED = "[CODEX_SIGNED_STEP] Gaia could not admit this run line, so nothing ran and nothing was spent: {reason}"
 
 
@@ -108,8 +113,9 @@ def asks_a_signature(tool_input: object) -> bool:
     return bool(_APPROVAL_ID.search(json.dumps(tool_input, ensure_ascii=False)))
 
 
-def signed_step_line(command: str, payload: dict, agent_type: str) -> str | None:
-    """The run line for *command* when it is a live signed step of this requester and turn, found without spending it."""
+def signed_step_line(command: str, payload: dict, agent_type: str) -> tuple[str, str | None] | None:
+    """``(approval_id, run line)`` when *command* is a live signed step of this requester and turn, found without
+    spending it; the line is None when this hook has no recorded Python to name."""
     from gaia.approvals.core import event_turn, grant_lookup_filter
     from gaia.approvals.signed_step import run_line
     from gaia.store.writer import find_unconsumed_plan_item
@@ -122,14 +128,15 @@ def signed_step_line(command: str, payload: dict, agent_type: str) -> str | None
         command, session_id=session_id,
         requester=grant_lookup_filter(cwd=cwd, session_id=session_id, agent_id=agent_type, turn=turn),
     ), "_db_approval_id", None)
-    return run_line(approval_id, turn) if approval_id else None
+    return (approval_id, run_line(approval_id, turn)) if approval_id else None
 
 
 def run_line_request(command: str) -> tuple[str, str] | None:
-    """``(approval_id, turn)`` when *command* is, byte for byte, the line ``run_line`` prints for them."""
+    """``(approval_id, turn)`` when *command* is, byte for byte, the line ``run_line`` prints for them, its
+    Python and ``bin/gaia`` the absolute files this install recorded."""
     from gaia.approvals.signed_step import run_line
 
-    found = _RUN_LINE.fullmatch(command)
+    found = _RUN_LINE.search(command)
     if found and command == run_line(found[1], found[2]):
         return found[1], found[2]
     return None
@@ -440,23 +447,28 @@ class CodexAdapter(ClaudeCodeAdapter):
         agent_type = str(payload.get("agent_type") or "") or (
             "" if payload.get("agent_id") else self.PRIMARY_AGENT_TYPE)
         try:
-            line = signed_step_line(command, payload, agent_type) if command else None
+            step = signed_step_line(command, payload, agent_type) if command else None
         except Exception as exc:
             return failure_verdict(exc)
-        if line:
-            approval_id = line.split()[3]
-            return PolicyVerdict(decision="deny", reason=SIGNED_STEP.format(approval_id=approval_id, line=line))
+        if step:
+            approval_id, line = step
+            reason = SIGNED_STEP.format(approval_id=approval_id, line=line) if line else \
+                RUNTIME_MISSING.format(approval_id=approval_id)
+            return PolicyVerdict(decision="deny", reason=reason)
+        admitted = self._admit_run_line(command, payload)
+        if admitted is not None:
+            return admitted
         verdict = super()._bash_verdict(tool_name, parameters, hook_data)
         if verdict.approval_id and verdict.decision == "deny":
-            hint = RUN_HINT.format(line=run_line(verdict.approval_id, event_turn(payload.get("agent_id"))))
+            line = run_line(verdict.approval_id, event_turn(payload.get("agent_id")))
+            hint = RUN_HINT.format(line=line) if line else RUNTIME_MISSING.format(approval_id=verdict.approval_id)
             verdict = replace(verdict, reason=f"{verdict.reason}\n\n{hint}")
-        if verdict.decision == "deny" or verdict.refusal is not None or verdict.consent is not None:
-            return verdict
-        return self._admit_run_line(command, payload) or verdict
+        return verdict
 
     @staticmethod
     def _admit_run_line(command: str, payload: dict) -> PolicyVerdict | None:
-        """Record this call as the one run *command* spends, when it is the requester's exact run line of a live step."""
+        """The verdict for the requester's exact run line, recording this call as the one run it spends when the
+        step is live; None for any other command, which takes the ordinary verdict."""
         from gaia.approvals.core import event_turn
         from gaia.approvals.signed_step import admit, live_grant
 
@@ -469,7 +481,7 @@ class CodexAdapter(ClaudeCodeAdapter):
                       tool_use_id=str(payload.get("tool_use_id") or ""))
         except Exception as exc:
             return PolicyVerdict(decision="deny", reason=RUN_NOT_ADMITTED.format(reason=exc))
-        return None
+        return PolicyVerdict()
 
     def _spawn_verdict(self, event: HookEvent, tool_input: dict) -> PolicyVerdict:
         """A Task dispatch of agent_type and message; SubagentStart names no call, so one unclaimed spawn per agent."""
