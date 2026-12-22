@@ -117,6 +117,10 @@ ON_WINDOWS: dict[tuple[str, str], Cell] = {
                                    "the effect the cell judges never lands (CI run 50923839503)",
                           "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)")
        for s in ("C4b", "E5", "F5a", "F1a", "F1b", "F1c", "F1d", "F2", "F4")},
+    ("F6", "codex"): Cell("later", "on Windows the main session's T3 denial showed no request-set line naming "
+                                   "--caller main in the installed leg (CI run 50941624110), and the run kept no "
+                                   "text of what Codex showed the model, so the cause is not measured",
+                          "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)"),
     ("F7", "codex"): Cell("later", "on Windows the server's sandbox test reads the process token's restriction, and "
                                    "whether Codex's unelevated sandbox restricts a shell's token is not measured",
                           "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)"),

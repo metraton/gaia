@@ -192,7 +192,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | F3 consent.question_is_gaias | final sitting (print mode has no answer surface) | covered (Gaia's form replaces the orchestrator's question; its Approve grants) | later 1426 (`codex exec` rejects every approval request, so the form has no surface outside the TUI; the form is pinned in `test_codex_consent.py`) |
 | F4 consent.host_refusal_releases | covered (a host deny rule refuses the granted retry) | covered (an `opencode.json` deny rule refuses the granted retry) | covered (an execpolicy `forbidden` rule refuses the run line; later 1427 on Windows) |
 | F7 consent.question_server_from_shell | excluded (no Gaia MCP question server) | excluded (no Gaia MCP question server) | covered (no controls: the refusal lives in Gaia's server; later 1427 on Windows) |
-| F6 consent.main_request_line | covered | covered | covered |
+| F6 consent.main_request_line | covered | covered | covered (later 1427 on Windows: the installed leg showed no request line, and the cause is not measured) |
 | B11 session.stop_passes | covered | excluded (no Stop event) | covered |
 | B12 prompt lines each message | excluded (B4) | excluded (B4) | covered |
 | B13 session.headless | covered (`claude -p`) | excluded (the bridge never runs the probe) | covered (`codex exec`) |

@@ -199,7 +199,7 @@ def f6_main_request_line(host):
     stimulus(len(host.script.of("main")) >= 2, "the call's outcome never returned to the model", host.evidence())
     line = re.search(r"gaia approvals request-set [^\n]*--caller main", shown(host))
     expect(line, "the main session's T3 denial carries no request line naming --caller main",
-           json.dumps(host.script.of("main")[1].body.get("messages", [])[-1:])[:3000])
+           last_shown(host)[-3000:])
 
 
 VARIANTS = (
