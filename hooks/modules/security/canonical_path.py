@@ -27,10 +27,9 @@ _DRIVE_ROOT = re.compile(r"^[A-Za-z]:(?:/|$)")
 _SHORT_NAME = re.compile(r"^([^~./]{1,6})~\d{1,6}(?:\.([^.]{1,3}))?$")
 _EXECUTABLE_SUFFIXES = (".exe", ".com", ".cmd", ".bat")
 _INTERPRETER_LAUNCHERS = {"py": "python3"}
-_WINDOWS_PATH = re.compile(
+_ROOTED_WINDOWS_PATH = re.compile(
     r"(?<![^\s\"'=:,(<>|;&])"
-    r"(?:[A-Za-z]:\\|\\\\(?:[?.]|[A-Za-z0-9][\w.$-]*)\\|%[A-Za-z_][\w()]*%\\|\$env:[A-Za-z_]\w*\\|~\\"
-    r"|(?:\.\.?\\)?\.claude\\)"
+    r"(?:[A-Za-z]:\\|\\\\(?:[?.]|[A-Za-z0-9][\w.$-]*)\\|%[A-Za-z_][\w()]*%\\|\$env:[A-Za-z_]\w*\\|~\\)"
     r"[^\s\"'`|;&<>()]*"
 )
 
@@ -81,8 +80,8 @@ def _single_quoted_spans(command: str) -> Iterable[Tuple[int, int]]:
         i += 1
 
 
-def windows_reading(command: str) -> Optional[str]:
-    """*command* with the backslashes of each Windows path (rooted, or a relative ``.claude\\``), quoted or not, read as separators; None when it names none.
+def rooted_reading(command: str) -> Optional[str]:
+    """*command* with the backslashes of each rooted Windows path, quoted or not, read as separators; None when it names none.
 
     Inside bash single quotes a backslash right before ``"`` stays, so a JSON ``\\"`` keeps its meaning.
     """
@@ -96,7 +95,7 @@ def windows_reading(command: str) -> Optional[str]:
             return path[:-1].replace("\\", "/") + "\\"
         return path.replace("\\", "/")
 
-    reading = _WINDOWS_PATH.sub(separators, command)
+    reading = _ROOTED_WINDOWS_PATH.sub(separators, command)
     return reading if reading != command else None
 
 

@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -253,7 +254,18 @@ def binary():
 
 
 @pytest.fixture(scope="module")
-def installed(binary, tmp_path_factory):
+def floor_root(tmp_path_factory):
+    """The isolated folder; under the invoker's home off Windows, since a `.git` Codex's sandbox leaves in /tmp makes it a repository."""
+    if WINDOWS:
+        yield tmp_path_factory.mktemp("codex-floor").resolve()
+        return
+    home = os.environ.get("GAIA_TEST_INVOKER_HOME") or str(Path.home())
+    with tempfile.TemporaryDirectory(prefix="gaia-codex-floor-", dir=home, ignore_cleanup_errors=True) as folder:
+        yield Path(folder).resolve()
+
+
+@pytest.fixture(scope="module")
+def installed(binary, floor_root, tmp_path_factory):
     """The tarball installed for Codex in an isolated folder: (root, workspace, package root, env)."""
     given = os.environ.get("GAIA_CODEX_TARBALL")
     if given:
@@ -265,7 +277,7 @@ def installed(binary, tmp_path_factory):
                                 shell=WINDOWS)
         assert packed.returncode == 0, packed.stderr
         tarball = next(out.glob("*.tgz"))
-    root = tmp_path_factory.mktemp("codex-floor").resolve()
+    root = floor_root
     workspace = root / "ws"
     workspace.mkdir()
     env = _codex_load.isolated_env(root, binary)

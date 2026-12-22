@@ -30,7 +30,7 @@ import shlex
 from typing import Iterator, List, Optional, Tuple
 from urllib.parse import unquote
 
-from .canonical_path import canonical_path, command_name, windows_reading
+from .canonical_path import canonical_path, command_name
 from .data_heredoc import data_heredoc_header
 from .mutative_verbs import (
     _executor_floor_payloads,
@@ -42,6 +42,7 @@ from .mutative_verbs import (
 from .shell_substitution import extract_substitutions
 from .shell_write_guard import _split_components, _tokenize, _writer_targets, downloader_paths
 from .sqlite_subset import DOT_COMMANDS, argument_outside_subset, script_outside_subset
+from .windows_operands import windows_reading
 
 STORE_REJECTION_MESSAGE = (
     "The sqlite3 CLI is refused on gaia.db, whatever the SQL. Read the store with "
