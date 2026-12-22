@@ -1,8 +1,6 @@
 #!/bin/sh
-# sh codex_launch.sh <Event> <entry> <python> <timeout>, the last two the absolute files gaia install recorded:
-# Codex runs hooks outside its sandbox, so nothing here is found on PATH, which may name a folder the sandbox writes.
-# PreToolUse and PermissionRequest run under a 55 s deadline (Codex waits 60 s) and codex_floor.py turns every
-# outcome but a pass into a JSON deny; a recorded program that cannot run is a fixed deny naming the repair.
+# sh codex_launch.sh <Event> <entry> <python> <timeout>, the files gaia install recorded; nothing is found on PATH.
+# Gated events run under a 55 s deadline (Codex waits 60 s), and codex_floor.py turns all but a pass into a deny.
 event=$1
 entry=$2
 python=$3

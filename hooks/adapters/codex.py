@@ -114,8 +114,7 @@ def asks_a_signature(tool_input: object) -> bool:
 
 
 def signed_step_line(command: str, payload: dict, agent_type: str) -> tuple[str, str | None] | None:
-    """``(approval_id, run line)`` when *command* is a live signed step of this requester and turn, found without
-    spending it; the line is None when this hook has no recorded Python to name."""
+    """``(approval_id, run line or None without a recorded Python)`` for a live signed step of this turn, unspent."""
     from gaia.approvals.core import event_turn, grant_lookup_filter
     from gaia.approvals.signed_step import run_line
     from gaia.store.writer import find_unconsumed_plan_item
@@ -132,8 +131,7 @@ def signed_step_line(command: str, payload: dict, agent_type: str) -> tuple[str,
 
 
 def run_line_request(command: str) -> tuple[str, str] | None:
-    """``(approval_id, turn)`` when *command* is, byte for byte, the line ``run_line`` prints for them, its
-    Python and ``bin/gaia`` the absolute files this install recorded."""
+    """``(approval_id, turn)`` when *command* is, byte for byte, the line ``run_line`` prints for them."""
     from gaia.approvals.signed_step import run_line
 
     found = _RUN_LINE.search(command)
@@ -467,8 +465,7 @@ class CodexAdapter(ClaudeCodeAdapter):
 
     @staticmethod
     def _admit_run_line(command: str, payload: dict) -> PolicyVerdict | None:
-        """The verdict for the requester's exact run line, recording this call as the one run it spends when the
-        step is live; None for any other command, which takes the ordinary verdict."""
+        """The verdict for the requester's exact run line, admitting this call when the step is live; else None."""
         from gaia.approvals.core import event_turn
         from gaia.approvals.signed_step import admit, live_grant
 

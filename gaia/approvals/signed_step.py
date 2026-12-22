@@ -40,11 +40,6 @@ def _quoted(text: str, *, windows: bool) -> str:
 
 
 def run_line(approval_id: str, turn: str) -> Optional[str]:
-    """The exact command the requesting *turn* runs to execute the step *approval_id* signs, or None without a recorded Python.
-
-    It names the Python ``gaia install`` recorded (``GAIA_PYTHON``, exported by the Codex launcher) and this package's
-    ``bin/gaia`` by absolute path, since the line runs outside the sandbox and PATH may name a folder the sandbox writes.
-    """
     python = os.environ.get("GAIA_PYTHON") or ""
     windows = sys.platform == "win32"
     if not (ntpath.isabs(python) if windows else os.path.isabs(python)):

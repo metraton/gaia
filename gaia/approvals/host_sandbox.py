@@ -23,13 +23,6 @@ class SandboxRefused(ValueError):
 
 
 def in_host_sandbox() -> bool:
-    """True inside a host's sandbox, and whenever this process's state cannot be read to say otherwise.
-
-    On Linux both marks are also what a container started with no-new-privileges carries, so under both the user
-    namespace decides: Codex's bubblewrap sandbox runs in a child one, a rootful container in the initial one. In
-    the initial one the record decides, since Codex can sandbox without a namespace: a Codex session in the
-    session registry, or a registry that cannot be read, is read as sandboxed.
-    """
     try:
         if sys.platform.startswith("linux"):
             no_new_privs, seccomp = _linux_marks()
@@ -70,8 +63,7 @@ def _initial_user_namespace() -> bool:
 
 
 def _codex_recorded() -> bool:
-    """Whether a session registry beside the store, or in Gaia's data folder, records a Codex session; a registry
-    that exists and cannot be read raises, which reads as sandboxed."""
+    """Whether a session registry beside the store or in the data folder records a Codex session; unreadable raises."""
     import json
 
     from gaia.paths import data_dir, db_path

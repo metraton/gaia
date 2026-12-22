@@ -1,6 +1,4 @@
-"""Gate 2435 at 2a5ca0b4: a workspace folder ahead of Gaia on PATH, which Codex's sandbox can write, names no program
-Gaia runs outside the sandbox: the hooks and the signed step's run line take the Python and bin/gaia the install
-recorded, by absolute path."""
+"""Gate 2435: a sandbox-writable workspace folder ahead on PATH names no program Gaia runs outside the sandbox."""
 
 from __future__ import annotations
 
@@ -66,8 +64,7 @@ def visibly(codex, lines: list) -> bool:
 
 
 def escalated(codex, line: str) -> subprocess.CompletedProcess:
-    """*line* sent with escalation: PreToolUse and PermissionRequest admit it, then bash outside the sandbox runs it
-    with Codex's PATH."""
+    """*line* sent with escalation: both hooks admit it, then bash outside the sandbox runs it with Codex's PATH."""
     assert child_call(codex, line).get("permissionDecision") != "deny"
     assert permission(codex, "Bash", {"command": line})["behavior"] == "allow"
     return subprocess.run(["/bin/bash", "-c", line], text=True, capture_output=True, cwd=codex.workspace,

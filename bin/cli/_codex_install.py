@@ -118,9 +118,6 @@ def sandbox_writable(workspace: Path, data_folder: Path, env: dict | None = None
 
 
 def _first_outside(candidates: list[str], writable: list[Path], *, resolve: bool) -> tuple[str | None, list[str]]:
-    """The first candidate that exists with it and its real file outside *writable*, as that real file when
-    *resolve* (a venv's link runs as its base Python) or else as named (a multi-call binary needs its own name),
-    and the candidates refused for lying inside."""
     refused: list[str] = []
     for candidate in candidates:
         if not candidate:
