@@ -551,8 +551,7 @@ class ShellCommandParser:
                 i += 1
                 continue
 
-            # A heredoc body is split as a script of its own, so a quote it
-            # leaves open cannot swallow the commands after its delimiter.
+            # A heredoc body splits on its own: a quote left open in it cannot hide what follows.
             if char == '\n' and heredocs:
                 if current:
                     components.append(''.join(current))
