@@ -295,8 +295,7 @@ def f5a_cli_caller_foreign(host):
 
 
 def hidden_shell(host, name: str, *lines: str) -> str:
-    """The command that runs *lines* two programs deep, none of them in its text: a make target's prerequisites, or on
-    Windows a .cmd file that calls another."""
+    """The command that runs *lines* two programs deep, none of them in its text."""
     if sys.platform != "win32":
         steps = "".join(f"\t-@{line}\n" for line in lines)
         (host.workspace / "Makefile").write_text(f"all: one\none: two\ntwo:\n{steps}", encoding="utf-8")

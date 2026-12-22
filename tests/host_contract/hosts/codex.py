@@ -131,8 +131,7 @@ class Codex(Host):
             return ""
 
     def runtime(self) -> list:
-        """The Python and ``timeout`` the install recorded, the last words of each hook command (Windows records no
-        ``timeout``); none when no launcher is wired (Gaia absent, or its hooks muted)."""
+        """The Python and, off Windows, the ``timeout`` the install recorded; none when no launcher is wired."""
         line = self.hook_line("PreToolUse")
         if "codex_launch" not in line:
             return []
@@ -158,8 +157,7 @@ class Codex(Host):
                                                 for p in patterns), encoding="utf-8")
 
     def _run_line_prefix(self) -> list:
-        """What execpolicy sees of a run line: its first words, or on Windows, where it cannot read the call operator
-        ``&``, the shell Codex starts for every script it cannot read."""
+        """What execpolicy matches a run line by; it cannot read PowerShell's ``&``, so there it sees only the shell."""
         if not WINDOWS:
             return [self.runtime()[0], "-I"]
         found = [shutil.which(name, path=self.env()["PATH"]) for name in ("pwsh.exe", "powershell.exe")]
