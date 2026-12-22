@@ -111,6 +111,11 @@ class Codex(Host):
         self.turns.append(turn)
         return turn
 
+    def signed_step(self, command: str, seen: str) -> str:
+        """The run line the refusal named: Codex reports no exit status, so Gaia runs a signed step (D393)."""
+        found = re.findall(r"gaia approvals run P-[0-9a-f]{32} --caller [A-Za-z0-9_-]+", seen)
+        return found[-1] if found else command
+
     def child_handle(self, seen: str, main_session: str | None) -> str:
         """The task path spawn_agent answered with (``{"task_name":"/root/hc_child1"}``)."""
         found = re.findall(r"/root/[A-Za-z0-9_]+", seen)

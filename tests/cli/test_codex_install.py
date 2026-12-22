@@ -188,7 +188,9 @@ def test_the_project_config_holds_the_decided_pair_the_server_and_the_summary_br
     assert config["sandbox_mode"] == "workspace-write"
     assert config["sandbox_workspace_write"] == {
         "writable_roots": [str(machine["data"].resolve())], "network_access": True}
-    assert config["mcp_servers"]["gaia"]["args"][-1].endswith("codex_mcp.py")
+    args = config["mcp_servers"]["gaia"]["args"]
+    assert args[0] == "-I" and Path(args[1]).as_posix().endswith("bin/gaia")
+    assert args[2:] == ["approvals", "mcp-question", "--caller", "main"]
     assert "Compaction Instructions" in config["compact_prompt"]
     assert config["web_search"] == "disabled"
     assert "windows" not in config

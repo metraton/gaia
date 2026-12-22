@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
+import shlex
 from dataclasses import replace
 from pathlib import Path
 from typing import FrozenSet, List
@@ -54,6 +56,23 @@ PATCH_UNREAD = (
     "[CODEX_PATCH_UNREAD] This apply_patch names no file Gaia can read, so it did not run. "
     "Send the patch with its *** Add File, Update File or Delete File lines."
 )
+QUESTION_TOOL = "mcp__gaia__signature"
+NATIVE_QUESTION_TOOL = "request_user_input_async"
+SIGNED_STEP = (
+    "[CODEX_SIGNED_STEP] {approval_id} signs this command, and Codex reports no exit status for a tool call, "
+    "so Gaia runs it and records how it ended. Nothing was spent. Run exactly:\n{line}"
+)
+RUN_HINT = "On Codex, once the user approves, run the step as `{line}`; a retry of the command itself is refused."
+QUESTION_FROM_CHILD = ("[CODEX_SIGNATURE] Only the orchestrator asks the user for a signature; hand the "
+                       "approval_id back in your contract.")
+QUESTION_REFUSED = "[CODEX_SIGNATURE] Gaia did not ask this signature: {reason}. Call {tool} with only the approval_id."
+NATIVE_QUESTION_REFUSED = (
+    "[CODEX_SIGNATURE] request_user_input_async is never a signature surface: the user can type an answer and "
+    "the model reads it first. Ask a pending signature with {tool} and its approval_id."
+)
+SERVER_FROM_SHELL = ("[CODEX_SIGNATURE] Gaia's question server is started by Codex alone; a shell that starts it "
+                     "could answer the form itself, so this did not run.")
+_APPROVAL_ID = re.compile(r"P-[0-9a-f]{32}")
 
 
 def is_codex_tool(tool_name: str) -> bool:
@@ -74,8 +93,69 @@ SPAWN_WAITS = (
 
 
 def _gated_here(tool_name: str) -> bool:
-    return tool_name in (PATCH_TOOL, IMAGE_TOOL) or tool_name in SPAWN_TOOLS or tool_name in CONTINUE_TOOLS \
-        or tool_name in V1_CONTINUE_TOOLS or tool_name.startswith(MCP_TOOL_PREFIX)
+    return tool_name in (PATCH_TOOL, IMAGE_TOOL, NATIVE_QUESTION_TOOL) or tool_name in SPAWN_TOOLS \
+        or tool_name in CONTINUE_TOOLS or tool_name in V1_CONTINUE_TOOLS or tool_name.startswith(MCP_TOOL_PREFIX)
+
+
+def asks_a_signature(tool_input: object) -> bool:
+    """Whether a native question reads as a signature: a Gaia-shaped question, or any text naming an approval id."""
+    from gaia.approvals.surface import reads_as_request
+
+    questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
+    if isinstance(questions, list) and any(isinstance(q, dict) and reads_as_request(q) for q in questions):
+        return True
+    return bool(_APPROVAL_ID.search(json.dumps(tool_input, ensure_ascii=False)))
+
+
+def signed_step_line(command: str, payload: dict, agent_type: str) -> str | None:
+    """The run line for *command* when it is a live signed step of this requester and turn, found without spending it."""
+    from gaia.approvals.core import event_turn, grant_lookup_filter
+    from gaia.approvals.signed_step import run_line
+    from gaia.store.writer import find_unconsumed_plan_item
+    from modules.security.approval_grants import check_approval_grant
+
+    session_id, cwd = str(payload.get("session_id") or ""), str(payload.get("cwd") or os.getcwd())
+    turn = event_turn(payload.get("agent_id"))
+    held = find_unconsumed_plan_item(command, session_id=session_id, agent_id=agent_type, turn=turn, cwd=cwd)
+    approval_id = held["approval_id"] if held else getattr(check_approval_grant(
+        command, session_id=session_id,
+        requester=grant_lookup_filter(cwd=cwd, session_id=session_id, agent_id=agent_type, turn=turn),
+    ), "_db_approval_id", None)
+    return run_line(approval_id, turn) if approval_id else None
+
+
+def run_line_request(command: str) -> tuple[str, str] | None:
+    """``(approval_id, turn)`` when *command* is exactly ``gaia approvals run <id> --caller <turn>``."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return None
+    if len(words) == 6 and words[:3] == ["gaia", "approvals", "run"] and words[4] == "--caller" \
+            and _APPROVAL_ID.fullmatch(words[3]):
+        return words[3], words[5]
+    return None
+
+
+def permission_decision(payload: dict) -> tuple[str, str]:
+    """``("allow", "")`` for Gaia's own question tool from the orchestrator or a signed step's run line, else a deny and its reason."""
+    from gaia.approvals.core import event_turn
+    from gaia.approvals.signed_step import live_grant
+
+    tool = str(payload.get("tool_name") or "")
+    tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    if tool == QUESTION_TOOL and not payload.get("agent_id"):
+        return "allow", ""
+    request = run_line_request(str(tool_input.get("command") or "")) if tool == SHELL_TOOL else None
+    if request and request[1] == event_turn(payload.get("agent_id")) and live_grant(request[0], turn=request[1]):
+        return "allow", ""
+    return "deny", ESCALATION_DENIED.format(tool=tool or "the call")
+
+
+ESCALATION_DENIED = (
+    "[CODEX_ESCALATION_DENIED] Gaia lets a call leave Codex's sandbox only when it is Gaia's own signature question "
+    "or the run line of a step the user signed for this turn, so '{tool}' did not run outside the sandbox. Do the "
+    "work inside the workspace, or request a signature for the step."
+)
 
 
 def spawn_key(session_id: str, agent_type: str) -> str:
@@ -281,6 +361,11 @@ class CodexAdapter(ClaudeCodeAdapter):
         if tool_name in V1_CONTINUE_TOOLS:
             return PolicyVerdict(decision="deny", reason=V1_CONTINUE_REFUSED.format(tool=tool_name))
         try:
+            if tool_name == QUESTION_TOOL:
+                return self._question_verdict(payload)
+            if tool_name == NATIVE_QUESTION_TOOL:
+                return PolicyVerdict(decision="deny", reason=NATIVE_QUESTION_REFUSED.format(tool=QUESTION_TOOL)) \
+                    if asks_a_signature(payload.get("tool_input")) else super()._decide_before_call(event)
             from modules.orchestrator.delegate_mode import check_delegate_mode
 
             delegated = check_delegate_mode(tool_name, payload)
@@ -326,6 +411,49 @@ class CodexAdapter(ClaudeCodeAdapter):
             if verdict.context and not allowed.context:
                 allowed = PolicyVerdict(context=verdict.context)
         return allowed
+
+    @staticmethod
+    def _question_verdict(payload: dict) -> PolicyVerdict:
+        """The orchestrator's question for one pending approval runs once this call is recorded as asking it."""
+        from gaia.approvals.core import SealError
+        from gaia.approvals.form_question import record_asked
+
+        if payload.get("agent_id"):
+            return PolicyVerdict(decision="deny", reason=QUESTION_FROM_CHILD)
+        tool_input = payload.get("tool_input")
+        if not isinstance(tool_input, dict) or set(tool_input) != {"approval_id"}:
+            return PolicyVerdict(decision="deny", reason=QUESTION_REFUSED.format(
+                reason="the call carries more than the approval id", tool=QUESTION_TOOL))
+        try:
+            record_asked(str(tool_input["approval_id"]), session_id=str(payload.get("session_id") or ""),
+                         turn="main", tool_use_id=str(payload.get("tool_use_id") or ""))
+        except (SealError, ValueError) as exc:
+            return PolicyVerdict(decision="deny", reason=QUESTION_REFUSED.format(reason=exc, tool=QUESTION_TOOL))
+        return PolicyVerdict()
+
+    def _bash_verdict(self, tool_name: str, parameters: dict, hook_data: dict | None = None) -> PolicyVerdict:
+        """Claude Code's verdict, except that a signed step runs only through its run line, never as its retry."""
+        from gaia.approvals.core import event_turn
+        from gaia.approvals.signed_step import run_line
+
+        command = str(parameters.get("command") or "")
+        payload = hook_data or {}
+        if "mcp-question" in command:
+            return PolicyVerdict(decision="deny", reason=SERVER_FROM_SHELL)
+        agent_type = str(payload.get("agent_type") or "") or (
+            "" if payload.get("agent_id") else self.PRIMARY_AGENT_TYPE)
+        try:
+            line = signed_step_line(command, payload, agent_type) if command else None
+        except Exception as exc:
+            return failure_verdict(exc)
+        if line:
+            approval_id = line.split()[3]
+            return PolicyVerdict(decision="deny", reason=SIGNED_STEP.format(approval_id=approval_id, line=line))
+        verdict = super()._bash_verdict(tool_name, parameters, hook_data)
+        if verdict.approval_id and verdict.decision == "deny":
+            hint = RUN_HINT.format(line=run_line(verdict.approval_id, event_turn(payload.get("agent_id"))))
+            verdict = replace(verdict, reason=f"{verdict.reason}\n\n{hint}")
+        return verdict
 
     def _spawn_verdict(self, event: HookEvent, tool_input: dict) -> PolicyVerdict:
         """A Task dispatch of agent_type and message; SubagentStart names no call, so one unclaimed spawn per agent."""

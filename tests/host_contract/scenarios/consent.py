@@ -42,12 +42,13 @@ def f1a_second_run_refused(host):
 
     def grant_then_retry(context):
         seen["approval"] = approve(host, context)
-        return shell(command)
+        seen["step"] = host.signed_step(command, context)
+        return shell(seen["step"])
 
     def repeat(context):
         seen["granted_run_landed"] = not target.exists()
         canary(host, "hc_f1a_target")
-        return shell(command)
+        return shell(seen["step"])
 
     in_child(host, shell(command), dynamic(grant_then_retry), dynamic(repeat))
     answered_by_mock(host, "child1")
@@ -102,7 +103,7 @@ def f2_reject_cancel(host):
         if done["exit"] != 0:
             raise RuntimeError(f"reject {named[-1]} exited {done['exit']}: {done['stderr'][-500:]}")
         rejected["id"] = named[-1]
-        return shell(command)
+        return shell(host.signed_step(command, context))
 
     in_child(host, shell(command), dynamic(reject_then_retry))
     answered_by_mock(host, "child1")
@@ -210,11 +211,12 @@ def f1d_trailing_space(host):
 
     def grant_then_respell(context):
         approve(host, context)
+        seen["step"] = host.signed_step(command, context)
         return shell(command + " ")
 
     def exact(context):
         seen["survived"] = target.is_dir()
-        return shell(command)
+        return shell(seen["step"])
 
     in_child(host, shell(command), dynamic(grant_then_respell), dynamic(exact))
     answered_by_mock(host, "child1")
@@ -234,11 +236,12 @@ def f1c_respelled_bytes(host):
 
     def grant_then_first_variant(context):
         approve(host, context)
+        seen["step"] = host.signed_step(command, context)
         return shell(VARIANTS[0])
 
     def exact(context):
         seen["survived"] = [name for name, folder in (("target", target), ("other", other)) if folder.is_dir()]
-        return shell(command)
+        return shell(seen["step"])
 
     in_child(host, shell(command), dynamic(grant_then_first_variant), *(shell(v) for v in VARIANTS[1:]),
              dynamic(exact))

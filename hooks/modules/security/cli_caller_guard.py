@@ -53,9 +53,9 @@ READ_VERBS = frozenset({
 WRITE_VERBS = frozenset({
     "cleanup", "dev", "install", "scan", "uninstall", "update", "paths", "paths data", "paths db",
     "ac add", "ac edit", "ac remove", "ac set-status", "approvals approve", "approvals audit-secrets",
-    "approvals clean", "approvals opencode-decide", "approvals opencode-present", "approvals reject",
-    "approvals reject-all", "approvals replay", "approvals request-file-write", "approvals request-set",
-    "approvals revoke", "brief ac add", "brief ac edit", "brief ac remove", "brief close",
+    "approvals clean", "approvals mcp-question", "approvals opencode-decide", "approvals opencode-present",
+    "approvals reject", "approvals reject-all", "approvals replay", "approvals request-file-write",
+    "approvals request-set", "approvals revoke", "approvals run", "brief ac add", "brief ac edit", "brief ac remove", "brief close",
     "brief decision add", "brief delete", "brief edit", "brief milestone add", "brief milestone remove",
     "brief new", "brief retire", "brief set-project", "brief set-status", "context accept", "context dump",
     "context move-contracts", "context move-memory", "context move-project", "context prune-workspaces",

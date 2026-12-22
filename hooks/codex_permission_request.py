@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Codex PermissionRequest hook: every escalation is denied with its reason until Gaia can grant one (AC-4)."""
+"""Codex PermissionRequest hook: Gaia's own question and a signed step's run line leave the sandbox; nothing else does."""
 
 import json
 import sys
@@ -16,18 +16,17 @@ from modules.core.logging_setup import configure_hook_logging
 
 configure_hook_logging("codex_permission_request")
 
-DENIED = (
-    "[CODEX_ESCALATION_DENIED] Gaia does not grant Codex escalations yet, so '{tool}' did not run outside "
-    "the sandbox. Do the work inside the workspace, or name the step for a Gaia signature."
-)
-
 
 def _handle_permission_request(event) -> None:
-    tool = (event.payload or {}).get("tool_name") or "the call"
-    print(json.dumps({"hookSpecificOutput": {
-        "hookEventName": "PermissionRequest",
-        "decision": {"behavior": "deny", "message": DENIED.format(tool=tool)},
-    }}))
+    from adapters.codex import ESCALATION_DENIED, permission_decision
+
+    payload = event.payload or {}
+    try:
+        behavior, message = permission_decision(payload)
+    except Exception:
+        behavior, message = "deny", ESCALATION_DENIED.format(tool=payload.get("tool_name") or "the call")
+    decision = {"behavior": behavior, **({"message": message} if message else {})}
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}))
     sys.exit(0)
 
 

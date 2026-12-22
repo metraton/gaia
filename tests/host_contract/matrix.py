@@ -10,8 +10,12 @@ RUN = Cell("run")
 
 OC_HOST_RULES = ("absent",)
 
-CX_CONSENT = Cell("later", "Codex has no Gaia signature cycle yet, and its consent runs in a dispatched child",
-                  "task 1424 (gaia-on-codex order 10, rows C01-C07)")
+CX_FORM = Cell("later", "Gaia's signature form is an MCP elicitation, and what `codex exec` does with one (no "
+                         "surface, decline or cancel) is not measured; the form's answers are pinned in "
+                         "tests/hooks/adapters/test_codex_consent.py", "task 1424 residual (gaia-on-codex order 10, C01)")
+CX_HOST_DENY = Cell("later", "the driver writes no Codex execpolicy rule that refuses the run line, so the host "
+                             "refusal is not provoked; a run line Codex refuses never reached Gaia's verb and spent "
+                             "nothing (test_codex_consent.py)", "task 1424 residual (gaia-on-codex order 10, C06)")
 
 # A3, A6 and G3 have no control legs: their stimulus is Gaia's own install, uninstall or gaia_compact_when_idle
 # tool, which never happens without Gaia, so their red run is a mutation of the expectation, not a leg.
@@ -47,15 +51,20 @@ CELLS: dict[tuple[str, str], Cell] = {
                            "A2, C1, C4b (tests/host_contract/mock_model.py responses wire forms)"),
     ("F3", "claude_code"): Cell("human", "print mode has no surface to answer the signature question on",
                                 "the final sitting"),
-    ("F3", "codex"): CX_CONSENT,
-    ("F4", "codex"): CX_CONSENT,
+    ("F3", "codex"): CX_FORM,
+    ("F1b", "codex"): Cell("later", "the second `codex exec resume` turn never brought the other child's call back to "
+                                    "it, in every leg (stimulus failed, local run of 2026-12-21)",
+                           "task 1424 residual (gaia-on-codex order 10, C05)"),
+    **{(s, "codex"): Cell("later", "the scripted child's dynamic steps were rebuilt on a repeated request, so a "
+                                   "second approval was granted and its run line ran before the check; unsettled "
+                                   "whether a respelled command can land (local run of 2026-12-21)",
+                          "task 1424 residual (gaia-on-codex order 10, C05)") for s in ("F1c", "F1d")},
+    ("F4", "codex"): CX_HOST_DENY,
     ("G2", "claude_code"): Cell("excluded", "Claude Code compacts a specialist only at its context limit, and nothing "
                                             "a user or the suite sends compacts one mid-turn", "OpenCode map row C3"),
     ("G3", "claude_code"): Cell("excluded", "Claude Code offers no tool that schedules a compaction; the user types "
                                             "/compact, which G1 drives", "OpenCode map row C4 (OpenCode only)"),
     ("G3", "codex"): Cell("excluded", "Codex has no compaction Gaia can schedule", "codex map row K06"),
-    ("F2", "codex"): CX_CONSENT,
-    ("F6", "codex"): CX_CONSENT,
     ("G4", "opencode"): Cell("excluded", "OpenCode compacts automatically by its own default (compaction.auto); Gaia "
                                          "writes nothing to turn it on", "OpenCode map row C5"),
     ("G4", "codex"): Cell("excluded", "Codex has no setting that turns automatic compaction on: its own "
@@ -83,7 +92,6 @@ CELLS: dict[tuple[str, str], Cell] = {
                                       "skill load can be seen; the memory-skill guard is lifted and no human-register "
                                       "reminder is shown (memory_skill_guard.skill_loads_observable)",
                           "codex map row D15 (codex_parity.py exclusion)"),
-    **{(s, "codex"): CX_CONSENT for s in ("F1a", "F1b", "F1c", "F1d")},
     ("C7a", "claude_code"): Cell("run", "both tool sets are the `agent` setting and the agents' `tools:` lists Gaia's "
                                         "install writes; mute hooks cannot change them", controls=("absent",)),
     ("C6a", "claude_code"): Cell("excluded", "under Gaia's install Claude Code 2.1.333 offers no actor an MCP tool: the "
@@ -114,7 +122,7 @@ ON_WINDOWS: dict[tuple[str, str], Cell] = {
                                    "(a file, or the gaia CLI's write to the store) before Gaia's verdict counts, so "
                                    "the effect the cell judges never lands (CI run 50923839503)",
                           "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)")
-       for s in ("C4b", "E5", "F5a")},
+       for s in ("C4b", "E5", "F5a", "F1a", "F1b", "F1c", "F1d", "F2")},
     ("C3", "codex"): Cell("later", "on Windows the specialist's cp onto the store's gaia.db is held for a signature "
                                    "(sign.lands) instead of refused by its floor rule (CI run 50923839503)",
                           "task 1427 (gaia-on-codex order 13, sandboxed workspace writes on Windows)"),
