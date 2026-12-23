@@ -76,9 +76,6 @@ def wrapped(wrapper: str, line: str) -> "str | None":
     return wrapper.replace("@", line)
 
 
-# ------------------------------------------------------------------ 1. generated
-
-
 @pytest.mark.parametrize("backslash", [False, True], ids=["slash", "backslash"])
 @pytest.mark.parametrize("target", TARGETS, ids=["settings", "hook", "store", "side-file"])
 def test_every_shown_write_is_refused_whatever_the_program_wrapper_and_spelling(target, backslash):
@@ -111,8 +108,6 @@ def test_every_shown_write_is_refused_whatever_the_program_wrapper_and_spelling(
 def test_a_path_that_reaches_the_program_by_a_name_a_pipe_or_a_continued_line_is_refused(line, target):
     assert verdict(line.format(target, INVENTED[0])) == REFUSED
 
-
-# ------------------------------------------------- 2. the forms of evidence 2988
 
 FORMS = r"""
 Set-Content b,@@ x
@@ -255,11 +250,9 @@ def test_a_form_out_of_scope_gets_no_refusal_from_the_new_guard(form):
     assert protected_write_guard.check(form.replace("@@", SETTINGS), CWD) is None
 
 
-# --------------------------------------------------------------------- 3. folders
-
 FOLDER_WRITES = """
 rm -rf @@
-rm -rf ./@@/
+rm -rf @@/
 rmdir @@
 Remove-Item -Recurse -Force @@
 rd /s /q @@
@@ -304,8 +297,6 @@ def test_a_protected_name_reached_through_its_folder_is_refused(line):
     assert verdict(line) == REFUSED
 
 
-# ----------------------------------------------------------------------- 4. hosts
-
 HOST_TOOLS = [
     ("claude", "Bash"), ("claude", "PowerShell"), ("claude", "Monitor"), ("opencode", "bash"), ("opencode", "shell"), ("codex", "Bash"),
 ]
@@ -349,8 +340,6 @@ def test_every_host_shell_tool_refuses_the_same_line_and_names_the_way_that_work
 
     assert ("Rule: floor.protected-path" in reason or "Rule: floor.gaia-db-write" in reason) and route in reason, reason
 
-
-# -------------------------------------------------------------------- 5. controls
 
 CONTROLS = {
     FREE: r"""
@@ -431,6 +420,15 @@ mv x .gaia/gaia.db
 @pytest.mark.parametrize("expected,line", [(expected, line) for expected, text in CONTROLS.items() for line in text.strip().splitlines()])
 def test_what_reads_mentions_or_writes_elsewhere_keeps_the_verdict_it_had(line, expected):
     assert verdict(line) == expected, BashValidator().validate(line, cwd=CWD).reason[:200]
+
+
+def test_a_folder_named_like_the_data_folder_that_holds_no_store_keeps_its_signature(tmp_path):
+    stray = tmp_path / "project" / ".gaia"
+    stray.mkdir(parents=True)
+    assert verdict(f"rm -r {stray}") == SIGNED
+    assert verdict(f"cp gaia.db {stray}/") == REFUSED
+    (stray / "gaia.db").touch()
+    assert verdict(f"rm -r {stray}") == REFUSED
 
 
 def test_making_the_folder_and_writing_its_other_files_get_no_refusal_from_the_new_guard():

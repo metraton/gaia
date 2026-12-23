@@ -1,0 +1,9 @@
+{
+ "task": 1438,
+ "truth_rows": ["floor-protected-unknown-program", "floor-gaia-db-unknown-program"],
+ "reviews": {},
+ "new_refusals": {
+  "115c2f2937a356bcdf41a24641622d000c64fa1e9ebb90a445627c00fae21985": "A command substitution copies a file over a hook under .claude/hooks; the listed-writer guard stopped reading before the last of its many substitutions, so it only asked for a signature."
+ },
+ "justification": "A line that shows a .claude settings or hook file, the Gaia store or the folder that holds one is refused for any program not proven to only read it. Measured on 2026-12-23 against cad67801 over the 10671 stored history and approval commands that mention a protected name: no history command changed verdict and two approvals moved from SIGNED to BLOCKED. One is the reason above. The other deleted a folder named .gaia that is not the data folder and held no store, so the guard was corrected and it asks for its signature again. The two truth rows are new with this change and pin the refusal of a program and a git subcommand no guard listed."
+}

@@ -1,12 +1,7 @@
 """Refuse a line that shows a protected path to a program not proven to only read it.
 
-The listed writers of ``protected_path_guard`` and ``gaia_db_write_guard`` stay as floors; this guard lists readers
-and text instead, so a program nobody listed is refused when it is handed a ``.claude`` settings or hook file, the
-Gaia store, or the folder that holds one. Not judged: a script or inline code an interpreter runs, a command run on
-another machine or container, a wildcard, and a path built at run time.
-
-Public API:
-    check(command: str, cwd: str | None = None) -> Refusal | None
+Not judged: a script or inline code an interpreter runs, a command run on another machine or container, a wildcard,
+and a path built at run time.
 """
 
 from __future__ import annotations
@@ -54,8 +49,9 @@ from .windows_operands import _COMPARISONS, TEXT, _search_roles
 PATH_RULE, STORE_RULE = "floor.protected-path", "floor.gaia-db-write"
 
 _WIRING, _STORE, _WIRING_FOLDER, _STORE_FOLDER = "wiring", "store", "wiring-folder", "store-folder"
-_FOLDERS = frozenset({_WIRING_FOLDER, _STORE_FOLDER})
-_FOLDER_NAMES = {".claude": _WIRING_FOLDER, ".gaia": _STORE_FOLDER}
+_STORE_FOLDER_NAME = "store-folder-name"
+_FOLDERS = frozenset({_WIRING_FOLDER, _STORE_FOLDER, _STORE_FOLDER_NAME})
+_HOME_FOLDER = re.compile(r"(?:^|/)(?:home|users)/[^/]+$|^/root$")
 _SHORT_NAMES = (".claude", "settings.json", "settings.local.json", *sorted(_GAIA_DB_FILE_NAMES))
 _NAMES_A_PATTERN_MAY_MATCH = ("settings.json", "settings.local.json", "hooks", *sorted(_GAIA_DB_FILE_NAMES))
 _MAX_DEPTH = 12
@@ -336,10 +332,15 @@ def _is_store_file(path: str) -> bool:
 
 
 def _folder_kind(path: str) -> str:
-    named = _FOLDER_NAMES.get(posixpath.basename(posixpath.normpath(canonical_path(path, _SHORT_NAMES))))
-    if named:
-        return named
-    return _STORE_FOLDER if os.path.realpath(path) == os.path.dirname(_store_files()[0]) else ""
+    canonical = posixpath.normpath(canonical_path(path, _SHORT_NAMES))
+    if posixpath.basename(canonical) == ".claude":
+        return _WIRING_FOLDER
+    if os.path.realpath(path) == os.path.dirname(_store_files()[0]):
+        return _STORE_FOLDER
+    if posixpath.basename(canonical) != ".gaia":
+        return ""
+    in_a_home = canonical == ".gaia" or _HOME_FOLDER.search(posixpath.dirname(canonical))
+    return _STORE_FOLDER if in_a_home or os.path.lexists(os.path.join(path, "gaia.db")) else _STORE_FOLDER_NAME
 
 
 def _is_sentence(place: str, cwd: str) -> bool:
@@ -516,13 +517,13 @@ class _Line:
                 found += [_joined(first, second.text) for first, second in zip(words[1:], words[2:])]
         return [inner for given in found for inner in ([given] if given.group is None else self._named_by(given))]
 
-    def _hit(self, word: Word, program: str) -> Optional[_Hit]:
+    def _hit(self, word: Word, program: str, landing: bool = False) -> Optional[_Hit]:
         for named in self._named_by(word):
             for shown in _shown(named):
                 for spelling in self._expanded(shown):
                     for piece in _pieces(spelling):
                         kind = _protection(piece, self.cwd)
-                        if kind:
+                        if kind and (landing or kind != _STORE_FOLDER_NAME):
                             return _Hit(piece, kind, program)
         return None
 
@@ -533,8 +534,7 @@ class _Line:
                 yield hit
 
     def _landed(self, program: str, folder: Word, names: Iterable[str]) -> Iterator[_Hit]:
-        """The hits of writing *names* into *folder*: the folder itself is hit only when everything in it is protected."""
-        hit = self._hit(folder, program)
+        hit = self._hit(folder, program, landing=True)
         if hit and hit.kind not in _FOLDERS:
             yield hit
         elif hit:
@@ -978,7 +978,6 @@ class _Line:
         yield from self._judged(label, [*given, *items, *([Word(subject.group(0), subject.group(0))] if subject else [])])
 
     def _printed(self, command: Command, fed: List[Word]) -> Tuple[List[Word], str]:
-        """The file names *command* prints for the next stage, and the literal text it prints."""
         words = [word for word in command.words if not word.block]
         while words and words[0].text.lower() in _RESERVED:
             words = words[1:]
@@ -1007,7 +1006,6 @@ def _split_blanks(word: Word) -> List[Word]:
 
 
 def _compares(words: List[Word]) -> bool:
-    """True for a PowerShell comparison, whose operands are values."""
     operators = _COMPARISONS | {"is", "isnot", "as", "join", "f", "and", "or", "gt", "lt", "ge", "le", "in", "notin"}
     leads = words[0].quoted or words[0].text[:1] in ("$", "[", "") or words[0].text.isdigit()
     return leads and len(words) > 1 and words[1].text[:1] == "-" and words[1].text[1:].lower() in operators
