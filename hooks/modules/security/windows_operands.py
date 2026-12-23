@@ -646,10 +646,7 @@ def _search_option(program: str, value: str) -> Optional[Tuple[str, int, str]]:
 
 
 def _search_roles(program: str, values: List[str]) -> List[str]:
-    """The program or pattern a searcher applies is text, given by an option or as its first operand; the rest are files.
-
-    After an option nobody here knows, the first operand may be that option's value, so it is read as a file too.
-    """
+    """The pattern a searcher applies is text, given by an option or as its first operand unless an unknown option may take it; the rest are files."""
     from .sensitive_read_guard import _GREP_GRAMMAR, _PROGRAM_TEXT_GRAMMARS, _YQ_SUBCOMMANDS, _program_text_index
 
     gives_pattern = _PROGRAM_TEXT_GRAMMARS.get(program, _NO_GRAMMAR if program in _NAME_SEARCHERS else _GREP_GRAMMAR)[3]
@@ -792,7 +789,6 @@ def _is_a_text_option(option: str) -> bool:
 
 
 def _reads_as_text(value: str, option: str) -> bool:
-    """Whether *value* is an address on a host, a query, or ``name=value`` whose name is not one a file has."""
     if _HOST_ADDRESS.search(value):
         return True
     if "://" in value:

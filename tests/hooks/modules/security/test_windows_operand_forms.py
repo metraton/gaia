@@ -193,10 +193,7 @@ READ_AT_F6591E7C = [r".claude\settings.json", r"..\.claude\hooks\a.py", r"C:\Use
 
 
 def test_nothing_f6591e7c_refused_is_free_except_text(monkeypatch):
-    """The guards are those of f6591e7c but for the reading they import, so its reading put back gives its verdicts.
-
-    It read ``cp foo\\ C:\\...`` as one word; the copy onto the same path without the backslash is free there too.
-    """
+    """The guards are those of f6591e7c but for the reading they import, so its reading put back gives its verdicts."""
     forms = lines("windows_operand_reads.txt") + lines("windows_operand_writes.txt") + STORE_FORMS
     forms += [form.replace("{secret}", "@@").replace("{claude}", "@@") for _text, form in TEXT_AND_FILE]
     commands = {put(form, path) for form in forms for path in READ_AT_F6591E7C}
