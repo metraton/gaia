@@ -115,6 +115,21 @@ def _reap_dead_turns(start: SessionStart) -> None:
         logger.info("dispatch_lifecycle: reaped %d dead dispatched turn(s) at SessionStart", len(reaped))
 
 
+def _watched_owner() -> Optional[dict]:
+    """The Codex process a watcher unregisters when it ends, started unless a row already names it; None without one."""
+    from modules.session.session_registry import owner_recorded
+    from modules.session.session_watch import codex_owner, start_watch
+
+    try:
+        owner = codex_owner()
+        if owner and not owner_recorded(owner):
+            logger.info("session_watch: watching Codex pid %s from pid %s", owner["pid"], start_watch(owner))
+        return owner
+    except Exception as exc:
+        logger.warning("session_watch: Codex is not watched, so its sessions end by hook or heartbeat: %s", exc)
+        return None
+
+
 def run_start_maintenance(start: SessionStart) -> None:
     """Registry, approval, dead-turn, backup, draft and worktree upkeep; each step fails alone.
 
@@ -135,11 +150,14 @@ def run_start_maintenance(start: SessionStart) -> None:
         if start.session_id and start.session_id != "default":
             from adapters.registry import active_host
 
+            host = active_host()
+            owner = _watched_owner() if host == "codex" else None
             register_session(
                 session_id=start.session_id,
                 is_headless=start.is_headless,
                 pinned_build=start.pinned_build,
-                host=active_host(),
+                host=host,
+                **({"owner": owner} if owner else {}),
             )
     except SessionRegistryError as exc:
         logger.warning("session_registry register failed (non-fatal): %s", exc)
