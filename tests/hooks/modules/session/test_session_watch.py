@@ -96,8 +96,7 @@ def running(pid: int) -> bool:
 @windows_only
 def test_an_uninstall_leaves_the_watcher_no_file_to_hold_and_it_ends_with_its_process(registry, tmp_path, monkeypatch):
     package = tmp_path / "package"
-    for name in ("hooks", "gaia"):
-        shutil.copytree(HOOKS.parent / name, package / name)
+    shutil.copytree(HOOKS.parent, package, ignore=shutil.ignore_patterns(".git", "node_modules", "tests"))
     monkeypatch.setattr(session_watch, "__file__", str(package / "hooks/modules/session/session_watch.py"))
     host = subprocess.Popen(SLEEPER)
     try:
