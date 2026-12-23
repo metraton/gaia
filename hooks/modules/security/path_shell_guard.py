@@ -69,6 +69,9 @@ _SHELLS = frozenset({*SHELL_NAMES, "dash", "ksh"})
 _TEXT_RUNNERS = frozenset({"eval", "invoke-expression", "iex"})
 _FOLDER_CHANGERS = frozenset({"cd", "pushd", "chdir", "sl", "set-location", "push-location"})
 _PROGRAM_TEXT_READERS = frozenset({"awk", "gawk", "mawk", "nawk", "sed", "gsed", "ed", "ex", "vi", "vim", "nvim"})
+_VERBS_RUN_IN_A_FOLDER = _COPIERS | _RENAMERS | _WRITERS | _SHELLS | frozenset({
+    "tar", "bsdtar", "unzip", "7z", "7za", "cpio", "ar", "curl", "wget", "dd", "git", "gcc", "cc", "clang", "go",
+})
 _XARGS_VALUES = frozenset({"-I", "-n", "-P", "-L", "-d", "-s", "-E", "-a"})
 _FIND_RUNS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 _KEYWORDS = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "time", "&", "try", "finally"})
@@ -78,7 +81,8 @@ _TEXT_OPTION = re.compile(r"-va[a-z]*|-inputobject", re.I)
 _NAME_OPTION = re.compile(r"-n(?:ew)?n?a?m?e?", re.I)
 _SOURCE_OPTION = re.compile(r"-pa[a-z]*|-lit[a-z]*|-lp|-ta[a-z]*|-va[a-z]*|-so[a-z]*", re.I)
 _OUTPUT_OPTION = re.compile(
-    r"(?i:--?o(?:ut[a-z-]*)?|--dest[a-z-]*|--target[a-z-]*|--dir[a-z-]*|--prefix|-des[a-z]*)|-d|-C")
+    r"(?i:--?o(?:ut[a-z-]*)?|--dest[a-z-]*|--target[a-z-]*|--dir[a-z-]*|--prefix|--into|--folder|-des[a-z]*)|-[dDC]")
+_ASIDE_OPTION = re.compile(r"--[a-z-]*dir")
 _GLUED_OUTPUT = re.compile(r"-[oO](.+)")
 _JOINED_VALUE = re.compile(r"([-/]{1,2}[A-Za-z][\w-]*)[=:](.+)", re.S)
 _SLASH_GLUED = re.compile(r"/([A-Za-z])((?:\.|[A-Za-z]:).+|[^/\\]+[/\\]?)")
@@ -86,6 +90,7 @@ _SLASH_GLUED = re.compile(r"/([A-Za-z])((?:\.|[A-Za-z]:).+|[^/\\]+[/\\]?)")
 _INTO_OPTION = re.compile(r"-(?:(?![gmotS])[A-Za-z])*t(.*)|--t[a-z-]*(?:=(.*))?", re.S)
 _INTO_PROGRAMS = frozenset({"cp", "mv", "ln", "install"})
 _RUN_FOLDER_OPTION = re.compile(r"-C|(?i:--chdir|--cwd|--directory|--work(?:ing)?-?(?:dir(?:ectory)?|tree)|-wo[a-z]*)")
+_TAKES_FOLDER_AND_COMMAND = re.compile(r"chdir|exec|chroot|--cd|--wd|--workdir")
 _XXD_VALUE_OPTION = re.compile(r"-(?:c(?:ols)?|g(?:roupsize)?|l(?:en)?|n(?:ame)?|o(?:ffset)?|R|s(?:eek|kip)?)")
 _RUN_ELSEWHERE = frozenset({"docker", "podman", "nerdctl", "kubectl", "oc", "tmux", "screen", "ssh", "nix-shell", "nix"})
 _CODE_OPTION = re.compile(r"-[a-zA-Z]*[cer]|--eval|--print|-p")
@@ -308,7 +313,8 @@ def _option_values(words: List[str]) -> Iterator[_Given]:
             named = _OUTPUT_OPTION.fullmatch(word) or (len(word) < 6 and _OUTPUT_OPTION.fullmatch(f"-{word[-1]}"))
             yield _Given(after, bool(named), glued=False)
         if not word.startswith("--"):
-            yield from (_Given(word[at:], bool(_OUTPUT_OPTION.fullmatch(f"-{word[at - 1]}"))) for at in range(2, len(word)))
+            yield from (_Given(word[at:], bool(_OUTPUT_OPTION.fullmatch(f"-{word[at - 1]}")))
+                        for at in range(2, len(word)) if word[1:at].isalpha())
 
 
 def _after(words: List[str], option: str) -> List[str]:
@@ -391,7 +397,7 @@ def _copied_to(words: List[str], operands: List[_Operand], cwd: Optional[str], b
                  if _DESTINATION_OPTION.fullmatch(option) and not (option == "-t" and program in ("rsync", "scp"))]
     destinations = aimed or [
         value for index, (option, value) in enumerate(operands)
-        if index and value not in read and not _SOURCE_OPTION.fullmatch(option)
+        if (index or _ASIDE_OPTION.fullmatch(option)) and value not in read and not _SOURCE_OPTION.fullmatch(option)
     ]
     if len(operands) == 1 and program == "ln" and not aimed:
         destinations = ["."]
@@ -443,8 +449,13 @@ def _named_by(words: List[str], operands: List[_Operand], component: str, cwd: O
                     if not _UNREAD.search(target.file))
     if program in _RUN_ELSEWHERE:
         return
-    yield from (_Target(glued[1], True) for glued in map(_GLUED_OUTPUT.fullmatch, words[1:]) if glued)
-    anywhere = [value for _, value in operands if value not in read] + [
+    given = [(found[1], True) for found in map(_GLUED_OUTPUT.fullmatch, words[1:]) if found]
+    given += [(found[2], bool(_OUTPUT_OPTION.fullmatch(found[1].replace("/", "-"))))
+              for found in map(_JOINED_VALUE.fullmatch, words[1:]) if found]
+    yield from itertools.starmap(_Target, given)
+    yield from (_Target(word[at:], False) for word in words[1:] if word[:1] in ("-", "/") and names_shell(os.path.basename(word))
+                for at in range(2, len(word)) if word[1:at].isalpha())
+    anywhere = [value for _, value in operands if value not in read] + [value for value, is_output in given if is_output] + [
         word.rpartition("!")[2] for word in words[1:] if word.startswith("-") and "!" in word]
     # A detached -C is where make and cargo run, so there a name another option takes is no file.
     runs_in = set(_after(words, "-C"))
@@ -525,6 +536,15 @@ def _run_by(words: List[str], component: str, before: List[str]) -> Tuple[List[s
     return handed, bool(handed) and (program in _COMMAND_WRAPPERS or program in _SHELLS)
 
 
+def _run_in_a_folder(words: List[str], cwd: Optional[str]) -> Iterator[Tuple[Optional[str], str]]:
+    """What *words* hand on right after a folder, run there: a known writer, or anything after `chdir` and its like."""
+    for index, (word, verb) in enumerate(zip(words[1:], words[2:]), start=2):
+        if command_name(verb) in _VERBS_RUN_IN_A_FOLDER or (
+                not verb.startswith("-") and _TAKES_FOLDER_AND_COMMAND.fullmatch(command_name(words[index - 2]))):
+            for folder in (word, *(given.value for given in _option_values(["", word]))):
+                yield from ((start, shlex.join(words[index:])) for start in _moved(cwd, folder))
+
+
 class _Line:
     def __init__(self, folders: _PathFolders) -> None:
         self._folders = folders
@@ -568,6 +588,9 @@ class _Line:
                 hit = hit or self._first((target for target in _written(given, shown, start, before)
                                           if target.surely_written or start == cwd), start)
             for handed in runs if not hit and depth < _MAX_HANDED_DEPTH else ():
+                hit = hit or self.plant(handed, start, depth + 1)
+        if depth < _MAX_HANDED_DEPTH and command_name(words[0]) not in _RUN_ELSEWHERE and not _only_reads(words, shown):
+            for start, handed in _run_in_a_folder(words, cwd):
                 hit = hit or self.plant(handed, start, depth + 1)
         if command_name(words[0]) in _FOLDER_CHANGERS and fed and fed[-1] != "-":
             return hit, fed, _fold_cwd(f"cd {shlex.quote(fed[-1])}", cwd)
