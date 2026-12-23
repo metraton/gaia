@@ -126,13 +126,40 @@ Claude Code and OpenCode have the same direct write to the database. There is no
 **A false shell is a second way out of the sandbox.** Codex looks up its shell by name on `PATH`, before any Gaia hook runs. A file named `bash`, `sh`, `zsh`, `pwsh`, `powershell` or `cmd`, in a `PATH` folder that Codex can write, can run in place of the real shell, outside the sandbox, and even around a command you signed.
 
 - Gaia refuses a command or an edit that visibly puts such a file there. `gaia doctor` and the start of each session warn when one is already there, or when `PATH` leaves room for one.
-- Gaia does not stop a file that a script writes out of its sight, one that arrives with a clone, a checkout, an archive or a package install, or one that was there before.
+- Gaia does not stop a file that a script writes out of its sight, one inside a folder copied or moved whole, one that arrives with a clone, a checkout, an archive or a package install, or one that was there before.
+- A few rare commands also get past it: some builds and task runners take the folder and the file name through separate options that Gaia does not know. They are accepted for 5.10.0, because each extra rule also stopped ordinary commands and still left other forms open.
+- It already refuses some ordinary commands by mistake. [CODEX.md](./CODEX.md#ordinary-commands-gaia-refuses-by-mistake) lists them, with another form for each.
 
 What still holds, when none of this has happened: a command that changes something, and that Gaia's hooks see, needs your signature. It runs once, exactly as you signed it, for the specialist that asked. A shell inside the sandbox cannot approve through Gaia's own commands.
 
 **On Windows**, tests in CI with Codex's `unelevated` sandbox and a scripted model showed that signed commands run once and only as signed, and that a planted `pwsh` ran outside the sandbox. The forged approval was measured on Linux only; assume it works on Windows too. The elevated sandbox, which OpenAI says Codex prefers when you set none, has not been measured with Gaia.
 
 This limit is accepted for 5.10.0. Closing it is later work, with no version or date set.
+
+### What Gaia refuses, and what it asks you to sign
+
+Before an agent runs a command, edits a file or calls an MCP server, Gaia reads that call. It lets it run, waits for your signature, or refuses it. A refusal has no signature to give: the message says what to do instead.
+
+| What the agent tries | On which hosts | What happens |
+|---|---|---|
+| A command that changes something shared or hard to undo: a deletion, a copy that can overwrite a file, a change to a cloud service | Claude Code, OpenCode, Codex | It waits for your signature, then runs once, exactly as you signed it |
+| An MCP call that changes something, or whose name does not say whether it does | all three | You sign the server, the tool and those exact arguments, for one call. If the arguments carry a password or a token Gaia recognizes, it is refused |
+| An edit, with the host's edit tool, of a file that connects Gaia to the host: settings or hooks in `.claude`, `opencode.json`, `.codex/hooks.json` or `.codex/config.toml` | all three | It waits for your signature |
+| A shell command that names one of those files, Gaia's database, the `.claude` folder or Gaia's data folder | all three | Refused, unless Gaia knows the program only reads it |
+| Reading or listing secrets: `.env` files, private keys, the login files of cloud and coding tools | all three | Refused |
+| A command or an edit that puts a file with a shell's name in a folder on `PATH` | Codex only, the one that takes its shell from there | Refused |
+
+When a shell command on Gaia's own files is refused:
+
+- **To read one,** use `cat`, `grep`, `jq` or the host's read tool. For the database, use `gaia context query`.
+- **To change a file in `.claude`,** use the host's edit tool, which asks for your signature.
+- **To change the database,** use the `gaia` command that does it.
+
+**What gets past these checks.** Gaia reads the call, not what a program does once it runs. These stay open in 5.10.0:
+
+- **Scripts.** `python3 build.py .claude/settings.json` is not refused for that file, because Gaia does not see what the script does with it. The same holds for a program that writes to the database directly. On Codex that also gets around the sandbox, as [the limit above](#the-limit-of-a-signature-on-codex) says.
+- **Commands that run on another machine or in a container,** and paths a command builds while it runs.
+- **Some reads of secrets.** An ordinary command that hands a secrets file to another program can still run. This version closed the writes first, because one of those can turn Gaia's checks off. Closing these reads is planned for the next version. Until then, keep secrets an agent must not see out of the folders it works in.
 
 ### Footprint
 

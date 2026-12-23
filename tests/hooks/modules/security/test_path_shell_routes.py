@@ -6,6 +6,7 @@ The commands are the ones an independent verifier ran against the guard's first 
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -202,7 +203,7 @@ def test_ordinary_work_is_free_with_the_folder_on_path_and_off_it(folders, comma
 
 @pytest.mark.parametrize("command", [
     "make -C tools bash", "tar -C tools -czf x bash", "tsc --outDir tools src/cmd", "esbuild cmd --outdir=tools", "just -d tools sh",
-    "make -C node_modules bash", "go build -o tools/ ./cmd",
+    "make -C node_modules bash", "go build -o tools/ ./cmd", "codex exec -C tools bash",
 ])
 def test_a_build_into_a_folder_that_is_not_on_path_is_free(folders, command):
     assert path_shell_floor(command, folders()) is None, command
@@ -314,6 +315,23 @@ def test_a_second_file_or_a_glued_one_is_still_a_destination(folders, command):
 ])
 def test_a_folder_option_that_plants_nothing_is_free(folders, command):
     assert path_shell_floor(command, folders("tools")) is None, command
+
+
+def _guide_rows():
+    """Each row of CODEX.md's table of refusals by mistake: the refused commands and the other form's."""
+    section = (ROOT / "CODEX.md").read_text(encoding="utf-8").split("### Ordinary commands Gaia refuses by mistake", 1)[1]
+    rows = [line.split("|")[1:3] for line in section.split("\n## ", 1)[0].splitlines() if line.startswith("| `")]
+    return [tuple(re.findall(r"`([^`]{3,})`", cell) for cell in row) for row in rows]
+
+
+@pytest.mark.parametrize("refused, instead", _guide_rows())
+def test_the_guide_names_what_is_refused_by_mistake_and_a_form_that_passes(folders, monkeypatch, refused, instead):
+    monkeypatch.delenv("REPO", raising=False)
+    cwd = folders("tools")
+
+    assert refused and instead
+    assert [command for command in refused if not path_shell_floor(command, cwd)] == []
+    assert [command for command in instead if path_shell_floor(command, cwd)] == []
 
 
 @pytest.mark.parametrize("lines", [

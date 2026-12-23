@@ -117,11 +117,34 @@ a specialist tries a command that changes something
 - `gaia approvals approve` does not work from a shell inside Codex. It is also refused in a container that runs with both `no-new-privileges` and a seccomp filter; answer in the form there.
 - Codex's own approval prompt never replaces Gaia's form. Gaia denies any other request to leave the sandbox.
 
-**MCP servers.** A call that only reads runs freely. A call that changes something, or whose name does not say which it is, waits for your signature on that server, that tool and those exact arguments. If the call then fails, Codex does not report it to Gaia: the signature counts as used, and Gaia tells the specialist to check the server before trying again.
+**MCP servers.** A call that only reads runs freely. A call that changes something, or whose name does not say which it is, waits for your signature on that server, that tool and those exact arguments. A call whose arguments carry a password or a token Gaia recognizes is refused. If a signed call then fails, Codex does not report it to Gaia: the signature counts as used, and Gaia tells the specialist to check the server before trying again.
+
+**What no signature allows.** Some commands are refused outright, such as one that overwrites Gaia's settings, reads a file of secrets or puts a false shell on `PATH`. [INSTALL.md](./INSTALL.md#what-gaia-refuses-and-what-it-asks-you-to-sign) lists them, with what gets past each check.
 
 **If a check fails, the call does not run.** When Gaia's hook breaks or takes longer than 55 seconds, Codex gets a refusal with the reason.
 
 **Keep Codex's approvals on.** A session started with them turned off opens with a notice from Gaia that says so.
+
+### Ordinary commands Gaia refuses by mistake
+
+On Codex, Gaia refuses a command that seems to put a file with a shell's name, such as `bash` or `sh`, in a folder on `PATH`. Codex could run that file in place of its real shell. The check goes by the words of the command, so it also stops some that write no such file. The message starts with `[PATH_SHELL]`, and no signature lifts it.
+
+In these examples `tools` is a folder on your `PATH`, and Gaia cannot tell which folder `$REPO` is. The other form passes this check; one that changes something still asks for your signature.
+
+| Refused | Use instead |
+|---|---|
+| `git -C "$REPO" checkout -b fix/bash`, `git -C "$REPO" checkout bash`, `git -C "$REPO" switch bash` | The folder written out: `git -C ../site checkout -b fix/bash` |
+| `git -C "$REPO" stash push -m bash` | The same: `git -C ../site stash push -m bash` |
+| `zip -j out/a.zip tools/bash`, `7z a out/a.7z tools/bash`, `aws s3 cp tools/bash s3://b/bash` | A copy of the file: `cp tools/bash out/bash`, then `zip -j out/a.zip out/bash` |
+| `rsync -av --exclude=bash src/ tools/` | The files to copy, by name: `rsync -av src/run.py src/lib tools/` |
+| `pytest --rootdir=tools -k bash` | `pytest tools -k bash` |
+| `cargo test -p tools bash` | `cargo test --manifest-path tools/Cargo.toml bash` |
+| `mytool completions --shell bash --out-dir tools` | A folder that is not on `PATH`: `mytool completions --shell bash --out-dir out` |
+| `just --working-directory tools bash` | `just --justfile tools/justfile bash` |
+| `conda run --cwd tools bash run.sh` | `conda run bash tools/run.sh` |
+| `gh workflow run bash -f dir=tools` | The workflow's file name: `gh workflow run bash.yml -f dir=tools` |
+
+For another command that names the folder, such as `codex exec -C tools bash`, start Codex from a terminal without that folder on `PATH`. The check then lets it through, unless the folder is a virtual environment's or `node_modules/.bin`.
 
 ## What `gaia doctor` tells you
 
