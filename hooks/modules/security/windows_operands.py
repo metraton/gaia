@@ -149,7 +149,7 @@ _FILE_NAME = re.compile(
     r"|db|database|store|log|data|script|home|root|location|cwd|uri|dsn|volume|mount|backup|cookie|identity|pem|artifact|document)s?$"
     r"|^-*(?:f|i|o|c|in|out|if|of|from|to|dst)$", re.I,
 )
-_FIELD = re.compile(r"([\w.][\w.-]*)=")
+_FIELD = re.compile(r"(?:^|,)([\w.][\w.-]*)=")
 _LOCAL_ADDRESS = re.compile(r"(?:^|[=:])(?:fileb?|sqlite\d?|duckdb):|(?:^|=)[a-z][\w+.-]*:///", re.I)
 _HOST_ADDRESS = re.compile(
     r"(?:^|=)(?:\w+[:+])?(?:https?|wss?|ftps?|sftp|ssh|git|rsync|s3|gs|az|abfss?|docker|oci|postgres(?:ql)?|mysql|mariadb|mongodb"
@@ -522,7 +522,7 @@ def _positional_roles(program: str) -> "Optional[Callable[[str, List[str]], List
 def _pattern_operand_roles(program: str, values: List[str]) -> List[str]:
     first, last, switches, valued = _PATTERN_OPERANDS[program]
     text_options = _flags_at(values, 0)
-    known_values, known = valued.split(), {*switches.split(), *valued.split(), *text_options}
+    known_values, known = valued.split(), {"--", *switches.split(), *valued.split(), *text_options}
     roles = [FILE]
     expects = ""
     operands = 0
@@ -793,8 +793,7 @@ def _reads_as_text(value: str, option: str) -> bool:
         return True
     if "://" in value:
         return False
-    field = _FIELD.match(value)
-    names = _QUERY_NAME.findall(value) if _QUERY.match(value) else [field.group(1)] if field else []
+    names = _QUERY_NAME.findall(value) if _QUERY.match(value) else _FIELD.findall(value) if _FIELD.match(value) else []
     names_file = option.startswith("-") and len(option) > 2 and option != "--env" and _FILE_NAME.search(option) is not None
     return bool(names) and not names_file and not any(_FILE_NAME.search(name) for name in names)
 

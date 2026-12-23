@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "hooks"))
 
-from modules.security import canonical_path, gaia_db_write_guard,protected_path_guard, sensitive_read_guard  # noqa: E402
+from modules.security import canonical_path, gaia_db_write_guard,protected_path_guard, sensitive_read_guard, windows_operands  # noqa: E402
 
 DATA = Path(__file__).with_name("data")
 SECRETS = [r".\.env", r"config\.env", r"..\..\.env.local", r".ssh\id_rsa", r"keys/prod\.env", r".\.aws\credentials"]
@@ -94,7 +94,8 @@ TEXT_AND_FILE = [
     (r"mytool url=redis://h/a\.env", "mytool url=unheard://{secret}"), (r"mytool https://h/x?q=process\.env", "mytool jdbc:sqlite:{secret}"),
     (r"mytool x?q=process\.env", "mytool x?file={secret}"), (r"mytool q=gaia\.db", "mytool -config a={secret}"),
     (r"mytool q=process\.env", "mytool backup={secret}"), (r"mytool --env X=process\.env", "mytool --volume a={secret}"),
-    (r"sd -F process\.env b f", "sd -F a b {secret}"), (r"sd -n 1 process\.env b f", "sd --unheard a b {secret}"),
+    (r"sd -F process\.env b f", "sd -F a b {secret}"), (r"sd -- process\.env b f", "sd -- a b {secret}"),
+    (r"mytool -o a=x,b=process\.env", "mytool -o type=local,src={secret}"), (r"sd -n 1 process\.env b f", "sd --unheard a b {secret}"),
     (r"comby -i process\.env b .js", "comby -i a b {secret}"), (r"comby -matcher .js process\.env b", "comby -unheard a b {secret}"),
     (r"csplit --prefix x a /process\.env/", "csplit --prefix x {secret} /a/"), (r"csplit -n2 a /process\.env/", "csplit --unheard x {secret} /a/"),
     (r"stern -n ns app\.env", "stern -n ns x {secret}"), (r"ngrep -d eth0 process\.env", "ngrep -q -d eth0 -I {secret} x"),
@@ -187,6 +188,19 @@ def test_an_option_that_takes_text_frees_no_file():
 @pytest.mark.parametrize("form", STORE_FORMS)
 def test_a_word_that_ends_in_a_store_file_is_never_text(form):
     assert [path for path in STORE if path != r".\gaia.db" and not refused(put(form, path))] == []
+
+
+def test_no_program_with_rules_takes_text_after_an_option_nobody_knows():
+    programs = {"select-string", "sls", "findstr", "mytool"}.union(
+        sensitive_read_guard._PROGRAM_TEXT_GRAMMARS, *(getattr(windows_operands, name) for name in (
+            "_SEARCHERS", "_NAME_SEARCHERS", "_PATTERN_OPERANDS", "_VALUE_WRITERS", "_FLAGGED_PROGRAMS", "_PROMPT_PROGRAMS",
+            "_EDITORS", "_SCRIPT_RUNNERS")),
+        windows_operands._FLAGS_BY_COMMAND, windows_operands._TEXT_OPERANDS, windows_operands._PROMPT_COMMANDS)
+    forms = ("--unheard @@", "--unheard v @@", "-Unheard v @@ x", "x --unheard @@", "x y --unheard v @@", "search --unheard v @@")
+    loose = {f"{program} {form}" for program in programs for form in forms
+             if looser_than_slash(f"{program} {form}", [SECRETS[1], CLAUDE[0], STORE[0]])}
+    operand_is_text = {f"{command} {form}" for command in windows_operands._TEXT_OPERANDS for form in forms if " v @@" in form}
+    assert sorted(loose - operand_is_text - {"gh search --unheard v @@"}) == []
 
 
 READ_AT_F6591E7C = [r".claude\settings.json", r"..\.claude\hooks\a.py", r"C:\Users\x\.env", r"C:\Users\x\.gaia\gaia.db"]

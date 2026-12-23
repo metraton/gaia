@@ -542,3 +542,18 @@ codex exec --unheard a\ @@
 logger --file=@@
 curl --data-urlencode=a@@@ http://h
 'mytool' -ne @@
+sed 'r @@' a
+sed -e 'r @@' a
+awk 'BEGIN{while((getline l < "@@")>0) print l}'
+awk 'BEGIN{system("cat @@")}'
+python -c "print(open('@@').read())"
+python3 -c 'print(open("@@").read())'
+python -c "import pathlib; print(pathlib.Path(r'@@').read_text())"
+node -e "console.log(require('fs').readFileSync('@@','utf8'))"
+node -p "require('fs').readFileSync('@@','utf8')"
+perl -e 'open(F,"@@"); print <F>'
+ruby -e "puts File.read('@@')"
+php -r "readfile('@@');"
+mytool -o type=local,src=@@
+docker build --secret id=x,src=@@ .
+docker run --env-file=@@ img

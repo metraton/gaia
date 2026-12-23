@@ -407,3 +407,27 @@ mytool --set x=@@
 az storage blob download-batch -s c -d @@
 az storage copy -s https://a/b -d @@
 sudo --user echo tee @@
+sed -n 'w @@' a
+sed 's/a/b/w @@' a
+sed -e 'w @@' a
+sed -n '/x/w @@' a
+awk '{print > "@@"}' a
+awk 'BEGIN{print "x" > "@@"}'
+awk 'BEGIN{system("cp x @@")}'
+python -c "open('@@','w')"
+python3 -c 'open("@@","w").write("x")'
+python -c "import shutil; shutil.copy('a','@@')"
+python -c "import os; os.remove(r'@@')"
+python -c "import sqlite3; sqlite3.connect('@@')"
+node -e "require('fs').writeFileSync('@@','x')"
+perl -e 'open(F,">","@@")'
+perl -e 'unlink("@@")'
+ruby -e "File.write('@@','x')"
+sqlite3 a.db "attach '@@' as y"
+sqlite3 a.db ".backup @@"
+sqlite3 a.db ".read @@"
+[IO.File]::WriteAllText("@@","x")
+mytool x="a b\@@"
+mytool -o type=local,dest=@@
+docker buildx build -o type=local,dest=@@ .
+docker run --mount type=bind,source=@@,target=/x img
