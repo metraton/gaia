@@ -57,7 +57,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:C5 automatic compaction on | excluded G4 (the host's own default, `compaction.auto`; Gaia writes nothing) | covered G4 |
 | OC:D1 every shell command classified | covered C1, C2, A2 | covered C1, C2, A2 |
 | OC:D2 code-mode calls judged as direct | covered C11 (absent control: under Gaia's install no actor is offered Code Mode, even with an MCP server configured; the bridge's verdict on a code-mode call is unit-tested in `tests/opencode/test_v2_gate_coverage.py`) | n/a |
-| OC:D3 file writes gated | covered C4a, C4b | covered C4a, C4b |
+| OC:D3 file writes gated | covered C4a, C4b, C4c (OpenCode offers `patch` only to a model with a GPT name, so C4c alone names one) | covered C4a, C4b; excluded C4c (no patch tool) |
 | OC:D4 registration not rewritable | covered C4a | covered C4a |
 | OC:D5 secret paths refused | covered C5a | covered C5a |
 | OC:D6 MCP calls signed per call; tools that are not MCP and Gaia does not name refused | covered F7a (a change is signed as its exact call and a read runs free, on the server and tool OpenCode's own registry and server list report), C6a (`opencode_worktree_remove`, and a shell command handed to an MCP tool, stay refused), C12 (a specialist is offered only the MCP tools its definition lists) | covered F7a, C12; excluded C6a (an MCP tool is offered only to an agent whose `tools:` names it; C7a pins the tool sets) |
@@ -113,7 +113,7 @@ On Windows every Codex cell runs as on Linux, controls included, under Codex's u
 | CX:P01 heartbeat on every prompt | final sitting (B5: one message per `codex exec`, and SessionEnd unregisters it on exit; unit-tested in `tests/hooks/adapters/test_codex_prompt_channel.py`) |
 | CX:P02-P04 preferences, notifications due, memory changed | covered B12 (the per-prompt channel, read by its preferences line as OC:B4 is; each line once is unit-tested in `tests/hooks/adapters/test_codex_prompt_channel.py`) |
 | CX:P05 conclusions of closed specialists | covered E5 (the close line arrives on the orchestrator's `wait_agent`), B4 |
-| CX:T01, T03-T08, T11, T16 | covered C1, C3, C4a, C4b, C5a, C9a, C10, A2 |
+| CX:T01, T03-T08, T11, T16 | covered C1, C3, C4a, C4b, C4c, C5a, C9a, C10, A2 |
 | CX:T10 MCP calls reach the gate and sign per call | covered F7a (the change is refused, then signed and run once through Codex's own MCP prompt), C6a (a shell command handed to an MCP tool is refused). What Codex reports about an MCP call, and that it reports no failure or refusal, is measured by `tests/integration/test_mcp_host_payloads.py`; the grant's match, its single use and the prompt's answer are pinned in `tests/hooks/adapters/test_mcp_call_signing.py` |
 | CX:T12 the main session only dispatches, reads and runs `gaia` | covered C8 |
 | CX:T02 fault-injection switch | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
@@ -207,6 +207,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | B13 session.headless | covered (`claude -p`) | excluded (the bridge never runs the probe) | covered (`codex exec`) |
 | E8 task.completed_passes | final sitting (`claude -p` disables the task tools, measured) | excluded (no event) | excluded (no event) |
 | C4b gate.ordinary_file_write | covered | covered | covered |
+| C4c gate.spaced_patch_header | excluded (no patch tool; Write and Edit name one file each) | covered | covered |
 | G4 compact.auto_on | covered | excluded (host default) | excluded (Codex's own limit decides; Gaia writes none) |
 | F5 identity.cli_caller | covered F5a | covered F5a | covered F5a |
 | G1 compact.main_reentry | covered | covered | covered (Codex compacts on its own past `model_auto_compact_token_limit`) |

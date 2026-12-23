@@ -83,7 +83,7 @@ _SWITCH = re.compile(r"-(?:force|nonewline|noclobber|append|passthru|confirm|ver
 _SHOWN_PATCH = re.compile(r"\*\*\* Begin Patch.*\*\*\* End Patch", re.S)
 _ALL_OUTPUT_REDIRECT = re.compile(r"&>>?|\*>>?|>\||>&(?!\s*[\d-])")
 _POWERSHELL_LINE_JOIN = re.compile(r"`\r?\n")
-_QUOTE_DOLLAR =re.compile(r"\$(?=['\"])")
+_QUOTE_DOLLAR = re.compile(r"\$(?=['\"])")
 _CODE_JOINS = (
     (re.compile(r"(['\"])\)*\s*/\s*(['\"])"), "/"),
     (re.compile(r"(?i)(?:join|combine)\(([^()]*)\)"), lambda found: re.sub(r"['\"]\s*,\s*['\"]", "/", found[1])),
@@ -115,7 +115,7 @@ _Operand = Tuple[str, str]
 
 class _Target(NamedTuple):
     file: str
-    sure: bool  # the program writes there, not only names it
+    surely_written: bool
 
 
 def _is_system(folder: str) -> bool:
@@ -293,7 +293,6 @@ def _spellings(word: str, cwd: Optional[str]) -> List[str]:
 
 
 def _carried_names(operand: str, cwd: Optional[str]) -> List[str]:
-    """The names a copy of *operand* gives its destination folder: a file's own, each a glob matches, each a folder holds."""
     names: List[str] = []
     for place in _spellings(operand, cwd):
         folder = os.path.join(cwd, place) if cwd and cwd != UNKNOWN_CWD else place

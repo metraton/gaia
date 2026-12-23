@@ -164,6 +164,12 @@ class Codex(Host):
     def mcp_step(self, server: str, name: str, arguments: dict):
         return nested(f"mcp__{server}__{name}", arguments)
 
+    def offer_patch(self) -> None:
+        """Nothing to do: Codex offers `apply_patch` to every model."""
+
+    def patch_step(self, patch: str):
+        return nested("apply_patch", patch)
+
     def deny_mcp(self, server: str, name: str) -> None:
         """A tool that asks, which ``codex exec`` refuses; ``disabled_tools`` would withhold it from the model."""
         self.rule_mcp(server, name, "prompt")
