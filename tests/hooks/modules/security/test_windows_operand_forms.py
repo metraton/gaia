@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "hooks"))
 
-from modules.security import canonical_path, gaia_db_write_guard,protected_path_guard, sensitive_read_guard, windows_operands  # noqa: E402
+from modules.security import canonical_path, gaia_db_write_guard, protected_path_guard, sensitive_read_guard, windows_operands  # noqa: E402
 
 DATA = Path(__file__).with_name("data")
 SECRETS = [r".\.env", r"config\.env", r"..\..\.env.local", r".ssh\id_rsa", r"keys/prod\.env", r".\.aws\credentials"]
