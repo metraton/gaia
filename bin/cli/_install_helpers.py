@@ -172,9 +172,15 @@ def configure_opencode_plugin(
     desired = without_gaia_opencode_plugins(existing, entry)
     desired["plugins"] = [*desired.get("plugins", []), entry]
     try:
-        desired["agent"] = _opencode_agents(config_root, policy, existing.get("agent"))
+        agents = _opencode_agents(config_root, policy, existing.get("agent"))
     except ValueError as exc:
         return _result("error", config_path, str(exc))
+    present = existing["agent"] if isinstance(existing.get("agent"), dict) else {}
+    users = _users_agent_rules(workspace, existing, present)
+    desired["agent"] = {
+        name: agent if agent is present.get(name) else _with_user_rules(agent, users.get(name, {}))
+        for name, agent in agents.items()
+    }
     desired["default_agent"] = "gaia-orchestrator"
     config_changed = existing != desired
     if not config_changed and not skills_changed:
@@ -509,30 +515,90 @@ def _opencode_tmp_root() -> str:
     return (Path(base) / "opencode").as_posix()
 
 
+_OPENCODE_TOOL_NAMES = {
+    "Agent": "task",
+    "AskUserQuestion": "question",
+    "Bash": "bash",
+    "Edit": "edit",
+    "Glob": "glob",
+    "Grep": "grep",
+    "Read": "read",
+    "Skill": "skill",
+    "WebFetch": "webfetch",
+    "WebSearch": "websearch",
+    "Write": "edit",
+}
+_OPENCODE_STRICTNESS = {"allow": 0, "ask": 1, "deny": 2}
+
+
+def _opencode_permission_name(tool: str) -> str | None:
+    """The name OpenCode's permission map gives a tool Gaia's frontmatter lists; None for one it has no name for.
+
+    OpenCode 2.6.1 registers an MCP tool as ``<server>_<tool>``, each part with
+    what is not a letter, digit, ``_`` or ``-`` written as ``_``.
+    """
+    server, _, name = tool.removeprefix("mcp__").partition("__")
+    if tool.startswith("mcp__") and server and name:
+        return "_".join(re.sub(r"[^A-Za-z0-9_-]", "_", part) for part in (server, name))
+    return _OPENCODE_TOOL_NAMES.get(tool)
+
+
+def _users_agent_rules(workspace: Path, config: dict, agents: dict) -> dict:
+    """What the user wrote inside the agents of opencode.json: what the install manifest does not record as Gaia's."""
+    from cli import _manifest  # noqa: PLC0415
+
+    recorded = _manifest.user_part(workspace, "opencode.json", config)
+    if recorded is None:
+        return {name: unrecorded_agent_rules(agent) for name, agent in agents.items() if isinstance(agent, dict)}
+    rules = recorded.get("agent")
+    return {name: rules[name] for name in agents if isinstance(rules, dict) and isinstance(rules.get(name), dict)}
+
+
+def unrecorded_agent_rules(agent: dict) -> dict:
+    """The user's part of an agent no manifest records: the permissions whose names no Gaia release wrote."""
+    if "prompt" not in agent:
+        return agent
+    written = {"*", "external_directory", *_OPENCODE_TOOL_NAMES.values()}
+    rules = agent.get("permission")
+    kept = {
+        name: rule for name, rule in (rules.items() if isinstance(rules, dict) else ())
+        if name not in written and not name.startswith("gaia_")
+    }
+    return {"permission": kept} if kept else {}
+
+
+def _with_user_rules(gaias: dict, users: dict, *, permission: bool = False) -> dict:
+    """*gaias* plus what *users* adds; a value both hold is Gaia's unless the user's permission is as strict or stricter."""
+    merged = dict(gaias)
+    for key, value in users.items():
+        ruled = permission or key == "permission"
+        if isinstance(merged.get(key), dict) and isinstance(value, dict):
+            value = _with_user_rules(merged[key], value, permission=ruled)
+        elif key in merged and not (
+            ruled and min(_strictness(value)) >= max(_strictness(merged[key]))
+        ):
+            continue
+        # OpenCode applies the last rule that matches, so the user's go after Gaia's.
+        if permission and key != "*":
+            merged.pop(key, None)
+        merged[key] = value
+    return merged
+
+
+def _strictness(rule: object) -> list[int]:
+    """How strict each action of an OpenCode permission rule is; an unknown one counts as the loosest."""
+    actions = rule.values() if isinstance(rule, dict) and rule else [rule]
+    return [_OPENCODE_STRICTNESS.get(action, 0) if isinstance(action, str) else 0 for action in actions]
+
+
 def _opencode_frontmatter_permissions(frontmatter: dict[str, Any]) -> dict[str, Any]:
     """Translate Gaia tool and skill declarations to OpenCode permissions."""
-    tool_names = {
-        "Agent": "task",
-        "AskUserQuestion": "question",
-        "Bash": "bash",
-        "Edit": "edit",
-        "Glob": "glob",
-        "Grep": "grep",
-        "Read": "read",
-        "Skill": "skill",
-        "WebFetch": "webfetch",
-        "WebSearch": "websearch",
-        "Write": "edit",
-    }
     permission: dict[str, Any] = {"*": "deny"}
-    permission.update({
-        tool_names[name]: "allow"
-        for name in frontmatter.get("tools", [])
-        if name in tool_names and name != "Skill"
-    })
-    for name in frontmatter.get("disallowedTools", []):
-        if name in tool_names:
-            permission[tool_names[name]] = "deny"
+    for listed, action in (("tools", "allow"), ("disallowedTools", "deny")):
+        for tool in frontmatter.get(listed, []):
+            name = _opencode_permission_name(tool)
+            if name:
+                permission[name] = action
     # The frontmatter `skills:` list means different things on the two hosts.
     # In Claude Code it is PRELOAD ONLY, not an access grant: "This field
     # controls which skills are preloaded, not which skills the subagent can

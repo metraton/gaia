@@ -247,6 +247,16 @@ def revert_json(doc: Any, ops: list[dict]) -> Any:
     return doc
 
 
+def user_part(workspace: Path, name: str, doc: dict) -> dict | None:
+    """What *doc*, the JSON file *name* holds now, has that Gaia did not write; None when no manifest records that file."""
+    entries = (load(workspace) or {}).get("entries", [])
+    ops = next((entry["json_ops"] for entry in entries if entry["path"] == name and "json_ops" in entry), None)
+    if ops is None:
+        return None
+    written = [{**op, "op": "add"} if op["op"] == "set" else op for op in ops if op["op"] != "remove"]
+    return revert_json(doc, written)
+
+
 def _json_or_none(raw: bytes) -> Any:
     try:
         return json.loads(raw.decode("utf-8"))
@@ -467,7 +477,7 @@ def _strip_opencode(workspace: Path, current: dict[str, dict]) -> dict[str, dict
     install is adopted by what ``configure_opencode_plugin`` writes: Gaia's
     plugin item, the agents whose prompt is a file of that package,
     ``default_agent``, and the skill links into the package; the user's own
-    plugins, agents and keys stay.
+    plugins, agents, keys and rules inside a Gaia agent stay.
     """
     from cli import _install_helpers as helpers  # noqa: PLC0415
 
@@ -485,10 +495,12 @@ def _strip_opencode(workspace: Path, current: dict[str, dict]) -> dict[str, dict
         return {}
     agents = doc.get("agent")
     if isinstance(agents, dict):
-        doc["agent"] = {
-            name: agent for name, agent in agents.items()
-            if not (isinstance(agent, dict) and _prompt_inside(agent.get("prompt"), roots))
+        own = {
+            name: helpers.unrecorded_agent_rules(agent)
+            if isinstance(agent, dict) and _prompt_inside(agent.get("prompt"), roots) else agent
+            for name, agent in agents.items()
         }
+        doc["agent"] = {name: agent for name, agent in own.items() if agent or agent == agents[name]}
     if doc.get("default_agent") == "gaia-orchestrator":
         del doc["default_agent"]
     doc = {key: value for key, value in doc.items() if value not in ([], {})}

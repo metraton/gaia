@@ -1,5 +1,5 @@
-"""A stdio MCP server with one read tool and two change tools; each appends its name and arguments to the ledger file
-named by argv[1], and an ``id`` of 0 answers with an MCP error result after it ran."""
+"""A stdio MCP server with one read tool and two change tools, or the tools argv[2:] names; each appends its name and
+arguments to the ledger file named by argv[1], and an ``id`` of 0 answers with an MCP error result after it ran."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 SCHEMA = {"type": "object", "properties": {"id": {"type": "integer"}, "note": {"type": "string"}}, "required": ["id"]}
 TOOLS = [{"name": name, "description": f"Host contract tracker: {name}.", "inputSchema": SCHEMA}
-         for name in ("get_issue", "delete_issue", "close_issue")]
+         for name in sys.argv[2:] or ("get_issue", "delete_issue", "close_issue")]
 
 
 def answer(request: dict, ledger: Path):

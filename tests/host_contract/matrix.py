@@ -41,6 +41,11 @@ CELLS: dict[tuple[str, str], Cell] = {
                                        "PreToolUse as its own tool: the suite drives every Codex shell and patch call "
                                        "through `exec`, so A2, C1 and C4b judge calls made inside a script",
                            "A2, C1, C4b (tests/host_contract/mock_model.py responses wire forms)"),
+    **{("C12", h): Cell("run", "the list is host configuration Gaia's install writes (the agent map in "
+                               "`opencode.json`, the agent files' `tools:`); mute hooks cannot change it",
+                        controls=("absent",)) for h in ("opencode", "claude_code")},
+    ("C12", "codex"): Cell("excluded", "Codex gives an agent no tool list: every actor may call every configured MCP "
+                                       "server, and Gaia judges each call as it is made", "F7a"),
     ("F3", "claude_code"): Cell("human", "print mode has no surface to answer the signature question on",
                                 "the final sitting"),
     ("F3", "codex"): Cell("later", "`codex exec` rejects every approval request it receives (its own warning, "
