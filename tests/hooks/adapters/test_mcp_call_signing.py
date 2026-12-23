@@ -208,7 +208,8 @@ def test_an_outcome_the_host_never_reported_never_frees_the_grant(host, monkeypa
     host.granted()
     assert host.before()[1] == ""
     monkeypatch.setattr(writer, "PLAN_COMMAND_RESERVATION_TTL_MINUTES", -1)
-    assert "may have run" in host.before()[1]
+    reason = host.before()[1]
+    assert "may have run" in reason and "answered No at the host's own prompt" in reason
 
 
 @pytest.mark.parametrize("failed", [False, True])

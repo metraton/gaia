@@ -243,7 +243,8 @@ def _mcp_held_reason(held: dict) -> str:
         why = f"it is out of order: run step [{held['next_index']}] first, then this one"
     elif refusal.get("check") == "held":
         why = (f"call {refusal['tool_use_id']} already took it and its outcome was never reported, so it may have run. "
-               "Read the server for the result; request a new signature only if it did not happen")
+               "Read the server for the result; request a new signature only if it did not happen, "
+               "as when the person answered No at the host's own prompt, which spends this one")
     else:
         why = "this call already took a step of it; retry from a new call"
     return f"[MCP_SIGNED_ONCE] {held['approval_id']} signs this exact call, but {why}. Nothing ran."
