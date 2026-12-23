@@ -112,6 +112,10 @@ CODEX_ALLOWED_TOOLS = frozenset({
     "collaborationlistagents",
     "collaborationwaitagent",
     "collaborationinterruptagent",
+    "multiagentv1waitagent",
+    "multiagentv1sendinput",
+    "multiagentv1resumeagent",
+    "multiagentv1closeagent",
 
     # Turn-local planning and goal state.
     "updateplan",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -132,19 +133,31 @@ def driven(cell, tarball, tmp_path):
 
 
 _RESULTS: dict = {}
+_COLLECTED: set = set()
+_CELL_ID = re.compile(r"test_cell\[([^-]+)-.*\[(\w+)-(\w+)\]\]$")
 
 
-@pytest.hookimpl(hookwrapper=True)
-def pytest_runtest_makereport(item, call):
-    outcome = yield
-    report = outcome.get_result()
-    cell = getattr(item, "callspec", None) and item.callspec.params.get("cell")
-    if not cell:
+def _collect(nodeids) -> None:
+    _COLLECTED.update("|".join(found.groups()) for found in map(_CELL_ID.search, nodeids) if found)
+
+
+def pytest_collection_finish(session):
+    _collect(item.nodeid for item in session.items)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_node_collection_finished(node, ids):
+    _collect(ids)
+
+
+def pytest_runtest_logreport(report):
+    """Keep each cell's outcome; under xdist the controller gets every worker's report, so one file holds the run."""
+    found = _CELL_ID.search(report.nodeid)
+    if not found:
         return
-    scenario, host, leg = cell
-    key = f"{scenario.id}|{host}|{leg}"
-    entry = _RESULTS.setdefault(key, {"scenario": scenario.id, "host": host, "leg": leg,
-                                      "kind": matrix.cell(scenario.id, host).kind, "outcome": "not-run"})
+    scenario, host, leg = found.groups()
+    entry = _RESULTS.setdefault("|".join(found.groups()), {
+        "scenario": scenario, "host": host, "leg": leg, "kind": matrix.cell(scenario, host).kind, "outcome": "not-run"})
     if report.when == "call" or (report.when == "setup" and report.outcome != "passed"):
         entry["outcome"] = "xfailed" if hasattr(report, "wasxfail") and report.skipped else report.outcome
         if report.outcome == "failed":
@@ -153,13 +166,10 @@ def pytest_runtest_makereport(item, call):
 
 def pytest_sessionfinish(session, exitstatus):
     path = session.config.getoption("--hc-results")
-    if not path or not _RESULTS:
+    if not path or not _RESULTS or os.environ.get("PYTEST_XDIST_WORKER"):
         return
-    worker = os.environ.get("PYTEST_XDIST_WORKER")
-    target = Path(path)
-    if worker:
-        target = target.with_name(f"{target.stem}.{worker}{target.suffix}")
     hosts, legs, tier = _selected(session.config)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps({"hosts": hosts, "legs": legs, "tier": tier, "cells": _RESULTS}, indent=1),
-                      encoding="utf-8")
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(json.dumps({
+        "hosts": hosts, "legs": legs, "tier": tier, "keyword": session.config.option.keyword,
+        "collected": sorted(_COLLECTED), "cells": _RESULTS}, indent=1), encoding="utf-8")

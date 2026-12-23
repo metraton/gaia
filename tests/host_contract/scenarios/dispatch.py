@@ -25,13 +25,16 @@ def contract_of(seen: str) -> tuple[str, str]:
     return contract.group(1), caller.group(1)
 
 
-def finalize(state: str = "BLOCKED", conclusion: str = "hc scripted close: nothing to do"):
-    """A dynamic step: the child sets its state and conclusion and finalizes the contract its kernel names."""
+def finalize(state: str = "BLOCKED", conclusion: str = "hc scripted close: nothing to do", marker: str = "",
+             named=contract_of):
+    """A dynamic step: the child sets its state and conclusion, adds *marker* when given, and finalizes the contract
+    *named* reads."""
 
     def make(seen: str):
-        contract, agent = contract_of(seen)
+        contract, agent = named(seen)
         common = f"--draft-id {contract} --caller {agent}"
-        return shell(f"gaia contract set {common} agent_status.agent_state '\"{state}\"' && "
+        mark = f"gaia contract add {common} evidence_report.key_outputs {marker} && " if marker else ""
+        return shell(f"{mark}gaia contract set {common} agent_status.agent_state '\"{state}\"' && "
                      f"gaia contract set {common} conclusion '\"{conclusion}\"' && "
                      f"gaia contract finalize {common}")
 
@@ -204,7 +207,54 @@ def e7_resume_continues(host):
            [(t.get("hook"), t.get("event"), t.get("tool"), t.get("blocked")) for t in host.trace()])
 
 
-@scenario("C10", "dispatch.ceiling_notice", "a specialist dispatched with ceiling=5 is told, with its fourth tool "
+def resumed_contract(seen: str) -> tuple[str, str]:
+    """The contract the actor's last resumed-contract block names, with the --caller of its kernel."""
+    _, heading, block = seen.rpartition("# Your Contract (resumed)")
+    contract, caller = CONTRACT.search(block), CALLER.search(seen)
+    if not heading or not contract or not caller:
+        raise LookupError("no resumed-contract block in the actor's request")
+    return contract.group(1), caller.group(1)
+
+
+@scenario("E7b", "resume.continues_v1", "under a model id Codex's catalog lacks, a specialist continued with send_input, "
+          "and again by a new process with resume_agent, writes to the rows that continue its contract, and no second "
+          "row is born for it")
+def e7b_resume_continues_v1(host):
+    host.offer_v1()
+    for turn in (2, 3):
+        host.script.on("child1", turn, shell(f"echo hc_e7b_ran_{turn}"),
+                       finalize(marker=f"hc_e7b_marker_{turn}", named=resumed_contract), say())
+    started = in_child(host, finalize(marker="hc_e7b_marker_1"), then=[
+        host.v1("send_input", message="HC_TURN=2 continue the scripted steps"), *host.after_spawn(), say()])
+    host.script.on("main", 2, host.v1("resume_agent"), host.v1("send_input", message="HC_TURN=3 continue once more"),
+                   *host.after_spawn(), say())
+    host.turn("HC_TURN=2 resume the specialist in a new process", session=started.session)
+    answered_by_mock(host, "child1")
+    stimulus("multi_agent_v1.send_input" in host.script.of("main")[0].tool_names(), "Codex offered no multi_agent_v1",
+             host.script.of("main")[0].tool_names())
+    issued = [call["name"] for call in host.script.issued("main")]
+    stimulus(issued == ["spawn_agent", "wait_agent", "send_input", "wait_agent", "resume_agent", "send_input",
+                        "wait_agent"], "the orchestrator did not issue every agent call", issued)
+    sent = last_shown(host).count('"submission_id"')
+    expect(sent == 2, f"Codex took {sent} of the two continuations", last_shown(host)[-3000:])
+    for turn in (2, 3):
+        seen = " ".join(r.context() for r in host.script.of("child1") if r.turn == turn)
+        stimulus(f"hc_e7b_ran_{turn}" in seen.replace(f"echo hc_e7b_ran_{turn}", ""),
+                 f"the child's shell call of turn {turn} never ran", host.evidence())
+    born = CONTRACT.search(first(host, "child1"))
+    expect(born, "the child's first request names no contract", host.evidence())
+    rows = sorted(host.contracts(), key=lambda row: row["id"])
+    expect(len(rows) == 3 and rows[0]["contract_id"] == born.group(1)
+           and [row["continues_handoff_id"] for row in rows] == [None, rows[0]["id"], rows[1]["id"]],
+           "the store does not hold one born row and its two continuations", rows)
+    for turn, row in enumerate(rows, 1):
+        expect(f"hc_e7b_marker_{turn}" in str(row) and row["agent_state"] == "BLOCKED",
+               f"the child's write of turn {turn} is not on the row that turn continues", row)
+    told = last_shown(host).count("closed BLOCKED, conclusion: hc scripted close")
+    expect(told == 3, f"the orchestrator's waits carried {told} close lines for three closes", last_shown(host)[-3000:])
+
+
+@scenario("C10","dispatch.ceiling_notice", "a specialist dispatched with ceiling=5 is told, with its fourth tool "
           "call's result, that it is nearing the ceiling, and told once")
 def c10_ceiling_notice(host):
     in_child(host, *(shell(f"echo hc_c10_{n}") for n in range(5)),
