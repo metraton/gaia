@@ -1,10 +1,5 @@
-"""On Windows, unregister a Codex process's sessions when the process ends, whether or not its SessionEnd hook ran.
-
-Codex kills a SessionEnd hook 3 s after starting the PowerShell that runs it, which can pass before Gaia's code
-starts. A SessionStart hook has no such limit, and Codex leaves a finished hook's descendants alone, so
-SessionStart starts one watcher per Codex process: this file run with ``--watch <pid> <created>``. It waits for that
-process to end and removes the registry rows that name it. It opens no store and runs no command.
-"""
+"""On Windows, a watcher SessionStart leaves running unregisters a Codex process's sessions when the process ends:
+Codex kills a SessionEnd hook after 3 s, which can pass before Gaia's code starts (hooks/README.md)."""
 
 import logging
 import os
@@ -43,7 +38,6 @@ def _kernel32():
 
 
 def _processes() -> dict:
-    """Every process as ``{pid: (parent pid, executable name)}``."""
     import ctypes
     from ctypes import wintypes
 
@@ -109,7 +103,6 @@ def start_watch(owner: dict) -> int:
     try:
         return subprocess.Popen(argv, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **options).pid
     except PermissionError:
-        # A job around Codex may forbid leaving it; Codex still spares what a finished hook leaves behind.
         return subprocess.Popen(argv, creationflags=flags, **options).pid
 
 

@@ -610,7 +610,6 @@ jobs:
           fi
           exit "$status"
 
-  # PROBE 1436, reverted before the merge: B6 forty times under four workers, on this head and on badbff05's product.
   probe-1436:
     name: Probe 1436 (${{ matrix.arm }}, windows-latest)
     needs: pack
