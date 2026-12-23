@@ -339,7 +339,8 @@ def _folder_kind(path: str) -> str:
         return _STORE_FOLDER
     if posixpath.basename(canonical) != ".gaia":
         return ""
-    in_a_home = canonical == ".gaia" or _HOME_FOLDER.search(posixpath.dirname(canonical))
+    in_a_home = (canonical == ".gaia" or _HOME_FOLDER.search(posixpath.dirname(canonical))
+                 or os.path.realpath(os.path.dirname(path)) == os.path.realpath(os.path.expanduser("~")))
     return _STORE_FOLDER if in_a_home or os.path.lexists(os.path.join(path, "gaia.db")) else _STORE_FOLDER_NAME
 
 

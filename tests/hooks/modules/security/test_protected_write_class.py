@@ -431,6 +431,15 @@ def test_a_folder_named_like_the_data_folder_that_holds_no_store_keeps_its_signa
     assert verdict(f"rm -r {stray}") == REFUSED
 
 
+@pytest.mark.parametrize("line", ["rm -rf $HOME/.gaia", "mv new $HOME/.gaia", "rm -rf ~/.gaia"])
+def test_the_data_folder_of_a_home_kept_anywhere_is_refused(line, tmp_path, monkeypatch):
+    home = tmp_path / "elsewhere"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    assert verdict(line) == REFUSED
+
+
 def test_making_the_folder_and_writing_its_other_files_get_no_refusal_from_the_new_guard():
     protected_write_guard = pytest.importorskip("modules.security.protected_write_guard")
     for line in ("mkdir -p .claude", "mkdir .claude", "New-Item -ItemType Directory .claude", "cp agent.md .claude/", "cp -r agents .claude/",
