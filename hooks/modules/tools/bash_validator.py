@@ -2252,9 +2252,24 @@ def _other_gaia_copy_refusal(command: str, cwd: Optional[str]) -> Optional[BashV
     )
 
 
+def path_shell_floor(command: str, cwd: Optional[str]) -> Optional[BashValidationResult]:
+    """On Codex, the refusal of a command that puts a file with a shell's name in a PATH folder, else None."""
+    from gaia.path_shells import on_codex
+
+    if not on_codex():
+        return None
+    from ..security.path_shell_guard import PATH_SHELL_RULE, planted_by_command, rejection_message
+
+    file = planted_by_command(data_heredoc_header(command) or _scan_heredocs(command)[0], cwd)
+    if file is None:
+        return None
+    return BashValidationResult(
+        allowed=False, tier=SecurityTier.T3_BLOCKED, reason=rejection_message(file), rule=PATH_SHELL_RULE)
+
+
 def run_time_floor(command: str, cwd: Optional[str]) -> Optional[BashValidationResult]:
-    """The refusal the gate's other-copy, shell-write and redirect floors give *command*, in that order, else None."""
-    refusal = _other_gaia_copy_refusal(command, cwd) or _shell_write_floor(
+    """The refusal the gate's planted-shell, other-copy, shell-write and redirect floors give *command*, in that order, else None."""
+    refusal = path_shell_floor(command, cwd) or _other_gaia_copy_refusal(command, cwd) or _shell_write_floor(
         data_heredoc_header(command) or command, cwd
     )
     if refusal is not None:

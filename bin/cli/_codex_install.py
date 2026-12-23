@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Callable
 
 from cli import _install_helpers, _manifest  # type: ignore
+from gaia.path_shells import sandbox_writable
 
 _PACKAGE_ROOT = _install_helpers._PACKAGE_ROOT
 
@@ -109,14 +110,6 @@ class Runtime:
 
 _PYTHON_CANDIDATES = ("/usr/bin/python3", "/usr/local/bin/python3", "/opt/homebrew/bin/python3")
 _TIMEOUT_CANDIDATES = ("/usr/bin/timeout", "/bin/timeout", "/opt/homebrew/bin/timeout", "/usr/local/bin/timeout")
-
-
-def sandbox_writable(workspace: Path, data_folder: Path, env: dict | None = None) -> list[Path]:
-    """The folders Gaia's Codex config lets a sandboxed process write: the workspace, Gaia's data folder and temp."""
-    env = dict(os.environ) if env is None else env
-    roots = [workspace, data_folder, Path(tempfile.gettempdir()), Path("/tmp")]
-    roots += [Path(env[key]) for key in ("TMPDIR", "TEMP", "TMP") if env.get(key)]
-    return [Path(os.path.realpath(root)) for root in roots]
 
 
 def _first_outside(candidates: list[str], writable: list[Path], *, resolve: bool) -> tuple[str | None, list[str]]:

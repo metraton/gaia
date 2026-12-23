@@ -464,6 +464,7 @@ PASSTHROUGH_SITES = {
     ),
 }
 UNCOVERED_SITES = {
+    "path_shell_floor::rejection_message(file)": "fires on the Codex host alone, which a truth row cannot name; test_path_shell_guard.py drives it",
     "_command_floor::Command blocked by flag classifier: {fla": "reached by a destructive git command the verb ladder leaves free (git stash drop); test_validator_by_principle.py pins it inside a chain",
     "validate::The command is {len(command)} characters": "a command over 64 KiB; test_validator_by_principle.py pins it",
     "validate::The host event names its turn '{turn}', ": (
