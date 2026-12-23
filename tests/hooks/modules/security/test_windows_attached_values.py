@@ -1,8 +1,13 @@
 """Forms observed looser than their slash twin at bb43ae8b; each must be refused."""
 
+import sys
+from pathlib import Path
+
 import pytest
 
-from modules.security import gaia_db_write_guard, protected_path_guard, sensitive_read_guard
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "hooks"))
+
+from modules.security import gaia_db_write_guard, protected_path_guard, sensitive_read_guard  # noqa: E402
 
 WRITES = [
     "rsync -a src --exclude=x @@", "rsync -a src --include=x @@", "rsync -a src --filter=x @@",
