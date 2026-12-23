@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -79,6 +80,39 @@ def test_a_session_stays_while_its_process_lives_and_leaves_when_it_ends(registr
         host.wait()
 
     assert until(lambda: rows(registry) == {"unowned"}), rows(registry)
+
+
+def running(pid: int) -> bool:
+    api = session_watch._kernel32()
+    handle = api.OpenProcess(session_watch._SYNCHRONIZE, False, pid)
+    if not handle:
+        return False
+    try:
+        return api.WaitForSingleObject(handle, 0) != 0
+    finally:
+        api.CloseHandle(handle)
+
+
+@windows_only
+def test_an_uninstall_leaves_the_watcher_no_file_to_hold_and_it_ends_with_its_process(registry, tmp_path, monkeypatch):
+    package = tmp_path / "package"
+    for name in ("hooks", "gaia"):
+        shutil.copytree(HOOKS.parent / name, package / name)
+    monkeypatch.setattr(session_watch, "__file__", str(package / "hooks/modules/session/session_watch.py"))
+    host = subprocess.Popen(SLEEPER)
+    try:
+        owner = owner_of(host)
+        session_registry.register_session("watched", owner=owner)
+        watcher = session_watch.start_watch(owner)
+        time.sleep(10)
+        shutil.rmtree(package)
+        assert running(watcher) and rows(registry) == {"watched"}
+    finally:
+        host.kill()
+        host.wait()
+
+    assert until(lambda: rows(registry) == set()), rows(registry)
+    assert until(lambda: not running(watcher))
 
 
 @windows_only
