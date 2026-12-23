@@ -431,13 +431,17 @@ def test_a_folder_named_like_the_data_folder_that_holds_no_store_keeps_its_signa
     assert verdict(f"rm -r {stray}") == REFUSED
 
 
-@pytest.mark.parametrize("line", ["rm -rf $HOME/.gaia", "mv new $HOME/.gaia", "rm -rf ~/.gaia"])
-def test_the_data_folder_of_a_home_kept_anywhere_is_refused(line, tmp_path, monkeypatch):
-    home = tmp_path / "elsewhere"
+@pytest.mark.parametrize("ending", ["/", "//", "/.", "/x/../"])
+@pytest.mark.parametrize("form", ["rm -rf @@", "mv @@ away", "rsync -a --delete src/ @@"])
+def test_the_configured_store_folder_and_the_home_one_are_both_refused_in_every_process(form, ending, tmp_path, monkeypatch):
+    """The two stores come from a set, so a guard that reads only the first one covers a different folder in each process."""
+    home, configured = tmp_path / "elsewhere", tmp_path / "configured"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
-    assert verdict(line) == REFUSED
+    monkeypatch.setenv("GAIA_DATA_DIR", str(configured))
+    folders = ("$HOME/.gaia", "~/.gaia", configured.as_posix())
+    assert {folder: verdict(form.replace("@@", folder + ending)) for folder in folders} == dict.fromkeys(folders, REFUSED)
 
 
 def test_making_the_folder_and_writing_its_other_files_get_no_refusal_from_the_new_guard():

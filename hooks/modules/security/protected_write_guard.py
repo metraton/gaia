@@ -335,12 +335,11 @@ def _folder_kind(path: str) -> str:
     canonical = posixpath.normpath(canonical_path(path, _SHORT_NAMES))
     if posixpath.basename(canonical) == ".claude":
         return _WIRING_FOLDER
-    if os.path.realpath(path) == os.path.dirname(_store_files()[0]):
+    if os.path.realpath(path) in {os.path.dirname(store) for store in _store_files()}:
         return _STORE_FOLDER
     if posixpath.basename(canonical) != ".gaia":
         return ""
-    in_a_home = (canonical == ".gaia" or _HOME_FOLDER.search(posixpath.dirname(canonical))
-                 or os.path.realpath(os.path.dirname(path)) == os.path.realpath(os.path.expanduser("~")))
+    in_a_home = canonical == ".gaia" or _HOME_FOLDER.search(posixpath.dirname(canonical))
     return _STORE_FOLDER if in_a_home or os.path.lexists(os.path.join(path, "gaia.db")) else _STORE_FOLDER_NAME
 
 
