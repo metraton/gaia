@@ -1,8 +1,4 @@
-"""Reads an apply_patch text by the rules Codex 0.178.0 and OpenCode 2.6.1 apply it with, or not at all.
-
-Both hosts trim a file header on both sides, except inside an update, where only its end is trimmed and a leading space
-makes the line context. A line neither host accepts leaves the whole patch unread, so no patch is judged by a part of it.
-"""
+"""Reads an apply_patch text whole, by the rules Codex 0.178.0 and OpenCode 2.6.1 apply it with, or not at all."""
 
 from __future__ import annotations
 

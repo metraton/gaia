@@ -1,8 +1,4 @@
-"""Refuses, on Codex, a visible command or patch that puts a file with a shell's name in a folder on PATH.
-
-The rule is a class, not a list of writers: a word that names such a file is refused for every program not known to
-only read or delete it. A list says where a program writes only to tell a source from a destination.
-"""
+"""Refuses, on Codex, any visible patch or program not known to only read that puts a shell's name in a PATH folder."""
 
 from __future__ import annotations
 
@@ -118,10 +114,8 @@ _Operand = Tuple[str, str]
 
 
 class _Target(NamedTuple):
-    """A file a component may write; *sure* when the program writes there, not only names it."""
-
     file: str
-    sure: bool
+    sure: bool  # the program writes there, not only names it
 
 
 def _is_system(folder: str) -> bool:
@@ -130,8 +124,6 @@ def _is_system(folder: str) -> bool:
 
 
 class _PathFolders:
-    """The folders Codex looks a shell up in, each asked once per command."""
-
     def __init__(self) -> None:
         self._path = codex_path()
         self._known: Dict[Tuple[str, str], bool] = {}
@@ -143,11 +135,7 @@ class _PathFolders:
         return self._known[key]
 
     def plant(self, place: str, cwd: Optional[str], sure: bool = True) -> Optional[str]:
-        """*place* as an absolute file when it, or the file its link leads to, is a shell's name in a PATH folder.
-
-        A program not known to write there (*sure* false) may name a system shell: it is there to run, and a sandboxed
-        process cannot write that folder.
-        """
+        """*place*, absolute, when it or its link's file is a shell's name in a PATH folder; a system one only when *sure*."""
         if not place or (not os.path.isabs(place) and (not cwd or cwd == UNKNOWN_CWD)):
             return None
         named = os.path.normpath(os.path.join(cwd or "", place))
@@ -164,7 +152,6 @@ def _could_name_shell(name: str) -> bool:
 
 
 def _unmatched_as_hidden(name: str) -> str:
-    """*name* with the wildcards of a pattern no file matches yet as hidden text; a bare ``*`` stays, for it says no name."""
     return _WILDCARD.sub(f"${_HIDDEN}", name) if _WILDCARD.sub("", name) else name
 
 
@@ -204,7 +191,6 @@ def _split_words(component: str) -> List[str]:
 
 
 def _words(component: str) -> Tuple[List[str], List[str]]:
-    """The argument words of *component* and the files its redirects write."""
     words: List[str] = []
     written: List[str] = []
     pending = ""
@@ -222,7 +208,6 @@ def _words(component: str) -> Tuple[List[str], List[str]]:
 
 
 def _assigned(command: str) -> Dict[str, List[str]]:
-    """Every value the line gives a name: an assignment, a loop's words, ``set --`` and a default, in lower case."""
     values: Dict[str, List[str]] = {}
     for name, items in _PS_LOOP.findall(command):
         values.setdefault(name.lower(), []).extend(item.strip(" '\"") for item in items.split(","))
@@ -256,7 +241,6 @@ def _value_choices(name: str, values: Dict[str, List[str]]) -> List[str]:
 
 
 def _expanded(component: str, values: Dict[str, List[str]]) -> List[str]:
-    """*component* with each name replaced by each value the line or the environment gives it, at most 64 ways."""
     texts = [_DEFAULTED.sub(r"${\1}", component)]
     for _ in range(3):
         wider: List[str] = []
@@ -296,7 +280,6 @@ def _operands(words: List[str]) -> List[_Operand]:
 
 
 def _spellings(word: str, cwd: Optional[str]) -> List[str]:
-    """*word* and each file it stands for: a list's items, an option's or assignment's value, braces and globs."""
     items = [word, *(part for item in word.split(",") for part in (item, item.split("=", 1)[-1]))]
     places: List[str] = []
     for item in dict.fromkeys(item.strip("@()[]'\"") for item in items):
@@ -445,13 +428,10 @@ def _run_by(words: List[str], component: str, before: List[str]) -> Tuple[List[s
 
 
 class _Line:
-    """One reading of a command, judged component by component in the folder each runs in."""
-
     def __init__(self, folders: _PathFolders) -> None:
         self._folders = folders
 
     def plant(self, command: str, cwd: Optional[str], depth: int = 0) -> Optional[str]:
-        """The first shell's name *command* puts in a PATH folder, else None."""
         text = _prepared(command)
         values = _assigned(text)
         running, before = cwd, []
