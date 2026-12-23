@@ -72,6 +72,8 @@ WINDOWS_PROBES = [
     "tests/hooks/adapters/test_codex_launch_windows.py",
     "tests/hooks/modules/session/test_session_watch.py",
     "tests/hooks/modules/security/test_path_shell_guard.py",
+    "tests/hooks/modules/security/test_path_shell_routes.py",
+    "tests/hooks/modules/security/test_patch_reader.py",
 ]
 
 

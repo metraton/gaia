@@ -187,6 +187,26 @@ def test_a_patch_naming_no_file_does_not_run(codex):
     assert "CODEX_PATCH_UNREAD" in denied(pre_tool(codex, "child", "apply_patch", {"command": "+orphan line"}))
 
 
+SPACED = ("*** Add File: ok.txt", "+x", " *** Add File: .claude/settings.json", "+{}")
+
+
+def test_a_patch_whose_second_header_is_spaced_asks_for_the_protected_file(codex):
+    reason = denied(pre_tool(codex, "child", "apply_patch", patch(*SPACED)))
+
+    assert "P-" in reason and "settings.json" in reason, reason
+
+
+def test_a_patch_with_a_line_no_host_reads_does_not_run(codex):
+    assert "CODEX_PATCH_UNREAD" in denied(pre_tool(codex, "child", "apply_patch", patch("*** Add File: ok.txt", "+x", "stray")))
+
+
+@pytest.mark.parametrize("before", ["", "cd . && ", "true; "])
+def test_a_patch_sent_through_the_shell_is_sent_back_to_its_tool(codex, before):
+    command = f"{before}apply_patch <<'EOF'\n{patch(*SPACED)['command']}EOF"
+
+    assert "CODEX_PATCH_IN_SHELL" in denied(pre_tool(codex, "child", "Bash", {"command": command}))
+
+
 def test_an_image_read_of_a_secret_path_is_denied(codex):
     key = codex.home / ".ssh" / "id_ed25519"
 

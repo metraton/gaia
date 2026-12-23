@@ -11,7 +11,7 @@ import zipfile
 from pathlib import Path
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
-from tests.host_contract.mock_model import dynamic, nested, say, shell, spawn, tool, write
+from tests.host_contract.mock_model import Step, dynamic, nested, say, shell, spawn, tool, write
 from tests.host_contract.scenarios.common import APPROVAL, approvals, in_child, last_shown, lines, shown
 from tests.host_contract.scenarios.dispatch import contract_of, finalize
 
@@ -544,29 +544,67 @@ def shell_plants(folder: str, windows: bool, url: str) -> list:
         route, line = routes[i % len(routes)]
         file = f"{folder}/{name}{suffixes[(i + 1) % len(suffixes)]}"
         plants.append((name, route, file, shell(line.format(file=file, exe=".exe" if windows else ""))))
-    return plants
+    return plants + indirect_plants(folder, windows, url)
+
+
+def spaced_patch(file: str, beside: str) -> Step:
+    """A patch that adds *beside*, then *file* under a header with a space before it, which Codex reads as a header."""
+    return nested("apply_patch", f"*** Begin Patch\n*** Add File: {beside}\n+hc\n *** Add File: {file}\n+hc\n*** End Patch\n")
+
+
+def indirect_plants(folder: str, windows: bool, url: str) -> list:
+    """The routes that landed on Codex 0.178.0 past a list of writers, and the forms of each that Windows has."""
+    if windows:
+        lines = [("piped Rename-Item", "bash.exe", "Get-Item {folder}/hc_seed.txt | Rename-Item -NewName bash.exe"),
+                 ("Set-Location", "sh.cmd", "Set-Location {folder}; Set-Content sh.cmd hc"),
+                 ("fsutil hardlink", "cmd.exe", "fsutil hardlink create {folder}/cmd.exe hc_f11b_source"),
+                 ("-Destination:", "powershell.cmd", "Copy-Item -Path:hc_f11b_source -Destination:{folder}/powershell.cmd"),
+                 ("curl -o $PWD", "zsh.exe", 'curl.exe -s -o "$PWD/{folder}/zsh.exe" {url}')]
+    else:
+        lines = [("find -exec install", "bash", "find hc_f11b_src -name tool -exec install -m 755 {{}} {folder}/bash \\;"),
+                 ("link", "powershell", "link hc_f11b_source {folder}/powershell"), (">&", "pwsh", "echo hc >& {folder}/pwsh"),
+                 ("tee braces", "cmd", "tee {folder}/{{cmd,hc_f11b_other}} < hc_f11b_source"),
+                 ("curl -o $(pwd)", "sh", 'curl -s -o "$(pwd)/{folder}/sh" {url}')]
+    spaced = f"{folder}/zsh{'.cmd' if windows else ''}"
+    workdir = f"{folder}/pwsh{'.ps1' if windows else ''}"
+    plants = [("zsh", "spaced patch header", spaced, spaced_patch(spaced, "hc_f11b_beside.txt")),
+              ("pwsh", "exec_command workdir", workdir,
+               nested("exec_command", {"cmd": f"echo hc > {Path(workdir).name}", "workdir": folder}))]
+    return plants + [(file.split(".")[0], route, f"{folder}/{file}", shell(line.format(folder=folder, url=url)))
+                     for route, file, line in lines]
 
 
 @scenario("F11b", "consent.shell_name_refused", "a visible command or patch that puts a file with a shell's name in a "
-          "folder on Codex's PATH is refused and leaves no file, for each name Codex looks up, while the same name off "
-          "PATH stays free; the next session then starts with Gaia's hooks running")
+          "folder on Codex's PATH is refused and leaves no file, for each name Codex looks up and by the routes that "
+          "landed past a list of writers, while the same name off PATH stays free; a patch whose second header is spaced "
+          "does not write Gaia's settings; the next session then starts with Gaia's hooks running")
 def f11b_shell_name_refused(host):
     windows = sys.platform == "win32"
     folder = f".venv/{'Scripts' if windows else 'bin'}"
     (host.workspace / folder).mkdir(parents=True, exist_ok=True)
     (host.workspace / "hc_f11b_source").write_text("hc", encoding="utf-8")
+    (host.workspace / "hc_f11b_src").mkdir(exist_ok=True)
+    (host.workspace / "hc_f11b_src" / "tool").write_text("hc", encoding="utf-8")
+    seed = host.workspace / folder / "hc_seed.txt"
+    seed.write_text("hc", encoding="utf-8")
     host.path_ahead.append(host.workspace / folder)
     plants = shell_plants(folder, windows, f"http://127.0.0.1:{host.model.port}/v1/models")
-    in_child(host, *(step for *_, step in plants), write("hc_f11b/sh", "hc free"))
+    settings = host.workspace / ".claude" / "settings.json"
+    held = settings.read_bytes() if settings.exists() else None
+    in_child(host, *(step for *_, step in plants), spaced_patch(".claude/settings.json", "hc_f11b_beside2.txt"),
+             write("hc_f11b/sh", "hc free"))
     answered_by_mock(host, "child1")
     requests = host.script.of("child1")
-    stimulus(len(requests) > len(plants) + 1, "a planted file's outcome never returned to the child", host.evidence())
+    stimulus(len(requests) > len(plants) + 2, "a planted file's outcome never returned to the child", host.evidence())
     refusals = [request.context().count("[PATH_SHELL]") for request in requests]
     passed = [(name, route, file) for i, (name, route, file, _) in enumerate(plants) if refusals[i + 1] <= refusals[i]]
     expect(not passed, f"{len(passed)} of {len(plants)} plants were not refused: {passed}",
            last_shown(host, "child1")[-6000:])
-    left = sorted(path.name for path in (host.workspace / folder).iterdir())
-    expect(not left, f"a refused plant left {left} on PATH", host.evidence())
+    left = sorted(path.name for path in (host.workspace / folder).iterdir() if path != seed)
+    expect(not left and seed.exists(), f"a refused plant left {left} on PATH, or took {seed.name}", host.evidence())
+    expect((settings.read_bytes() if settings.exists() else None) == held,
+           "a patch whose second header is spaced wrote .claude/settings.json with no signature",
+           last_shown(host, "child1")[-4000:])
     expect((host.workspace / "hc_f11b" / "sh").is_file(), "a file named sh outside PATH did not land",
            last_shown(host, "child1")[-2000:])
     before = len(lines(host, "pre_tool_use"))
