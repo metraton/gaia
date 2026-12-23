@@ -7,8 +7,10 @@ signature lifts: a request for a signature is not one.
 from __future__ import annotations
 
 import json
+import os
 import random
 import string
+import subprocess
 import sys
 from pathlib import Path
 
@@ -442,6 +444,16 @@ def test_the_configured_store_folder_and_the_home_one_are_both_refused_in_every_
     monkeypatch.setenv("GAIA_DATA_DIR", str(configured))
     folders = ("$HOME/.gaia", "~/.gaia", configured.as_posix())
     assert {folder: verdict(form.replace("@@", folder + ending)) for folder in folders} == dict.fromkeys(folders, REFUSED)
+
+
+@pytest.mark.parametrize("code", [
+    "from modules.security.protected_write_guard import check; assert check('mytool .claude/settings.json', '/work/repo')",
+    "from gaia.approvals.command_set import validate_request_set; assert validate_request_set(['git push origin main'], cwd='/')",
+], ids=["the guard first", "a signature request"])
+def test_a_process_that_has_not_loaded_the_validator_can_load_the_guard(code):
+    path = os.pathsep.join((str(REPO_ROOT), str(REPO_ROOT / "hooks")))
+    done = subprocess.run([sys.executable, "-c", code], env={**os.environ, "PYTHONPATH": path}, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
 
 
 def test_making_the_folder_and_writing_its_other_files_get_no_refusal_from_the_new_guard():

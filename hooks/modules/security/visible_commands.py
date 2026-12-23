@@ -6,9 +6,6 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
-from ..tools.shell_commands import substitution_bodies
-from ..tools.shell_parser import _ansi_c_body
-
 LITERAL_DOLLAR = "\ue000"
 
 _MAX_DEPTH = 24
@@ -142,6 +139,8 @@ class _Reader:
             current.outputs.append(word)
 
     def _heredoc_bodies(self, heredocs: List[Tuple[str, bool, bool, Command]]) -> None:
+        from ..tools.shell_commands import substitution_bodies
+
         for delimiter, strip_tabs, quoted, command in heredocs:
             lines: List[str] = []
             while self.at < len(self.text):
@@ -210,6 +209,8 @@ class _Reader:
         self.at = end + 1
 
     def _ansi_c_quoted(self, word: Word) -> None:
+        from ..tools.shell_parser import _ansi_c_body
+
         try:
             body, self.at = _ansi_c_body(self.text, self.at + 2)
         except ValueError:
