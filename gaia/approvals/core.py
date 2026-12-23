@@ -1042,13 +1042,19 @@ def match_command(
     agent_id: Optional[str],
     tool_use_id: str,
     turn: object,
+    lane: str = "shell",
 ) -> Optional[dict]:
     """Reserve ``command`` if it is exactly the next sealed item for this directory, requester and :func:`event_turn`.
 
     The reservation carries ``command``, the sealed bytes its EXECUTED or
     FAILED event records whatever form the call took (:func:`sealed_elsewhere`).
+    ``lane`` is ``mcp`` for an MCP call; neither lane reserves the other's item.
     """
+    from gaia.approvals.mcp_text import is_call_text
     from gaia.store.writer import reserve_plan_command
+
+    if is_call_text(command) != (lane == "mcp"):
+        return None
 
     reserved = reserve_plan_command(
         command, session_id=session_id, tool_use_id=tool_use_id, cwd=cwd, agent_id=agent_id,
@@ -1114,11 +1120,14 @@ def sealed_elsewhere(
     return None
 
 
-def close_command(approval_id: str, *, session_id: str, tool_use_id: str, exit_code: int) -> str:
+def close_command(
+    approval_id: str, *, session_id: str, tool_use_id: str, exit_code: Optional[int], succeeded: Optional[bool] = None,
+) -> str:
     """Settle the reserved item from its exit code: ``executed``, ``failed`` or ``unmatched``.
 
     Exit 0, or a non-zero exit the item declared when it was sealed, advances
-    the set; any other exit freezes it at that index.
+    the set; any other exit freezes it at that index. A call with no exit
+    status, an MCP call, settles from ``succeeded``, the host's own report.
     """
     from gaia.approvals.store import _open_db
     from gaia.store.writer import settle_plan_command
@@ -1135,10 +1144,11 @@ def close_command(approval_id: str, *, session_id: str, tool_use_id: str, exit_c
     if row is None or (row[2], row[3]) != (session_id, tool_use_id) or row[1] is None:
         return "unmatched"
     item = json.loads(row[0])[int(row[1])]
-    advances = exit_code == 0 or exit_code in (item.get("expect_exit") or [])
+    advances = exit_code == 0 or exit_code in (item.get("expect_exit") or []) if succeeded is None else succeeded
+    failure = f"exit code {exit_code}" if succeeded is None else "the host reported an error"
     settled = settle_plan_command(
         approval_id, session_id=session_id, tool_use_id=tool_use_id,
-        success=advances, failure_reason=None if advances else f"exit code {exit_code}",
+        success=advances, failure_reason=None if advances else failure,
     )
     if not settled:
         return "unmatched"
@@ -1151,10 +1161,11 @@ def close_call(
     command: str,
     session_id: str,
     tool_use_id: str,
-    exit_code: int,
+    exit_code: Optional[int],
     reserved: bool,
     terminal_event: str,
     error: str = "",
+    succeeded: Optional[bool] = None,
 ) -> str:
     """Close one authorized call from its own terminal event; return ``executed``, ``failed`` or ``unmatched``.
 
@@ -1171,7 +1182,7 @@ def close_call(
 
     if reserved:
         outcome = close_command(
-            approval_id, session_id=session_id, tool_use_id=tool_use_id, exit_code=exit_code,
+            approval_id, session_id=session_id, tool_use_id=tool_use_id, exit_code=exit_code, succeeded=succeeded,
         )
         if outcome == "unmatched":
             return outcome
@@ -1249,9 +1260,10 @@ def reopen_for_retry(
     from gaia.approvals import store
     from gaia.approvals.command_set import command_fingerprint
     from gaia.approvals.retry import retry_deadline, retry_reason
+    from gaia.approvals.mcp_text import is_call_text
     from gaia.store.writer import _now_iso, reopen_plan_grant, requester_plan_grants
 
-    if not (turn and session_id and agent_id):
+    if is_call_text(command) or not (turn and session_id and agent_id):
         return None
     fingerprint = command_fingerprint(command)
     now_iso = _now_iso()

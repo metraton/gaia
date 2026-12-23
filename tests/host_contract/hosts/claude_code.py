@@ -96,6 +96,22 @@ class ClaudeCode(Host):
         self.settings.parent.mkdir(parents=True, exist_ok=True)
         self.settings.write_text(json.dumps(settings, indent=2), encoding="utf-8")
 
+    def mcp_agent(self, server: str, names: tuple) -> str:
+        """The scenario's own developer definition, listing the tools: Gaia dispatches no agent it does not know by name."""
+        definition = self.workspace / ".claude" / "agents" / "developer.md"
+        definition.parent.mkdir(parents=True, exist_ok=True)
+        tools = ", ".join(f"mcp__{server}__{name}" for name in names)
+        shipped = definition.read_text(encoding="utf-8") if definition.is_file() else \
+            "---\nname: developer\ndescription: Host contract specialist.\ntools: Bash\n---\nRun the steps.\n"
+        definition.write_text(shipped.replace("\ntools: ", f"\ntools: {tools}, ", 1), encoding="utf-8")
+        return "developer"
+
+    def deny_mcp(self, server: str, name: str) -> None:
+        """An ``ask`` rule, which print mode refuses; a ``deny`` rule would withhold the tool from the model."""
+        settings = json.loads(self.settings.read_text(encoding="utf-8"))
+        settings["permissions"].setdefault("ask", []).append(f"mcp__{server}__{name}")
+        self.settings.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+
     def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240, cwd: Path | None = None) -> Turn:
         argv = [self.binary, "-p", prompt, "--output-format", "stream-json", "--verbose", "--model", MODEL]
         if getattr(self, "mcp_config", None):

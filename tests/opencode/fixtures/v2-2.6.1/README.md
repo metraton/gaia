@@ -33,6 +33,7 @@ run6-depth2-idle.jsonl          root -> subagent -> subagent, a synthetic from e
 run7-depth2-step.jsonl          the same tree, a message pushed from each child's first experimental.step
 run8-depth2-join.jsonl          the same tree under OPENCODE_FLAGS=subagent_join, no hold
 run9-compaction.jsonl           a manual compaction from ctx.session.compact, then a turn on the summary
+mcp_probe_plugin.ts             the MCP probe tests/integration/test_mcp_host_payloads.py runs on the real binary: what a hook, the tool registry and the server list say about an MCP call (its answers are in tests/hooks/adapters/fixtures/mcp_host_payloads.json)
 run10-plugins-key.json          which plugins entries load: workspace config in the server Desktop started (run dc00ce23, pid 269195, port 45025), workspace and global config in a stand-in serve
 ```
 
@@ -50,6 +51,8 @@ What each recording shows:
 | Does `experimental.step` hold a child? | run7 | No. It fires before each step (`{sessionID, first, messages}`, `first: true` at the start of an execution), never after the last text. A message pushed there is published as `session.synthetic` and answered in that same execution. |
 | What does a compaction emit? | run9 | `session.compaction.started {sessionID, reason, inputID}`, the `compaction` hook (`{sessionID, model, system, messages, options, agent, tools}`), `session.compaction.delta` events, `session.compaction.ended {sessionID, reason, model, credentialID, text, tokens, cost}`; the next turn's context starts from the summary. |
 | Which `plugins` entries load? | run10 | In the server Desktop started (`desktop`): an absolute directory under `plugins` or the V1 key `plugin` in the workspace config, and `name@file:<dir>`. A bare package name goes to the npm registry (the workspace `node_modules` is not read), and a file path is rejected ("configured plugin path must be a directory"). The global config case is measured only on the stand-in serve (`stand_in`), where it loads; Desktop's server reads `~/.config/opencode` as its global config folder. |
+| How does a plugin tell an MCP call? | `mcp_host_payloads.json` | `execute.before` carries no mark. `ctx.tool.list()` names the tool's `options.namespace`, which is the server's name from `ctx.mcp.list()` with every character outside `[A-Za-z0-9_-]` written as `_`; OpenCode's own tools carry a namespace too, but their `input` is a function and an MCP tool's is a JSON Schema object. |
+| What follows a refused MCP call? | `mcp_host_payloads.json` | A no at OpenCode's own `ask` prompt sends `execute.after` with `error.error._tag` `Permission.CorrectedError`. A `deny` rule withholds the tool: `execute.before` still fires and nothing follows. |
 | Can `opencode run --server` drive a serve? | run10 | Yes, on the stand-in, with the server's password in `OPENCODE_PASSWORD`; the session runs in the CLI's cwd. Without it the run fails with "requires a password", on the stand-in and on Desktop's server (port 45025). |
 
 ## Conventions

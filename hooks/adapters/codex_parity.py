@@ -80,6 +80,17 @@ CAPABILITIES: Tuple[Capability, ...] = (
         codex_event="PostToolUse",
     ),
     Capability(
+        name="MCP signature close", row="T10",
+        claude_code=_registrations("PostToolUse", "mcp__.*"),
+        codex_event="PostToolUse",
+    ),
+    Capability(
+        name="failed or refused MCP call", row="T10",
+        claude_code=_registrations("PostToolUseFailure", "mcp__.*") | _registrations("PermissionDenied", "mcp__.*"),
+        exclusion="Codex 0.178.0 fires no event for an MCP result with isError or a refused prompt, so the signature stays "
+                  "spent with its outcome unknown and the next call is told to read the server first.",
+    ),
+    Capability(
         name="files_checked", row="A02",
         claude_code=_registrations("PreToolUse", "Read", "Glob", "Grep"),
         exclusion="Codex has no file-read tool; a read is a shell command, so the harness rebuilds commands_run "
@@ -159,4 +170,4 @@ CAPABILITIES: Tuple[Capability, ...] = (
     ),
 )
 
-EXCLUDED_ROWS: FrozenSet[str] = frozenset({"B05", "T09", "D12", "D15", "D18", "K06", "A02"})
+EXCLUDED_ROWS: FrozenSet[str] = frozenset({"B05", "T09", "T10", "D12", "D15", "D18", "K06", "A02"})

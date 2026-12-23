@@ -8,7 +8,9 @@ const COMPACT_ATTEMPTS = 3
 const SESSION_REMOVED = "session.deleted"
 const ROLE_ISSUER = "opencode-runtime"
 const SIGNATURE_PLACEHOLDER = /^(P-[0-9a-f]{32})( details)?$/
+const HOST_REFUSAL_TAG = /^Permission\./
 
+type McpCall = { server: string; tool: string }
 type SessionInfo = { main: boolean; parentID?: string; agent?: string; forkedFrom?: string }
 type Launch = { callID: string; agent: string }
 type ShellCall = { sessionID: string; callID: string }
@@ -39,6 +41,7 @@ export default {
     const shellCalls = new AsyncLocalStorage<ShellCall>()
     const shellEnvs = new Map<string, NonNullable<BridgeResponse["shell_env"]>>()
     const signatures = new Map<string, Signature>()
+    const mcpCalls = new Map<string, McpCall>()
     const wrapped = new WeakSet<object>()
 
     function report(what: string, sessionID: unknown, error: unknown): void {
@@ -128,7 +131,25 @@ export default {
       return current
     }
 
-    async function gateTool(event: any): Promise<void> {
+    /**
+     * The MCP server and tool behind a call, or undefined unless one registry entry carries the namespace of
+     * one listed server and the JSON Schema an MCP server sends; the shape of the id never decides it.
+     */
+    async function mcpCall(id: string): Promise<McpCall | undefined> {
+      // The host joins namespace and name with "_", so an id without one has no namespace to look up.
+      if (!id.includes("_")) return undefined
+      const entries = (await ctx.tool.list()).filter((entry: any) => entry?.id === id)
+      const entry = entries[0]
+      const namespace = entry?.options?.namespace
+      if (entries.length !== 1 || !namespace || typeof entry.name !== "string" || typeof entry.input !== "object") return undefined
+      const listed = (await ctx.mcp.list())?.data
+      const servers = (Array.isArray(listed) ? listed : []).filter(
+        (server: any) => String(server?.name).replace(/[^a-zA-Z0-9_-]/g, "_") === namespace,
+      )
+      return servers.length === 1 ? { server: namespace, tool: entry.name } : undefined
+    }
+
+    async function gateTool(event: any, mcp?: McpCall): Promise<void> {
       const sessionID = event?.sessionID
       const tool = String(event?.tool ?? "")
       const where = await info(sessionID)
@@ -141,11 +162,12 @@ export default {
         {
           event: "tool.execute.before", tool, input: event?.input, sessionID, id: event?.id, agent: event?.agent,
           agentID: where.main ? undefined : sessionID, roleContext: await roleContext(sessionID, event?.agent),
-          codemode: event?.codemode === true, rootSessionID: await rootOf(sessionID), cwd: workspace,
+          codemode: event?.codemode === true, rootSessionID: await rootOf(sessionID), cwd: workspace, ...(mcp && { mcp }),
         },
         workspace,
       )
       if (verdict.action !== "allow") throw new Error(verdict.reason ?? `Gaia refused this ${tool} call`)
+      if (mcp) mcpCalls.set(`${sessionID}:${event?.id}`, mcp)
       if (verdict.shell_env) shellEnvs.set(`${sessionID}:${event?.id}`, verdict.shell_env)
     }
 
@@ -281,8 +303,10 @@ export default {
     })
 
     await ctx.tool.hook("execute.before", async (event: any) => {
-      if (event?.tool === "subagent" || event?.tool === COMPACT_TOOL) return
-      await gateTool(event)
+      if (event?.tool === "subagent") return
+      const mcp = await mcpCall(String(event?.tool ?? ""))
+      if (event?.tool === COMPACT_TOOL && !mcp) return
+      await gateTool(event, mcp)
     })
 
     /** Only the environment is set here: the command and its folder are the host's, as sent (D359). */
@@ -306,12 +330,17 @@ export default {
     await ctx.tool.hook("execute.after", async (event: any) => {
       const sessionID = event?.sessionID
       shellEnvs.delete(`${sessionID}:${event?.id}`)
+      const mcp = mcpCalls.get(`${sessionID}:${event?.id}`)
+      mcpCalls.delete(`${sessionID}:${event?.id}`)
       try {
         const where = await info(sessionID)
         if (!where || (where.main && !["skill", "subagent", "shell", "patch"].includes(event?.tool))) return
         const child = where.main ? {} : { agent: where.agent, agentID: sessionID }
+        const result = resultOf(event)
+        // The nested tag is the host's; the message beside it can be the MCP server's own words.
+        const outcome = mcp ? { mcp, result: { ...result, refusedByHost: HOST_REFUSAL_TAG.test(event?.error?.error?._tag ?? "") } } : { result }
         const answer = await bridge(
-          { event: "tool.execute.after", sessionID, tool: event.tool, input: event.input, id: event.id, result: resultOf(event), ...child },
+          { event: "tool.execute.after", sessionID, tool: event.tool, input: event.input, id: event.id, ...outcome, ...child },
           workspace,
         )
         const text = answer.additional_context
@@ -393,6 +422,7 @@ export default {
       attestations.clear()
       shellEnvs.clear()
       signatures.clear()
+      mcpCalls.clear()
     }
   },
 }

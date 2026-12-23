@@ -70,7 +70,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash|PowerShell|Monitor",
+        "matcher": "Bash|PowerShell|Monitor|mcp__.*",
         "hooks": [
           {
             "type": "command",
@@ -108,7 +108,7 @@
     ],
     "PostToolUseFailure": [
       {
-        "matcher": "Bash|PowerShell|Monitor",
+        "matcher": "Bash|PowerShell|Monitor|mcp__.*",
         "hooks": [
           {
             "type": "command",
@@ -119,7 +119,7 @@
     ],
     "PermissionDenied": [
       {
-        "matcher": "Bash|PowerShell|Monitor",
+        "matcher": "Bash|PowerShell|Monitor|mcp__.*",
         "hooks": [
           {
             "type": "command",

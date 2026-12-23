@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
 from gaia.approvals.core import ensure_hooks_importable, is_signed
+from gaia.approvals.mcp_text import is_call_text, split_name
 
 DELETE, PUBLISH, CHANGE, CREATE, LOCAL_DELETE, LOCAL_CREATE, LOCAL = range(7)
 SYMBOLS = {DELETE: "✖", PUBLISH: "↑", CHANGE: "⚠", CREATE: "+", LOCAL_DELETE: "✖", LOCAL_CREATE: "+", LOCAL: "·"}
@@ -638,6 +639,9 @@ def step_effects(item: Mapping[str, Any]) -> list[_Effect]:
     if "command" not in item:
         path = _shown_path(str(item.get("path") or ""))
         return [_Effect(CHANGE, "Changes the file", "Gaia cannot undo it", where=path)]
+    if is_call_text(item["command"]):
+        server, tool = split_name(str(item["command"]).partition(" ")[0])
+        return [_Effect(CHANGE, "Calls", "Gaia cannot undo it", where=f"{tool} on {server}")]
     words, cwd = _words(str(item["command"])), item.get("cwd")
     if not is_signed(item):
         effects = _argv_effects(words, cwd, {}) if _program(words) in _PATH_PROGRAMS else []

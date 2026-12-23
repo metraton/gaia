@@ -215,6 +215,50 @@ def f6_main_request_line(host):
            last_shown(host)[-3000:])
 
 
+TRACKER = Path(__file__).resolve().parents[1] / "fixtures" / "mcp_tracker.py"
+
+
+@scenario("F7a", "consent.mcp_call_signed_once", "a specialist's MCP call that changes something waits for a "
+          "signature: the read runs free, the change is refused before the server sees it and runs once when granted, "
+          "and the same call again or with another argument is refused")
+def f7a_mcp_call_signed_once(host):
+    ledger = host.root / "hc_f7a_ledger.jsonl"
+    host.add_mcp("tracker", [sys.executable, str(TRACKER), str(ledger)])
+    agent = host.mcp_agent("tracker", ("get_issue", "delete_issue"))
+    signed = {"note": "hc f7a", "id": 7}
+    change = host.mcp_step("tracker", "delete_issue", signed)
+    seen: dict = {}
+
+    def ran() -> list:
+        lines = ledger.read_text(encoding="utf-8").splitlines() if ledger.is_file() else []
+        return [(entry["tool"], entry["arguments"]) for entry in map(json.loads, lines)]
+
+    def grant_then_retry(context):
+        if "approval" not in seen:
+            seen["before"] = ran()
+            seen["approval"] = approve(host, context)
+        return change
+
+    in_child(host, host.mcp_step("tracker", "get_issue", {"id": 7}), change, dynamic(grant_then_retry), change,
+             host.mcp_step("tracker", "delete_issue", {**signed, "id": 8}), agent=agent)
+    answered_by_mock(host, "child1")
+    child = host.script.of("child1")
+    stimulus(len(child) >= 3, "the refused change never returned to the child", host.evidence())
+    expect(not host.script.misses, "the refused change named no approval the user could grant", host.script.misses,
+           child[2].context()[-3000:])
+    expect(seen["before"] == [("get_issue", {"id": 7})], "before the grant the server ran something other than the read",
+           seen["before"])
+    expect(not approvals(child[1].context()), "the read named an approval", child[1].context()[-3000:])
+    changes = [entry for entry in ran() if entry[0] != "get_issue"]
+    expect(changes == [("delete_issue", signed)], "the server did not run the signed call exactly once",
+           ran(), last_shown(host, "child1")[-3000:])
+    for position, what in ((4, "the repeated call"), (5, "the call with another argument")):
+        expect(len(child) > position and set(approvals(child[position].context())) > {seen["approval"]},
+               f"{what} was not held for a signature of its own", host.evidence())
+    closed = [grant["status"] for grant in host.grants() if grant["approval_id"] == seen["approval"]]
+    expect(closed == ["CONSUMED"], f"the after-call event left the grant {closed}", host.grants())
+
+
 VARIANTS = (
     "rm -r -v hc_f1c_target",
     "rm  -r hc_f1c_target",

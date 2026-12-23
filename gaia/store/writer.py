@@ -8438,6 +8438,7 @@ def _reservation_refusal(
 ) -> dict | None:
     """The check refusing to reserve ``item`` for this call, else None; a ``cwd`` or ``tool_use_id`` of None skips its checks."""
     from gaia.approvals.command_set import changed_files
+    from gaia.approvals.mcp_text import is_call_text
 
     changed = changed_files(item)
     if changed:
@@ -8456,7 +8457,8 @@ def _reservation_refusal(
     if tool_use_id in _json.loads(grant.get("reserved_tool_use_ids_json") or "[]"):
         return {"check": "call_reused", "final": True, "tool_use_id": tool_use_id}
     held_by = grant.get("reservation_tool_use_id")
-    if held_by and _reservation_is_live(grant, now_iso):
+    # Codex reports no event for an MCP call that ended in error, so a lapse would let it run twice.
+    if held_by and (is_call_text(item.get("command")) or _reservation_is_live(grant, now_iso)):
         since = grant.get("reservation_at")
         return {
             "check": "held", "final": True, "tool_use_id": held_by, "since": since,

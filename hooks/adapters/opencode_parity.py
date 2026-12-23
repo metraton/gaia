@@ -103,6 +103,12 @@ CAPABILITIES: Tuple[Capability, ...] = (
         opencode_hook="tool.execute.after",
     ),
     Capability(
+        name="MCP signature close",
+        claude_code=_registrations("PostToolUse", "mcp__.*") | _registrations("PostToolUseFailure", "mcp__.*")
+        | _registrations("PermissionDenied", "mcp__.*"),
+        opencode_hook="tool.execute.after",
+    ),
+    Capability(
         name="memory skill load",
         claude_code=_registrations("PostToolUse", "Skill"),
         opencode_hook="tool.execute.after",

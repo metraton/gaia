@@ -392,6 +392,8 @@ def validate_request_set(
 
     _hooks_importable()
     from gaia.agent_identity import MAIN_SESSION_CALLER
+    from gaia.approvals.mcp_text import UnsignableCall, is_call_text, parse_text
+    from modules.security.mcp_calls import judge, sealed_verdict as sealed_call_verdict
     from modules.security.blocked_commands import is_blocked_command
     from modules.security.cli_caller_guard import unnamed_write_refusal
     from modules.security.flag_classifiers import (
@@ -411,6 +413,16 @@ def validate_request_set(
     for index, raw in enumerate(commands):
         if not isinstance(raw, str) or not raw or raw != raw.strip():
             raise CommandSetValidationError(f"command[{index}] must be a non-empty exact string")
+        if is_call_text(raw):
+            try:
+                call = judge(parse_text(raw)[0])
+            except UnsignableCall as exc:
+                raise CommandSetValidationError(f"command[{index}] {exc}") from exc
+            if call.is_free:
+                raise CommandSetValidationError(f"command[{index}] only reads, so it runs with no signature")
+            normalized.append({"command": raw, "fingerprint": command_fingerprint(raw), "rationale": "",
+                               "signed": True, "verdict": sealed_call_verdict(call)})
+            continue
         bodies, program = split_assignment_prefix(raw)
         try:
             if _SUBSTITUTION.search(program) or _CHAIN.search(_blank_quoted(program)):
