@@ -9,6 +9,3 @@ from tests.host_contract.scenarios import (  # noqa: F401
     load_and_gate,
     session,
 )
-
-if __import__("os").environ.get("GAIA_PROBE_1436"):
-    from tests.host_contract.scenarios import probe_1436b  # noqa: F401
