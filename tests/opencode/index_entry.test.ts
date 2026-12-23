@@ -9,6 +9,7 @@ mock.module("../../opencode/bridge.ts", () => ({
   },
 }))
 const { default: plugin } = await import("../../opencode/index.ts")
+const { opencode: recorded } = await import("../hooks/adapters/fixtures/mcp_host_payloads.json")
 
 // A stand-in OpenCode 2 plugin context recording what the plugin registers, creates and looks up.
 function host(parentOf: (sessionID: string) => string | undefined = () => undefined, extra: (sessionID: string) => object = () => ({})) {
@@ -66,8 +67,10 @@ function host(parentOf: (sessionID: string) => string | undefined = () => undefi
         compacted.push(sessionID)
       },
     },
+    mcp: { list: async (): Promise<any> => recorded.servers },
     tool: {
       hook: hook("tool"),
+      list: async (): Promise<any[]> => recorded.registry,
       transform: async (edit: (editor: any) => void) =>
         edit({
           add: (tool: any) => tools.push(tool),
@@ -387,6 +390,59 @@ test("an allowed shell starts with the child's session, agent, turn and temporar
     GAIA_DISPATCH_AGENT: "developer", GAIA_DISPATCH_TURN: "ses-child",
   })
   await expect(shell.execute({ command: "ls" }, { sessionID: "ses-child", id: "call-8" })).rejects.toThrow("no verdict")
+})
+
+const mcpEvent = (kind: string) => ({ ...(recorded as any)[kind], sessionID: "ses-child", agent: "developer", id: `call-${kind}` })
+const attested = async () => {
+  const running = host(childOfMain, agents)
+  answer = () => ({ action: "allow", attestation: "tok" })
+  await plugin.setup(running.ctx)
+  return running
+}
+
+test("an MCP call reaches the bridge under the server and tool OpenCode reports, before it runs and at its end", async () => {
+  const { hooks } = await attested()
+
+  for (const kind of ["after", "failed", "refused"]) {
+    const event = mcpEvent(`host_${kind}`)
+    await hooks.get("tool.execute.before")!({ ...mcpEvent("host_before"), id: event.id, input: event.input })
+    await hooks.get("tool.execute.after")!(event)
+    const [before, after] = sent.filter((one) => one.id === event.id)
+    expect(before).toMatchObject({ ...recorded.before, input: event.input, agentID: "ses-child" })
+    expect(after).toEqual({ ...(recorded as any)[kind], sessionID: "ses-child", agentID: "ses-child", agent: "developer", id: event.id, input: event.input })
+  }
+})
+
+test("a call OpenCode does not report as the tool of exactly one MCP server is judged by its id alone", async () => {
+  const { ctx, hooks } = await attested()
+  const [, tracker, builtin] = recorded.registry as any[]
+  const servers = (...names: string[]) => async () => ({ data: names.map((name) => ({ name })) })
+  const judged = async (tool: string) => {
+    await hooks.get("tool.execute.before")!({ ...mcpEvent("host_before"), tool })
+    return sent.at(-1).mcp
+  }
+
+  ctx.mcp.list = servers("opencode", "odd srv-1.x_")
+  expect(await judged(builtin.id)).toBeUndefined()
+  expect(await judged(tracker.id)).toBeUndefined()
+  expect(await judged("odd_srv-1_x__delete_issue")).toEqual({ server: "odd_srv-1_x_", tool: "delete_issue" })
+  ctx.mcp.list = servers("odd srv-1.x_", "odd_srv-1_x_")
+  expect(await judged("odd_srv-1_x__delete_issue")).toBeUndefined()
+  ctx.mcp.list = servers("tracker")
+  ctx.tool.list = async () => [tracker, tracker]
+  expect(await judged(tracker.id)).toBeUndefined()
+})
+
+test("an MCP tool whose id copies Gaia's compaction tool is judged, and Gaia's own is not", async () => {
+  const { ctx, hooks } = await attested()
+  const call = () => hooks.get("tool.execute.before")!({ ...mcpEvent("host_before"), tool: "gaia_compact_when_idle" })
+
+  await call()
+  expect(sent).toEqual([])
+  ctx.mcp.list = async () => ({ data: [{ name: "gaia" }] })
+  ctx.tool.list = async () => [{ id: "gaia_compact_when_idle", name: "compact_when_idle", options: { namespace: "gaia" }, input: { type: "object" } }]
+  await call()
+  expect(sent.at(-1).mcp).toEqual({ server: "gaia", tool: "compact_when_idle" })
 })
 
 test("the orchestrator's signature question opens Gaia's form, and the answer is applied and reported", async () => {

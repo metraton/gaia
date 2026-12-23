@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Sequence
 
 from gaia.approvals.core import SealError, ensure_hooks_importable, is_signed
+from gaia.approvals.mcp_text import is_call_text
 
 TITLE_MAX = 120
 QUESTION_MAX = 60
@@ -230,7 +231,7 @@ def _details_folder(payload: Mapping[str, Any], item: Mapping[str, Any]) -> Opti
         return folder
     command = item.get("command")
     cwd = item.get("cwd") or payload.get("requested_from")
-    if command and cwd and _uses_relative_path(command):
+    if command and cwd and not is_call_text(command) and _uses_relative_path(command):
         return cwd
     return None
 

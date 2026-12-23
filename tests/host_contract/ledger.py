@@ -22,6 +22,7 @@ PROVES = {
     "child resume": "E7",
     "signature question": "F3",
     "post-tool audit": "C2",
+    "MCP signature close": "F7a",
     "memory skill load": "B8",
     "child compaction kernel": "G2",
     "dispatch row close": "E5",

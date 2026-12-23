@@ -18,10 +18,12 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, FrozenSet
 
+from gaia.approvals.mcp_text import PREFIX as MCP_PREFIX
+from gaia.approvals.mcp_text import UnsignableCall, is_call_text, split_name
 from modules.orchestrator.delegate_mode import ORCHESTRATOR_AGENT_TYPES
 
 from .base import HookAdapter
-from .tool_policy import PolicyVerdict, ToolPolicy
+from .tool_policy import MCP_UNSIGNABLE, PolicyVerdict, ToolPolicy
 from .types import (
     AgentCompletion,
     BootstrapResult,
@@ -101,6 +103,16 @@ def _v1_call(tool: object, tool_input: object) -> tuple[str, object]:
             if source in tool_input and target not in tool_input:
                 tool_input[target] = tool_input[source]
     return _V2_TOOL_IDS.get(name.lower(), name), tool_input
+
+
+def _mcp_misname(mcp: dict, name: object) -> str:
+    """Why *name*, joined from the server and tool the plugin matched, does not read back as those two, or empty."""
+    try:
+        if split_name(str(name)) == (mcp.get("server"), mcp.get("tool")):
+            return ""
+    except UnsignableCall as exc:
+        return f"{MCP_UNSIGNABLE} {exc}."
+    return f"{MCP_UNSIGNABLE} {name!r} also reads as another server and tool, so the signature would not say which one runs."
 
 
 _PATCH_PATH_MARKER = re.compile(
@@ -248,6 +260,9 @@ class OpenCodeAdapter(HookAdapter):
             raw.get("tool_name", raw.get("tool", "")),
             raw.get("tool_input", raw.get("args", raw.get("input", {}))),
         )
+        mcp = raw.get("mcp")
+        if isinstance(mcp, dict):
+            tool_name = f"{MCP_PREFIX}{mcp.get('server')}__{mcp.get('tool')}"
         payload.setdefault("hook_event_name", event_type.value)
         payload.setdefault("session_id", session_id)
         payload["tool_name"] = tool_name
@@ -355,10 +370,14 @@ class OpenCodeAdapter(HookAdapter):
         if isinstance(result, dict) and (result.get("is_error") or result.get("isError")) and exit_code == 0:
             exit_code = 1
         error = result.get("error") if isinstance(result, dict) else None
-        refused_by_host = isinstance(error, str) and error.startswith(_HOST_REFUSAL_PREFIX)
+        tool_name = raw.get("tool_name") or raw.get("tool") or ""
+        if is_call_text(tool_name):
+            refused_by_host = isinstance(result, dict) and result.get("refusedByHost") is True
+        else:
+            refused_by_host = isinstance(error, str) and error.startswith(_HOST_REFUSAL_PREFIX)
         return ToolResult(
             ran=not refused_by_host,
-            tool_name=raw.get("tool_name") or raw.get("tool") or "",
+            tool_name=tool_name,
             command=tool_input.get("command", ""),
             output=output,
             exit_code=exit_code,
@@ -550,7 +569,12 @@ class OpenCodeAdapter(HookAdapter):
         """
         payload = dict(event.payload)
         original_tool = str(payload.get("tool_name", "")).lower()
-        if original_tool not in _NAMED_TOOLS:
+        mcp = payload.get("mcp")
+        if isinstance(mcp, dict):
+            misname = _mcp_misname(mcp, payload["tool_name"])
+            if misname:
+                return HookResponse(output={"action": "deny", "reason": misname}, exit_code=2)
+        elif original_tool not in _NAMED_TOOLS:
             return HookResponse(output={"action": "deny", "reason": self._unnamed_tool_refusal(original_tool)}, exit_code=2)
         lookalike = self._signature_lookalike_refusal(original_tool, payload.get("tool_input"))
         if lookalike is not None:
@@ -631,9 +655,9 @@ class OpenCodeAdapter(HookAdapter):
     @staticmethod
     def _unnamed_tool_refusal(tool: str) -> str:
         return (
-            f"[UNGATED_TOOL] Gaia does not name the OpenCode tool {tool!r}, so it is refused before it runs, "
-            "from code mode too. Use a tool Gaia judges: shell, patch, read, glob, grep, webfetch, websearch, "
-            "skill, question."
+            f"[UNGATED_TOOL] Gaia does not name the OpenCode tool {tool!r}, and OpenCode does not report it as the "
+            "tool of one MCP server, so it is refused before it runs, from code mode too. Use a tool Gaia judges: "
+            "shell, patch, read, glob, grep, webfetch, websearch, skill, question."
         )
 
     @staticmethod

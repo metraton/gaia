@@ -21,6 +21,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Optional
 
+from gaia.approvals.mcp_text import is_call_text
 from gaia.paths import tmp_dir
 
 from .base import HookAdapter
@@ -99,9 +100,8 @@ _HOST_REFUSAL = re.compile(
 # key names.
 _HOOK_SPECIFIC_OUTPUT = "hookSpecificOutput"
 
-# PreToolUse also reaches MCP tools and any tool its matcher does not exclude, so that a
-# command-carrying tool nobody named is refused. Only the tools listed here go through the full
-# policy (delegate mode, call ceiling); the others get only ungated_command_verdict.
+# PreToolUse also reaches any tool its matcher does not exclude, so that a command-carrying tool nobody
+# named is refused. Only these and MCP tools take the full policy; the others get only ungated_command_verdict.
 _POLICY_TOOLS = frozenset({
     "bash", "powershell", "monitor", "task", "agent", "sendmessage", "askuserquestion",
     "read", "edit", "multiedit", "write", "glob", "grep", "websearch", "webfetch", "notebookedit",
@@ -206,6 +206,7 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
     PRIMARY_AGENT_TYPE = PRIMARY_AGENT
     HOST_NAME = HOST_NAME
     AGENT_ID_NAMES_SCRATCH = True
+    OWN_MCP_TOOLS = frozenset({"mcp__gaia__compact_when_idle"})
 
     def parse_event(self, stdin_data: str) -> HookEvent:
         """Parse raw stdin JSON into a normalized HookEvent.
@@ -499,7 +500,8 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
             output = str(raw.get("error") or "")
             failed = True
             exit_code = self._extract_exit_code_from_result(output)
-            ran = _HOST_REFUSAL.match(output) is None
+            # An MCP server writes this text itself, so it can never prove the call did not run.
+            ran = is_call_text(tool_name) or _HOST_REFUSAL.match(output) is None
         elif isinstance(tool_response, str):
             # Failure form: the harness passed the error text as a bare string.
             output = tool_response
@@ -629,7 +631,7 @@ class ClaudeCodeAdapter(ToolPolicy, HookAdapter):
         input shape) has left the call to the host.
         """
         tool_name = event.payload.get("tool_name") or ""
-        if str(tool_name).lower() not in _POLICY_TOOLS:
+        if str(tool_name).lower() not in _POLICY_TOOLS and not is_call_text(tool_name):
             from .tool_policy import ungated_command_verdict
 
             return self._format_pre_tool_verdict(self._with_late_claim(

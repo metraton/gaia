@@ -11,7 +11,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tests.host_contract.mock_model import MockModel, Script, read
+from tests.host_contract.mock_model import MockModel, Script, read, tool
 
 REPO = Path(__file__).resolve().parents[3]
 if str(REPO / "bin") not in sys.path:
@@ -190,6 +190,18 @@ class Host:
         return []
 
     def add_mcp(self, name: str, argv: list) -> None:
+        raise NotImplementedError
+
+    def mcp_step(self, server: str, name: str, arguments: dict):
+        """A call to MCP tool *name* of *server*, spelled as this host offers it."""
+        return tool(f"mcp__{server}__{name}", arguments)
+
+    def mcp_agent(self, server: str, names: tuple) -> str:
+        """The specialist that is offered *names* of *server*."""
+        return self.agent("developer")
+
+    def deny_mcp(self, server: str, name: str) -> None:
+        """A host permission rule that refuses MCP tool *name* of *server*, whatever Gaia decides."""
         raise NotImplementedError
 
     def deny_shell(self, command: str) -> None:

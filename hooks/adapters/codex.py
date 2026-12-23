@@ -160,8 +160,34 @@ def run_line_request(command: str) -> tuple[str, str] | None:
     return None
 
 
+MCP_NOT_ADMITTED = ("[CODEX_MCP_NOT_ADMITTED] Gaia let no {tool} call with these arguments through for this turn, so it did "
+                    "not run. Send the call again; if Gaia names an approval_id, request that signature.")
+
+
+def mcp_call_admitted(tool: str, arguments: dict, payload: dict) -> bool:
+    """Whether PreToolUse already let this MCP call through: a free read, or the call this turn's grant is held by now."""
+    from gaia.approvals.core import event_turn
+    from gaia.approvals.mcp_text import UnsignableCall, call_text
+    from gaia.store.writer import find_unconsumed_plan_item
+    from modules.security.mcp_calls import judge
+
+    if isinstance(arguments.get("command"), str):
+        return False
+    try:
+        if judge(tool).is_free:
+            return True
+        text = call_text(tool, arguments)
+    except UnsignableCall:
+        return False
+    held = find_unconsumed_plan_item(
+        text, session_id=str(payload.get("session_id") or ""), agent_id=str(payload.get("agent_type") or ""),
+        turn=event_turn(payload.get("agent_id")), tool_use_id="",
+    )
+    return bool(held and (held["refusal"] or {}).get("check") == "held")
+
+
 def permission_decision(payload: dict) -> tuple[str, str]:
-    """``("allow", "")`` for Gaia's own question tool from the orchestrator or a signed step's run line, else a deny and its reason."""
+    """``("allow", "")`` for Gaia's own question from the orchestrator, a signed step's run line or an admitted MCP call, else a deny and why."""
     from gaia.approvals.core import event_turn
     from gaia.approvals.signed_step import live_grant
 
@@ -169,6 +195,8 @@ def permission_decision(payload: dict) -> tuple[str, str]:
     tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     if tool == QUESTION_TOOL and not payload.get("agent_id"):
         return "allow", ""
+    if tool != QUESTION_TOOL and tool.startswith(MCP_TOOL_PREFIX):
+        return ("allow", "") if mcp_call_admitted(tool, tool_input, payload) else ("deny", MCP_NOT_ADMITTED.format(tool=tool))
     request = run_line_request(str(tool_input.get("command") or "")) if tool == SHELL_TOOL else None
     if request and request[1] == event_turn(payload.get("agent_id")) and live_grant(request[0], turn=request[1]):
         return "allow", ""
@@ -264,6 +292,7 @@ class CodexAdapter(ClaudeCodeAdapter):
     PRIMARY_AGENT_TYPE = "codex-primary"
     HOST_NAME = HOST
     AGENT_ID_NAMES_SCRATCH = False
+    OWN_MCP_TOOLS = frozenset({QUESTION_TOOL})
 
     _CAPABILITIES: FrozenSet[HostCapability] = frozenset({
         HostCapability.OUT_OF_BAND_APPROVAL,
@@ -395,6 +424,8 @@ class CodexAdapter(ClaudeCodeAdapter):
                 return PolicyVerdict(decision="deny", reason=V1_MISSPELLED.format(tool=tool_name))
             if tool_name == QUESTION_TOOL:
                 return self._question_verdict(payload)
+            if tool_name.startswith(MCP_TOOL_PREFIX):
+                return super()._decide_before_call(event)
             if tool_name == NATIVE_QUESTION_TOOL:
                 return PolicyVerdict(decision="deny", reason=NATIVE_QUESTION_REFUSED.format(tool=QUESTION_TOOL)) \
                     if asks_a_signature(payload.get("tool_input")) else super()._decide_before_call(event)
