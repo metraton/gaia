@@ -22,6 +22,7 @@ Storage format:
                 "is_headless": <bool>,
                 "last_heartbeat": <float epoch seconds>,
                 "host": "<adapter host key: claude_code, opencode, codex>",  # optional
+                "owner": {"pid": <int>, "created": <int>},  # Codex on Windows; session_watch.py
                 "pinned_build": {              # optional; added by session_start
                     "hooks_path": "<realpath of the running .claude/hooks>",
                     "hooks_hash": "<8-hex content digest of that hooks tree>",
@@ -181,6 +182,7 @@ def register_session(
     is_headless: bool = False,
     pinned_build: Optional[dict] = None,
     host: Optional[str] = None,
+    owner: Optional[dict] = None,
 ) -> None:
     """Register a session as active in the user-scoped registry, under the host key that started it when given.
 
@@ -203,6 +205,7 @@ def register_session(
             ``gaia doctor`` compares the wired hooks' hash against it to
             report ACTIVE or STALE. Omitted -> the entry carries no marker
             (doctor reports UNKNOWN).
+        owner: The watched host process whose end unregisters this session.
 
     Raises:
         SessionRegistryError: If session_id is empty or saving fails.
@@ -220,6 +223,8 @@ def register_session(
     }
     if host:
         entry["host"] = host
+    if owner:
+        entry["owner"] = owner
     # Only persist a well-formed marker; a malformed value must not shadow the
     # UNKNOWN-vs-match distinction doctor relies on.
     if isinstance(pinned_build, dict) and pinned_build.get("hooks_hash"):
@@ -262,6 +267,22 @@ def unregister_session(session_id: str) -> None:
     del data["sessions"][session_id]
     _save_registry(data)
     logger.debug("session_registry: unregistered session=%s", session_id)
+
+
+def owner_recorded(owner: dict) -> bool:
+    """Whether a registered session names *owner*, so a watcher already waits for it."""
+    return any(isinstance(row, dict) and row.get("owner") == owner for row in _load_registry()["sessions"].values())
+
+
+def unregister_owner(owner: dict) -> int:
+    """Remove every session that names *owner*; one since resumed in another process names that one and stays."""
+    data = _load_registry()
+    ended = [key for key, row in data["sessions"].items() if isinstance(row, dict) and row.get("owner") == owner]
+    for key in ended:
+        del data["sessions"][key]
+    if ended:
+        _save_registry(data)
+    return len(ended)
 
 
 def is_session_alive(session_id: str) -> bool:
