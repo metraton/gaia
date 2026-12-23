@@ -80,7 +80,7 @@ from .sensitive_paths import expand_home
 from .shell_grouping import strip_grouping_wrappers
 from .shell_substitution import extract_substitutions
 from .shell_write_guard import downloader_paths
-from .windows_operands import windows_reading
+from .windows_operands import windows_readings
 
 # ---------------------------------------------------------------------------
 # Write-capability sets
@@ -948,11 +948,10 @@ def check(command: str, cwd: Optional[str] = None) -> Tuple[bool, Optional[str]]
         - (False, msg)  if command, read as written or as Windows reads it,
           writes into the protected .claude/ tree
     """
-    windows = windows_reading(command or "")
     with install_roots_ignored():
         hit = targets_protected_path(command, cwd)
-        if hit is None and windows:
-            hit = targets_protected_path(windows, cwd)
+        for windows in windows_readings(command or ""):
+            hit = hit if hit is not None else targets_protected_path(windows, cwd)
     if hit is not None:
         return False, rejection_message(hit)
     return True, None

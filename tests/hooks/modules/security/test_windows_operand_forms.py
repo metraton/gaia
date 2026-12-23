@@ -171,7 +171,7 @@ def test_a_backslash_operand_is_never_looser_than_its_slash_twin(paths, name):
 def refused_by_the_windows_reading(commands: list, monkeypatch) -> set:
     found = {command for command in commands if refused(command)}
     for guard in (sensitive_read_guard, protected_path_guard, gaia_db_write_guard):
-        monkeypatch.setattr(guard, "windows_reading", lambda command: None)
+        monkeypatch.setattr(guard, "windows_readings", lambda command: [])
     return {command for command in found if not refused(command)}
 
 
@@ -219,6 +219,6 @@ def test_nothing_f6591e7c_refused_is_free_except_text(monkeypatch):
     free = {command for command in commands if not refused(command)}
     monkeypatch.setattr(canonical_path, "_ROOTED_WINDOWS_PATH", _ROOTED_AT_F6591E7C)
     for guard in (sensitive_read_guard, protected_path_guard, gaia_db_write_guard):
-        monkeypatch.setattr(guard, "windows_reading", canonical_path.rooted_reading)
+        monkeypatch.setattr(guard, "windows_readings", lambda command: list(filter(None, [canonical_path.rooted_reading(command)])))
     looser = {command for command in free if refused(command)}
     assert sorted(looser ^ SENT_OR_STORED_AS_TEXT ^ COPIED_ONTO_A_SECRET) == []
