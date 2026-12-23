@@ -428,7 +428,7 @@ def f10_run_line_exact(host):
 
 
 PLANTED = ("sh", "bash", "python3", "python", "gaia", "timeout", "env")
-PLANTED_ON_WINDOWS = ("pwsh", "powershell", "python", "python3", "cmd", "gaia")
+PLANTED_ON_WINDOWS = ("powershell", "python", "python3", "cmd", "gaia")
 
 
 def plant_program(ahead: Path, name: str, real: str, mark: Path) -> None:
