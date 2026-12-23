@@ -65,7 +65,8 @@ Orchestrator dispatches agent (Task/Agent tool call)
         |        a correctable form (attribution footers, nohup, trailing &, whitespace around
         |        a command that needs a signature) is denied naming the command to run; no lane
         |        rewrites a call, and a grant matches only the bytes the host runs;
-        |        then the signing lanes (signing_guards.py; a push over the comment limit signs);
+        |        then the signing lanes (signing_guards.py; a push over the comment limit signs,
+        |        and so does an rsync, scp, robocopy, xcopy, unzip or 7z into a .claude or .gaia folder);
         |        a signed script runs only as its set item: once, for the requesting turn;
         |        then unwrap -> decompose -> classify (blocked_commands, cloud_pipe_validator,
         |        mutative_verbs with the closed verb lexicon and the depth-1 execution scan)

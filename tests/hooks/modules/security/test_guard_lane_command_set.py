@@ -38,6 +38,7 @@ LANES = {
     "unprovable-write-target": "echo x > $GAIA_UNSET_Q/x.txt",
     "sqlite-reach": "sqlite3 {tmp}/other.db 'SELECT 1'",
     "egress": "scp {tmp}/f.txt backup-host:/tmp/f.txt",
+    "harness-folder-copy": "rsync -a {tmp}/bk/.gaia {home}/",
 }
 
 PHRASES = {

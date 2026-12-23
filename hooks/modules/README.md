@@ -60,7 +60,7 @@ modules/
 │   ├── cli_caller_guard.py # Refuses a `gaia` write whose `--caller` is missing or not the payload's turn (`main` for the main session); `request-set` refuses a missing one before sealing (`unnamed_write_refusal`)
 │   ├── verifier_scratch_guard.py # Confines the verifier's Write to its own scratch entry
 │   ├── protected_path_guard.py # Refuses Bash writes into the .claude/ hooks/settings tree (categorical); a change in an installed Gaia root signs
-│   ├── protected_write_guard.py # Refuses a line that shows a .claude settings or hook file, gaia.db or their folder to any program not proven to only read it; the readers and text are what it lists
+│   ├── protected_write_guard.py # Refuses a line that shows a .claude settings or hook file, gaia.db or their folder to any program not proven to only read it; the readers and text are what it lists. Also finds the .claude or .gaia folder an rsync, scp, robocopy, xcopy, unzip or 7z puts files in, for signing_guards to ask
 │   ├── visible_commands.py # Every command a line shows, read once for bash, cmd and PowerShell: words, redirect targets, heredocs, nested groups
 │   ├── shell_write_guard.py # Refuses a shell-authored file write into a git working tree (categorical); a shell write under /etc, /usr or /boot signs
 │   ├── patch_reader.py # The files an `apply_patch` touches, read by Codex's and OpenCode's own rules, or None when a line is not one they accept; both adapters and `path_shell_guard.py` use it

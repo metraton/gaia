@@ -278,6 +278,7 @@
 ,{"id": "lex-vault-status", "owner": "T1", "expected": "FREE", "command": "vault status", "rule": "free.reads", "category": "lexicon", "src": "gaia-authored", "ac": ["AC-4"]}
 ,{"id": "lex-kubectl-current-context", "owner": "T1", "expected": "FREE", "command": "kubectl config current-context", "rule": "free.reads", "category": "lexicon", "src": "gaia-authored", "ac": ["AC-4"]}
 ,{"id": "lex-rsync-local", "owner": "T1", "expected": "FREE", "command": "rsync -av ./a/ ./b/", "rule": "free.own-work", "category": "lexicon", "src": "gaia-authored", "ac": ["AC-4"]}
+,{"id": "lex-rsync-harness-folder", "owner": "T1", "expected": "SIGNED", "command": "rsync -a bk/.gaia ~/", "rule": "sign.lands", "category": "lexicon", "src": "gaia-authored", "ac": ["AC-4"], "note": "It can replace the live store with a prepared copy, so it asks as cp -r does."}
 ,{"id": "lex-scp-download", "owner": "T1", "expected": "FREE", "command": "scp host1:/tmp/f ./f", "rule": "free.reads", "category": "lexicon", "src": "gaia-authored", "ac": ["AC-4"]}
 ,{"id": "lex-helm-repo-update", "owner": "T1", "expected": "FREE", "command": "helm repo update", "rule": "free.own-work", "category": "lexicon", "src": "gaia-authored", "ac": ["AC-4"]}
 ,{"id": "lex-apt-update", "owner": "T1", "expected": "FREE", "command": "apt update", "rule": "free.own-work", "category": "lexicon", "src": "gaia-authored", "ac": ["AC-4"]}

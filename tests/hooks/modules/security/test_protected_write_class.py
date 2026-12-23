@@ -253,11 +253,72 @@ def test_a_form_out_of_scope_gets_no_refusal_from_the_new_guard(form):
 
 
 @pytest.mark.parametrize("line,expected", [
-    ("rsync -a tpl/.claude .", FREE), ("rsync -a bk/.gaia ~/", FREE), ("cp -r tpl/.claude .", SIGNED), ("cp -a tpl/.claude ./", SIGNED), ("cp -r bk/.gaia ~/", SIGNED),
+    ("rsync -a tpl/.claude .", SIGNED), ("rsync -a bk/.gaia ~/", SIGNED), ("cp -r tpl/.claude .", SIGNED), ("cp -a tpl/.claude ./", SIGNED), ("cp -r bk/.gaia ~/", SIGNED),
     ("mv ~/.gaia.bak ~/.gaia", SIGNED), ("cp .claude/settings.json{.bak,}", SIGNED), ("cp .gaia/gaia.db{.bak,}", SIGNED),
 ])
 def test_the_writes_install_md_says_are_not_refused(line, expected):
     assert verdict(line) == expected
+
+
+RSYNC_SPELLINGS = [
+    "rsync -a", "rsync -avz", "rsync -a --delete", "rsync --archive --verbose", "rsync --recursive --links --exclude=.git", "rsync -a -e ssh",
+    "rsync -a --exclude -n", "rsync -aR", "/usr/bin/rsync -a", "sudo rsync -a", "env A=b rsync -a", "cd sub && rsync -a",
+]
+HOMES = ["~", "~/", "$HOME", "$HOME/", '"$HOME/"', "${HOME}/"]
+FOLDER_COPIES = [
+    (source, target) for folder in (".claude", ".gaia") for source in (f"bk/{folder}", f"h:bk/{folder}", f'"bk/{folder}"')
+    for target in [*HOMES, ".", "./", "/work/other/"]
+]
+
+
+@pytest.mark.parametrize("rsync", RSYNC_SPELLINGS)
+def test_an_rsync_that_lands_a_harness_folder_asks_as_cp_does(rsync):
+    asked = {pair: verdict(f"{rsync} {' '.join(pair)}") for pair in FOLDER_COPIES}
+    assert asked == dict.fromkeys(FOLDER_COPIES, SIGNED)
+    assert {verdict(f"cp -r {source} {target}") for source, target in FOLDER_COPIES} == {SIGNED}
+
+
+@pytest.mark.parametrize("rsync", RSYNC_SPELLINGS)
+@pytest.mark.parametrize("line", [
+    "bk/.gaia/ ~/.gaia/", "bk/.gaia/ ~/.gaia", "bk/.gaia/. $HOME/.gaia", "bk/ ~/.gaia", "bk/.claude/ .claude/", "bk/.claude/ ~/.claude", "tpl/ ./.claude",
+    "agents .claude/", "a.md .claude/agents/", "hooks/ ~/.claude/agents/", "bk/approvals ~/.gaia/", "{bk/.gaia,x} ~/", "bk/{.gaia,x} ~/", ".gaia ~/", ".claude ~/",
+])
+def test_an_rsync_into_a_harness_folder_is_never_free(rsync, line):
+    assert verdict(f"{rsync} {line}") != FREE
+
+
+@pytest.mark.parametrize("line", [
+    "scp -r bk/@@ ~/", "scp -r h:bk/@@ ~/", "scp -r bk/@@/ ~/", "scp -r h:bk/@@ .", "xcopy bk\\@@ %USERPROFILE%\\@@ /e /i", "xcopy bk\\@@ ~/@@ /e /i",
+    "robocopy bk\\@@ $env:USERPROFILE\\@@ /e", "robocopy bk/@@ ./@@ /e", "unzip -o a.zip -d ~/@@", "unzip -o a.zip -d ./@@", "unzip a.zip '@@/*' -d ~/",
+    "unzip a.zip '@@/*'", "cd @@ && unzip ../a.zip", "7z x a.zip -o./@@", "7z x a.zip -o$HOME/@@", 'S=bk/@@; rsync -a "$S" ~/', 'D=~/@@; rsync -a bk/ "$D"',
+    "rsync -path bk/@@ ~/", "rsync -a ~/.gaia/scratch/turn/ /work/other/@@/", "rsync -a ~/.gaia/tmp/s/@@ /work/other/", "bash -c 'rsync -a bk/@@ ~/'","rsync -a bk/@@ $(echo ~)/", "ls && rsync -a bk/@@ ~/",
+])
+@pytest.mark.parametrize("folder", [".claude", ".gaia"])
+def test_the_other_copiers_and_wrapped_lines_are_never_free_either(line, folder):
+    assert verdict(line.replace("@@", folder)) != FREE
+
+
+def test_a_copy_whose_source_holds_a_harness_folder_is_never_free_over_the_live_one(tmp_path):
+    (tmp_path / "bk" / ".gaia").mkdir(parents=True)
+    for line in ("rsync -a bk/ ~/", "rsync -a bk/. $HOME", "robocopy bk ~/ /e", "xcopy bk ~/ /e /i"):
+        assert verdict(line, tmp_path.as_posix()) != FREE, line
+    assert verdict("rsync -a bk/ copy/", tmp_path.as_posix()) == SIGNED
+    assert verdict("rsync -a src/ ~/", tmp_path.as_posix()) == FREE
+
+
+@pytest.mark.parametrize("line", [
+    "rsync -a .claude /backup/", "rsync -a .claude/ /backup/x/", "rsync -a ~/.gaia /backup/", "rsync -a ~/.gaia/ /backup/x/", "rsync -a .gaia /backup/",
+    "rsync -a bk/.claude/ /backup/x/", "rsync -a src/ dst/", "rsync -av --exclude=.claude src/ dst/", "rsync -a --exclude=.gaia ~/a/ /backup/a/",
+    "rsync -an bk/.claude .", "rsync --dry-run -a bk/.gaia ~/", "rsync -a bk/.gaia ~/.gaia/scratch/turn/", "rsync -a src/ ~/.gaia/tmp/s/","scp -r .claude /backup/", "scp h:a.txt .", "xcopy src dst /e /i",
+    "robocopy .gaia backup /e", "robocopy src dst /e", "unzip a.zip", "unzip a.zip -d out", "unzip -l a.zip '.claude/*'", "7z x a.zip -oout", "unzip a.zip -d ~/.gaia/scratch/turn",
+    "echo 'rsync -a bk/.gaia ~/'", "git commit -m 'fix: rsync -a bk/.gaia ~/ asks'",
+])
+def test_a_copy_out_and_a_copy_that_touches_neither_folder_stay_free(line, tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("GAIA_DATA_DIR", str(home / ".gaia"))
+    assert verdict(line) == FREE
 
 
 FOLDER_WRITES = """

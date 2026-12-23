@@ -27,6 +27,8 @@ from .mutative_verbs import (
     _PS_INTERPRETER_VALUE_FLAGS,
     COMMAND_EXECUTORS,
     _executor_grammar_payload,
+    _gaia_worktrees_root,
+    _scratch_entry,
     _short_bundle_ends_in_value_flag,
     _split_string_flag,
     _WrapperGrammar,
@@ -136,6 +138,13 @@ _TRANSFER_LETTERS = {
     "cp": _COPIER_GRAMMARS["cp"][0], "rsync": _COPIER_GRAMMARS["rsync"][0], "mv": frozenset("bfinuvTZ"),
     "install": frozenset("bcCdDpsvTZ"), "scp": frozenset("346ABCpqrRTvO"),
 }
+_UNSIGNED_COPIERS = _names("rsync scp xcopy robocopy unzip 7z 7za 7zz")
+_HARNESS_NAMES = (".claude", ".gaia")
+_SESSION_FOLDER = re.compile(r"/\.gaia/(?:tmp|scratch)/(?!(?:.*/)?\.(?:claude|gaia)(?:/|$))")
+_CONTENTS_ONLY = re.compile(r"(?:.*/)?\.{0,2}")
+_RSYNC_WRITES_NOTHING = re.compile(
+    "--dry-run|--list-only|-[^-%s]*n.*" % "".join(option[1] for option in _COPIER_GRAMMARS["rsync"][2] if len(option) == 2)
+)
 _MOVERS = _names("mv move ren rename ln mklink")
 _POWERSHELL_COPIES = _names("copy-item cpi")
 _POWERSHELL_MOVES = _names("move-item mi rename-item rni")
@@ -241,6 +250,10 @@ def _joined(folder: Word, name: str) -> Word:
     return Word(f"{base}/{name}", f"{base}/{name}")
 
 
+def _unslashed(word: Word) -> Word:
+    return Word(word.text.rstrip("/"), word.typed.rstrip("/"), quoted=word.quoted)
+
+
 def _base(word: Word) -> str:
     return re.split(r"[/:]", word.typed.replace("\\", "/").rstrip("/"))[-1]
 
@@ -341,6 +354,37 @@ def _folder_kind(path: str) -> str:
         return ""
     in_a_home = canonical == ".gaia" or _HOME_FOLDER.search(posixpath.dirname(canonical))
     return _STORE_FOLDER if in_a_home or os.path.lexists(os.path.join(path, "gaia.db")) else _STORE_FOLDER_NAME
+
+
+def _harness_folder(path: str) -> str:
+    """The innermost ``.claude``, ``.gaia`` or store folder that is or holds *path*; empty for none."""
+    stores = _store_folders()
+    for reading in (path, os.path.realpath(path)):
+        folder, above = "", posixpath.normpath(reading.replace("\\", "/"))
+        while above != folder:
+            folder, above = above, posixpath.dirname(above)
+            canonical = canonical_path(folder, _HARNESS_NAMES)
+            if posixpath.basename(canonical) in _HARNESS_NAMES or canonical in stores:
+                return folder
+    return ""
+
+
+def _store_folders() -> FrozenSet[str]:
+    return frozenset(canonical_path(os.path.dirname(store)) for store in _store_files())
+
+
+def _in_use(folder: str, places: Iterable[str]) -> bool:
+    """True when a host reads *folder*: the home's, a store, one beside a ``.git``, or one at or above one of *places*."""
+    parent = posixpath.dirname(folder)
+    root = canonical_path(parent).rstrip("/")
+    above = any((canonical_path(place) + "/").startswith(root + "/") for place in places if place)
+    in_home = root == canonical_path(os.path.expanduser("~"))
+    return above or in_home or canonical_path(folder) in _store_folders() or os.path.lexists(os.path.join(parent, ".git"))
+
+
+def _is_throwaway(path: str) -> bool:
+    real = os.path.realpath(path)
+    return bool(_SESSION_FOLDER.search(canonical_path(real))) or _scratch_entry(real) is not None or _gaia_worktrees_root(real) is not None
 
 
 def _is_sentence(place: str, cwd: str) -> bool:
@@ -452,6 +496,8 @@ class _Line:
         self.left = self.cwd
         self.values: Dict[str, List[str]] = {}
         self.depth = 0
+        self.start = self.cwd
+        self.replaced: List[str] = []
 
     def hits(self, commands: Sequence[Command]) -> Iterator[_Hit]:
         """Every protected path the *commands* hand to something not proven to only read it."""
@@ -539,6 +585,38 @@ class _Line:
             yield hit
         elif hit:
             yield from self._judged(program, [_joined(folder, name) for name in names if name], folders=False)
+
+    def _spellings(self, word: Word) -> List[str]:
+        return list(dict.fromkeys(item for named in self._named_by(word) for shown in _shown(named) for item in self._expanded(shown)))
+
+    def _places(self, word: Word) -> Iterator[str]:
+        """The absolute paths *word* may name; none for one on another machine."""
+        for spelling in self._spellings(word):
+            if not _REMOTE.match(spelling) and not _URL.match(spelling):
+                yield self._anchored(spelling)
+
+    def _copied(self, program: str, sources: Sequence[Word], target: Word, whole: bool = True) -> None:
+        """Record the harness folders a copy by *program* lands on; *whole* when a source folder keeps its name there."""
+        if program not in _UNSIGNED_COPIERS:
+            return
+        for source in [Word(spelling, spelling) for word in sources for spelling in self._spellings(word)]:
+            named = whole and not (program == "rsync" and _CONTENTS_ONLY.fullmatch(source.typed))
+            for folder in self._named_by(target):
+                self._lands([source], _joined(folder, _base(source)) if named else folder)
+                for name in _HARNESS_NAMES:
+                    inner = _joined(source, name)
+                    if not named and any(os.path.isdir(place) for place in self._places(inner)):
+                        self._lands([inner], _joined(folder, name))
+
+    def _lands(self, sources: Sequence[Word], landing: Word) -> None:
+        """Record the harness folder at *landing*, except a throwaway one and a copy out of a folder in use to one that is not."""
+        used = (self.start, self.cwd)
+        owners = [_harness_folder(place) for source in sources for place in self._places(source) if not _is_throwaway(place)]
+        copies_out = any(owner and _in_use(owner, used) for owner in owners)
+        for place in self._places(landing):
+            folder = _harness_folder(place)
+            if folder and not _is_throwaway(place) and not (copies_out and not _in_use(folder, used)):
+                self.replaced.append(folder)
 
     def _assign(self, name: str, words: Iterable[Word]) -> None:
         spellings = [spelling for word in words for named in self._named_by(word) for spelling in _shown(named)]
@@ -726,7 +804,7 @@ class _Line:
             yield from self._judged(name, args) if positional[:2] in _GH_WRITERS else ()
         elif name in _SERVICE_CLIS:
             yield from self._service(name, args)
-        elif name in _POWERSHELL_COPIES | _POWERSHELL_MOVES or name in _TRANSFER_VALUES and any(
+        elif name in _POWERSHELL_COPIES | _POWERSHELL_MOVES or name in _TRANSFER_VALUES.keys() - _UNSIGNED_COPIERS and any(
             _POWERSHELL_NAMED.match(arg.text) for arg in args
         ):
             yield from self._powershell_transfer(name, args, fed)
@@ -825,6 +903,11 @@ class _Line:
         if replaces:
             yield from self._judged(name, [target])
         yield from self._landed(name, target, map(_base, sources))
+        values_given = {id(value) for value in _values_of(args, values)}
+        switches = [word.text for word in args if _is_option(word) and id(word) not in values_given]
+        if name != "rsync" or not any(map(_RSYNC_WRITES_NOTHING.fullmatch, switches)):
+            relative = name == "rsync" and _has_switch(args, _names("-R --relative"))
+            self._copied(name, [_unslashed(source) for source in sources] if relative else sources, target, whole=name != "xcopy")
 
     def _powershell_transfer(self, name: str, args: List[Word], fed: Sequence[Word]) -> Iterator[_Hit]:
         named, positional = _parameters(args)
@@ -844,6 +927,8 @@ class _Line:
         yield from self._judged(name, operands[1:2] if switches & {"/mir", "/purge"} else ())
         for folder in operands[1:2]:
             yield from self._landed(name, folder, map(_base, operands[2:]))
+            if "/l" not in switches:
+                self._copied(name, operands[:1], folder, whole=False)
 
     def _mkdir(self, name: str, args: List[Word]) -> Iterator[_Hit]:
         yield from self._judged(name, args, folders=False)
@@ -914,6 +999,9 @@ class _Line:
         yield from self._judged(name, members)
         for folder in folders:
             yield from self._landed(name, folder, [word.typed for word in members])
+        for folder in (folders or [Word(".", ".")]) if name in _UNSIGNED_COPIERS else []:
+            for landing in [folder, *(_joined(folder, member.typed) for member in members)]:
+                self._lands([], landing)
 
     def _unzip(self, name: str, args: List[Word]) -> Iterator[_Hit]:
         if not _has_switch(args, _READING_SWITCHES["unzip"]):
@@ -1088,3 +1176,12 @@ def check(command: str, cwd: Optional[str] = None) -> Optional[Refusal]:
     if hit is None:
         return None
     return Refusal(STORE_RULE if hit.kind in (_STORE, _STORE_FOLDER) else PATH_RULE, _reason(hit))
+
+
+def harness_folder_copied_over(command: str, cwd: Optional[str] = None) -> Optional[str]:
+    """The ``.claude`` or ``.gaia`` folder a copier the verb scan leaves free puts files in, else None: ``cp`` already signs."""
+    line = _Line(cwd)
+    with install_roots_ignored():
+        for _ in line.hits(visible_commands(command)):
+            pass
+    return line.replaced[0] if line.replaced else None
