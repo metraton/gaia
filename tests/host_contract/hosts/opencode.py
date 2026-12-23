@@ -111,10 +111,23 @@ class OpenCode(Host):
     def mcp_step(self, server: str, name: str, arguments: dict):
         return tool(f"{server}_{name}", arguments)
 
+    def mcp_agent(self, server: str, names: tuple) -> str:
+        """The developer, allowed the tools in ``opencode.json``: the map Gaia writes denies what it does not name."""
+        agent = self.agent("developer")
+        config = self._config()
+        if agent in config.get("agent", {}):
+            config["agent"][agent].setdefault("permission", {}).update({f"{server}_{name}": "allow" for name in names})
+            self._write_config(config)
+        return agent
+
     def deny_mcp(self, server: str, name: str) -> None:
+        self.rule_mcp(server, name, "deny")
+
+    def rule_mcp(self, server: str, name: str, action: str) -> None:
+        """Set OpenCode's own permission for one MCP tool; a run without ``--auto`` answers an ``ask`` with no."""
         config = self._config()
         for holder in (config, *(a for a in (config.get("agent") or {}).values() if isinstance(a, dict))):
-            holder.setdefault("permission", {})[f"{server}_{name}"] = "deny"
+            holder.setdefault("permission", {})[f"{server}_{name}"] = action
         self._write_config(config)
 
     def deny_shell(self, command: str) -> None:

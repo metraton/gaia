@@ -160,7 +160,11 @@ class Codex(Host):
 
     def deny_mcp(self, server: str, name: str) -> None:
         """A tool that asks, which ``codex exec`` refuses; ``disabled_tools`` would withhold it from the model."""
-        self._append_config(f'[mcp_servers.{server}.tools.{name}]\napproval_mode = "prompt"\n')
+        self.rule_mcp(server, name, "prompt")
+
+    def rule_mcp(self, server: str, name: str, mode: str) -> None:
+        """Set Codex's own approval mode for one MCP tool, which asks for every tool until told otherwise."""
+        self._append_config(f'[mcp_servers.{server}.tools.{name}]\napproval_mode = "{mode}"\n')
 
     def _append_config(self, text: str) -> None:
         path = self.codex_home / "config.toml"

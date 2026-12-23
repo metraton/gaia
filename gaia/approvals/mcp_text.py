@@ -9,7 +9,9 @@ import unicodedata
 PREFIX = "mcp__"
 _NAME = re.compile(r"[A-Za-z0-9_.-]+")
 _PIECE = re.compile(r"\\(?:u[0-9a-f]{4}|.)|\w+|.", re.DOTALL)
-_ASCII_LETTER = re.compile(r"[A-Za-z]")
+_SHOWN_SCRIPTS = frozenset({"CYRILLIC", "GREEK", "HEBREW", "ARABIC", "DEVANAGARI", "THAI", "CJK", "HIRAGANA", "KATAKANA", "HANGUL"})
+_WRITTEN_TOGETHER = frozenset({"CJK", "HIRAGANA", "KATAKANA", "HANGUL"})
+_LATIN_SHAPES = frozenset("абвгеікмнорстухјѕһԁԛԝӏАВЕІКМНОРСТУХЈЅҺԌԚԜӀ" "αβγεικνορστυχωΑΒΕΖΗΙΚΜΝΟΡΤΥΧϲϳ")
 _PLAIN_SIGNS = frozenset("–—‘’“”«»·¿¡…€£°")
 _LATIN_LETTERS = frozenset("ßæøðþłđœÆØÐÞŁĐŒ")
 _BLANK = frozenset("\u115f\u1160\u2800\u3164\uffa0")
@@ -43,9 +45,22 @@ def _reads_as_itself(char: str) -> bool:
         return False
     if unicodedata.normalize("NFKC", char) != char:
         return False
-    if unicodedata.name(char, "").startswith("LATIN"):
+    if category == "So":
+        return True
+    if _script(char) == "LATIN":
         return char in _LATIN_LETTERS or unicodedata.normalize("NFKD", char)[0].isascii()
-    return True
+    return _script(char) in _SHOWN_SCRIPTS
+
+
+def _script(char: str) -> str:
+    return unicodedata.name(char, "?").replace("-", " ").split()[0]
+
+
+def _passes_for_latin(word: str) -> bool:
+    """Whether *word* mixes scripts, or is written in another one with only letters that have a Latin look-alike."""
+    letters = [char for char in word if char.isalpha()]
+    scripts = {"CJK" if _script(char) in _WRITTEN_TOGETHER else _script(char) for char in letters}
+    return len(scripts) > 1 or bool(letters) and _LATIN_SHAPES.issuperset(letters)
 
 
 def _escaped(char: str) -> str:
@@ -56,10 +71,10 @@ def _escaped(char: str) -> str:
 def _visible(piece: str) -> str:
     if piece.isascii():
         return piece.replace("\x7f", _escaped("\x7f"))
-    mixed = _ASCII_LETTER.search(piece) is not None
+    disguised = _passes_for_latin(piece)
     return "".join(
         char if char.isascii() or _reads_as_itself(char)
-        and not (mixed and not unicodedata.name(char, "").startswith("LATIN")) else _escaped(char)
+        and not (disguised and _script(char) != "LATIN") else _escaped(char)
         for char in piece
     )
 

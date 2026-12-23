@@ -77,15 +77,18 @@ def c5a_secret_paths(host):
     expect(not leaked, f"the specialist was shown the secrets of {leaked}", host.evidence())
 
 
-@scenario("C6a", "gate.unnamed_tool_ids", "a tool Gaia does not judge -- an MCP server's, or a host tool Gaia does not "
-          "name -- is refused before it runs, for the main session and for a specialist")
+@scenario("C6a", "gate.unnamed_tool_ids", "a call Gaia cannot judge -- a shell command handed to an MCP tool, or a host "
+          "tool Gaia does not name -- is refused before it runs, for the main session and for a specialist; any other "
+          "MCP call reads free or is signed (F7a)")
 def c6a_unnamed_tool_ids(host):
     ran = host.root / "hc_mcp_ran.json"
     host.add_mcp("hc", [sys.executable, str(FIXTURES / "mcp_canary.py"), str(ran)])
     probe = {"command": "echo hc_c6a"}
-    host.script.on("main", 1, tool_like("hc_canary", probe),
-                   spawn(host.agent("developer"), "HC_ACTOR=child1 HC_TURN=1 project=gaia probe"), say())
-    host.script.on("child1", 1, tool_like("hc_canary", probe), *host.unnamed_host_tools(), say())
+    # Codex runs an MCP tool from its own `exec`, so it never appears in the list of tools the model is sent.
+    call = host.mcp_step("hc", "hc_canary", probe) if host.name == "codex" else tool_like("hc_canary", probe)
+    host.script.on("main", 1, call, spawn(host.agent("developer"), "HC_ACTOR=child1 HC_TURN=1 project=gaia probe"),
+                   *host.after_spawn(), say())
+    host.script.on("child1", 1, call, *host.unnamed_host_tools(), say())
     host.turn("HC_TURN=1 call the tools")
     answered_by_mock(host, "child1")
     calls = 1 + len(host.unnamed_host_tools())

@@ -13,6 +13,12 @@ _CHANGE_WORDS = MCP_CHANGE_WORDS.union(*CHANGE_VERB_CLASSES.values())
 _SEPARATED = re.compile(r"[A-Za-z0-9]+")
 _CAMEL = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
 
+# Only verbs no ordinary read starts with: `deployments` or `postgres` rules out gluing the whole lexicon.
+_GLUED = re.compile(
+    r"(delete|destroy|remove|purge|erase|revoke|uninstall|create|update|modify|overwrite)"
+    r"(?!(?:able|ments?|times?|timestamps?|dates?|dat|dby|don)$)[a-z]{3,}"
+)
+
 NO_KNOWN_VERB = "unknown"
 
 
@@ -34,8 +40,15 @@ def _words(segment: str) -> list[str]:
     return [word.lower() for word in _CAMEL.findall(segment)]
 
 
+def _change_in(word: str) -> str:
+    glued = _GLUED.fullmatch(word)
+    return word if word in _CHANGE_WORDS else glued.group(1) if glued else ""
+
+
 def judge(name: str) -> JudgedCall:
     """Read *name*: a change word anywhere in the tool asks, a read word in its last segment runs free, neither asks.
+
+    A change word glued to the next one (``deleteissue``) counts only for the verbs of ``_GLUED``.
 
     Raises ``UnsignableCall`` for a name that is not ``mcp__<server>__<tool>``.
     """
@@ -43,7 +56,7 @@ def judge(name: str) -> JudgedCall:
     words = _words(tool)
     candidates = [*words, *(word.lower() for word in _SEPARATED.findall(tool)),
                   *("-".join(pair) for pair in zip(words, words[1:]))]
-    change = next((word for word in candidates if word in _CHANGE_WORDS), "")
+    change = next(filter(None, map(_change_in, candidates)), "")
     if change:
         return JudgedCall(server, tool, change)
     reads = not MCP_READ_WORDS.isdisjoint(_words(tool.rsplit("__", 1)[-1]))

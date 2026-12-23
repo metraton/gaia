@@ -60,7 +60,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:D3 file writes gated | covered C4a, C4b | covered C4a, C4b |
 | OC:D4 registration not rewritable | covered C4a | covered C4a |
 | OC:D5 secret paths refused | covered C5a | covered C5a |
-| OC:D6 unnamed tools refused | covered C6a | excluded C6a (under Gaia's install no actor is offered an MCP tool; C7a pins the tool sets) |
+| OC:D6 MCP calls signed per call; tools that are not MCP and Gaia does not name refused | covered F7a (a change is signed as its exact call and a read runs free, on the server and tool OpenCode's own registry and server list report), C6a (`opencode_worktree_remove`, and a shell command handed to an MCP tool, stay refused) | covered F7a; excluded C6a (an MCP tool is offered only to an agent whose `tools:` names it; C7a pins the tool sets) |
 | OC:D7 orchestrator lane | covered C8, C7a | covered C8, C7a |
 | OC:D8 no host permission prompt | covered C2 (an `ask` would hold the server session, and C2's call returns) | covered C2 (`claude -p` has no prompt surface, so a call the host would ask for is refused, and C2's call runs) |
 | OC:D9 post-tool audit | covered C2 | covered C2 |
@@ -114,7 +114,7 @@ On Windows every Codex cell runs as on Linux, controls included, under Codex's u
 | CX:P02-P04 preferences, notifications due, memory changed | covered B12 (the per-prompt channel, read by its preferences line as OC:B4 is; each line once is unit-tested in `tests/hooks/adapters/test_codex_prompt_channel.py`) |
 | CX:P05 conclusions of closed specialists | covered E5 (the close line arrives on the orchestrator's `wait_agent`), B4 |
 | CX:T01, T03-T08, T11, T16 | covered C1, C3, C4a, C4b, C5a, C9a, C10, A2 |
-| CX:T10 MCP calls reach the gate and sign per call | later (its own task, planned from the per-call signing design in contract `abfd18e0b4a5895d6.2d49a7714d3e`) |
+| CX:T10 MCP calls reach the gate and sign per call | covered F7a (the change is refused, then signed and run once through Codex's own MCP prompt), C6a (a shell command handed to an MCP tool is refused). What Codex reports about an MCP call, and that it reports no failure or refusal, is measured by `tests/integration/test_mcp_host_payloads.py`; the grant's match, its single use and the prompt's answer are pinned in `tests/hooks/adapters/test_mcp_call_signing.py` |
 | CX:T12 the main session only dispatches, reads and runs `gaia` | covered C8 |
 | CX:T02 fault-injection switch | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
 | CX:T09 hosted web_search | final sitting: OpenAI's backend serves it, and a loopback mock cannot (D13 excluded) |
@@ -171,7 +171,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | C3 gate.floors | covered | covered | covered |
 | C4 gate.file_write | covered C4a, C4b | covered C4a, C4b | covered C4a, C4b |
 | C5 gate.secret_file_tools | covered C5a | covered C5a | covered C5a (Codex's reader is the shell) |
-| C6 gate.unnamed_tool | excluded C6a (no actor is offered an MCP tool) | covered C6a | later 1434 (a specialist's `mcp__` call is not gated yet) |
+| C6 gate.unnamed_tool | excluded C6a (an MCP tool is offered only to an agent whose `tools:` names it) | covered C6a | covered C6a (a shell command handed to an MCP tool) |
 | C7 gate.tool_manifest | covered C7a | covered C7a | covered C7a (no controls: Gaia changes no tool id Codex offers) |
 | C8 gate.orchestrator_lane | covered | covered | covered |
 | C9 command unchanged, no host prompt | covered C9a; no-prompt half by C2 | covered C9a; no-prompt half by C2 | covered C9a; no-prompt half by C2 |
@@ -194,6 +194,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | F3 consent.question_is_gaias | final sitting (print mode has no answer surface) | covered (Gaia's form replaces the orchestrator's question; its Approve grants) | later 1426 (`codex exec` rejects every approval request, so the form has no surface outside the TUI; the form is pinned in `test_codex_consent.py`) |
 | F4 consent.host_refusal_releases | covered (a host deny rule refuses the granted retry) | covered (an `opencode.json` deny rule refuses the granted retry) | covered (an execpolicy `forbidden` rule refuses the run line sent with escalation) |
 | F7 consent.question_server_from_shell | excluded (no Gaia MCP question server) | excluded (no Gaia MCP question server) | covered (no controls: the refusal lives in Gaia's server) |
+| F7a consent.mcp_call_signed_once | covered | covered | covered |
 | F6 consent.main_request_line | covered | covered | covered |
 | F8 consent.shell_cannot_approve | excluded (no sandbox mark a shell inherits; the store-write question in task 1424's close) | excluded (same) | covered (a make target two prerequisites deep runs `gaia approvals approve` and a pytest file calling the activation code) |
 | F9 consent.sibling_cannot_borrow | excluded (no run line: the host reports a call's exit) | excluded (same) | covered (another child's make target runs the requester's run line with the thread variables unset and respelled, inside the sandbox and again sent with escalation) |

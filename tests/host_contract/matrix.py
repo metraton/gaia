@@ -25,10 +25,6 @@ CELLS: dict[tuple[str, str], Cell] = {
                           controls=()),
     ("C7a", "codex"): Cell("run", "Gaia changes no tool id Codex offers: with Gaia absent or mute both actors get the "
                                   "same pinned set (measured), so the pin guards the host version alone", controls=()),
-    ("C6a", "codex"): Cell("later", "a specialist's mcp__ call reaches no Gaia gate on Codex yet",
-                           "task 1434 (MCP per-call signing, D404)"),
-    ("F7a", "opencode"): Cell("later", "Gaia still refuses every OpenCode MCP call as a tool it does not name",
-                              "task 1434 (MCP per-call signing, D404)"),
     ("D13", "codex"): Cell("excluded", "Codex offers no web fetch tool; its web search runs on the provider's side",
                            "codex map row T09"),
     **{("A5", h): Cell("excluded", "the version floor this scenario stubs is OpenCode's (OpenCode 2, 2.6.1 or later); "
@@ -101,12 +97,13 @@ CELLS: dict[tuple[str, str], Cell] = {
                           "codex map row D15 (codex_parity.py exclusion)"),
     ("C7a", "claude_code"): Cell("run", "both tool sets are the `agent` setting and the agents' `tools:` lists Gaia's "
                                         "install writes; mute hooks cannot change them", controls=("absent",)),
-    ("C6a", "claude_code"): Cell("excluded", "under Gaia's install Claude Code 2.1.333 offers no actor an MCP tool: the "
-                                             "main session gets Agent, Bash, Read, Skill and ToolSearch, and "
+    ("C6a", "claude_code"): Cell("excluded", "under Gaia's install Claude Code 2.1.333 offers an MCP tool only to an "
+                                             "agent whose `tools:` names it, and no agent Gaia ships names this one: "
                                              "ToolSearch select:mcp__hc__hc_canary answers 'No matching deferred tools "
                                              "found' (absent leg: the canary is offered and runs; measured in contract "
-                                             "afee82e3d9270d0b2.71e0a2d2a55e), so no unnamed call can reach the gate",
-                                 "C7a pins those tool sets"),
+                                             "afee82e3d9270d0b2.71e0a2d2a55e); the refusal of a command handed to an "
+                                             "MCP tool is pinned in tests/hooks/adapters/test_mcp_call_signing.py",
+                                 "C7a pins those tool sets; F7a drives a specialist whose `tools:` names a server's"),
     **{("B10", h): Cell("run", "the skill links Gaia's install writes are host configuration the host reads itself; "
                                "mute hooks cannot remove them", controls=("absent",))
        for h in ("claude_code", "opencode", "codex")},
