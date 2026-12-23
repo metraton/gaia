@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -16,6 +17,7 @@ for path in (REPO / "bin", REPO / "hooks"):
 from cli import _install_helpers, _manifest  # noqa: E402
 
 from tests.cli.test_opencode2_install import _workspace_package  # noqa: E402
+from tests.conftest import IsolatedRuntimeEnv  # noqa: E402
 
 DEFINITION = (
     "---\nname: gaia-operator\ndescription: Operates\n"
@@ -143,3 +145,36 @@ def test_the_users_own_opencode_folder_config_is_never_touched(folder):
     _manifest.uninstall(folder.path)
 
     assert own.read_bytes() == before
+
+
+def test_gaia_dev_from_a_real_pack_keeps_the_users_rules_and_uninstall_leaves_only_them(tmp_path, package_copy):
+    env = dict(IsolatedRuntimeEnv(tmp_path / "private"))
+    workspace = tmp_path / "ws"
+    config_path, own = workspace / "opencode.json", workspace / ".opencode" / "opencode.json"
+    own.parent.mkdir(parents=True)
+    own.write_text('{"agent": {"developer": {"permission": {"tracker_get_issue": "allow"}}}}')
+    (workspace / "package.json").write_text('{"name": "consumer", "version": "1.0.0", "private": true}')
+    before = {"theme": "mine", "agent": {"mine": {"mode": "primary"}}}
+    config_path.write_text(json.dumps(before))
+    own_before = own.read_bytes()
+
+    def gaia(*argv: str) -> dict:
+        command = [sys.executable, str(package_copy / "bin" / "gaia"), *argv, "--workspace", str(workspace)]
+        done = subprocess.run(command, cwd=workspace, env=env, capture_output=True, text=True, timeout=600)
+        assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
+        return json.loads(config_path.read_text())
+
+    config = gaia("dev", "--channel", "opencode")
+    rules = config["agent"]["gaia-operator"]["permission"]
+    assert rules["claude_ai_Microsoft_365_get_me"] == "allow"
+    users = {"claude_ai_Microsoft_365_get_me": "deny", "tracker_get_issue": "allow"}
+    rules.update({**users, "*": "allow"})
+    config_path.write_text(json.dumps(config))
+
+    rules = gaia("dev", "--channel", "opencode")["agent"]["gaia-operator"]["permission"]
+    assert users.items() <= rules.items()
+    assert rules["*"] == "deny"
+
+    before["agent"]["gaia-operator"] = {"permission": users}
+    assert gaia("uninstall") == before
+    assert own.read_bytes() == own_before
