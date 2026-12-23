@@ -129,7 +129,7 @@ On Windows every Codex cell runs as on Linux, controls included, under Codex's u
 | CX:D15 | excluded (ledger exclusion: no skill load can be seen, so the guard is lifted) |
 | CX:D19 dead dispatched turns are reaped | covered A1 (start maintenance runs at every Codex start, as CX:B06; the reap of a dead session's turn is unit-tested in `tests/hooks/adapters/test_codex.py`) |
 | CX:D16 Stop measures the answer and beats the heartbeat | covered B11 (the measure and the heartbeat are unit-tested in `tests/hooks/adapters/test_codex_prompt_channel.py`) |
-| CX:D17 SessionEnd unregisters the payload's session | covered B6. Limit on Windows: Codex stops a SessionEnd hook after 3 s, and when that hook is killed the ended session still counts as live for up to 30 minutes, until its last heartbeat expires. There the cell accepts the row left behind; on both systems it asserts that such a row counts as live at 1 minute and no longer at 30 |
+| CX:D17 SessionEnd unregisters the payload's session | covered B6. Codex stops a SessionEnd hook after 3 s. On Windows that can pass before Gaia's code starts, so Gaia also watches the Codex process and unregisters its sessions when it ends. There the cell ends two sessions, the second with a SessionEnd command Codex always kills, and requires both rows to leave. On both systems it also asserts that a row left behind counts as live at 1 minute and no longer at 30 |
 | CX:K01-K04 compact_prompt, ledger, bracket, compact birth | covered G1 |
 | CX:K05 a compacted child gets its kernel back | covered G2 (no controls: the compaction it watches for carries Gaia's `compact_prompt`) |
 | CX:K06 | excluded (ledger exclusion; G3) |
