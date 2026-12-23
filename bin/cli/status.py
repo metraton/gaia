@@ -1,5 +1,5 @@
 """
-gaia status -- Quick snapshot of the project root that holds a `.claude` directory.
+gaia status -- Quick snapshot of the Gaia folder that holds the current one.
 
 Reports:
 - Last agent session (name, time, status)
@@ -16,17 +16,19 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from cli._manifest import is_gaia_folder
+
 
 def _find_project_root() -> Path:
-    """Walk up from cwd until .claude/ is found, or fall back to cwd."""
+    """Walk up from cwd to the first Gaia folder, or fall back to cwd."""
     init_cwd = os.environ.get("INIT_CWD")
-    if init_cwd and (Path(init_cwd) / ".claude").is_dir():
+    if init_cwd and is_gaia_folder(Path(init_cwd)):
         return Path(init_cwd)
 
     current = Path.cwd()
     root = Path(current.anchor)
     while current != root:
-        if (current / ".claude").is_dir():
+        if is_gaia_folder(current):
             return current
         current = current.parent
 
@@ -303,9 +305,8 @@ def register(subparsers):
 def cmd_status(args) -> int:
     """Handler for `gaia status`."""
     project_root = _find_project_root()
-    claude_dir = project_root / ".claude"
 
-    if not claude_dir.is_dir():
+    if not is_gaia_folder(project_root):
         msg = "gaia not installed in this directory. Run: gaia scan"
         if getattr(args, "json", False):
             print(json.dumps({"error": msg}))

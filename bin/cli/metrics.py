@@ -67,6 +67,8 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Optional
 
+from cli._manifest import is_gaia_folder
+
 
 # Version of the JSON emitted by MetricsSnapshot.to_dict(); bump it when a
 # section's shape changes in a way a machine consumer would need to branch on.
@@ -227,12 +229,12 @@ def _resolve_time_window(
 
 def _find_project_root() -> Path:
     start = Path(os.environ.get("INIT_CWD", "")) if os.environ.get("INIT_CWD") else None
-    if start and (start / ".claude").exists():
+    if start and is_gaia_folder(start):
         return start
 
     current = Path.cwd()
     while True:
-        if (current / ".claude").exists():
+        if is_gaia_folder(current):
             return current
         parent = current.parent
         if parent == current:
@@ -2036,7 +2038,6 @@ def register(subparsers):
 def cmd_metrics(args) -> int:
     """Execute the metrics subcommand."""
     root = _find_project_root()
-    claude_dir = root / ".claude"
     agent_name = getattr(args, "agent", None)
     as_json = getattr(args, "json", False)
     workspace_override = getattr(args, "workspace", None)
@@ -2044,7 +2045,7 @@ def cmd_metrics(args) -> int:
     since_arg = getattr(args, "since", None)
     until_arg = getattr(args, "until", None)
 
-    if not claude_dir.exists():
+    if not is_gaia_folder(root):
         if as_json:
             print(json.dumps({"error": "gaia not installed in this directory"}))
         else:

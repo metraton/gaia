@@ -60,21 +60,21 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from cli._manifest import manifest_path  # noqa: E402
+
 
 def _find_project_root(start: Path) -> Path | None:
-    """Locate the project root that owns a .claude/ directory.
+    """Locate the folder Gaia is installed in.
 
     Resolution order:
     1. CLAUDE_PLUGIN_DATA env var (set by Claude Code at runtime) -- its
        parent is the project root.
-    2. Walk up from ``start`` looking for .claude/project-context/ directory
-       (legacy marker; still accepted for backward compat with installs
-       that have the directory even if project-context.json is retired).
-    3. Walk up from ``start`` for any .claude/ directory (canonical fallback).
+    2. Walk up from ``start`` for an install manifest, or the
+       .claude/project-context/ directory an older install left.
+    3. Walk up from ``start`` for any .claude/ directory.
 
     No lookup of project-context.json by file existence: project context
-    lives exclusively in gaia.db (project_context_contracts table). The
-    .claude/ directory itself is the authoritative marker.
+    lives exclusively in gaia.db (project_context_contracts table).
     """
     import os
     plugin_data = os.environ.get("CLAUDE_PLUGIN_DATA")
@@ -87,9 +87,9 @@ def _find_project_root(start: Path) -> Path | None:
     current = start.resolve()
     candidates = [current, *current.parents]
 
-    # Pass 1: prefer a root that has the project-context/ directory.
+    # Pass 1: prefer a root with a manifest or the project-context/ directory.
     for parent in candidates:
-        if (parent / ".claude" / "project-context").is_dir():
+        if manifest_path(parent).is_file() or (parent / ".claude" / "project-context").is_dir():
             return parent
 
     # Pass 2: any .claude/ directory.
@@ -208,7 +208,7 @@ def _cmd_scan(args) -> int:
     """
     project_root = _find_project_root(Path.cwd())
     if project_root is None:
-        msg = "gaia context: could not find project root (.claude/ directory)"
+        msg = "gaia context: Gaia is not installed in this folder or in one above it"
         if getattr(args, "json", False):
             print(json.dumps({"error": msg}))
         else:

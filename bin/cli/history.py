@@ -3,8 +3,8 @@ gaia history -- Recent agent sessions: list, show, search.
 
 Shows recent agent sessions with task descriptions, outcomes, and token usage.
 
-Reads the episodes table of ~/.gaia/gaia.db, for one workspace. Needs a
-`.claude` directory in the project root it finds.
+Reads the episodes table of ~/.gaia/gaia.db, for one workspace. Needs Gaia
+installed in the folder it runs from, or in one above it.
 
 Flags:
   --today / -t         Show only today's sessions
@@ -22,6 +22,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from cli._manifest import is_gaia_folder
 
 # ---------------------------------------------------------------------------
 # Project root detection
@@ -29,12 +30,12 @@ from pathlib import Path
 
 def _find_project_root() -> Path:
     start = Path(os.environ.get("INIT_CWD", "")) if os.environ.get("INIT_CWD") else None
-    if start and (start / ".claude").exists():
+    if start and is_gaia_folder(start):
         return start
 
     current = Path.cwd()
     while True:
-        if (current / ".claude").exists():
+        if is_gaia_folder(current):
             return current
         parent = current.parent
         if parent == current:
@@ -249,11 +250,10 @@ def register(subparsers):
 def cmd_history(args) -> int:
     """Execute the history subcommand."""
     root = _find_project_root()
-    claude_dir = root / ".claude"
     as_json = getattr(args, "json", False)
     workspace_override = getattr(args, "workspace", None)
 
-    if not claude_dir.exists():
+    if not is_gaia_folder(root):
         if as_json:
             print(json.dumps({"error": "gaia not installed in this directory"}))
         else:
