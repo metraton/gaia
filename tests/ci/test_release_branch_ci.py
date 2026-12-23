@@ -69,6 +69,7 @@ WINDOWS_PROBES = [
     "tests/hooks/modules/security/test_install_channel_identity.py",
     "tests/approvals/test_host_sandbox_windows.py",
     "tests/hooks/adapters/test_codex_launch_windows.py",
+    "tests/hooks/modules/session/test_session_watch.py",
 ]
 
 

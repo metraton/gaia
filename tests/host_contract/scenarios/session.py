@@ -12,7 +12,7 @@ from pathlib import Path
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
 from tests.host_contract.hosts.base import REPO
 from tests.host_contract.mock_model import say, shell, skill, tool
-from tests.host_contract.scenarios.common import in_child, last_shown, registry_while_live, shown
+from tests.host_contract.scenarios.common import in_child, last_shown, lines, registry_while_live, shown
 
 PREFERENCES = "~ Your conversation preferences:"
 SEEDED = 'Host contract: answer with the scripted text.'
@@ -109,19 +109,28 @@ def counted_live(host, session: str, row: dict, age: float) -> bool:
     return asked["stdout"].strip() == "True"
 
 
-@scenario("B6", "session.end_unregisters", "a session the user ends leaves Gaia's session registry; Codex may stop the "
-          "SessionEnd hook first, as it does on Windows, and the row that leaves stops counting as live by age")
+@scenario("B6", "session.end_unregisters", "a session the user ends leaves Gaia's session registry, on Windows also "
+          "when Codex stops its SessionEnd hook before Gaia runs; a Codex row left behind stops counting as live by age")
 def b6_end_unregisters(host):
     live = {}
-    host.script.on("main", 1, registry_while_live(host, live, "HC_B6_DONE"))
-    turn = host.turn("HC_TURN=1 one message")
-    answered_by_mock(host)
-    stimulus(turn.session, "the host named no session", host.evidence())
-    expect(turn.session in live, "the session was not registered while it ran", sorted(live))
-    host.end(turn.session)
-    unregistered = wait_for(lambda: turn.session not in host.registry(), 30)
-    expect(unregistered or (sys.platform == "win32" and host.name == "codex"), "the ended session is still registered",
-           host.registry().get(turn.session), host.evidence())
+
+    def ended_session(number: int):
+        host.script.on("main", number, registry_while_live(host, live, "HC_B6_DONE"))
+        turn = host.turn(f"HC_TURN={number} one message")
+        answered_by_mock(host)
+        stimulus(turn.session, "the host named no session", host.evidence())
+        expect(turn.session in live, "the session was not registered while it ran", sorted(live))
+        host.end(turn.session)
+        expect(wait_for(lambda: turn.session not in host.registry(), 30), "the ended session is still registered",
+               host.registry().get(turn.session), host.evidence())
+        return turn
+
+    turn = ended_session(1)
+    if sys.platform == "win32" and host.name == "codex":
+        host.lose_session_end()
+        ended_session(2)
+        stimulus(not lines(host, "session_end_hook", session=host.turns[-1].session), "the SessionEnd hook ran",
+                 host.trace()[-10:])
     if host.name == "codex":
         expect(counted_live(host, turn.session, live[turn.session], age=60), "a session a minute old is not live")
         expect(not counted_live(host, turn.session, live[turn.session], age=1801),

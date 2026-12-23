@@ -25,7 +25,7 @@ MIN_VERSION = (0, 178, 0)
 # Below Codex's hook timeout; above Gaia's own 50 s verdict deadline in hooks/pre_tool_use.py.
 LAUNCHER_DEADLINE_SECONDS = 55
 HOOK_TIMEOUT_SECONDS = 60
-# Codex stops a SessionEnd hook after 3 s whatever this asks; a session it leaves behind ages out by its heartbeat.
+# Codex stops a SessionEnd hook after 3 s whatever this asks; on Windows session_watch.py unregisters what it leaves.
 SESSION_END_TIMEOUT_SECONDS = 3
 
 HOOK_ENTRIES = {
