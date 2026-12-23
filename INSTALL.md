@@ -84,7 +84,7 @@ Each Gaia agent in `opencode.json` carries a permission map that denies every to
 {"agent": {"developer": {"permission": {"tracker_get_issue": "allow"}}}}
 ```
 
-An MCP tool's name there is `<server>_<tool>`, with every character other than a letter, a digit, `_` or `-` written as `_`. A rule you add to a Gaia agent in `opencode.json` itself is also kept by `gaia install`, `gaia update`, `gaia dev` and `gaia uninstall`, and so is a rule of Gaia's you made stricter; one you made looser returns to Gaia's value. The exception is the first install over a release that kept no record of what it wrote (5.9 and earlier, in a folder with OpenCode alone): there only the rules for tools Gaia never named, such as MCP tools, are kept.
+An MCP tool's name there is `<server>_<tool>`, with every character other than a letter, a digit, `_` or `-` written as `_`. A rule you add to a Gaia agent in `opencode.json` itself is also kept by `gaia install`, `gaia update`, `gaia dev` and `gaia uninstall`, and so is a rule of Gaia's you made stricter; one you made looser returns to Gaia's value, and to yours when you uninstall. The exception is the first install over a release that kept no record of what it wrote (5.9 and earlier, in a folder with OpenCode alone): there only the rules for tools Gaia never named, such as MCP tools, are kept.
 
 `gaia-operator` lists the Microsoft 365 reads. OpenCode offers them when the server is named `claude_ai_Microsoft_365` under `mcp` in your OpenCode configuration; without that server nothing is offered and nothing is reported. Offering a tool does not sign it: an MCP call that changes something still asks for your signature each time.
 

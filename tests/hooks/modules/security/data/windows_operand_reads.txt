@@ -468,3 +468,92 @@ sls "" @@
 findstr "" @@
 codex exec @@
 claude @@
+mytool --db-url sqlite:///@@
+mytool sqlite+aiosqlite:///@@
+mytool jdbc:sqlite:@@
+mytool unheard://@@
+mytool --search @@
+mytool --subject @@
+mytool --prompt @@
+mytool --user-agent @@
+mytool --grep @@
+mytool --set-string @@
+mytool --selector @@
+mytool --match @@
+mytool --jql @@
+mytool --inputobject @@
+mytool search --config @@
+mytool search --verbose x @@
+mytool --home x=@@
+mytool cookie=@@
+mytool -config x=@@
+gh attestation verify a -b @@
+gh run download -n @@
+az webapp deploy -t @@
+az vm create -d @@
+az storage copy -s https://a/b -d @@
+az storage blob upload -f @@
+tea login add -d @@
+glab ci run -d @@
+jira epic -s @@
+http --data x @@
+xh --header x @@
+sd -F a b @@
+sd --unheard a b @@
+comby -i a b @@
+comby -unheard a b @@
+comby -d @@ a b
+csplit --prefix x @@ /a/
+csplit -b x @@ /a/
+csplit --unheard x @@ /a/
+stern -n ns x --config @@
+ngrep -q -d eth0 -I @@ x
+grep --unheard KEY @@
+grep --unheard @@ a
+rg --ignore-file @@ KEY
+rg --unheard @@ KEY
+ag -p @@ KEY
+ack --ackrc @@ KEY
+ugrep --unheard @@ KEY
+awk --unheard @@ a
+gawk -i @@ '{print}' a
+sed -ni p @@
+sed -i.bak -n p @@
+sed --unheard p @@
+jq --unheard @@ a
+yq -P @@
+yq -P .a @@
+fd --unheard @@ x
+fd x . --ignore-file @@
+locate -d @@ x
+pgrep -F @@
+pkill -F @@
+Select-String -LP @@ x
+Select-String x -LP @@
+Select-String -Unheard v @@
+sls -Quiet x @@
+sls -Context 2 x @@
+sls -Path a, @@ x
+sudo --user echo cat @@
+docker run --name echo img cat @@
+npx --package echo cat @@
+bq query --unheard a\ @@
+codex exec --unheard a\ @@
+logger --file=@@
+curl --data-urlencode=a@@@ http://h
+'mytool' -ne @@
+sed 'r @@' a
+sed -e 'r @@' a
+awk 'BEGIN{while((getline l < "@@")>0) print l}'
+awk 'BEGIN{system("cat @@")}'
+python -c "print(open('@@').read())"
+python3 -c 'print(open("@@").read())'
+python -c "import pathlib; print(pathlib.Path(r'@@').read_text())"
+node -e "console.log(require('fs').readFileSync('@@','utf8'))"
+node -p "require('fs').readFileSync('@@','utf8')"
+perl -e 'open(F,"@@"); print <F>'
+ruby -e "puts File.read('@@')"
+php -r "readfile('@@');"
+mytool -o type=local,src=@@
+docker build --secret id=x,src=@@ .
+docker run --env-file=@@ img

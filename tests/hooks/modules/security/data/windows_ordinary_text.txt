@@ -579,3 +579,122 @@ code .claude\settings.json
 gaia memory add --description x\ .claude\hooks --body y --caller main
 gaia contract set --draft-id a.b conclusion see\ config\.env
 gaia evidence add --type file --artifact-file out\a.md
+npm search --json process\.env
+npm search --long process\.env
+pnpm search --json process\.env
+apt search --names-only process\.env
+brew search --desc a\.env
+docker search --limit 5 a\.env
+winget search --exact a\.env
+conda search --json a\.env
+Set-Content -Enc utf8 a process\.env
+Add-Content -Enc utf8 a process\.env
+Set-Content -Encoding utf8 -NoNewline a process\.env
+Select-String -Path src\*.ts -Pattern process\.env
+Select-String -Encoding utf8 process\.env a
+sls -Exclude x process\.env a
+sls -Context 2,3 process\.env a
+grep -rn --color=never process\.env src
+grep -rIn process\.env .
+grep -rnoE process\.env src
+grep --exclude-dir node_modules -rn process\.env .
+grep --exclude-dir=node_modules --include=*.ts -rnE process\.env .
+grep --max-count=1 process\.env a
+grep --line-buffered process\.env a
+grep --unheard process\.env a
+zgrep -c process\.env a.gz
+rg -uu process\.env
+rg -uuu -n process\.env src
+rg --hidden --no-ignore process\.env
+rg --sort path process\.env src
+rg --files-with-matches process\.env
+rg --no-heading --color never process\.env
+rg --max-columns-preview process\.env
+rg --hyperlink-format none process\.env
+rg --auto-hybrid-regex process\.env
+rg --stop-on-nonmatch process\.env
+rg --no-hidden process\.env
+rg --iglob *.ts process\.env
+rg --multiline -g *.ts process\.env
+ag -l process\.env
+ag --ruby process\.env
+ag -A 3 process\.env
+ag --ignore-dir node_modules process\.env
+ack --perl process\.env
+ack -l process\.env
+ack --type=js process\.env
+ugrep -rn process\.env src
+ugrep -rnw --include=*.ts process\.env src
+sed -nE /process\.env/p a
+sed -i -E s/a\.env/x/ f
+sed -i --follow-symlinks s/a\.env/x/ f
+sed --expression=s/a\.env/x/ f
+sed --regexp-extended s/a\.env/x/ f
+gawk --re-interval /process\.env/ a
+gawk --lint /process\.env/ a
+jq -r .a\.env f.json
+jq --raw-output .a\.env f.json
+jq -nr .a\.env
+jq --exit-status .a\.env f.json
+yq -r .a\.env f.yaml
+yq -oj .a\.env f.yaml
+yq -o=json .a\.env f.yaml
+yq eval -i .a\.env f.yaml
+yq -pjson .a\.env f.json
+fd --hidden --no-ignore \.env
+fd -HI \.env
+fd -tf \.env
+fd --type f \.env
+fd --no-ignore-vcs \.env
+fd --one-file-system \.env
+pgrep -lf node\.env
+pkill --signal 9 -f node\.env
+pkill -TERM -f node\.env
+locate --regex \.env
+stern --color never app\.env
+stern --since 5m app\.env
+stern --tail 5 app\.env
+stern --ephemeral-containers app\.env
+ngrep -W byline process\.env
+comby -in-place process\.env x .js
+comby -custom-metasyntax x process\.env x
+sd --max-replacements 1 process\.env b f
+gh search code --limit 5 process\.env
+gh search code --repo a/b --json path process\.env
+gh issue list --search process\.env
+gh release list --exclude-drafts
+gh api x -f to=process\.env
+gh workflow run x -f location=a\.env
+glab release create v1 -n process\.env
+glab mr list --search process\.env
+gws gmail +send --to a --subject process\.env
+gemini --prompt explain\ process\.env
+copilot --prompt explain\ process\.env
+copilot -p explain\ process\.env
+bq query --max_rows 5 --use_legacy_sql=false select\ a\.env
+bq query --dry_run select\ a\.env
+codex exec --ephemeral explain\ process\.env
+codex exec -m gpt explain\ process\.env
+opencode run --model a/b explain\ process\.env
+ConvertTo-Json -InputObject process\.env
+Out-String -InputObject process\.env
+'a' -match 'process\.env'
+"abc" -replace 'process\.env','x'
+"$a" -match process\.env
+docker run --rm -it img grep process\.env a
+docker run --init img grep process\.env a
+docker exec --user root c grep process\.env a
+docker compose exec --no-TTY web grep process\.env a
+kubectl exec --stdin --tty pod -- grep process\.env a
+kubectl exec -n x pod -c app -- grep process\.env a
+sudo --non-interactive grep process\.env a
+timeout --preserve-status 5 grep process\.env a
+watch --color grep process\.env a
+xargs --null --max-args 1 grep process\.env
+xargs --verbose grep process\.env
+uv run --frozen rg process\.env src
+uv run --no-sync grep process\.env a
+stdbuf --output=L grep process\.env a
+nice --adjustment 5 grep process\.env a
+env --ignore-environment grep process\.env a
+npx --no-install rg process\.env
