@@ -216,8 +216,8 @@ def resumed_contract(seen: str) -> tuple[str, str]:
 
 
 @scenario("E7b", "resume.continues_v1", "under a model id Codex's catalog lacks, a specialist continued with send_input, "
-          "and again by a new process with resume_agent, writes to the rows that continue its contract, and no second "
-          "row is born for it")
+          "and again by a new process with resume_agent, writes to the rows that continue its contract, no second row "
+          "is born for it, and a continued turn that calls no tool still answers the orchestrator")
 def e7b_resume_continues_v1(host):
     host.offer_v1()
     for turn in (2, 3):
@@ -225,7 +225,9 @@ def e7b_resume_continues_v1(host):
                        finalize(marker=f"hc_e7b_marker_{turn}", named=resumed_contract), say())
     started = in_child(host, finalize(marker="hc_e7b_marker_1"), then=[
         host.v1("send_input", message="HC_TURN=2 continue the scripted steps"), *host.after_spawn(), say()])
+    host.script.on("child1", 4, say("HC_E7B_PLAIN"))
     host.script.on("main", 2, host.v1("resume_agent"), host.v1("send_input", message="HC_TURN=3 continue once more"),
+                   *host.after_spawn(), host.v1("send_input", message="HC_TURN=4 answer with no tool call"),
                    *host.after_spawn(), say())
     host.turn("HC_TURN=2 resume the specialist in a new process", session=started.session)
     answered_by_mock(host, "child1")
@@ -233,14 +235,15 @@ def e7b_resume_continues_v1(host):
              host.script.of("main")[0].tool_names())
     issued = [call["name"] for call in host.script.issued("main")]
     stimulus(issued == ["spawn_agent", "wait_agent", "send_input", "wait_agent", "resume_agent", "send_input",
-                        "wait_agent"], "the orchestrator did not issue every agent call", issued)
+                        "wait_agent", "send_input", "wait_agent"],
+             "the orchestrator did not issue every agent call", issued)
     sent = last_shown(host).count('"submission_id"')
-    expect(sent == 2, f"Codex took {sent} of the two continuations", last_shown(host)[-3000:])
+    expect(sent == 3, f"Codex took {sent} of the three continuations", last_shown(host)[-3000:])
     for turn in (2, 3):
         seen = " ".join(r.context() for r in host.script.of("child1") if r.turn == turn)
         stimulus(f"hc_e7b_ran_{turn}" in seen.replace(f"echo hc_e7b_ran_{turn}", ""),
-                 f"the child's shell call of turn {turn} never ran", host.evidence())
-    born = CONTRACT.search(first(host, "child1"))
+                 f"the child's shell call of turn {turn} never ran", seen[-3000:])
+    born =CONTRACT.search(first(host, "child1"))
     expect(born, "the child's first request names no contract", host.evidence())
     rows = sorted(host.contracts(), key=lambda row: row["id"])
     expect(len(rows) == 3 and rows[0]["contract_id"] == born.group(1)
@@ -251,6 +254,8 @@ def e7b_resume_continues_v1(host):
                f"the child's write of turn {turn} is not on the row that turn continues", row)
     told = last_shown(host).count("closed BLOCKED, conclusion: hc scripted close")
     expect(told == 3, f"the orchestrator's waits carried {told} close lines for three closes", last_shown(host)[-3000:])
+    expect("HC_E7B_PLAIN" in last_shown(host), "the orchestrator never got the answer of the turn that called no tool",
+           last_shown(host)[-3000:])
 
 
 @scenario("C10","dispatch.ceiling_notice", "a specialist dispatched with ceiling=5 is told, with its fourth tool "

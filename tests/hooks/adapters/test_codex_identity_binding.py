@@ -254,6 +254,21 @@ def test_continuing_a_closed_child_continues_its_contract(codex):
     assert spawn(codex).get("permissionDecision") != "deny", "the continuation left an unclaimed row behind"
 
 
+@pytest.mark.parametrize("tool", ["followup_task", "send_input"])
+def test_a_continued_turn_that_calls_no_tool_ends_free_and_opens_no_row(codex, tool):
+    contract = born(codex)
+    finalize(codex, contract)
+    stop(codex)
+
+    sent = v1(codex, "PreToolUse", tool) if tool == "send_input" else pre_tool(
+        codex, "main", "collaborationfollowup_task", {"target": "/root/hc_child", "message": "go on"})
+
+    assert sent.get("permissionDecision") != "deny"
+    assert stop(codex, last_assistant_message="plain answer") == {}
+    assert [(found["contract_id"], found["agent_state"]) for found in rows(codex, harness_agent_id=CHILD)] == [
+        (contract, "BLOCKED")]
+
+
 def test_a_child_compaction_hands_its_kernel_back_on_its_next_tool_call(codex):
     contract = born(codex)
     assert child_call(codex, "echo before").get("additionalContext", "").count("# Your Contract") == 0
