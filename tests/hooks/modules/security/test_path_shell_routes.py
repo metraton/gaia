@@ -247,7 +247,7 @@ FOLDER_SETTERS = [
     "git --work-tree {} checkout HEAD -- bash", "git --work-tree={} restore bash", "git -C . --work-tree={} checkout -- bash",
     "GIT_WORK_TREE={} git checkout -- bash", "export GIT_WORK_TREE={}; git checkout -- bash",
     "env -C {} cp a bash", "env -C{} cp a bash", "env --chdir={} cp a bash", "env --chdir {} git mv a bash", "sudo -D {} cp a bash",
-    "sudo --chdir={} touch bash", "find {} -name a -execdir mv {{}} bash \\;", "go build -C {} -o bash ./x", "gcc -C {} -obash a.c",
+    "sudo --chdir={} touch bash", "uv --directory {} run cp a bash", "pnpm -C {} exec cp a bash", "yarn --cwd={} exec cp a bash","find {} -name a -execdir mv {{}} bash \\;", "go build -C {} -o bash ./x", "gcc -C {} -obash a.c",
     "cp -t{} src/bash", "cp -ft {} src/bash", "cp -ft{} src/bash", "cp --target={} src/bash", "mv -t{} src/bash", "ln -st{} src/bash",
     "install -m755 -t{} src/bash", "install -Dt {} src/bash", "tar -xC{} -f a.tar bash", "tar -xC {} -f a.tar bash", "tar xfC a.tar {} bash",
     "unzip -qd {} a.zip bash", "unzip a.zip bash -d{}", "7z e a.7z -o{} -ir!bash", "7z e a.7z -o{} -r bash", "wget -P{} http://h/bash",
