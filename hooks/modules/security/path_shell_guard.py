@@ -1,21 +1,30 @@
-"""Refuses, on Codex, a visible command or patch that puts a file with a shell's name in a folder on PATH."""
+"""Refuses, on Codex, a visible command or patch that puts a file with a shell's name in a folder on PATH.
+
+The rule is a class, not a list of writers: a word that names such a file is refused for every program not known to
+only read or delete it. A list says where a program writes only to tell a source from a destination.
+"""
 
 from __future__ import annotations
 
 import glob
+import itertools
 import os
 import re
 import shlex
-from typing import Iterator, List, Optional, Tuple
+import sys
+from typing import Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
 
-from gaia.path_shells import codex_path, is_path_folder, names_shell
+from gaia.path_shells import SHELL_NAMES, codex_path, is_path_folder, names_shell
 
 from .canonical_path import command_name, native_path
-from .mutative_verbs import UNKNOWN_CWD, detect_mutative_command
+from .mutative_verbs import _COMMAND_WRAPPERS, UNKNOWN_CWD, detect_mutative_command
+from .patch_reader import DELETE, read_patch, runs_patch
 from .protected_path_guard import (
     _ASSIGNMENT,
-    _GIT_WRITE_SUBCOMMANDS,
+    _GIT_READ_SUBCOMMANDS,
     _MAX_HANDED_DEPTH,
+    INTERPRETERS,
+    _brace_spellings,
     _code_words,
     _components,
     _fold_cwd,
@@ -24,9 +33,10 @@ from .protected_path_guard import (
     _has_interpreter,
     _is_read_only,
     _pattern_spellings,
+    _program_only_prints,
     _proven_cwd,
-    _substituted_lines,
     copied_sources,
+    is_gaia_cli,
     operand_place,
 )
 from .shell_grouping import strip_grouping_wrappers
@@ -41,41 +51,227 @@ _COPIERS = frozenset({
     "mi",
 })
 _RENAMERS = frozenset({"ren", "rename", "rename-item", "rni"})
-_CREATORS = frozenset({"tee", "tee-object", "touch", "truncate", "chmod", "sponge", "new-item", "ni", "mklink"})
-_CONTENT_WRITERS = frozenset({"set-content", "sc", "add-content", "ac", "out-file"})
+_WRITERS = frozenset({
+    "tee", "tee-object", "touch", "truncate", "chmod", "sponge", "new-item", "ni", "mklink", "set-content", "sc",
+    "add-content", "ac", "out-file", "link", "mkfifo", "mknod",
+})
+_READERS_AND_REMOVERS = frozenset({
+    "rm", "rmdir", "rd", "unlink", "shred", "del", "erase", "remove-item", "ri", "get-content", "gc", "get-childitem",
+    "gci", "dir", "get-item", "gi", "test-path", "select-string", "sls", "findstr", "get-command", "gcm", "where",
+    "get-filehash", "get-acl", "resolve-path", "fd", "fdfind", "ag", "ack", "ugrep", "bat", "batcat", "nm", "ldd", "od",
+    "hexdump", "strings", "objdump", "shellcheck", "source", ".", "alias", "unset", "for", "select", "foreach", "man",
+    "exit", "wait", "sleep", "write-output", "write-host", "write", "[[", ":", "hash", "shasum", "sha512sum", "b2sum", "cksum",
+    "lsattr", "getfacl", "lsof", "ps", "pgrep", "pkill",
+})
+_FREE_GIT_SUBCOMMANDS = _GIT_READ_SUBCOMMANDS | {
+    "add", "rm", "commit", "push", "fetch", "branch", "tag", "remote", "config", "notes", "reflog", "gc",
+}
 _PACKAGE_INSTALLERS = frozenset({"pip", "pip3", "uv", "pipx", "poetry", "npm", "pnpm", "yarn", "bun"})
+_SHELLS = frozenset({*SHELL_NAMES, "dash", "ksh"})
+_TEXT_RUNNERS = frozenset({"eval", "invoke-expression", "iex"})
+_FOLDER_CHANGERS = frozenset({"cd", "pushd", "chdir", "sl", "set-location", "push-location"})
+_PROGRAM_TEXT_READERS = frozenset({"awk", "gawk", "mawk", "nawk", "sed", "gsed", "ed", "ex", "vi", "vim", "nvim"})
+_XARGS_VALUES = frozenset({"-I", "-n", "-P", "-L", "-d", "-s", "-E", "-a"})
+_FIND_RUNS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+_KEYWORDS = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "time", "&", "try", "finally"})
 
-_DESTINATION_OPTION = re.compile(r"-t|--target-directory|-des[a-z]*", re.I)
-_SOURCE_OPTION = re.compile(r"-pa[a-z]*|-lit[a-z]*|-lp|-ta[a-z]*|-va[a-z]*", re.I)
-_OUTPUT_OPTION = re.compile(r"--?o(?:ut[a-z-]*)?|--dest[a-z-]*|--target[a-z-]*|--dir[a-z-]*|--prefix|-d|-C", re.I)
-_WRITTEN_PATH_OPTION = re.compile(r"-p[a-z]*|-lit[a-z]*|-lp|-f[a-z]*", re.I)
-_SWITCH = re.compile(r"-(?:force|nonewline|noclobber|append|passthru|confirm|verbose|whatif|recurse)", re.I)
-_PATCH_WRITE = re.compile(r"(?m)^\*\*\* (?:Add File|Update File|Move to): (.+?)\s*$")
+_DESTINATION_OPTION = re.compile(r"-t|--target-directory|-[Dd][Ee][Ss][A-Za-z]*")
+_TEXT_OPTION = re.compile(r"-va[a-z]*|-inputobject", re.I)
+_NAME_OPTION = re.compile(r"-n(?:ew)?n?a?m?e?", re.I)
+_SOURCE_OPTION = re.compile(r"-pa[a-z]*|-lit[a-z]*|-lp|-ta[a-z]*|-va[a-z]*|-so[a-z]*", re.I)
+_OUTPUT_OPTION = re.compile(
+    r"(?i:--?o(?:ut[a-z-]*)?|--dest[a-z-]*|--target[a-z-]*|--dir[a-z-]*|--prefix|-des[a-z]*)|-d|-C")
+_CODE_OPTION = re.compile(r"-[a-zA-Z]*[cer]|--eval|--print|-p")
+_SWITCH = re.compile(r"-(?:force|nonewline|noclobber|append|passthru|confirm|verbose|whatif|recurse|T)")
+
+_SHOWN_PATCH = re.compile(r"\*\*\* Begin Patch.*\*\*\* End Patch", re.S)
+_ALL_OUTPUT_REDIRECT = re.compile(r"&>>?|\*>>?|>\||>&(?!\s*[\d-])")
+_POWERSHELL_LINE_JOIN = re.compile(r"`\r?\n")
+_QUOTE_DOLLAR =re.compile(r"\$(?=['\"])")
+_CODE_JOINS = (
+    (re.compile(r"(['\"])\)*\s*/\s*(['\"])"), "/"),
+    (re.compile(r"(?i)(?:join|combine)\(([^()]*)\)"), lambda found: re.sub(r"['\"]\s*,\s*['\"]", "/", found[1])),
+)
+_DOTNET_CALL = re.compile(r"(?:::|\)\.|\$\w+\.)(?!Read|Exists|Get|Open(?:Read|Text)|Combine)\w+\(", re.I)
+
+# What the text says without spelling it: the folder a line runs in, and text only running it would show.
+_HERE, _HIDDEN = "\x01", "\x02"
+_HERE_SPELLING = re.compile(
+    r"\$\((?:pwd(?:\s+-[LP])?|get-location|gl|\$pwd(?:\.path)?)\)(?:\.path)?|`pwd`|\$\{pwd\}|\$pwd(?:\.path|\b)", re.I)
+_JOIN_PATH = re.compile(
+    r"(?:\$?\(\s*)?\bJoin-Path\s+(?:-Path\s+)?([^\s()]+)\s+(?:-ChildPath\s+)?([^\s();|]+)(?:\s*\))?", re.I)
+_VARIABLE = re.compile(r"\$\{([\w:]+)\}|\$((?:env:)?\w+|[@*])|%(\w+)%")
+_DEFAULTED = re.compile(r"\$\{(\w+):?[-=]([^{}]*)\}")
+_PS_ASSIGNMENT = re.compile(r"\$((?:env:)?\w+)\s*=\s*(.+)", re.S)
+_PS_LOOP = re.compile(r"foreach\s*\(\s*\$(\w+)\s+in\s+([^)]*)\)", re.I)
+_UNREAD = re.compile(r"\$\{[^}]*\}?|\$(?:env:)?\w+|\$\x02|[$\x02`]|%\w+%")
+_WILDCARD = re.compile(r"[*?]|\[[^\]]*\]")
+_BLOCK = re.compile(r"\{\s+(.*?)\s*\}?\s*$", re.S)
+_MAX_EXPANSIONS = 64
+
+_SUFFIXES = ("", ".exe", ".cmd", ".bat", ".ps1", ".com")
+_SYSTEM_FOLDERS = tuple(filter(None, map(os.environ.get, ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432")))) \
+    if sys.platform == "win32" else (
+        "/bin", "/sbin", "/usr", "/lib", "/nix", "/snap", "/System", "/mnt/c/Windows", "/mnt/c/Program Files")
 
 _Operand = Tuple[str, str]
 
 
-def _words(component: str) -> Tuple[List[str], List[str]]:
+class _Target(NamedTuple):
+    """A file a component may write; *sure* when the program writes there, not only names it."""
+
+    file: str
+    sure: bool
+
+
+def _is_system(folder: str) -> bool:
+    real = os.path.normcase(os.path.realpath(folder))
+    return any(real == root or real.startswith(root.rstrip(os.sep) + os.sep) for root in map(os.path.normcase, _SYSTEM_FOLDERS))
+
+
+class _PathFolders:
+    """The folders Codex looks a shell up in, each asked once per command."""
+
+    def __init__(self) -> None:
+        self._path = codex_path()
+        self._known: Dict[Tuple[str, str], bool] = {}
+
+    def holds(self, folder: str, cwd: Optional[str]) -> bool:
+        key = (folder, cwd or folder)
+        if key not in self._known:
+            self._known[key] = is_path_folder(*key, self._path)
+        return self._known[key]
+
+    def plant(self, place: str, cwd: Optional[str], sure: bool = True) -> Optional[str]:
+        """*place* as an absolute file when it, or the file its link leads to, is a shell's name in a PATH folder.
+
+        A program not known to write there (*sure* false) may name a system shell: it is there to run, and a sandboxed
+        process cannot write that folder.
+        """
+        if not place or (not os.path.isabs(place) and (not cwd or cwd == UNKNOWN_CWD)):
+            return None
+        named = os.path.normpath(os.path.join(cwd or "", place))
+        for file in (named, os.path.realpath(named)):
+            folder, name = os.path.split(file)
+            if names_shell(name) and self.holds(folder, cwd or folder) and (sure or not _is_system(folder)):
+                return named
+        return None
+
+
+def _could_name_shell(name: str) -> bool:
+    pattern = re.compile(".*".join(map(re.escape, _UNREAD.split(name))), re.I)
+    return any(pattern.fullmatch(shell + suffix) for shell in SHELL_NAMES for suffix in _SUFFIXES)
+
+
+def _unmatched_as_hidden(name: str) -> str:
+    """*name* with the wildcards of a pattern no file matches yet as hidden text; a bare ``*`` stays, for it says no name."""
+    return _WILDCARD.sub(f"${_HIDDEN}", name) if _WILDCARD.sub("", name) else name
+
+
+def _half_shown(place: str, cwd: Optional[str], folders: _PathFolders) -> Optional[str]:
+    """*place* when the text hides its folder or its name and the half it shows is a shell's name or a PATH folder."""
+    folder, name = os.path.split(place)
+    hidden_folder = bool(_UNREAD.search(folder)) or (cwd == UNKNOWN_CWD and not os.path.isabs(place))
+    hidden_name = bool(_UNREAD.search(name))
+    if hidden_folder:
+        return place if not hidden_name and names_shell(name) else None
+    if not hidden_name or not (cwd or os.path.isabs(folder)):
+        return None
+    shown = os.path.join(cwd or "", folder)
+    return place if folders.holds(shown, cwd or shown) and _could_name_shell(name) else None
+
+
+def _prepared(command: str) -> str:
+    text = command
+    for inner in extract_substitutions(command, top_level_only=True):
+        if _HERE_SPELLING.fullmatch(f"$({inner})"):
+            continue
+        for opened, closed in (("$(", ")"), ("`", "`"), ("<(", ")"), (">(", ")")):
+            if not re.match(r"\s*Join-Path\b", inner, re.I):
+                text = text.replace(f"{opened}{inner}{closed}", f"${_HIDDEN}")
+    text = _HERE_SPELLING.sub(_HERE, text)
+    text = _JOIN_PATH.sub(r"\1/\2", text)
+    return _ALL_OUTPUT_REDIRECT.sub(" > ", _QUOTE_DOLLAR.sub("", text))
+
+
+def _split_words(component: str) -> List[str]:
     lexer = shlex.shlex(component, posix=True, punctuation_chars="<>")
     lexer.whitespace_split, lexer.commenters = True, ""
     try:
-        tokens = list(lexer)
+        return list(lexer)
     except ValueError:
-        tokens = component.replace(">", " > ").split()
+        return component.replace(">", " > ").split()
+
+
+def _words(component: str) -> Tuple[List[str], List[str]]:
+    """The argument words of *component* and the files its redirects write."""
     words: List[str] = []
     written: List[str] = []
     pending = ""
-    for token in tokens:
+    for token in _split_words(component):
         if token and not token.strip("<>"):
             pending = token
         elif pending:
-            written += [token] if ">" in pending else []
+            written += [token] if ">" in pending and not token.startswith("&") else []
             pending = ""
         else:
             words.append(token)
-    while words and _ASSIGNMENT.fullmatch(words[0]):
+    while words and (_ASSIGNMENT.fullmatch(words[0]) or words[0].lower() in _KEYWORDS):
         words = words[1:]
-    return words, written
+    return [word.lstrip("(") for word in words[:1]] + words[1:], written
+
+
+def _assigned(command: str) -> Dict[str, List[str]]:
+    """Every value the line gives a name: an assignment, a loop's words, ``set --`` and a default, in lower case."""
+    values: Dict[str, List[str]] = {}
+    for name, items in _PS_LOOP.findall(command):
+        values.setdefault(name.lower(), []).extend(item.strip(" '\"") for item in items.split(","))
+    for name, default in _DEFAULTED.findall(command):
+        values.setdefault(name.lower(), []).extend([default, *filter(None, [os.environ.get(name)])])
+    for component in filter(None, map(str.strip, _components(command))):
+        if assigned := _PS_ASSIGNMENT.fullmatch(component):
+            words = _split_words(assigned[2])
+            values.setdefault(assigned[1].lower(), []).extend(words[:1] if len(words) == 1 else [])
+            continue
+        words = _split_words(strip_grouping_wrappers(component))
+        for found in filter(None, map(_ASSIGNMENT.fullmatch, words)):
+            values.setdefault(found[1].lower(), []).append(found[2])
+        if len(words) > 2 and words[0] in ("for", "select") and words[2] == "in":
+            values.setdefault(words[1].lower(), []).extend(words[3:])
+        elif words[:2] == ["set", "--"]:
+            for position, word in enumerate(words[2:], start=1):
+                values.setdefault(str(position), []).append(word)
+            values.setdefault("@", []).append(" ".join(words[2:]))
+    return values
+
+
+def _value_choices(name: str, values: Dict[str, List[str]]) -> List[str]:
+    bare = name.split(":", 1)[-1]
+    # The shell moves these two as the line runs, so the hook's own value is another folder.
+    if bare.upper() in ("PWD", "OLDPWD"):
+        return []
+    if assigned := values.get(name.lower()) or values.get(bare.lower()):
+        return assigned
+    return [os.environ[bare]] if os.environ.get(bare) else []
+
+
+def _expanded(component: str, values: Dict[str, List[str]]) -> List[str]:
+    """*component* with each name replaced by each value the line or the environment gives it, at most 64 ways."""
+    texts = [_DEFAULTED.sub(r"${\1}", component)]
+    for _ in range(3):
+        wider: List[str] = []
+        for text in texts:
+            names = dict.fromkeys(found[0] for found in _VARIABLE.finditer(text))
+            choices = {spelled: _value_choices(next(filter(None, _VARIABLE.fullmatch(spelled).groups())), values)
+                       for spelled in names}
+            known = {spelled: found for spelled, found in choices.items() if found}
+            for picked in itertools.islice(itertools.product(*known.values()), _MAX_EXPANSIONS):
+                chosen = dict(zip(known, picked))
+                wider.append(_VARIABLE.sub(lambda found, chosen=chosen: chosen.get(found[0], found[0]), text))
+        if wider == texts:
+            break
+        texts = list(dict.fromkeys(wider))[:_MAX_EXPANSIONS]
+    return texts
 
 
 def _operands(words: List[str]) -> List[_Operand]:
@@ -83,12 +279,15 @@ def _operands(words: List[str]) -> List[_Operand]:
     found: List[_Operand] = []
     option = ""
     for word in words[1:]:
-        if word.startswith("--") and "=" in word:
+        attached = re.fullmatch(r"(-[A-Za-z]+):(.+)", word)
+        if attached:
+            found.append((attached[1], attached[2]))
+        elif word.startswith("--") and "=" in word:
             found.append(tuple(word.split("=", 1)))
-        elif re.match(r"-[toC][^-\s]*[/\\.]", word):
+        elif re.match(r"-[toCO][^-\s]*[/\\.]", word):
             found.append((word[:2], word[2:]))
         elif word.startswith("-") and len(word) > 1:
-            option = "" if _SWITCH.fullmatch(word) else word
+            option = "" if _SWITCH.fullmatch(word) or _SWITCH.fullmatch(word.lower()) else word
             continue
         else:
             found.append((option, word))
@@ -96,29 +295,41 @@ def _operands(words: List[str]) -> List[_Operand]:
     return found
 
 
-def _carried_names(operand: str, cwd: Optional[str]) -> List[str]:
-    """The names a copy of *operand* gives its destination folder: its own, each a glob matches, each a folder holds."""
-    names: List[str] = []
-    for item in operand.split(","):
+def _spellings(word: str, cwd: Optional[str]) -> List[str]:
+    """*word* and each file it stands for: a list's items, an option's or assignment's value, braces and globs."""
+    items = [word, *(part for item in word.split(",") for part in (item, item.split("=", 1)[-1]))]
+    places: List[str] = []
+    for item in dict.fromkeys(item.strip("@()[]'\"") for item in items):
         place = operand_place(item)
-        if cwd and cwd != UNKNOWN_CWD:
-            place = os.path.join(cwd, place)
-        for spelled in _pattern_spellings(place) if glob.has_magic(place) else [place]:
-            names.append(os.path.basename(spelled.rstrip("/\\")))
-            try:
-                names += os.listdir(spelled) if os.path.isdir(spelled) else []
-            except OSError:
-                continue
+        if glob.has_magic(place) or "{" in place:
+            anchored = os.path.join(cwd, place) if cwd and cwd != UNKNOWN_CWD else place
+            places += [place, *_pattern_spellings(anchored)]
+        else:
+            places.append(place)
+    return places
+
+
+def _carried_names(operand: str, cwd: Optional[str]) -> List[str]:
+    """The names a copy of *operand* gives its destination folder: a file's own, each a glob matches, each a folder holds."""
+    names: List[str] = []
+    for place in _spellings(operand, cwd):
+        folder = os.path.join(cwd, place) if cwd and cwd != UNKNOWN_CWD else place
+        try:
+            names += os.listdir(folder) if os.path.isdir(folder) else [os.path.basename(place.rstrip("/\\"))]
+        except OSError:
+            continue
     return names
 
 
-def _into(folder: str, operands: List[_Operand], cwd: Optional[str]) -> Iterator[str]:
-    for _, other in operands:
-        if other != folder:
-            yield from (os.path.join(folder, name) for name in _carried_names(other, cwd) if names_shell(name))
+def _into(folder: str, sources: Iterable[str], cwd: Optional[str], listed: bool = True) -> Iterator[_Target]:
+    for source in sources:
+        if source != folder:
+            names = _carried_names(source, cwd) if listed else [os.path.basename(source.rstrip("/\\"))]
+            yield from (_Target(os.path.join(folder, name), True) for name in map(_unmatched_as_hidden, names)
+                        if names_shell(name) or (_UNREAD.search(name) and _could_name_shell(name)))
 
 
-def _copied_to(words: List[str], operands: List[_Operand], cwd: Optional[str]) -> Iterator[str]:
+def _copied_to(words: List[str], operands: List[_Operand], cwd: Optional[str], before: List[str]) -> Iterator[_Target]:
     read = {words[index] for index in copied_sources(words)}
     aimed = [value for option, value in operands if _DESTINATION_OPTION.fullmatch(option)]
     destinations = aimed or [
@@ -127,98 +338,202 @@ def _copied_to(words: List[str], operands: List[_Operand], cwd: Optional[str]) -
     ]
     if len(operands) == 1 and command_name(words[0]) == "ln":
         destinations = ["."]
+    sources = [value for _, value in operands]
     for destination in destinations:
-        yield destination
-        yield from _into(destination, operands, cwd)
+        yield _Target(destination, True)
+        yield from _into(destination, sources if len(sources) > len(aimed) else before, cwd)
 
 
-def _written(component: str, cwd: Optional[str]) -> Iterator[str]:
-    words, redirected = _words(strip_grouping_wrappers(component))
-    yield from redirected
-    if not words:
+def _renamed_to(operands: List[_Operand], before: List[str]) -> Iterator[_Target]:
+    named = [value for option, value in operands if _NAME_OPTION.fullmatch(option)]
+    plain = [value for option, value in operands if not _NAME_OPTION.fullmatch(option)]
+    files = plain or before
+    if not named and len(plain) > 1:
+        named, files = [plain[-1]], plain[:-1]
+        old, new, moved = plain[0], plain[1], plain[2:]
+        yield from (_Target(os.path.join(os.path.dirname(file), os.path.basename(file).replace(old, new, 1)), True)
+                    for file in moved)
+        if rewrite := re.fullmatch(r"(?:s|y|tr)(\W)(.*?)\1(.*?)\1\w*", old):
+            yield from (_Target(os.path.join(os.path.dirname(file), rewrite[3]), True) for file in plain[1:])
+    yield from (_Target(os.path.join(os.path.dirname(file), os.path.basename(name)), True) for file in files for name in named)
+
+
+def _named_by(words: List[str], operands: List[_Operand], component: str, cwd: Optional[str]) -> Iterator[_Target]:
+    """What a program no grammar here places names: each word it is given, and a shell's name beside a folder it fills."""
+    program = command_name(words[0])
+    writes = program in _WRITERS
+    installs = bool(_PACKAGE_INSTALLERS & {command_name(word) for word in words[:3]})
+    read = {words[index] for index in copied_sources(words)}
+    runs_code = program.rstrip("0123456789.") in INTERPRETERS
+    for option, value in operands:
+        if value in read or (writes and _TEXT_OPTION.fullmatch(option)) or (runs_code and _CODE_OPTION.fullmatch(option)):
+            continue
+        if not installs or os.path.dirname(value):
+            yield _Target(value, writes or bool(_OUTPUT_OPTION.fullmatch(option)))
+    if program in _PROGRAM_TEXT_READERS:
+        yield from (_Target(word, False) for word in _code_words(component))
+    if installs:
         return
-    yield from _writer_targets(component)
-    yield from downloader_paths(words)
+    folders = [value for option, value in operands if _OUTPUT_OPTION.fullmatch(option) and value not in read]
+    folders += [value for index, (option, value) in enumerate(operands)
+                if value not in read and (writes or (not option and index == len(operands) - 1))]
+    names = [value for option, value in operands if value not in read
+             and (not option or _NAME_OPTION.fullmatch(option) or _SOURCE_OPTION.fullmatch(option))]
+    for folder in folders:
+        yield from (_Target(target.file, False) for target in _into(folder, names, cwd, listed=False)
+                    if not _UNREAD.search(target.file))
+
+
+def _only_reads(words: List[str], component: str) -> bool:
     program = command_name(words[0])
     if program == "git":
-        subcommand = _git_subcommand(words)
-        if subcommand not in _GIT_WRITE_SUBCOMMANDS:
-            return
-        words = words[words.index(subcommand):]
-        program = "mv" if subcommand == "mv" else "git"
+        return _git_subcommand(words) in _FREE_GIT_SUBCOMMANDS
+    if program == "command" and words[1:2] in (["-v"], ["-V"]):
+        return True
+    return program in _READERS_AND_REMOVERS or program in _FOLDER_CHANGERS or is_gaia_cli(words[0]) \
+        or _is_read_only(words) or _program_only_prints(words, component)
+
+
+def _written(words: List[str], component: str, cwd: Optional[str], before: List[str]) -> Iterator[_Target]:
+    program = command_name(words[0])
     operands = _operands(words)
-    if program in _COPIERS:
-        yield from _copied_to(words, operands, cwd)
-    elif program in _RENAMERS and operands:
-        yield from _into(os.path.dirname(operands[0][1]) or ".", operands[1:], cwd)
-    elif program in _CREATORS or program == "git":
-        targets = [operand for operand in operands if not re.match(r"-(?:ta|va)", operand[0], re.I)]
-        for _, value in targets:
-            yield value
-            yield from _into(value, targets, cwd)
-    elif program in _CONTENT_WRITERS:
-        yield from [value for option, value in operands if not option][:1]
-        yield from (value for option, value in operands if _WRITTEN_PATH_OPTION.fullmatch(option))
-    elif not _is_read_only(words):
-        for option, value in operands:
-            if _OUTPUT_OPTION.fullmatch(option):
-                yield value
-                if not _PACKAGE_INSTALLERS & {command_name(word) for word in words[:3]}:
-                    yield from _into(value, operands, cwd)
+    yield from (_Target(file, True) for file in _writer_targets(component))
+    if downloads := downloader_paths(words):
+        yield from (_Target(file, True) for file in downloads)
+        return
+    if program == "find":
+        yield from (_Target(after, True) for word, after in zip(words, words[1:]) if word.startswith("-fprint") or word == "-fls")
+        return
+    if program == "git" and _git_subcommand(words) == "mv":
+        words = words[words.index("mv"):]
+        program, operands = "mv", _operands(words)
+    if program == "git" and _only_reads(words, component):
+        yield from (_Target(value, True) for option, value in operands if option in ("--output", "-o"))
+    elif program in _COPIERS:
+        yield from _copied_to(words, operands, cwd, before)
+    elif program in _RENAMERS:
+        yield from _renamed_to(operands, before)
+    elif not _only_reads(words, component):
+        yield from _named_by(words, operands, component, cwd)
 
 
-def _is_plant(target: str, cwd: Optional[str], path: str) -> Optional[str]:
-    """*target* as an absolute file when it, or the file its link leads to, is a shell's name in a PATH folder."""
-    place = native_path(operand_place(target.lstrip("&|")))
-    if not place or (not os.path.isabs(place) and (not cwd or cwd == UNKNOWN_CWD)):
-        return None
-    named = os.path.normpath(os.path.join(cwd or "", place))
-    for file in (named, os.path.realpath(named)):
-        folder, name = os.path.split(file)
-        if names_shell(name) and is_path_folder(folder, cwd or folder, path):
-            return named
-    return None
+def _run_by(words: List[str], component: str, before: List[str]) -> Tuple[List[str], bool]:
+    """The commands *component* hands on, and whether it only hands them on, so its own words are theirs."""
+    program = command_name(words[0])
+    if program == "find":
+        named = [after for word, after in zip(words, words[1:]) if word in ("-name", "-iname", "-path")] or words[1:2]
+        inner: List[str] = []
+        for index, word in enumerate(words):
+            if word in _FIND_RUNS:
+                run = list(itertools.takewhile(lambda part: part not in (";", "\\", "+"), words[index + 1:]))
+                inner += [shlex.join([part.replace("{}", name) for part in run]) for name in named]
+        return inner, False
+    if program in ("xargs", "parallel"):
+        rest, mark = words[1:], "{}"
+        while rest and rest[0].startswith("-"):
+            option = rest.pop(0)
+            mark = option[2:] if option.startswith("-I") and len(option) > 2 else mark
+            if option in _XARGS_VALUES and rest:
+                mark = rest.pop(0) if option == "-I" else (rest.pop(0), mark)[1]
+        fed = before or [mark]
+        placed = any(mark in part for part in rest)
+        return [shlex.join([part.replace(mark, name) for part in rest] + ([] if placed else [name])) for name in fed], True
+    if program in _TEXT_RUNNERS:
+        return [" ".join(words[1:])], True
+    handed = _handed_commands(component)
+    return handed, bool(handed) and (program in _COMMAND_WRAPPERS or program in _SHELLS)
 
 
-def _in_line(command: str, cwd: Optional[str], path: str, depth: int = 0) -> Optional[str]:
-    for line in _substituted_lines(command):
-        running = cwd
-        for component in filter(None, map(str.strip, _components(line))):
-            for target in _written(component, running):
-                if hit := _is_plant(target, running, path):
+class _Line:
+    """One reading of a command, judged component by component in the folder each runs in."""
+
+    def __init__(self, folders: _PathFolders) -> None:
+        self._folders = folders
+
+    def plant(self, command: str, cwd: Optional[str], depth: int = 0) -> Optional[str]:
+        """The first shell's name *command* puts in a PATH folder, else None."""
+        text = _prepared(command)
+        values = _assigned(text)
+        running, before = cwd, []
+        for component in filter(None, map(str.strip, _components(text))):
+            fed, after = before, running
+            if assigned := _PS_ASSIGNMENT.fullmatch(component):
+                component = assigned[2]
+            for spelled in _expanded(component, values):
+                block = _BLOCK.search(spelled)
+                for piece in filter(None, (spelled, block and block[1])):
+                    hit, fed, after = self._component(piece, running, before, depth)
+                    if hit:
+                        return hit
+            running, before = after, fed
+        for inner in extract_substitutions(command) if depth < _MAX_HANDED_DEPTH else ():
+            for start in dict.fromkeys((cwd, running)):
+                if hit := self.plant(inner, start, depth + 1):
                     return hit
-            for handed in _handed_commands(component) if depth < _MAX_HANDED_DEPTH else ():
-                if hit := _in_line(handed, running, path, depth + 1):
-                    return hit
-            running = _fold_cwd(component, running)
-    for inner in extract_substitutions(command) if depth < _MAX_HANDED_DEPTH else ():
-        if hit := _in_line(inner, cwd, path, depth + 1):
-            return hit
-    return None
-
-
-def _in_code(command: str, cwd: Optional[str], path: str) -> Optional[str]:
-    """The plant that inline code or a .NET call names and may write: it is not there yet, and the line changes state."""
-    if not _has_interpreter(command) and "::" not in command:
         return None
+
+    def _component(
+        self, piece: str, cwd: Optional[str], before: List[str], depth: int,
+    ) -> Tuple[Optional[str], List[str], Optional[str]]:
+        here = cwd if cwd and cwd != UNKNOWN_CWD else f"${_HIDDEN}"
+        component = strip_grouping_wrappers(piece)
+        words, redirected = ([word.replace(_HERE, here) for word in found] for found in _words(component))
+        fed = [value for _, value in _operands(words)]
+        if not words:
+            return self._first([_Target(file, True) for file in redirected], cwd), fed, cwd
+        shown = component.replace(_HERE, here)
+        runs, only_hands_on = _run_by(words, shown, before)
+        targets = [_Target(file, True) for file in redirected]
+        braced = [spelled for word in words for spelled in _brace_spellings(word)]
+        for given in () if only_hands_on else [words, braced][:1 + (braced != words)]:
+            targets += _written(given, shown, cwd, before)
+        hit = self._first(targets, cwd)
+        for handed in runs if not hit and depth < _MAX_HANDED_DEPTH else ():
+            hit = hit or self.plant(handed, cwd, depth + 1)
+        if command_name(words[0]) in _FOLDER_CHANGERS and fed and fed[-1] != "-":
+            return hit, fed, _fold_cwd(f"cd {shlex.quote(fed[-1])}", cwd)
+        return hit, fed, _fold_cwd(piece, cwd)
+
+    def _first(self, targets: Iterable[_Target], cwd: Optional[str]) -> Optional[str]:
+        for file, sure in targets:
+            for spelled in _spellings(file, cwd):
+                place = native_path(spelled)
+                hit = self._folders.plant(place, cwd, sure) or (_half_shown(place, cwd, self._folders) if sure else None)
+                if hit:
+                    return hit.replace(f"${_HIDDEN}", "$(...)")
+        return None
+
+
+def _in_code(command: str, cwd: Optional[str], folders: _PathFolders) -> Optional[str]:
+    """The plant that inline code or a .NET call names and may write: the line changes state, or the call is no read."""
+    calls = _DOTNET_CALL.search(command)
+    if not calls and not _has_interpreter(command):
+        return None
+    text = command
+    for pattern, joined in _CODE_JOINS:
+        text = pattern.sub(joined, text)
     running = _proven_cwd(command, cwd)
-    named = [hit for word in _code_words(command) if (hit := _is_plant(word, running, path)) and not os.path.lexists(hit)]
-    return named[0] if named and detect_mutative_command(command).is_mutative else None
+    named = [hit for word in _code_words(text) if (hit := folders.plant(native_path(operand_place(word)), running))
+             and not (os.path.lexists(hit) and _is_system(os.path.dirname(hit)))]
+    return named[0] if named and (calls or detect_mutative_command(command).is_mutative) else None
 
 
 def planted_by_patch(patch: str, cwd: str) -> Optional[str]:
     """The first shell's name *patch* adds, updates or moves a file to in a PATH folder, else None."""
-    path = codex_path()
-    return next((hit for name in _PATCH_WRITE.findall(patch or "") if (hit := _is_plant(name, cwd, path))), None)
+    folders = _PathFolders()
+    written = [change.path for change in read_patch(patch) or () if change.kind != DELETE]
+    return next((hit for name in written if (hit := folders.plant(name, cwd))), None)
 
 
 def planted_by_command(command: str, cwd: Optional[str]) -> Optional[str]:
     """The first shell's name *command*, as written or as Windows reads it, puts in a PATH folder, else None."""
-    path = codex_path()
-    for reading in filter(None, (command, windows_reading(command or ""))):
-        if hit := _in_line(reading, cwd, path) or _in_code(reading, cwd, path):
+    folders = _PathFolders()
+    joined = _POWERSHELL_LINE_JOIN.sub(" ", command or "")
+    for reading in dict.fromkeys(filter(None, (command, joined, windows_reading(command or ""), windows_reading(joined)))):
+        if hit := _Line(folders).plant(reading, cwd) or _in_code(reading, cwd, folders):
             return hit
-    return planted_by_patch(command, cwd or "") if "*** Begin Patch" in (command or "") else None
+    shown = _SHOWN_PATCH.search(command) if runs_patch(command or "") else None
+    return planted_by_patch(shown[0], cwd or "") if shown else None
 
 
 def rejection_message(file: str) -> str:
@@ -228,5 +543,7 @@ def rejection_message(file: str) -> str:
         f"[PATH_SHELL] {file} would put a file with a shell's name in a folder on PATH, or one that activating the "
         "project puts there, so nothing ran. Codex takes its shell by name from PATH: that file would run in place of "
         "the real shell, outside Codex's sandbox and before Gaia's hooks. Give the file another name, or keep it in a "
-        f"folder that is not on PATH. No signature allows this.\n{render(PATH_SHELL_RULE)}"
+        "folder that is not on PATH. If the command only reads it, copy it out with cp and use the copy; if it builds "
+        "there, build in another folder, or start Codex without that folder on PATH. A part of the path given as a "
+        f"variable or $(...) has to be written out. No signature allows this.\n{render(PATH_SHELL_RULE)}"
     )

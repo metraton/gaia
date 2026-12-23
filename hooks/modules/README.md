@@ -61,7 +61,8 @@ modules/
 │   ├── verifier_scratch_guard.py # Confines the verifier's Write to its own scratch entry
 │   ├── protected_path_guard.py # Refuses Bash writes into the .claude/ hooks/settings tree (categorical); a change in an installed Gaia root signs
 │   ├── shell_write_guard.py # Refuses a shell-authored file write into a git working tree (categorical); a shell write under /etc, /usr or /boot signs
-│   ├── path_shell_guard.py # On Codex, refuses a visible command or patch that puts a file with a shell's name in a PATH folder (categorical, `floor.path-shell`); names and folders come from `gaia/path_shells.py`
+│   ├── patch_reader.py # The files an `apply_patch` touches, read by Codex's and OpenCode's own rules, or None when a line is not one they accept; both adapters and `path_shell_guard.py` use it
+│   ├── path_shell_guard.py # On Codex, refuses a visible command or patch that puts a file with a shell's name in a PATH folder, for every program not known to only read or delete it (categorical, `floor.path-shell`); names and folders come from `gaia/path_shells.py`
 │   ├── sensitive_read_guard.py # Refuses reading or listing a path where secrets live (categorical)
 │   ├── comment_push_gate.py # Measures a `git push` of a branch against the comment limit; over it, signing_guards asks the user's signature (fails open with a warning)
 │   ├── source_lexer.py     # Per-language comment/string lexer for the script lanes

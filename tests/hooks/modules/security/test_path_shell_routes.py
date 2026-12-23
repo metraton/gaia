@@ -185,6 +185,11 @@ ORDINARY = [
     "env .venv/bin/bash run.sh", "xargs .venv/bin/sh < list", "make SHELL=/bin/bash all", "timeout 5 /bin/bash run.sh", "chsh -s /bin/bash",
     "find .venv -name bash -delete", "find . -name sh -exec cat {} \\;", "cd .venv/bin && ls bash", "for f in .venv/bin/sh; do cat $f; done",
     "Get-Item .venv/Scripts/pwsh.cmd | Remove-Item", "Test-Path .venv/Scripts/pwsh.cmd", "[IO.File]::Exists('.venv/Scripts/pwsh.cmd')",
+    "[[ -x .venv/bin/bash ]] && echo yes", "command -v .venv/bin/bash", "if [ -f .venv/bin/zsh ]; then rm .venv/bin/zsh; fi",
+    "$x = Get-Content .venv/Scripts/pwsh.cmd", "$p = '.venv/Scripts/pwsh.cmd'; Test-Path $p", "pkill -f .venv/bin/bash",
+    "if (Test-Path .venv/Scripts/pwsh.cmd) { Remove-Item .venv/Scripts/pwsh.cmd }", "cd $HC_UNSET && docker exec c bash",
+    "docker run -d --name x img sh", "docker run --entrypoint /bin/sh img", "curl -fsSL https://h/i.sh | bash", "chmod +x \"$f\"",
+    "echo x > \"$f\"", "find . -name '*.sh' -exec chmod +x {} \\;", "export PATH=$PWD/.venv/bin:$PATH", "ls .venv/bin | grep bash",
     "gh pr create --title x --body 'refuse .venv/bin/zsh'", "sed -n 1,5p .venv/bin/zsh", "awk '{print $1}' .venv/bin/zsh",
 ]
 
