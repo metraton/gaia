@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 import tests.host_contract.scenarios  # noqa: F401  (registers the scenarios)
 from tests.host_contract import ledger, matrix, verdict
 from tests.host_contract.contract import SCENARIOS
@@ -42,6 +44,23 @@ def _all_declared(outcome_for_run: str) -> dict:
 def test_the_verdict_passes_when_every_cell_ended_as_declared(tmp_path):
     ok, lines = verdict.judge([_results(tmp_path, _all_declared("passed"))])
     assert ok, lines
+
+
+@pytest.mark.parametrize(("run", "passes"), [
+    ({"keyword": "", "collected": ["C1|opencode|installed"]}, False),
+    ({"keyword": "C1-", "collected": ["C1|opencode|installed"]}, True),
+    ({"keyword": "C", "collected": ["C1|opencode|installed", "C2|opencode|installed"]}, False),
+    ({"keyword": "none", "collected": []}, False),
+], ids=["whole-run", "its-selection-ran", "a-selected-cell-did-not", "nothing-selected"])
+def test_only_a_filtered_run_is_judged_on_the_cells_it_selected(tmp_path, run, passes):
+    path = tmp_path / "results.json"
+    path.write_text(json.dumps({"hosts": ["opencode"], "legs": ["installed"], "tier": 2, **run,
+                                "cells": {"C1|opencode|installed": {"outcome": "passed"}}}))
+
+    ok, lines = verdict.judge([path])
+
+    assert ok is passes, lines
+    assert any(line.startswith("PARTIAL RUN") for line in lines) is bool(run["keyword"]), lines
 
 
 def test_a_capability_whose_scenario_failed_fails_the_ledger(tmp_path):

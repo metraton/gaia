@@ -6,11 +6,13 @@ import json
 import logging
 import os
 import re
+import uuid
 from dataclasses import replace
 from pathlib import Path
 from typing import FrozenSet, List
 
 from .claude_code import ClaudeCodeAdapter
+from .codex_parity import V1_AGENT_TOOLS
 from .tool_policy import PolicyVerdict, failure_verdict
 from .types import HookEvent, HookResponse, HostCapability, HostDistribution, QualityResult, ToolResult
 
@@ -29,15 +31,17 @@ TOOL_NAMES: FrozenSet[str] = frozenset({
     "collaborationlist_agents",
     "collaborationfollowup_task",
     "request_user_input_async",
+    *(spelling for spelling, _ in V1_AGENT_TOOLS.values()),
 })
 IMAGE_TOOL = "view_image"
 MCP_TOOL_PREFIX = "mcp__"
 # A model Codex knows gets the collaboration tools; any other model gets multi_agent_v1, whose spawn reaches hooks bare.
 SPAWN_TOOLS = frozenset({"collaborationspawn_agent", "spawn_agent", "multi_agent_v1spawn_agent"})
 CONTINUE_TOOLS = frozenset({"collaborationfollowup_task", "collaborationsend_message"})
-# multi_agent_v1's continuations name an agent id no contract is bound to; how hooks spell them is unmeasured.
-V1_CONTINUE_TOOLS = frozenset({"send_input", "resume_agent", "multi_agent_v1send_input", "multi_agent_v1resume_agent"})
-WAIT_TOOLS = frozenset({"collaborationwait_agent", "collaborationlist_agents", "multi_agent_v1wait_agent"})
+V1_CONTINUATIONS = ("send_input", "resume_agent")
+V1_CONTINUE_TOOLS = dict(V1_AGENT_TOOLS[name] for name in V1_CONTINUATIONS)
+V1_CLOSE_TOOL, V1_CLOSE_KEY = V1_AGENT_TOOLS["close_agent"]
+WAIT_TOOLS = frozenset({"collaborationwait_agent", "collaborationlist_agents", V1_AGENT_TOOLS["wait_agent"][0]})
 NATIVE_AGENTS = frozenset({"default", "worker", "explorer"})
 # Codex 0.178.0 starts a spawned child 0.07 s after the call (probe d08); one unstarted past this never will.
 SPAWN_START_SECONDS = 30
@@ -87,9 +91,16 @@ def is_codex_tool(tool_name: str) -> bool:
 
 
 SPAWN_FROM_CHILD = "[CODEX_SPAWN] Only the orchestrator dispatches; a specialist hands the need back in its contract."
-V1_CONTINUE_REFUSED = (
-    "[CODEX_CONTINUE] This model gets Codex's multi_agent_v1 tools, whose {tool} reaches a child with no contract "
-    "Gaia can hand back, so it did not run. Spawn the agent again with the whole goal."
+V1_FROM_CHILD = ("[CODEX_CONTINUE] Only the orchestrator continues or closes a child, so {tool} did not run; a specialist "
+                 "hands the need back in its contract.")
+V1_UNBOUND = (
+    "[CODEX_CONTINUE] {tool} names {target!r}, and no Gaia contract of this session is bound to that agent, so it did not "
+    "run. Name the agent_id spawn_agent answered with, or spawn the agent again with the whole goal."
+)
+V1_MISSPELLED = (
+    "[CODEX_CONTINUE] {tool} reads as a multi_agent_v1 continuation, and Gaia knows those only as "
+    f"{' and '.join(V1_CONTINUE_TOOLS)}, the names Codex 0.178.0 sends, so it did not run. Call send_input or "
+    "resume_agent from the multi_agent_v1 namespace, or spawn the agent again with the whole goal."
 )
 SPAWN_WAITS = (
     "[CODEX_SPAWN] A {agent} spawned earlier has not started yet, and Codex's start names no call, so a second "
@@ -98,9 +109,18 @@ SPAWN_WAITS = (
 )
 
 
+def misspelled_continuation(tool_name: str) -> bool:
+    """Whether *tool_name* reads as a multi_agent_v1 continuation in a spelling Codex 0.178.0 does not send."""
+    from modules.orchestrator.delegate_mode import normalize_tool_name
+
+    return tool_name not in V1_CONTINUE_TOOLS and not tool_name.startswith(MCP_TOOL_PREFIX) \
+        and normalize_tool_name(tool_name).endswith(tuple(map(normalize_tool_name, V1_CONTINUATIONS)))
+
+
 def _gated_here(tool_name: str) -> bool:
-    return tool_name in (PATCH_TOOL, IMAGE_TOOL, NATIVE_QUESTION_TOOL) or tool_name in SPAWN_TOOLS \
-        or tool_name in CONTINUE_TOOLS or tool_name in V1_CONTINUE_TOOLS or tool_name.startswith(MCP_TOOL_PREFIX)
+    return tool_name in (PATCH_TOOL, IMAGE_TOOL, NATIVE_QUESTION_TOOL, V1_CLOSE_TOOL) or tool_name in SPAWN_TOOLS \
+        or tool_name in CONTINUE_TOOLS or tool_name in V1_CONTINUE_TOOLS or tool_name.startswith(MCP_TOOL_PREFIX) \
+        or misspelled_continuation(tool_name)
 
 
 def asks_a_signature(tool_input: object) -> bool:
@@ -218,6 +238,9 @@ CODEX_TOOLS = (
     "`agent_type` set to the seeded agent's name and the whole goal, its `project=` token included, as `message`; "
     "one spawn of an agent at a time until it starts. Its return arrives with `wait_agent` or `list_agents`, and "
     "with my next prompt otherwise. A resume, SendMessage elsewhere, is `followup_task` to the child's task name. "
+    "When the agent tools offered are `multi_agent_v1`, a child is named by the agent_id its spawn answered: `wait_agent` "
+    "takes it in `targets`, and a resume is `send_input` to it, after `resume_agent` once the child was closed or the "
+    "session restarted; `close_agent` ends a child and cuts a contract it has not closed. "
     "`Skill('<name>')` is reading that skill's SKILL.md from the skills catalog Codex lists."
 )
 
@@ -362,9 +385,9 @@ class CodexAdapter(ClaudeCodeAdapter):
                 return failure_verdict(exc)
         if not _gated_here(tool_name):
             return super()._decide_before_call(event)
-        if tool_name in V1_CONTINUE_TOOLS:
-            return PolicyVerdict(decision="deny", reason=V1_CONTINUE_REFUSED.format(tool=tool_name))
         try:
+            if misspelled_continuation(tool_name):
+                return PolicyVerdict(decision="deny", reason=V1_MISSPELLED.format(tool=tool_name))
             if tool_name == QUESTION_TOOL:
                 return self._question_verdict(payload)
             if tool_name == NATIVE_QUESTION_TOOL:
@@ -384,6 +407,9 @@ class CodexAdapter(ClaudeCodeAdapter):
             if tool_name in CONTINUE_TOOLS:
                 self._mark_continued(event.session_id, str(tool_input.get("target") or ""))
                 return PolicyVerdict()
+            if tool_name in V1_CONTINUE_TOOLS or tool_name == V1_CLOSE_TOOL:
+                return PolicyVerdict(decision="deny", reason=V1_FROM_CHILD.format(tool=tool_name)) if agent_id \
+                    else self._v1_verdict(event.session_id, tool_name, tool_input)
             if tool_name == PATCH_TOOL:
                 return self._patch_verdict(payload, str(tool_input.get("command") or ""))
             if tool_name == IMAGE_TOOL:
@@ -512,6 +538,33 @@ class CodexAdapter(ClaudeCodeAdapter):
         bound = [row for row in rows if row.get("dispatch_description") == name and row.get("harness_agent_id")]
         if bound and _THREAD_ID.match(str(bound[0]["harness_agent_id"])):
             self._resume_pending_marker(str(bound[0]["harness_agent_id"])).touch()
+
+    def _v1_verdict(self, session_id: str, tool_name: str, tool_input: dict) -> PolicyVerdict:
+        """Mark the child a multi_agent_v1 continuation names as resumed, or settle the row of the one close_agent names."""
+        from modules.agents.dispatch_lifecycle import resolve_close
+
+        target = tool_input.get(V1_CONTINUE_TOOLS.get(tool_name, V1_CLOSE_KEY))
+        child = self._bound_child(session_id, target)
+        if tool_name == V1_CLOSE_TOOL:
+            # Before the call: a closed child gets no SubagentStop, and closing one Codex has not loaded gets no PostToolUse.
+            resolve_close(harness_agent_id=child, session_id=session_id)
+        elif child is None:
+            return PolicyVerdict(decision="deny", reason=V1_UNBOUND.format(tool=tool_name, target=target))
+        else:
+            self._resume_pending_marker(child).touch()
+        return PolicyVerdict()
+
+    @staticmethod
+    def _bound_child(session_id: str, named: object) -> str | None:
+        """The agent id of this session's contract-bound child *named*, in any UUID form Codex reads as that id."""
+        from gaia.store.writer import find_dispatch_row_by_harness_agent_id
+
+        try:
+            child = str(uuid.UUID(str(named)))
+        except ValueError:
+            return None
+        row = find_dispatch_row_by_harness_agent_id(child)
+        return child if row and row.get("session_id") == session_id else None
 
     def adapt_subagent_stop(self, event: HookEvent) -> HookResponse:
         """Hold an invalid close for repair with ``decision: block``, else close the child's row; rows decide, never the rollout."""

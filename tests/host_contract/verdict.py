@@ -45,15 +45,23 @@ def judge(files: list[Path]) -> tuple[bool, list[str]]:
     tier = max(run["tier"] for run in runs)
     want = declared(hosts, legs, tier)
     lines, ok = [], True
+    filtered = [run["keyword"] for run in runs if run.get("keyword")]
+    if filtered:
+        chosen = {key for run in runs for key in run["collected"]}
+        lines.append(f"PARTIAL RUN, -k {filtered}: {len(chosen)} of {len(want)} declared cells judged, no ledger")
+        want = {key: kind for key, kind in want.items() if key in chosen}
+        ok = bool(want)
     for key, kind in sorted(want.items()):
         got = results.get(key, {}).get("outcome", "not-run")
         if got != EXPECTED[kind]:
             ok = False
             lines.append(f"FAIL {key}: {kind} cell ended {got}")
+    lines += [f"cells {host}: {' '.join(dict.fromkeys(k.split('|')[0] for k in want if f'|{host}|' in k))}"
+              for host in hosts]
     later = Counter(matrix.cell(s, h).owner for s in SCENARIOS for h in hosts if matrix.cell(s, h).kind == "later")
     lines.append(f"{len(want)} declared cells over {hosts} {legs} tier {tier}; {len(results)} results")
     lines += [f"later {count} cells: {owner}" for owner, count in sorted(later.items())]
-    if "installed" in legs:
+    if "installed" in legs and not filtered:
         held, ledger_lines = ledger.judge(results, hosts)
         ok = ok and held
         lines += ledger_lines
