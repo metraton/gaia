@@ -133,5 +133,6 @@ def watch(owner: dict) -> None:
 
 
 if __name__ == "__main__" and sys.platform == "win32" and sys.argv[1:2] == ["--watch"]:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    _hooks_dir = Path(__file__).resolve().parents[2]
+    sys.path[:0] = [str(_hooks_dir.parent), str(_hooks_dir)]
     watch({"pid": int(sys.argv[2]), "created": int(sys.argv[3])})
