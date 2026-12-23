@@ -18,7 +18,6 @@ REPO = Path(__file__).resolve().parents[2]
 SERVER = REPO / "tests" / "host_contract" / "fixtures" / "mcp_tracker.py"
 PROBE = REPO / "tests" / "opencode" / "fixtures" / "v2-2.6.1" / "mcp_probe_plugin.ts"
 PAYLOADS = json.loads((REPO / "tests" / "hooks" / "adapters" / "fixtures" / "mcp_host_payloads.json").read_text(encoding="utf-8"))
-# Read at import: a test-scoped fixture repoints GAIA_DATA_DIR away from the invoker's cache.
 CACHE = pins.default_cache()
 ODD_SERVER = "odd srv-1.x_"
 EVENTS = {"claude_code": ("PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionDenied", "PermissionRequest"),

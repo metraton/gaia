@@ -48,8 +48,6 @@ def _change_in(word: str) -> str:
 def judge(name: str) -> JudgedCall:
     """Read *name*: a change word anywhere in the tool asks, a read word in its last segment runs free, neither asks.
 
-    A change word glued to the next one (``deleteissue``) counts only for the verbs of ``_GLUED``.
-
     Raises ``UnsignableCall`` for a name that is not ``mcp__<server>__<tool>``.
     """
     server, tool = split_name(name)
