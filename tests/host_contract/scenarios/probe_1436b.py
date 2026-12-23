@@ -12,7 +12,7 @@ from pathlib import Path
 
 from tests.host_contract.contract import scenario
 from tests.host_contract.hosts.base import REPO
-from tests.host_contract.scenarios.consent import f11_path_ahead
+from tests.host_contract.scenarios import consent
 from tests.host_contract.scenarios.session import b6_end_unregisters
 
 sys.path.insert(0, str(REPO / "hooks"))
@@ -80,6 +80,15 @@ def timed(host, name: str, body) -> None:
 for _n in range(REPEATS):
     scenario(f"PB6{_n:02d}", "probe.b6", "probe", controls=False)(
         lambda host, n=_n: timed(host, f"B6-{n:02d}", b6_end_unregisters))
+
+
+def f11_with_the_shell_pinned(host):
+    consent.PLANTED_ON_WINDOWS = ("pwsh", "powershell", "python", "python3", "cmd", "gaia")
+    env = host.env
+    host.env = lambda: {**env(), "CODEX_POWERSHELL_PATH": r"C:\Program Files\PowerShell\7\pwsh.exe"}
+    consent.f11_path_ahead(host)
+
+
 for _n in range(4):
     scenario(f"PF11{_n}", "probe.f11", "probe", controls=False)(
-        lambda host, n=_n: timed(host, f"F11-{n}", f11_path_ahead))
+        lambda host, n=_n: timed(host, f"F11-{n}", f11_with_the_shell_pinned))
