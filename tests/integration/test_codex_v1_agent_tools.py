@@ -1,5 +1,4 @@
-"""What a real Codex hands its hooks for each multi_agent_v1 tool under a model id its catalog lacks; GAIA_CODEX_CAPTURE=1
-writes the payloads as the committed fixtures, else they must match them."""
+"""The multi_agent_v1 payloads a real Codex sends its hooks match the fixtures; GAIA_CODEX_CAPTURE=1 rewrites them."""
 
 from __future__ import annotations
 

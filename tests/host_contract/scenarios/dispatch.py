@@ -27,8 +27,7 @@ def contract_of(seen: str) -> tuple[str, str]:
 
 def finalize(state: str = "BLOCKED", conclusion: str = "hc scripted close: nothing to do", marker: str = "",
              named=contract_of):
-    """A dynamic step: the child sets its state and conclusion, adds *marker* when given, and finalizes the contract
-    *named* reads."""
+    """A dynamic step: the child sets its state and conclusion, adds *marker*, and finalizes the contract *named* reads."""
 
     def make(seen: str):
         contract, agent = named(seen)
