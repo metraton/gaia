@@ -1024,6 +1024,22 @@ def check_codex(project_root: Path) -> dict:
     return _result(name, "pass", detail)
 
 
+@register_check("Codex shells", order=42)
+def check_codex_shells(project_root: Path) -> dict:
+    """Report what on this terminal's PATH lets a sandboxed process stand in for the shell Codex runs."""
+    from cli import _install_helpers  # noqa: F401, PLC0415 -- makes the gaia package importable
+    from gaia.path_shells import exposure  # noqa: PLC0415
+    from gaia.paths import data_dir  # noqa: PLC0415
+
+    name = "Codex shells"
+    if not (project_root / ".codex").is_dir():
+        return _result(name, "info", "no .codex folder: Codex is not wired here")
+    found = exposure(project_root, data_dir(), os.environ.get("PATH", ""))
+    if found:
+        return _result(name, "warning", f"Started from this terminal: {found}")
+    return _result(name, "pass", "no folder Codex can write comes before the real shells on PATH")
+
+
 @register_check("Plugin registered", order=40)
 def check_plugin_mode(project_root: Path) -> dict:
     """Check that the gaia plugin is registered: by Claude Code on the plugin channel, else in plugin-registry.json."""

@@ -82,6 +82,7 @@ def reading_notices(workspace_dir: Path) -> dict:
     """The start notices that only read the install and the disk, by title; an empty text means none."""
     return {
         "## Install integrity": _install_integrity_notice(),
+        "## Shells on PATH": _path_shell_notice(workspace_dir),
         "## Temp space": _temp_space_notice(),
         "## Leftover sweep": _first_sweep_notice(),
         "## Leftovers": _leftovers_notice(workspace_dir),
@@ -238,6 +239,18 @@ def _install_integrity_notice() -> str:
         return integrity_notice(installed_root())
     except Exception as exc:
         logger.debug("install integrity notice failed (non-fatal): %s", exc)
+        return ""
+
+
+def _path_shell_notice(workspace_dir: Path) -> str:
+    try:
+        from adapters.registry import active_host
+        from gaia.path_shells import codex_path, exposure
+        from gaia.paths import data_dir
+
+        return exposure(workspace_dir, data_dir(), codex_path()) if active_host() == "codex" else ""
+    except Exception as exc:
+        logger.warning("shells on PATH not checked (non-fatal): %s", exc)
         return ""
 
 

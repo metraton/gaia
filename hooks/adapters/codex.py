@@ -381,6 +381,11 @@ class CodexAdapter(ClaudeCodeAdapter):
             try:
                 if isinstance(command, str) and reads_stdin(command):
                     return PolicyVerdict(decision="deny", reason=STDIN_LEFT_OPEN)
+                from modules.tools.bash_validator import path_shell_floor
+
+                planted = path_shell_floor(command, payload.get("cwd") or None) if isinstance(command, str) else None
+                if planted is not None:
+                    return PolicyVerdict(decision="deny", reason=planted.reason)
             except Exception as exc:
                 return failure_verdict(exc)
         if not _gated_here(tool_name):
@@ -425,10 +430,16 @@ class CodexAdapter(ClaudeCodeAdapter):
             return failure_verdict(exc)
 
     def _patch_verdict(self, payload: dict, patch: str) -> PolicyVerdict:
-        """The first write-gate verdict that stops a target, else the call runs with the first reminder it earned."""
-        targets = patch_targets(patch, str(payload.get("cwd") or os.getcwd()))
+        """The first planted-shell or write-gate verdict that stops a target, else the call runs with the first reminder it earned."""
+        from modules.security.path_shell_guard import planted_by_patch, rejection_message
+
+        cwd = str(payload.get("cwd") or os.getcwd())
+        targets = patch_targets(patch, cwd)
         if not targets:
             return PolicyVerdict(decision="deny", reason=PATCH_UNREAD)
+        planted = planted_by_patch(patch, cwd)
+        if planted:
+            return PolicyVerdict(decision="deny", reason=rejection_message(planted))
         agent_id = payload.get("agent_id", "")
         allowed = PolicyVerdict()
         for target in targets:
