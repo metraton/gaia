@@ -50,8 +50,8 @@ modules/
 │   ├── nested_executors.py # kubectl/docker exec, op run, ... take the verdict of the command they run
 │   ├── unseen_code.py    # Where each argv's program comes from: shown (literal word, file, heredoc) or unseen (stream, process substitution, computed word)
 │   ├── targets.py        # Where a command lands: context, project, account, branch; production detection
-│   ├── canonical_path.py # One canonical form of a path for every path guard (Windows spellings included), and the line with the backslashes of its rooted Windows paths read as separators (`rooted_reading`)
-│   ├── windows_operands.py # The line as PowerShell and cmd read its paths (`windows_reading`): every backslash of a word in a file position is a separator, and a search pattern, message or printed value is text
+│   ├── canonical_path.py # One canonical form of a path for every path guard (Windows spellings included), and the line with the backslashes of its rooted Windows paths read as separators (`rooted_reading`; `floor_reading` adds a relative `.claude\` and ignores the word's position)
+│   ├── windows_operands.py # The line as PowerShell and cmd read its paths (`windows_reading`): every backslash of a word in a file position is a separator, and a search pattern, message or printed value is text; the guards judge this reading and the floor reading (`windows_readings`)
 │   ├── gaia_cli_only_guard.py # The orchestrator's Bash lane: the trusted gaia binary and an allowlist of verbs
 │   ├── gaia_db_write_guard.py # Runs sqlite3 only in an allowlisted subset (sqlite_subset.py; writes to another database included) and signs it; refuses gaia.db, shell writes to it, and a relative operand unless sqlite3 is the line's first command and only sqlite3 run ("could not prove"; absolute paths as written)
 │   ├── subagent_memory_write_guard.py # Refuses `gaia memory` writes from subagents

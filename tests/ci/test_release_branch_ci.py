@@ -65,6 +65,7 @@ WINDOWS_PROBES = [
     "tests/hooks/adapters/test_shell_channel_gate.py",
     "tests/hooks/modules/security/test_windows_path_spellings.py",
     "tests/hooks/modules/security/test_windows_operand_forms.py",
+    "tests/hooks/modules/security/test_windows_attached_values.py",
     "tests/hooks/modules/security/test_windows_executable_identity.py",
     "tests/hooks/adapters/test_powershell_command_positions.py",
     "tests/hooks/modules/security/test_install_channel_identity.py",

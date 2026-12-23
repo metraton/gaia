@@ -42,7 +42,7 @@ from .mutative_verbs import (
 from .shell_substitution import extract_substitutions
 from .shell_write_guard import _split_components, _tokenize, _writer_targets, downloader_paths
 from .sqlite_subset import DOT_COMMANDS, argument_outside_subset, script_outside_subset
-from .windows_operands import windows_reading
+from .windows_operands import windows_readings
 
 STORE_REJECTION_MESSAGE = (
     "The sqlite3 CLI is refused on gaia.db, whatever the SQL. Read the store with "
@@ -897,13 +897,13 @@ def check(command: str, cwd: Optional[str] = None) -> Tuple[bool, Optional[str]]
     """Return ``(False, reason)`` when *command*'s sqlite3 runs reach gaia.db, a database it cannot resolve, or a command or file the shell is refused, or when it writes the store file, read as written or as Windows reads it; else ``(True, None)``."""
     if not command:
         return True, None
-    windows = windows_reading(command)
-    if windows and _sqlite_refusal(_sql_scope(windows), cwd) == STORE_REJECTION_MESSAGE:
+    readings = windows_readings(command)
+    if any(_sqlite_refusal(_sql_scope(windows), cwd) == STORE_REJECTION_MESSAGE for windows in readings):
         return False, STORE_REJECTION_MESSAGE
     reason = _sqlite_refusal(_sql_scope(command), cwd)
     if reason:
         return False, reason
-    if writes_db_file(command) or (windows and writes_db_file(windows)):
+    if any(map(writes_db_file, (command, *readings))):
         return False, FILE_WRITE_REJECTION_MESSAGE
     from .store_code_guard import check as store_code_refusal
 
