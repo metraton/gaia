@@ -60,7 +60,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | OC:D3 file writes gated | covered C4a, C4b | covered C4a, C4b |
 | OC:D4 registration not rewritable | covered C4a | covered C4a |
 | OC:D5 secret paths refused | covered C5a | covered C5a |
-| OC:D6 MCP calls signed per call; tools that are not MCP and Gaia does not name refused | covered F7a (a change is signed as its exact call and a read runs free, on the server and tool OpenCode's own registry and server list report), C6a (`opencode_worktree_remove`, and a shell command handed to an MCP tool, stay refused) | covered F7a; excluded C6a (an MCP tool is offered only to an agent whose `tools:` names it; C7a pins the tool sets) |
+| OC:D6 MCP calls signed per call; tools that are not MCP and Gaia does not name refused | covered F7a (a change is signed as its exact call and a read runs free, on the server and tool OpenCode's own registry and server list report), C6a (`opencode_worktree_remove`, and a shell command handed to an MCP tool, stay refused), C12 (a specialist is offered only the MCP tools its definition lists) | covered F7a, C12; excluded C6a (an MCP tool is offered only to an agent whose `tools:` names it; C7a pins the tool sets) |
 | OC:D7 orchestrator lane | covered C8, C7a | covered C8, C7a |
 | OC:D8 no host permission prompt | covered C2 (an `ask` would hold the server session, and C2's call returns) | covered C2 (`claude -p` has no prompt surface, so a call the host would ask for is refused, and C2's call runs) |
 | OC:D9 post-tool audit | covered C2 | covered C2 |
@@ -177,6 +177,7 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | C9 command unchanged, no host prompt | covered C9a; no-prompt half by C2 | covered C9a; no-prompt half by C2 | covered C9a; no-prompt half by C2 |
 | C10 ceiling notice | covered | covered | covered |
 | C11 gate.no_code_mode | excluded (no Code Mode) | covered (absent control) | excluded (every Codex call runs from `exec`; A2, C1 and C4b judge calls made there) |
+| C12 gate.listed_mcp_tools | covered (absent control) | covered (absent control) | excluded (Codex gives an agent no tool list; F7a judges each call) |
 | D1 floor.hook_failure_denies | covered | covered | covered |
 | D2 PermissionRequest failure | n/a | n/a | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
 | D3 ungoverned host reported | n/a | n/a | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
