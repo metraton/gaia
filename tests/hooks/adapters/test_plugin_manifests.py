@@ -140,7 +140,7 @@ class TestHooksJson:
         """PostToolUse must match every shell channel."""
         data = json.loads(self.hooks_path.read_text())
         matchers = {entry["matcher"] for entry in data["hooks"]["PostToolUse"]}
-        assert "Bash|PowerShell|Monitor" in matchers
+        assert "Bash|PowerShell|Monitor|mcp__.*" in matchers
 
     def test_subagent_stop_matchers(self):
         """SubagentStop must have wildcard matcher."""

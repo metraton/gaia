@@ -170,4 +170,4 @@ CAPABILITIES: Tuple[Capability, ...] = (
     ),
 )
 
-EXCLUDED_ROWS: FrozenSet[str] = frozenset({"B05", "T09", "D12", "D15", "D18", "K06", "A02"})
+EXCLUDED_ROWS: FrozenSet[str] = frozenset({"B05", "T09", "T10", "D12", "D15", "D18", "K06", "A02"})
