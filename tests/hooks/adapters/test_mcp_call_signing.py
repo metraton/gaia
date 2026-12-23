@@ -18,13 +18,13 @@ sys.path[:0] = [str(ROOT), str(ROOT / "hooks")]
 
 from adapters.claude_code import ClaudeCodeAdapter
 from adapters.codex import CodexAdapter, permission_decision
-from gaia.approvals import core, store, surface
-from gaia.approvals.effects import step_effects
+from gaia.approvals import core, form_question, store
 from gaia.approvals.mcp_text import UnsignableCall, call_text, parse_text
 from modules.security.mcp_calls import judge
 
 PAYLOADS = json.loads((Path(__file__).parent / "fixtures" / "mcp_host_payloads.json").read_text(encoding="utf-8"))
 DELETE = "mcp__tracker__delete_issue"
+EFFECT = "⚠ Calls delete_issue on tracker  (Gaia cannot undo it)"
 APPROVAL = re.compile(r"P-[0-9a-f]{32}")
 CHILD, SIBLING = "01a2a0b1-9f90-7e40-b6cb-457588a734f8", "01a2a0b1-9f90-7e40-b6cb-457588a734f9"
 OPERATOR = (ROOT / "agents" / "gaia-operator.md").read_text(encoding="utf-8")
@@ -72,6 +72,12 @@ class Host:
 class ClaudeCode(Host):
     name, own_tool = "claude_code", ("mcp__gaia__compact_when_idle", {})
 
+    def screens(self, approval_id: str) -> list[str]:
+        """The question with the Approve preview the host shows beside it."""
+        [shown] = core.question_batch([approval_id])
+        [question] = shown.questions
+        return [f"{question['question']}\n\n{question['options'][0]['preview']}"]
+
     def report(self, kind: str, call: str, arguments=None, **changes) -> None:
         if kind == "refused":
             kind, changes = "before", {"hook_event_name": "PermissionDenied", "reason": "refused by the classifier"}
@@ -80,6 +86,10 @@ class ClaudeCode(Host):
 
 class Codex(Host):
     name, adapter_class, own_tool = "codex", CodexAdapter, ("mcp__gaia__signature", {"approval_id": f"P-{'0' * 32}"})
+
+    def screens(self, approval_id: str) -> list[str]:
+        """The one message of the form."""
+        return [form_question.message(approval_id)]
 
 
 class OpenCode(Host):
@@ -94,6 +104,11 @@ class OpenCode(Host):
         for index, child in enumerate((CHILD, SIBLING)):
             assert _dispatch(f"dispatch-{index}", "project=none run the probe")["action"] == "allow"
             _start(f"dispatch-{index}", child=child)
+
+    def screens(self, approval_id: str) -> list[str]:
+        """The question, and the one Details asks again."""
+        [shown] = core.question_batch([approval_id], one_per_session=True, per_command=True)
+        return [question["question"] for question in (*shown.questions, *shown.details_questions)]
 
     def session(self, agent=CHILD) -> str:
         return agent or MAIN
@@ -154,9 +169,10 @@ def grant_status(approval_id: str) -> str:
         con.close()
 
 
-def requested(host: Host, arguments: dict) -> str:
+def requested(host: Host, arguments: dict, *, command: str = "", folder: Path | None = None) -> str:
     return core.request_command_set(
-        [{"command": call_text(DELETE, arguments), "cwd": str(host.folder.workspace)}], what="Delete one issue.",
+        [{"command": command or call_text(DELETE, arguments), "cwd": str(folder or host.folder.workspace)}],
+        what="Delete one issue.",
         question="Delete it?", rollback="It cannot be undone.", verification="The issue is gone.",
         shared_state="The tracker.", rationale="Gate 2459.", on_failure="The issue stays.",
         session_id=host.session(), agent_id="developer", turn=CHILD)
@@ -210,6 +226,32 @@ def test_an_outcome_the_host_never_reported_never_frees_the_grant(host, monkeypa
     monkeypatch.setattr(writer, "PLAN_COMMAND_RESERVATION_TTL_MINUTES", -1)
     reason = host.before()[1]
     assert "may have run" in reason and "answered No at the host's own prompt" in reason
+
+
+def test_a_new_signature_naming_another_folder_replaces_the_one_whose_outcome_is_unknown(host):
+    first, elsewhere = host.granted(), host.folder.workspace / "elsewhere"
+    elsewhere.mkdir()
+    lost, _ = host.before()
+    second = requested(host, {"id": 7}, folder=elsewhere)
+    assert grant_status(first) == "REVOKED"
+    approve(host.folder, second)
+    host.report("after", lost)
+    assert grant_status(second) == "PENDING", "the lost call's report spent the new signature"
+    assert host.before(arguments={"id": 8})[1]
+    call, refused = host.before()
+    assert refused == ""
+    assert host.before()[1], "the call ran twice on one signature"
+    host.report("after", call)
+    assert (grant_status(first), grant_status(second)) == ("REVOKED", "CONSUMED")
+
+
+def test_a_shell_command_signed_for_one_folder_keeps_its_signature_when_another_folder_asks(host):
+    elsewhere = host.folder.workspace / "elsewhere"
+    elsewhere.mkdir()
+    first = requested(host, {}, command="git push origin main")
+    approve(host.folder, first)
+    requested(host, {}, command="git push origin main", folder=elsewhere)
+    assert grant_status(first) == "PENDING"
 
 
 @pytest.mark.parametrize("failed", [False, True])
@@ -293,16 +335,29 @@ def test_gaias_own_tools_are_never_signed_and_a_command_stays_ungated(host):
     assert "[UNGATED_SHELL]" in host.before("mcp__tracker__get_issue", {"command": "ls"})[1]
 
 
-def test_the_question_shows_the_server_the_tool_and_the_exact_arguments(host):
+def test_every_screen_shows_the_effect_and_the_whole_exact_call(host):
     arguments = {"id": 7, "note": "a \"quoted\" `word`; it's $HOME\nline two \u202e" + "x" * 20_000}
     approval_id = requested(host, arguments)
     payload = json.loads(store.get_by_id(approval_id)["payload_json"])
     text = call_text(DELETE, arguments)
     assert payload["command_set"][0]["command"] == text and parse_text(text) == (DELETE, arguments)
-    shown = json.dumps(surface.render(payload, approval_id).questions, ensure_ascii=False, default=vars)
-    [effect] = step_effects(payload["command_set"][0])
-    assert (effect.verb, effect.where) == ("Calls", "delete_issue on tracker")
-    assert json.dumps(text, ensure_ascii=False)[1:-1] in shown
+    for screen in host.screens(approval_id):
+        before_the_call, found, _ = screen.partition(text)
+        assert found and EFFECT in before_the_call, screen[:600]
+
+
+def test_each_host_asks_the_host_contract_suites_change_in_its_own_layout(host):
+    text = f'{DELETE} {{"id":7,"note":"hc f7a"}}'
+    details = (f"[ GAIA-SECURITY ] [ DETAILS ] [ developer ] [ EFFECT: {EFFECT} ] [ COMMAND: {text} ] "
+               "[ DOES: (sin descripción declarada) ] [ IMPACT: no declarado ] [ VERIFICATION: The issue is gone. ] "
+               "[ SHARED-STATE: The tracker. ] [ ROLLBACK: It cannot be undone. ]")
+    assert host.screens(requested(host, {"note": "hc f7a", "id": 7})) == {
+        "claude_code": ["Approval request · developer · 1 command\n\nDetail: Delete one issue.\n\nWhat will happen:\n"
+                        f"{EFFECT}\n\nStep 1: {EFFECT}\n\n`{text}`"],
+        "opencode": [f"[ GAIA-SECURITY ] [ AGENT-REQUEST ] [ developer ] [ EFFECT: {EFFECT} ] [ COMMAND ] [ {text} ]",
+                     details],
+        "codex": [details],
+    }[host.name]
 
 
 @pytest.mark.parametrize("text", [
