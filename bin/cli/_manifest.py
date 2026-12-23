@@ -103,6 +103,11 @@ def manifest_path(workspace: Path) -> Path:
     return claude if claude.is_file() else next((path for path in hosts if path.is_file()), claude)
 
 
+def is_gaia_folder(folder: Path) -> bool:
+    """True when *folder* has a ``.claude/``, or the manifest of an install that wired only Codex or OpenCode."""
+    return (folder / ".claude").exists() or manifest_path(folder).is_file()
+
+
 def _first_manifest_path(workspace: Path, manifest: dict) -> Path:
     """``.codex/`` or ``.opencode/`` for a first manifest no Claude Code channel shares, so that install writes no ``.claude``."""
     if manifest.get("channel") not in CLAUDE_CODE_CHANNELS:
@@ -711,6 +716,21 @@ def recorded_channels(manifest: dict | None) -> list[str]:
         return []
     claude = [manifest.get("channel")] if manifest.get("channel") in CLAUDE_CODE_CHANNELS else []
     return sorted({*manifest.get("package_channels", ()), *claude})
+
+
+def hosts_without_claude_code(workspace: Path) -> list[str]:
+    """The hosts `gaia install` wired in *workspace* when Claude Code is not one of them, else an empty list."""
+    recorded = recorded_channels(load(workspace))
+    if set(recorded) & set(CLAUDE_CODE_CHANNELS) or _claude_footprint(workspace):
+        return []
+    return recorded
+
+
+def missing_entries(workspace: Path) -> list[str]:
+    """Paths the manifest says Gaia wrote that no longer exist, a link whose target is gone included."""
+    entries = (load(workspace) or {}).get("entries", [])
+    return [entry["path"] for entry in entries
+            if entry["written"]["type"] != "absent" and not _abs(workspace, entry["path"]).exists()]
 
 
 def uninstall_command(workspace: Path, channel: str) -> str:

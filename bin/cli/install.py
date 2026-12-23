@@ -694,9 +694,12 @@ def _print_next_steps(
         elif host == "codex":
             unsupported = _codex_install.support_finding()
             open_steps.append(
-                f"Codex is not supported on this machine yet: {unsupported}." if unsupported else
+                f"Codex does not work with Gaia on this machine yet: {unsupported}." if unsupported else
                 "Open Codex in this folder and trust its project and its hooks when Codex asks; "
                 "Codex runs with Gaia only when opened here, not from a folder inside it.")
+            unconfirmed = _codex_install.unconfirmed_notice()
+            if unconfirmed:
+                open_steps.append(f"Know this first: {unconfirmed}.")
         elif postinstall:
             restart_steps.append("Restart Claude Code to pick up new hooks/agents.")
         else:

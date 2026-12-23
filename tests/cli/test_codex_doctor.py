@@ -17,6 +17,7 @@ for _path in (_REPO / "bin", _REPO / "hooks"):
 from cli import _codex_install, doctor  # noqa: E402
 
 _UNPATCHED_SUPPORT_FINDING = _codex_install.support_finding
+_UNPATCHED_UNCONFIRMED_NOTICE = _codex_install.unconfirmed_notice
 
 
 @pytest.fixture
@@ -30,6 +31,7 @@ def workspace(tmp_path, monkeypatch):
     (tmp_path / "codex_home").mkdir()
     monkeypatch.setattr(_codex_install, "codex_version", lambda binary=None: _codex_install.MIN_VERSION)
     monkeypatch.setattr(_codex_install, "support_finding", lambda: None)
+    monkeypatch.setattr(_codex_install, "unconfirmed_notice", lambda: None)
     return folder
 
 
@@ -105,7 +107,27 @@ def test_a_trusted_folder_where_the_floor_does_not_hold_is_not_called_supported(
     result = doctor.check_codex(workspace)
 
     assert result["severity"] == "warning", result
-    assert "Codex is not supported here: no timeout on PATH" in result["detail"]
+    assert "Codex does not work with Gaia here: no timeout on PATH" in result["detail"]
+
+
+def test_a_trusted_folder_on_windows_says_what_nobody_confirmed_and_asks_for_nothing(workspace, monkeypatch):
+    _trust(workspace, project=True, hooks=True)
+    notice = _UNPATCHED_UNCONFIRMED_NOTICE("win32")
+    monkeypatch.setattr(_codex_install, "unconfirmed_notice", lambda: notice)
+
+    result = doctor.check_codex(workspace)
+
+    assert result["severity"] == "info", result
+    assert "nobody has confirmed it on a user's machine yet" in result["detail"]
+
+
+def test_an_untrusted_folder_on_windows_still_asks_for_the_trust(workspace, monkeypatch):
+    _trust(workspace, project=False, hooks=False)
+    monkeypatch.setattr(_codex_install, "unconfirmed_notice", lambda: "unconfirmed")
+
+    result = doctor.check_codex(workspace)
+
+    assert result["severity"] == "warning" and "no Gaia hook runs" in result["fix"]
 
 
 def test_a_codex_below_the_minimum_warns(workspace, monkeypatch):

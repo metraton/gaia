@@ -39,14 +39,16 @@ if str(_PACKAGE_ROOT) not in sys.path:
 
 
 def _find_project_root() -> Path:
-    """INIT_CWD when it holds .claude/, else the first ancestor of cwd that does; INIT_CWD or cwd when none."""
+    """INIT_CWD when it holds .claude/ or Gaia for Codex or OpenCode, else the first ancestor of cwd that does; INIT_CWD or cwd when none."""
+    from cli._manifest import is_gaia_folder  # noqa: PLC0415
+
     start = Path(os.environ.get("INIT_CWD", "")) if os.environ.get("INIT_CWD") else None
-    if start and (start / ".claude").exists():
+    if start and is_gaia_folder(start):
         return start
 
     current = Path.cwd()
     while True:
-        if (current / ".claude").exists():
+        if is_gaia_folder(current):
             return current
         parent = current.parent
         if parent == current:

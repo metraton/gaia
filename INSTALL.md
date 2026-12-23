@@ -105,9 +105,9 @@ npm install @jaguilar87/gaia@<version> --save-exact   # or: pnpm add @jaguilar87
 npx gaia install --channel codex
 ```
 
-This writes the folder's `.codex/` and nothing in `~/.codex`. Then open Codex in exactly that folder and trust the project and its hooks when it asks: until you do, Codex runs without Gaia and does not say so. Codex opened in another folder, or in a git repository nested inside this one, also runs without Gaia.
+This writes the folder's `.codex/` and nothing in `~/.codex`. Then open Codex in exactly that folder and trust the project and its hooks: until you do, Codex runs without Gaia. Codex opened in another folder, or in a git repository nested inside this one, also runs without Gaia.
 
-On Windows, `gaia install` and `gaia doctor` still report Codex as not supported.
+On Windows the install works and Gaia's tests with Codex pass in CI, but nobody has confirmed it on a user's machine yet. `gaia install` and `gaia doctor` say so there.
 
 **[CODEX.md](./CODEX.md) is the guide for this host**: what you need on Linux and Windows, the first start, how you sign, what each `gaia doctor` warning asks of you, and how to remove it.
 
@@ -130,7 +130,7 @@ Claude Code and OpenCode have the same direct write to the database. There is no
 
 What still holds, when none of this has happened: a command that changes something, and that Gaia's hooks see, needs your signature. It runs once, exactly as you signed it, for the specialist that asked. A shell inside the sandbox cannot approve through Gaia's own commands.
 
-**On Windows**, tests on a Windows machine with Codex's `unelevated` sandbox and a scripted model showed that signed commands run once and only as signed, and that a planted `pwsh` ran outside the sandbox. The forged approval was measured on Linux only; assume it works on Windows too. The elevated sandbox, and which mode Codex picks when you set none, have not been measured.
+**On Windows**, tests in CI with Codex's `unelevated` sandbox and a scripted model showed that signed commands run once and only as signed, and that a planted `pwsh` ran outside the sandbox. The forged approval was measured on Linux only; assume it works on Windows too. The elevated sandbox, which OpenAI says Codex prefers when you set none, has not been measured with Gaia.
 
 This limit is accepted for 5.10.0. Closing it is later work, with no version or date set.
 
@@ -497,7 +497,7 @@ Run `gaia uninstall` **before** removing the package, while the CLI still exists
 
 ```bash
 npx gaia uninstall --dry-run          # shows what reverts, changes nothing
-npx gaia uninstall                    # folder with no .claude/ (OpenCode or Codex only): add --workspace <folder>
+npx gaia uninstall                    # takes back everything in this folder
 npx gaia uninstall --channel opencode # beside the plugin: takes back OpenCode only
 npx gaia uninstall --channel codex    # takes back Codex only
 npm uninstall @jaguilar87/gaia        # or: pnpm remove @jaguilar87/gaia
@@ -505,7 +505,7 @@ npm uninstall @jaguilar87/gaia        # or: pnpm remove @jaguilar87/gaia
 
 Without `--channel`, `gaia uninstall` takes back every channel the manifest records. `--channel npm|plugin|opencode|codex` takes back one and leaves the others recorded: OpenCode owns `opencode.json` and `.opencode/`, Codex owns `.codex/`, npm or the plugin the rest of the manifest, and the package copy under `node_modules` stays while a remaining channel runs from it. A channel the manifest does not record fails, naming the recorded ones, and changes nothing.
 
-`gaia uninstall` reverts `.claude/gaia-manifest.json`: every file, link and settings key `gaia install` wrote returns to its prior state (`opencode.json` included, and a `~/.local/bin/gaia` launcher an earlier install wrote for this folder's copy), files Gaia did not create are never removed, and a gzip snapshot of the database goes to `~/.gaia/snapshots/` unless `--no-backup`. A folder with only OpenCode or Codex has no `.claude/` to detect, hence `--workspace`; its manifest is in `.opencode/` or `.codex/`. Do not delete `.claude/` by hand: it also holds your own settings and anything else you or other tools put there.
+`gaia uninstall` reverts `.claude/gaia-manifest.json`: every file, link and settings key `gaia install` wrote returns to its prior state (`opencode.json` included, and a `~/.local/bin/gaia` launcher an earlier install wrote for this folder's copy), files Gaia did not create are never removed, and a gzip snapshot of the database goes to `~/.gaia/snapshots/` unless `--no-backup`. In a folder with only OpenCode or Codex the manifest is in `.opencode/` or `.codex/`. Do not delete `.claude/` by hand: it also holds your own settings and anything else you or other tools put there.
 
 It also removes what the package manager and `gaia dev` left, which the manifest cannot record: the Gaia package under `node_modules` and its `.bin` shim, Gaia's line in `package.json` and `package-lock.json` (your other dependencies stay), the tarballs `gaia dev` cached for the install folder, and hook scratch state. After `gaia dev --channel plugin`, this run and `gaia uninstall --channel plugin` also take back that channel's setup: `gaia@gaia-dev` and the `gaia-dev` marketplace are removed from local scope through the `claude` CLI, `gaia@gaia-dev` leaves `.claude/settings.local.json`, and the build extracted under Gaia's cache (`dev-plugin/<workspace>`) is deleted. Without the `claude` CLI, the two commands to run are listed as left in place and the build stays, so the marketplace never points at a deleted folder. `gaia@gaia-marketplace` gets back the entry it had before `gaia dev` disabled it only when `gaia dev` recorded that entry (a `gaia dev` older than this release did not) and the entry is still the `false` it wrote; otherwise it is left as it is and listed as left in place with the command that enables it, `claude plugin enable gaia@gaia-marketplace --scope local`. A `gaia@gaia-dev` entry with neither the build nor that record is yours and stays. What it cannot fix itself is listed as left in place, with the reason: a `pnpm-lock.yaml` or `yarn.lock` is regenerated by its own package manager, and `.claude/logs` is history you may want. Once it has run, the `npm uninstall` line above finds nothing left to remove. `--dry-run` lists exactly what the real run does.
 

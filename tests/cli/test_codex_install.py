@@ -363,12 +363,27 @@ def test_a_reinstall_with_another_python_rewrites_every_hook_and_the_server_to_i
 @pytest.mark.parametrize("platform,tools,supported", [
     ("linux", {"sh", "timeout"}, True),
     ("linux", {"sh"}, False),
-    ("win32", {"sh", "timeout", "powershell.exe"}, False),
+    ("win32", {"powershell.exe"}, True),
 ])
-def test_codex_is_called_supported_only_where_the_floor_holds(platform, tools, supported):
+def test_a_missing_sh_or_timeout_is_what_stops_codex_off_windows(platform, tools, supported):
     finding = _codex_install.support_finding(platform, lambda name: name in tools)
 
     assert (finding is None) is supported
+
+
+@pytest.mark.parametrize("platform", ["linux", "win32"])
+def test_the_install_tells_the_user_to_open_codex_and_on_windows_what_is_unconfirmed(platform, monkeypatch, capsys):
+    from cli import install  # noqa: PLC0415
+
+    notice = _codex_install.unconfirmed_notice(platform)
+    monkeypatch.setattr(_codex_install, "support_finding", lambda: None)
+    monkeypatch.setattr(_codex_install, "unconfirmed_notice", lambda: notice)
+
+    install._print_next_steps(quiet=False, postinstall=False, hosts=("codex",))
+
+    out = capsys.readouterr().out
+    assert "Open Codex in this folder and trust its project and its hooks" in out
+    assert ("nobody has confirmed it on a user's machine yet" in out) is (platform == "win32")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the POSIX launcher")

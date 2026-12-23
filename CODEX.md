@@ -4,7 +4,7 @@ Gaia runs on Codex in the one folder where you install it. This guide takes you 
 
 Two things to know before you start:
 
-- **On Linux, Codex is supported. On Windows it is not yet**: `gaia install` and `gaia doctor` say so there. Gaia's tests pass on Windows with one of Codex's sandbox modes, and the others have not been measured. See [What is not confirmed yet](#what-is-not-confirmed-yet).
+- **On Windows, nobody has confirmed it on a user's machine yet.** The install works there and Gaia's tests pass in CI, with one of Codex's sandbox modes. `gaia install` and `gaia doctor` say this too. See [What is not confirmed yet](#what-is-not-confirmed-yet).
 - **Your signature on Codex can be bypassed by a script Gaia does not see.** Read [the limit of a signature on Codex](./INSTALL.md#the-limit-of-a-signature-on-codex) before you open a repository whose scripts you do not trust.
 
 ## What you need
@@ -17,9 +17,22 @@ Two things to know before you start:
 | `sh` and `timeout` | yes | no | `command -v sh timeout` prints two paths |
 | PowerShell 7 | no | yes | `pwsh --version` |
 
-- **An older Codex is refused.** `gaia install` names the version it found and writes nothing. Upgrade Codex and run it again. With no `codex` on `PATH` the install goes ahead, and `gaia doctor` warns.
+- **An older Codex is refused.** `gaia install` names the version it found and writes nothing. [Upgrade Codex](#upgrade-codex) and run it again. With no `codex` on `PATH` the install goes ahead, and `gaia doctor` warns.
 - **Python has to live outside the folder.** Gaia's hooks, the checks Codex runs before each tool call, run outside Codex's sandbox. So Gaia records a Python, and on Linux a `timeout`, that the sandbox cannot replace. A virtual environment inside the folder is fine as long as its Python links to one outside. If Gaia finds none, it says so and writes nothing.
 - **PowerShell 7 matters for safety on Windows.** Codex takes the first `pwsh` it finds on `PATH` as its own shell. Without a real one there, it would take any file with that name.
+
+### Upgrade Codex
+
+`codex --version` prints the version of the `codex` that your terminal finds first on `PATH`, which is the one Gaia checks. To upgrade it, use the way you installed it. These are the update commands in [OpenAI's Codex CLI page](https://learn.chatgpt.com/docs/codex/cli):
+
+| Installed with | Command |
+|---|---|
+| OpenAI's installer, Linux and macOS | `curl -fsSL https://chatgpt.com/codex/install.sh \| sh` |
+| OpenAI's installer, Windows | `powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 \| iex"` |
+| npm | `npm install -g @openai/codex` |
+| Homebrew | `brew upgrade --cask codex` |
+
+Then open a new terminal and run `codex --version` again. If it still prints the old version, another copy comes first on `PATH`: `which -a codex` lists them on Linux, `where.exe codex` on Windows.
 
 ## Install it in one folder
 
@@ -33,10 +46,10 @@ Run these from the folder you will open Codex in:
    ```bash
    npx gaia install --channel codex
    ```
-3. Tell Gaia which folder holds your projects, and let it find them:
+3. Tell Gaia which folder holds your git repositories, and let it find them:
    ```bash
    npx gaia workspace declare <name> <path>
-   npx gaia scan --workspace <name>
+   npx gaia scan --workspace <name> <path>
    ```
 
 With pnpm, use `pnpm add` in step 1 and `pnpm exec gaia` for `npx gaia` everywhere in this guide.
@@ -71,12 +84,12 @@ The second step writes one folder, `.codex/`:
 
 1. Open Codex in the folder: `codex`.
 2. Trust the project when Codex asks. Until you do, Codex ignores the folder's `.codex/`.
-3. Trust the hooks when Codex asks. They are the commands in `.codex/hooks.json`, and each one runs a file of the Gaia package in this folder.
+3. Trust the hooks. Codex warns that hooks need review and tells you to open `/hooks`; review and trust them there. They are the 11 commands in `.codex/hooks.json`, and each one runs a file of the Gaia package in this folder.
 4. Leave Codex and open it again, so the session starts with the hooks running.
 5. From another terminal in the same folder, run `npx gaia doctor` and find the `Codex` line. It should say `project trust trusted` and count the hook trust entries.
 6. Ask in Codex: "Which version of Gaia are you running, and on which host?" Gaia hands that to the session at the start, so the answer should name the version you installed and `codex`.
 
-**If you skip the hooks, Codex says nothing and runs without Gaia.** No command is checked and no signature is asked. What Gaia still does by itself is refuse its own writes from that session, with a message telling you to trust the folder and start again.
+**If you skip the hooks, Codex works without Gaia.** No command is checked and no signature is asked. What Gaia still does by itself is refuse its own writes from that session, with a message telling you to trust the folder and start again.
 
 Reinstalling with a different Python changes the hook commands, so Codex asks you to trust them again. That is expected.
 
@@ -112,15 +125,23 @@ a specialist tries a command that changes something
 
 ## What `gaia doctor` tells you
 
-Run `npx gaia doctor` from the folder, without `--workspace`: with that option it only accepts a folder that has a `.claude/`. Two lines are about Codex.
+Run `npx gaia doctor` from the folder. The last line is the summary: `HEALTHY`, `ISSUES FOUND` for warnings, or `CRITICAL` when something is broken. With Codex alone in the folder, the checks that only concern Claude Code say `not checked`.
+
+| `Workspace initialized` says | What to do |
+|---|---|
+| `Gaia-aware workspace for codex` | Nothing: every file the install wrote is there |
+| `missing:` and a list of files | Run `npx gaia install --channel codex` again |
+
+Two more lines are about Codex.
 
 | `Codex` says | What to do |
 |---|---|
 | `no .codex folder: Codex is not wired here` | You are in another folder, or Gaia is not installed here for Codex |
 | `.codex/hooks.json does not register Gaia's hooks` | Run `npx gaia install --channel codex` again |
-| `codex not on PATH`, or a version below 0.178.0 | Install or upgrade Codex |
+| `codex not on PATH`, or a version below 0.178.0 | Install or [upgrade Codex](#upgrade-codex) |
 | `project trust not recorded`, or `0 hook trust entries` | Open Codex in this folder and trust the project and its hooks. Until then no Gaia check runs |
-| `Codex is not supported here` | On Windows, it is the notice at the top of this guide. On Linux, install the `sh` or `timeout` it names |
+| `Codex does not work with Gaia here` (Linux) | Install the `sh` or `timeout` it names |
+| `nobody has confirmed it on a user's machine yet` (Windows) | Nothing: it is the notice at the top of this guide |
 
 `Codex shells` looks at the `PATH` of the terminal you run it from, so run it from the one you start Codex in. The session start shows the same warnings.
 
@@ -129,8 +150,6 @@ Run `npx gaia doctor` from the folder, without `--workspace`: with that option i
 | A file `has a shell's name in a folder on PATH that Codex can write` | Delete it, unless you put it there. Codex could run it in place of the real shell, outside its sandbox |
 | `Codex can write <folder>, which PATH lists before the real` shells | Start Codex from a terminal without that folder on `PATH`, for example with the virtual environment deactivated, or put it after the system folders |
 | `No PowerShell 7 (pwsh) is on PATH` (Windows) | Install PowerShell 7, or add its folder, usually `C:\Program Files\PowerShell\7`, to `PATH`. Then restart Codex |
-
-**With Codex alone in the folder, doctor also reports failures that are not yours to fix.** `Workspace initialized`, `Symlinks`, `Identity`, `Settings`, `Hook registrations` and `Hook files` look for Claude Code's files in `.claude/`, and a Codex-only folder has none. So the last line says `CRITICAL` even when Codex is fine. Go by the two Codex lines.
 
 ## Update
 
@@ -141,18 +160,16 @@ npm install @jaguilar87/gaia@<version> --save-exact
 npx gaia update
 ```
 
-Then start a new Codex session. [INSTALL.md, Update Process](./INSTALL.md#update-process) covers the database and folders with more than one host.
+Then start a new Codex session. Codex does not ask you to trust the hooks again unless their commands changed. [INSTALL.md, Update Process](./INSTALL.md#update-process) covers the database and folders with more than one host.
 
 ## Uninstall
 
 From the folder, before you remove the package:
 
 ```bash
-npx gaia uninstall --channel codex --workspace . --dry-run   # shows what it would take back
-npx gaia uninstall --channel codex --workspace .
+npx gaia uninstall --channel codex --dry-run   # shows what it would take back
+npx gaia uninstall --channel codex
 ```
-
-Keep `--workspace .`: without it, a folder that has no `.claude/` makes Gaia look for one in the folders above.
 
 It takes back every file it wrote in `.codex/` and leaves the ones you added. If no other host uses Gaia in the folder, the package goes too. A session opened there afterwards runs without Gaia.
 
@@ -167,4 +184,4 @@ Gaia is tested against the real Codex 0.178.0 on Linux and Windows, but with a s
 
 - **The terminal interface:** how Codex words its trust questions, how Gaia's form looks, and how long Codex keeps it open.
 - **A real model:** that it sends work to specialists and asks for signatures the way this guide describes.
-- **Windows sandbox modes:** the tests pass with the mode Codex calls `unelevated`. The elevated mode, and which mode Codex picks when you set none, have not been measured. Gaia sets none.
+- **Windows on a user's machine:** the tests pass in CI with the sandbox mode Codex calls `unelevated`. The elevated mode has not been measured with Gaia. Gaia sets no mode, and [OpenAI's page](https://learn.chatgpt.com/docs/windows/windows-sandbox) says Codex then prefers the elevated one.

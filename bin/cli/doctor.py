@@ -40,21 +40,46 @@ def command_arg(value) -> str:
 
 # (order, name, fn) tuples populated by @register_check and run by cmd_doctor in order.
 _CHECKS = []
+_CLAUDE_CODE_CHECKS = set()
 
 
-def register_check(name: str, order: int):
+def register_check(name: str, order: int, *, claude_code_only: bool = False):
     """Register a check function in the global ordered registry.
 
     Args:
         name: Display name for the check (used as identifier for fallbacks).
         order: Integer priority -- lower runs first. Use multiples of 10 to
             leave room for future inserts.
+        claude_code_only: The check reads only what Claude Code runs from, so a
+            folder wired for other hosts alone reports it as not checked.
     """
     def decorator(fn):
         _CHECKS.append((order, name, fn))
         _CHECKS.sort(key=lambda x: x[0])
+        if claude_code_only:
+            _CLAUDE_CODE_CHECKS.add(name)
         return fn
     return decorator
+
+
+def _hosts_without_claude_code(project_root: Path) -> list:
+    """The hosts wired in this folder when Claude Code is not one of them, else an empty list.
+
+    A plugin enabled for the whole user does not count: its first session here leaves the traces the manifest looks for.
+    """
+    from cli import _manifest  # noqa: PLC0415
+
+    hosts = _manifest.hosts_without_claude_code(project_root)
+    if not hosts:
+        return []
+    enabled_here = any(on and where != "user settings" for on, where in _gaia_plugin_decisions(project_root).values())
+    return [] if enabled_here else hosts
+
+
+def _is_gaia_workspace(folder: Path) -> bool:
+    from cli._manifest import is_gaia_folder  # noqa: PLC0415
+
+    return is_gaia_folder(folder)
 
 
 def _result(name: str, severity: str, detail: str, fix: str = None) -> dict:
@@ -72,15 +97,16 @@ def _derive_workspace(override: str = None) -> Path:
     Algorithm
     ---------
     1. If *override* is given (from --workspace), validate it has .claude/
-       and return it directly. (Highest priority -- always wins.)
-    1b. Else if the ``GAIA_WORKSPACE_PATH`` env var is set AND points at a dir
-       containing ``.claude/``, return it. This is set by the Windows launcher
+       or the manifest an install without Claude Code leaves in .codex/ or
+       .opencode/, and return it directly. (Highest priority -- always wins.)
+    1b. Else if the ``GAIA_WORKSPACE_PATH`` env var is set AND points at such
+       a dir, return it. This is set by the Windows launcher
        (see install.py Step 6.5), which bakes the resolved workspace so a
        global-shim invocation resolves the SAME workspace POSIX derives from
        ``__file__``. Without this, the npm global ``gaia.cmd`` runs ``bin/gaia``
        from the npm prefix, ``__file__`` lands there, and the derivation below
        yields the npm prefix as the "workspace" -- a false CRITICAL. An env var
-       that is unset OR points at a dir without ``.claude/`` falls through to
+       that is unset OR points at any other dir falls through to
        the ``__file__`` derivation (it is a hint, not an override).
     2. Resolve Path(__file__) to its realpath and find the FIRST (leftmost)
        ``node_modules`` path segment; the workspace is everything before it.
@@ -124,9 +150,10 @@ def _derive_workspace(override: str = None) -> Path:
     # --- Explicit override via --workspace flag ---
     if override:
         ws = Path(override).resolve()
-        if not (ws / ".claude").is_dir():
+        if not _is_gaia_workspace(ws):
             print(
-                f"gaia doctor: --workspace path has no .claude/ directory: {ws}",
+                "gaia doctor: --workspace path has no .claude/ directory and no Gaia "
+                f"install for Codex or OpenCode: {ws}",
                 file=sys.stderr,
             )
             sys.exit(2)
@@ -134,12 +161,12 @@ def _derive_workspace(override: str = None) -> Path:
 
     # --- GAIA_WORKSPACE_PATH env (baked by the Windows launcher) ---
     # Consulted BEFORE the __file__ derivation but AFTER --workspace. Only
-    # honored when it resolves to a dir with .claude/; otherwise fall through
+    # honored when it resolves to a Gaia workspace; otherwise fall through
     # (never a cwd walk-up). See docstring 1b.
     env_ws = os.environ.get("GAIA_WORKSPACE_PATH")
     if env_ws:
         candidate = Path(env_ws).expanduser().resolve()
-        if (candidate / ".claude").is_dir():
+        if _is_gaia_workspace(candidate):
             return candidate
 
     # --- Derive from __file__ realpath ---
@@ -706,7 +733,7 @@ def check_last_install_error() -> dict:
     )
 
 
-@register_check("Claude Code", order=20)
+@register_check("Claude Code", order=20, claude_code_only=True)
 def check_claude_code() -> dict:
     """Report the Claude Code version, flag one too old to honour onFailure, info when none is installed."""
     from gaia.hook_shell import claude_code_version_finding, running_host_binary  # noqa: PLC0415
@@ -732,7 +759,7 @@ def check_claude_code() -> dict:
     return _result("Claude Code", "info", "Not installed", "npm install -g @anthropic-ai/claude-code")
 
 
-@register_check("Hook shell", order=25)
+@register_check("Hook shell", order=25, claude_code_only=True)
 def check_hook_shell(project_root: Path | None = None) -> dict:
     """Error when the host cannot resolve the `sh` every hook command starts with; name it and its source."""
     from gaia.hook_shell import GIT_BASH_OVERRIDE, describe_hook_shell, missing_hook_shell, resolve_hook_shell  # noqa: PLC0415
@@ -819,6 +846,9 @@ def check_workspace_initialized(project_root: Path) -> dict:
     On the plugin channel the plugin carries the registration and the hooks,
     so only .claude/ is the workspace's own.
     """
+    hosts = _hosts_without_claude_code(project_root)
+    if hosts:
+        return _workspace_without_claude_code(project_root, hosts)
     claude_dir = project_root / ".claude"
     plugin = _plugin_tree(project_root)
     if plugin is not None:
@@ -855,6 +885,22 @@ def check_workspace_initialized(project_root: Path) -> dict:
     return _result("Workspace initialized", "pass", "Gaia-aware workspace")
 
 
+def _workspace_without_claude_code(project_root: Path, hosts: list) -> dict:
+    """``Workspace initialized`` for a folder wired only for *hosts*: everything the install wrote still stands."""
+    from cli import _manifest  # noqa: PLC0415
+
+    missing = _manifest.missing_entries(project_root)
+    if "opencode" in hosts and "opencode.json" not in missing:
+        channel = next((c for c in _install_report(project_root)["channels"] if c["channel"] == "opencode"), {})
+        if all(entry["global"] for entry in channel.get("entries", [])):
+            missing.append("Gaia's plugin in opencode.json")
+    if missing:
+        shown = ", ".join(missing[:5]) + (f" and {len(missing) - 5} more" if len(missing) > 5 else "")
+        return _result("Workspace initialized", "error", f"missing: {shown}",
+                       f"`gaia install --workspace {command_arg(str(project_root))}` writes it again")
+    return _result("Workspace initialized", "pass", f"Gaia-aware workspace for {' and '.join(hosts)}")
+
+
 @register_check("Install channel", order=36)
 def check_install_channel(project_root: Path) -> dict:
     """Name the channels active for this workspace: plugin, npm local, opencode, or a pair.
@@ -882,6 +928,8 @@ def check_install_channel(project_root: Path) -> dict:
         active.append(f"npm local {pkg.get('version', '?')} ({channels['npm']})")
     if "opencode" in recorded:
         active.append(f"opencode ({project_root / 'opencode.json'})")
+    if "codex" in recorded and _hosts_without_claude_code(project_root):
+        active.append(f"codex ({project_root / '.codex'})")
     if not active:
         # A global npm package or a checkout wires a workspace through its
         # settings alone, with no plugin and no local copy to detect.
@@ -1015,12 +1063,15 @@ def check_codex(project_root: Path) -> dict:
     detail = "; ".join(parts) + (f" ({trust['problem']})" if trust.get("problem") else "")
     unsupported = _codex_install.support_finding()
     if unsupported:
-        return _result(name, "warning", f"{detail}; Codex is not supported here: {unsupported}")
+        return _result(name, "warning", f"{detail}; Codex does not work with Gaia here: {unsupported}")
     if state["below_minimum"] or state["version"] is None:
         return _result(name, "warning", detail, f"install Codex {minimum} or later")
     if trust["project"] != "trusted" or not trust["hooks_trusted"]:
         return _result(name, "warning", detail,
                        "open Codex in this folder and trust the project and its hooks; until then no Gaia hook runs")
+    unconfirmed = _codex_install.unconfirmed_notice()
+    if unconfirmed:
+        return _result(name, "info", f"{detail}; {unconfirmed}")
     return _result(name, "pass", detail)
 
 
@@ -1040,7 +1091,7 @@ def check_codex_shells(project_root: Path) -> dict:
     return _result(name, "pass", "no folder Codex can write comes before the real shells on PATH")
 
 
-@register_check("Plugin registered", order=40)
+@register_check("Plugin registered", order=40, claude_code_only=True)
 def check_plugin_mode(project_root: Path) -> dict:
     """Check that the gaia plugin is registered: by Claude Code on the plugin channel, else in plugin-registry.json."""
     plugin = _plugin_tree(project_root)
@@ -1774,7 +1825,7 @@ def _extract_check_values(
     return set(literals)
 
 
-@register_check("Symlinks", order=50)
+@register_check("Symlinks", order=50, claude_code_only=True)
 def check_symlinks(project_root: Path) -> dict:
     """Check .claude/ symlinks resolve to package content; on the plugin channel, the plugin's own trees."""
     names = ["agents", "tools", "hooks", "config", "skills", "opencode", "CHANGELOG.md"]
@@ -2575,7 +2626,7 @@ def check_symbol_anchors(project_root: Path) -> dict:
     )
 
 
-@register_check("Identity", order=60)
+@register_check("Identity", order=60, claude_code_only=True)
 def check_identity(project_root: Path) -> dict:
     """Check orchestrator agent is configured.
 
@@ -2794,7 +2845,10 @@ def check_agent_resolution(project_root: Path) -> dict:
         )
 
     plugin = _plugin_tree(project_root)
-    agents_dir = (plugin if plugin is not None else project_root / ".claude") / "agents"
+    if _hosts_without_claude_code(project_root):
+        agents_dir = _package_root() / "agents"
+    else:
+        agents_dir = (plugin if plugin is not None else project_root / ".claude") / "agents"
 
     # Collect the agents the router references: one per surface + recon.
     referenced: dict[str, str] = {}  # agent name -> where it is referenced
@@ -2826,7 +2880,7 @@ def check_agent_resolution(project_root: Path) -> dict:
     return _result("Agent routing", "pass", f"{len(referenced)} routed agents resolve")
 
 
-@register_check("Settings", order=70)
+@register_check("Settings", order=70, claude_code_only=True)
 def check_settings(project_root: Path) -> dict:
     """Check settings.local.json for permissions and for entries a Gaia release retired.
 
@@ -2867,7 +2921,7 @@ def _pair_label(event: str, matcher: str) -> str:
     return f"{event}[{matcher}]" if matcher else event
 
 
-@register_check("Hook registrations", order=72)
+@register_check("Hook registrations", order=72, claude_code_only=True)
 def check_hook_registrations(project_root: Path) -> dict:
     """Every shipped (event, matcher) registered exactly once across all channels.
 
@@ -2901,7 +2955,7 @@ def check_hook_registrations(project_root: Path) -> dict:
     return _result(name, "pass", f"{len(expected)} (event, matcher) pairs registered once each")
 
 
-@register_check("Hook commands", order=74)
+@register_check("Hook commands", order=74, claude_code_only=True)
 def check_hook_commands(project_root: Path) -> dict:
     """Every registered Gaia hook command resolves to an existing interpreter and file."""
     name = "Hook commands"
@@ -2935,7 +2989,7 @@ def check_hook_commands(project_root: Path) -> dict:
     return _result(name, "pass", f"{checked} hook commands resolve to an interpreter and a file")
 
 
-@register_check("Hook files", order=80)
+@register_check("Hook files", order=80, claude_code_only=True)
 def check_hook_files(project_root: Path) -> dict:
     """Check all expected hook scripts exist."""
     hooks = [
@@ -3510,7 +3564,9 @@ def register(subparsers):
             "every settings file, the user's included; the plugin with no hooks\n"
             "in the workspace settings is healthy. On the plugin channel the\n"
             "agents, skills, hooks and orchestrator default are judged in the\n"
-            "plugin install, not in the workspace's .claude/.\n"
+            "plugin install, not in the workspace's .claude/. In a folder wired\n"
+            "only for Codex or OpenCode the Claude Code checks say they did not\n"
+            "run, and Workspace initialized judges what that install wrote.\n"
             "\n"
             "Workspace: --workspace, else GAIA_WORKSPACE_PATH, else the folder\n"
             "holding the node_modules this doctor runs from, else the workspace\n"
@@ -3536,8 +3592,8 @@ def register(subparsers):
                           "index in gaia.db. Denied in the orchestrator's CLI "
                           "lane; plain `doctor` is allowed there. bool.")
     sub.add_argument("--workspace", metavar="PATH", default=None,
-                     help="Check this workspace's .claude/ instead of auto-deriving. "
-                          "Skips the derivation entirely.")
+                     help="Check this folder instead of auto-deriving: one with a .claude/, or "
+                          "where Gaia is installed for Codex or OpenCode. Skips the derivation entirely.")
     sub.add_argument("--channels", action="store_true", default=False,
                      help="Only the install state: per channel (Claude Code plugin, npm local and global, "
                           "OpenCode, a launcher an earlier install left) what is declared, registered, installed and running, "
@@ -3586,8 +3642,13 @@ def cmd_doctor(args) -> int:
     def _fn_name(fn):
         return getattr(fn, "__name__", repr(fn))
 
+    other_hosts = _hosts_without_claude_code(project_root)
+
     results = []
     for _order, name, fn in _CHECKS:
+        if other_hosts and name in _CLAUDE_CODE_CHECKS:
+            results.append(_result(name, "info", "not checked: Gaia is not installed for Claude Code in this folder"))
+            continue
         try:
             results.append(_invoke(fn))
         except Exception as exc:

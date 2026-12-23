@@ -75,15 +75,22 @@ def codex_version(binary: str | None = None) -> tuple[int, ...] | None:
 
 
 def support_finding(platform: str = sys.platform, which: Callable[[str], Any] = shutil.which) -> str | None:
-    """Why Gaia does not call Codex supported here, or None where the D392 floor holds."""
+    """What keeps Gaia's hooks from working under Codex on this machine, or None when nothing does."""
     if platform == "win32":
-        return ("Gaia does not run Codex sandboxed on Windows yet: its elevated sandbox is unmeasured, "
-                "so this folder's .codex is written but Codex on Windows is not supported")
+        return None
     missing = [name for name in ("sh", "timeout") if not which(name)]
     if missing:
         return (f"no {' or '.join(missing)} on PATH: the hook launcher cannot enforce its deadline, "
                 "so it denies every gated tool call")
     return None
+
+
+def unconfirmed_notice(platform: str = sys.platform) -> str | None:
+    """What Gaia has tested of Codex on this platform and what no person has confirmed yet, or None on Linux."""
+    if platform != "win32":
+        return None
+    return ("on Windows, Gaia's tests with Codex pass in CI under Codex's unelevated sandbox, "
+            "and nobody has confirmed it on a user's machine yet")
 
 
 def _sh_quoted(text: str) -> str:

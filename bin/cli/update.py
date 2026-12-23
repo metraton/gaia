@@ -26,18 +26,18 @@ _PACKAGE_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(_PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(_PACKAGE_ROOT))
 
-from cli import _install_helpers  # type: ignore  # noqa: E402
+from cli import _install_helpers, _manifest  # type: ignore  # noqa: E402
 from cli import install  # type: ignore  # noqa: E402
 
 
 def _find_project_root() -> Path:
     start = Path(os.environ.get("INIT_CWD", "")) if os.environ.get("INIT_CWD") else None
-    if start and (start / ".claude").exists():
+    if start and _manifest.is_gaia_folder(start):
         return start
 
     current = Path.cwd()
     while True:
-        if (current / ".claude").exists():
+        if _manifest.is_gaia_folder(current):
             return current
         parent = current.parent
         if parent == current:
@@ -227,7 +227,8 @@ def register(subparsers):
         description=(
             "Alias of `gaia install`: same flags, same steps, same exit code --\n"
             "non-zero when the DB migration or a required step fails. The\n"
-            "workspace defaults to the nearest directory holding .claude/.\n"
+            "workspace defaults to the nearest directory holding .claude/ or a\n"
+            "Gaia install for Codex or OpenCode.\n"
             "Without --channel it re-wires the channels `gaia install` recorded\n"
             "in the workspace manifest, and fails naming `gaia install --channel`\n"
             "when none is recorded.\n"
