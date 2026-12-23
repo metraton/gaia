@@ -252,6 +252,14 @@ def test_a_form_out_of_scope_gets_no_refusal_from_the_new_guard(form):
     assert protected_write_guard.check(form.replace("@@", SETTINGS), CWD) is None
 
 
+@pytest.mark.parametrize("line,expected", [
+    ("rsync -a tpl/.claude .", FREE), ("rsync -a bk/.gaia ~/", FREE), ("cp -r tpl/.claude .", SIGNED), ("cp -a tpl/.claude ./", SIGNED), ("cp -r bk/.gaia ~/", SIGNED),
+    ("mv ~/.gaia.bak ~/.gaia", SIGNED), ("cp .claude/settings.json{.bak,}", SIGNED), ("cp .gaia/gaia.db{.bak,}", SIGNED),
+])
+def test_the_writes_install_md_says_are_not_refused(line, expected):
+    assert verdict(line) == expected
+
+
 FOLDER_WRITES = """
 rm -rf @@
 rm -rf @@/

@@ -145,7 +145,7 @@ Before an agent runs a command, edits a file or calls an MCP server, Gaia reads 
 | A command that changes something shared or hard to undo: a deletion, a copy that can overwrite a file, a change to a cloud service | Claude Code, OpenCode, Codex | It waits for your signature, then runs once, exactly as you signed it |
 | An MCP call that changes something, or whose name does not say whether it does | all three | You sign the server, the tool and those exact arguments, for one call. If the arguments carry a password or a token Gaia recognizes, it is refused |
 | An edit, with the host's edit tool, of a file that connects Gaia to the host: settings or hooks in `.claude`, `opencode.json`, `.codex/hooks.json` or `.codex/config.toml` | all three | It waits for your signature |
-| A shell command that names one of those files, Gaia's database, the `.claude` folder or Gaia's data folder | all three | Refused, unless Gaia knows the program only reads it |
+| A shell command that names one of those files, Gaia's database, the `.claude` folder or Gaia's data folder | all three | Refused, unless Gaia knows the program only reads it. The exceptions are below |
 | Reading or listing secrets: `.env` files, private keys, the login files of cloud and coding tools | all three | Refused |
 | A command or an edit that puts a file with a shell's name in a folder on `PATH` | Codex only, the one that takes its shell from there | Refused |
 
@@ -159,6 +159,8 @@ When a shell command on Gaia's own files is refused:
 
 - **Scripts.** `python3 build.py .claude/settings.json` is not refused for that file, because Gaia does not see what the script does with it. The same holds for a program that writes to the database directly. On Codex that also gets around the sandbox, as [the limit above](#the-limit-of-a-signature-on-codex) says.
 - **Commands that run on another machine or in a container,** and paths a command builds while it runs.
+- **A whole `.claude` or `.gaia` folder copied over the one in use.** Its settings, hooks or database replace yours. With `cp` or `mv`, Gaia asks for your signature instead of refusing. With `rsync`, either folder can be copied over yours without asking. Refusing these copies would also stop you from bringing a `.claude` folder into a new project.
+- **A backup put back in short form,** such as `cp .claude/settings.json{.bak,}`. Gaia asks for your signature instead of refusing. Before you sign one of these, check that you know what the copy holds.
 - **Some reads of secrets.** An ordinary command that hands a secrets file to another program can still run. This version closed the writes first, because one of those can turn Gaia's checks off. Closing these reads is planned for the next version. Until then, keep secrets an agent must not see out of the folders it works in.
 
 ### Footprint
