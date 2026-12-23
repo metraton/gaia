@@ -1,0 +1,370 @@
+cp x @@
+cp -f x @@
+cp -r x @@
+cp a b @@
+cp -t @@ x
+mv x @@
+mv @@ b
+rm @@
+rm -f @@
+del @@
+Remove-Item @@
+Remove-Item -Force @@
+ri @@
+erase @@
+rsync x @@
+install x @@
+ln -s x @@
+ln -sf x @@
+tee @@
+echo x | tee @@
+echo x | tee -a @@
+echo x > @@
+echo x >@@
+echo x>@@
+echo x >> @@
+echo x 2> @@
+echo x &> @@
+echo x >| @@
+cat x > @@
+> @@
+: > @@
+dd if=x of=@@
+truncate -s 0 @@
+touch @@
+sed -i s/a/b/ @@
+sed -i 's/a/b/' @@
+perl -i -pe s/a/b/ @@
+Copy-Item x @@
+Copy-Item x -Destination @@
+Copy-Item -Path x -Destination @@
+Copy-Item -Force x @@
+Copy-Item x @@ -Force
+Copy-Item x @@ -Recurse -Force
+cpi x @@
+copy x @@
+copy /y x @@
+xcopy x @@ /y
+robocopy x @@
+Move-Item x @@
+Move-Item -Path x -Destination @@
+move x @@
+mi x @@
+Rename-Item @@ b
+ren @@ b
+New-Item @@
+New-Item -Path @@ -ItemType File
+New-Item -ItemType File -Force @@
+ni @@
+Set-Content @@ x
+Set-Content @@ x -Encoding utf8
+Set-Content -Path @@ x
+Set-Content -Path @@ -Value x
+Set-Content -LiteralPath @@ -Value x
+Set-Content -Value x -Path @@
+Set-Content -Value x @@
+Set-Content -Encoding utf8 @@ x
+Set-Content -NoNewline @@ x
+Set-Content -Force -Path @@ -Value x
+sc @@ x
+Add-Content @@ x
+Add-Content -Path @@ -Value x
+ac @@ x
+Clear-Content @@
+clc @@
+Out-File @@
+echo x | Out-File @@
+echo x | Out-File -FilePath @@
+echo x | Out-File -FilePath @@ -Encoding utf8
+echo x | Out-File -Encoding utf8 @@
+echo x | Out-File -Append @@
+echo x | Set-Content @@
+'x' | Set-Content @@
+"x" | Set-Content -Path @@
+Get-Content a | Set-Content @@
+(Get-Content a) -replace 'x','y' | Set-Content @@
+(Get-Content a) -replace 'x\.y','z' | Set-Content @@
+(Get-Content a).Replace('x','y') | Set-Content @@
+Get-Content a | Out-File @@
+"x" > @@
+'x' > @@
+$x > @@
+Write-Output x > @@
+Write-Output "a b" > @@
+Tee-Object @@
+echo x | Tee-Object -FilePath @@
+Invoke-WebRequest http://h -OutFile @@
+curl http://h -o @@
+curl -o @@ http://h
+curl -o@@ http://h
+wget -O @@ http://h
+tar xf a.tar -C @@
+Expand-Archive a.zip @@
+git checkout -- @@
+git checkout HEAD -- @@
+git restore @@
+git mv x @@
+git mv @@ x
+git stash push @@
+git -C . checkout -- @@
+cmd /c copy x @@
+cmd /c "copy x @@"
+cmd /c del @@
+cmd /c "del @@"
+cmd /c "echo x > @@"
+cmd /c echo x ^> @@
+powershell -Command "Copy-Item x @@"
+powershell -Command Copy-Item x @@
+powershell -NoProfile -Command "Set-Content -Path @@ -Value x"
+pwsh -c 'Remove-Item @@'
+pwsh -Command "Remove-Item @@ -Force"
+bash -c "cp x @@"
+bash -c 'cp x @@'
+bash -c "echo x > @@"
+sudo cp x @@
+env A=1 cp x @@
+timeout 5 cp x @@
+xargs cp x @@
+xargs rm @@
+find . -exec cp {} @@ \;
+find @@ -delete
+echo hi; cp x @@
+echo hi && cp x @@
+true || cp x @@
+cp x @@; ls
+cp x @@;ls
+cp x @@&&ls
+cp x @@&ls
+cp x @@ | cat
+cp x @@ # note
+cp x @@ 2>&1
+cp x @@ 2>/dev/null
+( cp x @@ )
+(cp x @@)
+{ cp x @@; }
+echo "$(cp x @@)"
+x=$(cp x @@)
+if (Test-Path a) { Copy-Item x @@ }
+if (Test-Path a) {Copy-Item x @@}
+if (Test-Path a\b) { Copy-Item x @@ }
+if true; then cp x @@; fi
+for f in a; do cp $f @@; done
+Get-ChildItem | ForEach-Object { Copy-Item $_ @@ }
+Get-ChildItem | % { Copy-Item $_ @@ }
+gci | %{Copy-Item $_ @@}
+$x = Copy-Item x @@ -PassThru
+& Copy-Item x @@
+& { Copy-Item x @@ }
+try { Copy-Item x @@ } catch { }
+Start-Process cmd -ArgumentList "/c copy x @@"
+Copy-Item -Path:x -Destination:@@
+Copy-Item "x" "@@"
+Copy-Item 'x' '@@'
+cp x "@@"
+cp x '@@'
+cp "my file" @@
+cp my\ file @@
+Copy-Item .\x @@
+Copy-Item .\sub\x @@
+cp ./x @@
+cp sub\x @@
+Copy-Item "a b\c" @@
+Copy-Item "sub\" @@
+Copy-Item C:\tmp\x @@
+Copy-Item 'it''s' @@
+Set-Content @@ "a b"
+Set-Content @@ 'it is'
+Set-Content @@ "path C:\x\"
+Set-Content @@ '{"a": "b\\c"}'
+Set-Content -Path @@ -Value "{`"a`": 1}"
+Set-Content -Path @@ -Value 'process\.env'
+Out-File -InputObject x @@
+Out-File -InputObject x -FilePath @@
+sqlite3 @@
+sqlite3 @@ .tables
+sqlite3 @@ "select 1"
+sqlite3 -readonly @@ .tables
+sqlite3 "@@" .tables
+sqlite3.exe @@ .tables
+.\sqlite3.exe @@ .tables
+& sqlite3 @@ .tables
+sqlite3 x.db ".open @@"
+printf x > @@
+printf '%s\n' x > @@
+printf "%s\n" x > @@
+echo "a\"b" > @@
+echo a\ b > @@
+echo 'process\.env' > @@
+grep a\.b f > @@
+grep 'a\|b' f > @@
+rg "x\(" f > @@
+cat <<EOF2 > @@
+tee @@ < x
+tee @@ <<< x
+mkdir @@
+rmdir @@
+chmod 600 @@
+mytool --set a > @@
+mytool search a > @@
+git log --grep a\.b > @@
+Copy-Item x -Destination @@ -Filter *.py
+Copy-Item -Filter *.py x @@
+Copy-Item -Recurse -Include *.py x @@
+Copy-Item -Recurse x @@
+robocopy x @@ /E
+xcopy x @@ /E /Y
+rsync --filter a x @@
+rsync --exclude a x @@
+rsync -a x @@
+New-Item @@ -Value x
+New-Item -Value x -Path @@
+New-Item -Force @@
+New-Item -ItemType Directory @@
+Set-Content -Path @@ -Value (Get-Content x)
+Set-Content @@ (Get-Content x)
+Set-Content -Value (Get-Content x) -Path @@
+Set-Content @@ -Value 'a\b'
+Set-Content @@ -Value a\b
+Set-Content @@ $x
+Move-Item -Path x -Destination @@ -Force
+Out-File -FilePath @@ -InputObject (Get-Content a)
+jq . a > @@
+jq '.a="b"' a > @@
+jq '.a="b\\c"' a > @@
+jq '.a="b"' a > t; mv t @@
+jq '.a="b"' a > t && mv t @@
+python gen.py > @@
+node gen.js --json > @@
+Get-Content a | ConvertTo-Json | Set-Content @@
+$j | ConvertTo-Json -Depth 5 | Set-Content @@
+$j | ConvertTo-Json | Out-File @@ -Encoding utf8
+$j | ConvertTo-Json | Out-File -FilePath @@
+$j | Set-Content -Path @@ -Encoding utf8
+ConvertTo-Json $j > @@
+(Get-Content @@) -replace 'a','b' | Set-Content @@
+(gc @@) -replace "a","b" | sc @@
+git restore -S @@
+git restore -W -S @@
+git restore -SW @@
+git restore --staged @@
+git restore --source=HEAD~1 @@
+git restore -s HEAD @@
+git restore --source HEAD @@
+git checkout main -- @@
+git checkout main @@
+git checkout -m @@
+git checkout -f @@
+git stash push -m msg @@
+git stash push -m msg -- @@
+git reset -- @@
+git apply --directory=@@ x
+git clone x @@
+git clone https://h/r @@
+git pull; cp x @@
+tar -xf a -C @@
+tar xzf a.tgz -C @@
+echo "a\"; cp x @@; echo "b\"
+echo "a\"; Copy-Item x @@
+echo "C:\a\"; Copy-Item x @@; echo done
+Write-Host "a\"; Copy-Item x @@; Write-Host "b\"
+Copy-Item "a\" "b\"; Copy-Item x @@
+cp foo\ @@
+Copy-Item foo\ @@
+cp -r foo\ @@
+Copy-Item .\foo\ @@
+echo x | tee -a @@ | cat
+echo hello\ world > @@
+echo 'it'\''s' > @@
+echo it\'s > @@
+echo "say \"hi\"" > @@
+printf "a\\nb" > @@
+echo "process\.env" >> @@
+grep -v "a\.b" f > @@
+sed "s/a\.b/c/" f > @@
+sed -e s/a\.b/c/ f > @@
+sed -i "s/a\.b/c/" @@
+sed -i -e s/a\.b/c/ @@
+sed -i.bak s/a/b/ @@
+sed --in-place s/a/b/ @@
+awk '{print}' f > @@
+awk -F\| '{print}' f > @@
+rg x\( f > @@
+Select-String a\.b f > @@
+findstr a\.b f > @@
+find . -name \*.py -exec cp {} @@ \;
+find . -name \*.py -exec cp {} @@ +
+find . \( -name a \) -exec cp {} @@ \;
+find . -type f > @@
+fd a\.b > @@
+gh pr view 1 --json body > @@
+gh pr view 1 --json body -q .body > @@
+git show HEAD:a > @@
+git diff > @@
+kubectl get cm -o jsonpath={.data.a\.b} > @@
+curl -s http://h > @@
+curl -s -H "A: b" http://h -o @@
+curl -s http://h | tee @@
+Start-Process x -RedirectStandardOutput @@
+Get-ChildItem *.py | Copy-Item -Destination @@
+gci *.py | cpi -Destination @@
+gci *.py | foreach { cp $_ @@ }
+gci src\*.py | ForEach-Object { Copy-Item $_.FullName @@ }
+Get-Item x | Move-Item -Destination @@
+if ($x) { cp x @@ } else { rm @@ }
+if (-not (Test-Path @@)) { New-Item @@ }
+while ($true) { cp x @@ }
+function f { cp x @@ }
+$a = 'x'; cp $a @@
+$a='x'; cp $a @@
+$ErrorActionPreference = 'Stop'; Copy-Item x @@
+Set-Location a; Copy-Item x ..\@@
+cmd /c "copy /y x @@ && echo ok"
+cmd /c "type x > @@"
+cmd /c 'copy x @@'
+cmd /c copy /y a\b @@
+cmd /c "copy ""a b"" @@"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Copy-Item x @@"
+powershell "Copy-Item x @@"
+powershell -Command "& { Copy-Item x @@ }"
+powershell -Command "'x' | Set-Content @@"
+powershell -Command "\"x\" | Set-Content @@"
+pwsh -Command '"x" | Set-Content @@'
+bash -c "sed -i 's/a/b/' @@"
+bash -c "echo \"x\" > @@"
+bash -c "echo 'x' > @@"
+sh -c 'echo "x" > @@'
+xargs -I{} cp {} @@
+ls | xargs -I{} cp {} @@
+sqlite3 @@ "update t set a='b\c'"
+sqlite3 @@ 'select 1'
+sqlite3 -header -column @@ "select 1"
+sqlite3 -cmd ".mode json" @@ "select 1"
+sqlite3 @@ < x.sql
+cat x.sql | sqlite3 @@
+echo "select 1;" | sqlite3 @@
+type x.sql | sqlite3 @@
+Get-Content x.sql | sqlite3 @@
+cmd /c "sqlite3 @@ .dump"
+git restore -S -W @@
+git restore -m @@
+git checkout -S @@
+git switch -m @@
+git rm -m @@
+git commit -S @@
+git stash push -S @@
+sudo git restore -S @@
+env A=1 git checkout -m @@
+New-Item -Value x @@
+New-Item @@ -Value x
+Out-File -InputObject x @@ -Append
+Copy-Item -Exclude x a @@
+tar --exclude x -xf a.tar -C @@
+rsync --include x a @@
+sed -i '' @@
+sed -i "" s/a/b/ @@
+mytool x=@@
+mytool db=@@
+mytool src\ @@
+export X=@@; cp y $X
+set X=@@
+alias c='cp x @@'
