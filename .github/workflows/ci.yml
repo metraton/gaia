@@ -610,6 +610,44 @@ jobs:
           fi
           exit "$status"
 
+  # PROBE 1436, reverted before the merge: B6 twelve times at this head.
+  probe-1436:
+    name: Probe 1436 (windows-latest)
+    needs: pack
+    runs-on: windows-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: pack-out
+      - run: pip install pytest==8.3.5 pytest-xdist pyyaml
+      - name: B6 twelve times
+        env:
+          GAIA_REQUIRE_CODEX: "1"
+        run: |
+          cache="$(cygpath -w "$RUNNER_TEMP/host-binaries")"
+          bin="$(python -m tests.host_contract.pins fetch codex --cache "$cache" | tail -n 1)"
+          export GAIA_HOST_BINARIES="$cache" GAIA_CODEX_BIN="$bin"
+          tarball="$(python -c 'import glob, os; (t,) = glob.glob("pack-out/*.tgz"); print(os.path.abspath(t))')"
+          export GAIA_HOST_CONTRACT_TARBALL="$tarball" GAIA_CODEX_TARBALL="$tarball"
+          failed=0
+          for n in $(seq 1 12); do
+            python -m pytest -q -n0 --tb=short -m host_contract tests/host_contract --host codex --leg installed -k "B6-" || failed=$((failed + 1))
+          done
+          echo "B6 failed $failed of 12"
+          test "$failed" = 0
+
   # Every published database base (the dumps under
   # tests/fixtures/published_bases, one per release that changed the schema)
   # upgraded by `gaia migrate` from the installed tarball, then both install
