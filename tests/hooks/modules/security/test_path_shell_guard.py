@@ -60,7 +60,7 @@ def test_every_shell_name_in_a_path_folder_is_refused_from_a_patch_and_a_redirec
     "ln -s ../../src/tool.txt .venv/bin/zsh", "tee .venv/bin/zsh", "touch .venv/bin/zsh", "dd if=/dev/zero of=.venv/bin/zsh",
     "cd .venv/bin && echo x > zsh", "true; echo x > tools/../.venv/bin/zsh", "bash -c 'echo x > .venv/bin/zsh'",
     "(echo x > .venv/bin/zsh)", "FOO=1 cp src/tool.txt .venv/bin/zsh", "git mv src/tool.txt .venv/bin/zsh",
-    "python3 -c \"open('.venv/bin/zsh', 'w').write('x')\"",
+    "tar -xf a.tar -C .venv/bin zsh", "python3 -c \"open('.venv/bin/zsh', 'w').write('x')\"",
     "Copy-Item src/tool.txt .venv/Scripts/pwsh.cmd", "Copy-Item -Path src/tool.txt -Destination .venv/Scripts/pwsh.cmd",
     "Copy-Item src/pwsh.cmd .venv/Scripts", "Set-Content -Path .venv/Scripts/pwsh.cmd -Value x",
     "Set-Content .venv/Scripts/pwsh.cmd x", "New-Item -ItemType File -Path .venv/Scripts/pwsh.cmd",
@@ -88,7 +88,10 @@ def test_a_patch_that_moves_or_updates_onto_a_shell_name_is_refused(workspace, l
 
 @pytest.mark.parametrize("command", [
     "python3 -m venv .venv", "python -m venv .venv --clear", "pip install requests", ".venv/bin/pip install -r requirements.txt",
-    "npm install", "npm ci", "uv venv", "uv pip install x", "source .venv/bin/activate", ". .venv/bin/activate",
+    "npm install", "npm ci", "npm install --save-dev bash-language-server", "pnpm install", "pnpm install --frozen-lockfile",
+    "pnpm add -D pwsh", "uv sync", "uv sync --frozen --extra dev", "uv add sh", "pip install sh", "pip install --target tools sh",
+    "python3 -m pip install -t tools sh", "npm install --prefix tools bash", "uv venv", "uv pip install x",
+    "echo x >> tools/bash-helpers.sh", "sed -i s/a/b/ tools/bash-helpers.sh", "cp src/tool.txt .venv/bin/bash-helpers.sh", "source .venv/bin/activate", ". .venv/bin/activate",
     "echo x > run.sh", "echo x > tools/run.sh", "echo x > .venv/bin/run.sh", "echo x > src/sh", "cp /bin/bash ./x", "cp src/tool.txt src/zsh",
     "/bin/bash run.sh", "bash tools/run.sh", "sh -c 'ls .venv/bin'", "ls .venv/bin/sh", "cat .venv/bin/bash", "rm .venv/bin/sh",
     "Remove-Item .venv/Scripts/pwsh.cmd", "cp .venv/bin/sh src/copy", "chmod +x run.sh", "install -m 755 src/tool.txt tools/mytool",
@@ -105,6 +108,7 @@ def test_prose_in_a_data_heredoc_is_not_a_plant(workspace):
 @pytest.mark.parametrize("lines", [
     ("*** Add File: run.sh", "+x"), ("*** Add File: src/sh", "+x"), ("*** Delete File: .venv/bin/sh",),
     ("*** Add File: notes.md", "+*** Add File: .venv/bin/sh"),
+    ("*** Update File: tools/bash-helpers.sh", "@@", "-x", "+y"), ("*** Add File: tools/zsh_completion", "+x"),
 ])
 def test_an_ordinary_patch_is_untouched(workspace, lines):
     assert planted_by_patch(patch(*lines), str(workspace)) is None

@@ -43,6 +43,7 @@ _COPIERS = frozenset({
 _RENAMERS = frozenset({"ren", "rename", "rename-item", "rni"})
 _CREATORS = frozenset({"tee", "tee-object", "touch", "truncate", "chmod", "sponge", "new-item", "ni", "mklink"})
 _CONTENT_WRITERS = frozenset({"set-content", "sc", "add-content", "ac", "out-file"})
+_PACKAGE_INSTALLERS = frozenset({"pip", "pip3", "uv", "pipx", "poetry", "npm", "pnpm", "yarn", "bun"})
 
 _DESTINATION_OPTION = re.compile(r"-t|--target-directory|-des[a-z]*", re.I)
 _SOURCE_OPTION = re.compile(r"-pa[a-z]*|-lit[a-z]*|-lp|-ta[a-z]*|-va[a-z]*", re.I)
@@ -162,7 +163,8 @@ def _written(component: str, cwd: Optional[str]) -> Iterator[str]:
         for option, value in operands:
             if _OUTPUT_OPTION.fullmatch(option):
                 yield value
-                yield from _into(value, operands, cwd)
+                if not _PACKAGE_INSTALLERS & {command_name(word) for word in words[:3]}:
+                    yield from _into(value, operands, cwd)
 
 
 def _is_plant(target: str, cwd: Optional[str], path: str) -> Optional[str]:
