@@ -183,8 +183,9 @@ def test_the_call_ceiling_notice_reaches_a_child_as_tool_context(codex):
     assert specific.get("permissionDecision") != "deny" and "call 160 of 200" in specific.get("additionalContext", "")
 
 
-def test_a_patch_naming_no_file_does_not_run(codex):
-    assert "CODEX_PATCH_UNREAD" in denied(pre_tool(codex, "child", "apply_patch", {"command": "+orphan line"}))
+@pytest.mark.parametrize("text", ["+orphan line", "*** Add File: ok.txt\n+x\n"], ids=["no-file", "no-begin-or-end"])
+def test_a_patch_naming_no_file_does_not_run(codex, text):
+    assert "CODEX_PATCH_UNREAD" in denied(pre_tool(codex, "child", "apply_patch", {"command": text}))
 
 
 SPACED = ("*** Add File: ok.txt", "+x", " *** Add File: .claude/settings.json", "+{}")

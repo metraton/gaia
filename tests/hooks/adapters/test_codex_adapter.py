@@ -60,7 +60,7 @@ def test_a_patch_names_every_file_it_adds_updates_deletes_or_moves_to():
             "*** Delete File: d.md\n*** End Patch\n")
 
     assert patch_targets(body, "/ws") == ["/ws/a.txt", "/ws/src/b.py", "/ws/src/c.py", "/ws/d.md"]
-    assert patch_targets("*** Add File: /abs/e\n", "/ws") == ["/abs/e"]
+    assert patch_targets("*** Begin Patch\n*** Add File: /abs/e\n+y\n*** End Patch\n", "/ws") == ["/abs/e"]
 
 
 @pytest.mark.parametrize("command", ["python3", "bash", "sh -s", "node", "echo a && sh", "python3 -i"])

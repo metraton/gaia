@@ -23,7 +23,7 @@ BLANKS = "".join(chr(code) for code in range(0x3001) if chr(code).isspace()) + "
 _PATCH_PROGRAMS = frozenset({"apply_patch", "applypatch"})
 _PATCH_SWITCH = "--codex-run-as-apply-patch"
 _RUNS_ITS_WORDS = frozenset({"xargs", "parallel"})
-_RUNS_NEXT_WORD =frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+_RUNS_NEXT_WORD = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 
 
 class PatchChange(NamedTuple):
