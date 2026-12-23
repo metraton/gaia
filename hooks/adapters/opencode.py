@@ -115,10 +115,6 @@ def _mcp_misname(mcp: dict, name: object) -> str:
     return f"{MCP_UNSIGNABLE} {name!r} also reads as another server and tool, so the signature would not say which one runs."
 
 
-_PATCH_PATH_MARKER = re.compile(
-    r"^\*\*\* (Add File|Update File|Delete File|Move to): (.+)$"
-)
-
 # Only the OpenCode runtime may issue an identity claim; a claim carrying any
 # other issuer reached Gaia through something other than the host itself.
 _TRUSTED_ROLE_ISSUER = "opencode-runtime"
@@ -164,23 +160,24 @@ def _apply_patch_paths(patch_text: object) -> list[str]:
     """
     if not isinstance(patch_text, str) or not patch_text.strip():
         raise ValueError("apply_patch requires non-empty patchText")
+    from modules.security.patch_reader import BLANKS, DELETE, MOVE, read_patch
+
+    changes = read_patch(patch_text)
+    if changes is None:
+        raise ValueError(
+            "Gaia could not read every line of this apply_patch, so it did not run. Send it as *** Begin Patch, then "
+            "*** Add File or Update File lines with their content, then *** End Patch.")
     paths: list[str] = []
-    for line in patch_text.splitlines():
-        if line.startswith("*** ") and line not in {"*** Begin Patch", "*** End Patch"}:
-            match = _PATCH_PATH_MARKER.fullmatch(line)
-            if match is None:
-                raise ValueError(f"unsupported apply_patch marker: {line}")
-            marker, path = match.group(1), match.group(2).strip()
-            if not path or path in {"/", ".", ".."} or "\x00" in path:
-                raise ValueError("apply_patch contains an unsafe or empty path")
-            if marker == "Delete File":
-                raise ValueError(_bash_route_refusal(f"rm -- {shlex.quote(path)}"))
-            if marker == "Move to":
-                if not paths:
-                    raise ValueError("apply_patch Move to must follow Update File")
-                source, destination = shlex.quote(paths[-1]), shlex.quote(path)
-                raise ValueError(_bash_route_refusal(f"mv -- {source} {destination}"))
-            paths.append(path)
+    for change in changes:
+        path = change.path.strip(BLANKS)
+        if not path or path in {"/", ".", ".."}:
+            raise ValueError("apply_patch contains an unsafe or empty path")
+        if change.kind == DELETE:
+            raise ValueError(_bash_route_refusal(f"rm -- {shlex.quote(path)}"))
+        if change.kind == MOVE:
+            source, destination = shlex.quote(paths[-1]), shlex.quote(path)
+            raise ValueError(_bash_route_refusal(f"mv -- {source} {destination}"))
+        paths.append(path)
     if not paths:
         raise ValueError("apply_patch contains no recognized file operation")
     return paths

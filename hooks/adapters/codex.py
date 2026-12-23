@@ -48,7 +48,6 @@ SPAWN_START_SECONDS = 30
 AGENT_TOOLS = {SHELL_TOOL: ("Bash",), PATCH_TOOL: ("Edit", "Write"), IMAGE_TOOL: ("Read",)}
 _THREAD_ID = re.compile(r"^[0-9A-Za-z-]{8,64}$")
 
-_PATCH_TARGET = re.compile(r"(?m)^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$")
 _PIPE = re.compile(r"(?<!\|)\|(?!\|)")
 _INFO_FLAGS = frozenset({"--version", "-V", "--help", "-h"})
 STDIN_LEFT_OPEN = (
@@ -56,8 +55,13 @@ STDIN_LEFT_OPEN = (
     "Codex never sends, and it did not run. Name the program: a script file, -c or -e, or a heredoc."
 )
 PATCH_UNREAD = (
-    "[CODEX_PATCH_UNREAD] This apply_patch names no file Gaia can read, so it did not run. "
-    "Send the patch with its *** Add File, Update File or Delete File lines."
+    "[CODEX_PATCH_UNREAD] Gaia could not read every line of this apply_patch, or it names no file, so it did not run. "
+    "Send it as *** Begin Patch, then *** Add File, Update File or Delete File lines with their content, then "
+    "*** End Patch, each path without tabs or line breaks."
+)
+PATCH_IN_SHELL = (
+    "[CODEX_PATCH_IN_SHELL] Gaia reads a patch only from the apply_patch tool, and this command runs apply_patch through "
+    "the shell, so it did not run. Call the apply_patch tool with the same patch."
 )
 QUESTION_TOOL = "mcp__gaia__signature"
 NATIVE_QUESTION_TOOL = "request_user_input_async"
@@ -282,8 +286,10 @@ def with_main_identity(context: str, source: str, identity_file: Path = _ORCHEST
 
 
 def patch_targets(patch: str, cwd: str) -> List[str]:
-    """Every file *patch* adds, updates, deletes or moves to, absolute against *cwd*."""
-    return [os.path.join(cwd, target) for target in _PATCH_TARGET.findall(patch or "")]
+    """Every file *patch* adds, updates, deletes or moves to, absolute against *cwd*; none when it cannot be read whole."""
+    from modules.security.patch_reader import read_patch
+
+    return [os.path.join(cwd, change.path) for change in read_patch(patch) or ()]
 
 
 class CodexAdapter(ClaudeCodeAdapter):
@@ -410,11 +416,14 @@ class CodexAdapter(ClaudeCodeAdapter):
             try:
                 if isinstance(command, str) and reads_stdin(command):
                     return PolicyVerdict(decision="deny", reason=STDIN_LEFT_OPEN)
-                from modules.tools.bash_validator import path_shell_floor
+                from modules.security.patch_reader import runs_patch
+                from modules.tools.bash_validator import path_shell_floor, without_data_heredocs
 
                 planted = path_shell_floor(command, payload.get("cwd") or None) if isinstance(command, str) else None
                 if planted is not None:
                     return PolicyVerdict(decision="deny", reason=planted.reason)
+                if isinstance(command, str) and runs_patch(without_data_heredocs(command)):
+                    return PolicyVerdict(decision="deny", reason=PATCH_IN_SHELL)
             except Exception as exc:
                 return failure_verdict(exc)
         if not _gated_here(tool_name):

@@ -2252,6 +2252,11 @@ def _other_gaia_copy_refusal(command: str, cwd: Optional[str]) -> Optional[BashV
     )
 
 
+def without_data_heredocs(command: str) -> str:
+    """*command* with the body of each heredoc that is only data left out."""
+    return data_heredoc_header(command) or _scan_heredocs(command)[0]
+
+
 def path_shell_floor(command: str, cwd: Optional[str]) -> Optional[BashValidationResult]:
     """On Codex, the refusal of a command that puts a file with a shell's name in a PATH folder, else None."""
     from gaia.path_shells import on_codex
@@ -2260,7 +2265,7 @@ def path_shell_floor(command: str, cwd: Optional[str]) -> Optional[BashValidatio
         return None
     from ..security.path_shell_guard import PATH_SHELL_RULE, planted_by_command, rejection_message
 
-    file = planted_by_command(data_heredoc_header(command) or _scan_heredocs(command)[0], cwd)
+    file = planted_by_command(without_data_heredocs(command), cwd)
     if file is None:
         return None
     return BashValidationResult(
