@@ -469,7 +469,7 @@ def _replaceable(payload: Mapping[str, Any]) -> list[str]:
 
     A phraseless one of the same kind whose every target ``payload`` carries,
     and any one asking a signature for a command ``payload`` signs in the same
-    directory.
+    directory, or for an MCP call it signs in any.
     """
     from gaia.store.writer import holds_any
 
