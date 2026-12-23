@@ -173,7 +173,10 @@ def test_every_hook_runs_behind_the_launcher_with_a_windows_form_and_deadlines_i
         (handler,) = [h for group in groups for h in group["hooks"]]
         assert "codex_launch.sh" in handler["command"]
         assert "codex_launch.ps1" in handler["commandWindows"]
-        assert handler["timeout"] > _codex_install.LAUNCHER_DEADLINE_SECONDS > _GAIA_VERDICT_DEADLINE
+        if event == "SessionEnd":
+            assert handler["timeout"] == 3
+        else:
+            assert handler["timeout"] > _codex_install.LAUNCHER_DEADLINE_SECONDS > _GAIA_VERDICT_DEADLINE
         if event in _CONTEXT_EVENTS:
             assert handler["additionalContextLimit"] == 0
         else:

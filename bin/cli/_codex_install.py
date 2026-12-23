@@ -25,6 +25,8 @@ MIN_VERSION = (0, 178, 0)
 # Below Codex's hook timeout; above Gaia's own 50 s verdict deadline in hooks/pre_tool_use.py.
 LAUNCHER_DEADLINE_SECONDS = 55
 HOOK_TIMEOUT_SECONDS = 60
+# Codex stops a SessionEnd hook after 3 s whatever this asks; a session it leaves behind ages out by its heartbeat.
+SESSION_END_TIMEOUT_SECONDS = 3
 
 HOOK_ENTRIES = {
     "SessionStart": "hooks/session_start.py",
@@ -160,7 +162,8 @@ def hooks_document(package_root: Path, runtime: Runtime) -> dict:
     for event, entry in HOOK_ENTRIES.items():
         command, command_windows = hook_commands(str(package_root), event, entry, runtime)
         handler: dict[str, Any] = {"type": "command", "command": command, "commandWindows": command_windows,
-                                   "timeout": HOOK_TIMEOUT_SECONDS}
+                                   "timeout": SESSION_END_TIMEOUT_SECONDS if event == "SessionEnd"
+                                   else HOOK_TIMEOUT_SECONDS}
         if event in CONTEXT_EVENTS:
             handler["additionalContextLimit"] = 0
         hooks[event] = [{"hooks": [handler]}]

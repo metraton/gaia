@@ -36,6 +36,19 @@ class Turn:
     final_text: str = ""
 
 
+def admit_user(folder: Path) -> None:
+    """Grant *folder* to the user's own account on Windows, as a user's folder is and pytest's 0700 ones are not."""
+    if sys.platform != "win32":
+        return
+    # Those admit only Administrators, which Codex's sandbox token drops; PowerShell reads the parents to find its folder.
+    names = [parent.name.startswith("gaia-pytest-") for parent in folder.parents]
+    parents = list(folder.parents)[:names.index(True) + 1] if True in names else []
+    icacls = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
+    for granted, right in ((folder, "(OI)(CI)F"), *((parent, "RX") for parent in parents)):
+        subprocess.run([str(icacls), str(granted), "/grant", f"{os.environ['USERNAME']}:{right}"], check=True,
+                       capture_output=True, timeout=60)
+
+
 class Host:
     """A host binary, an isolated folder and the mock it is pointed at; subclasses supply the host's wiring."""
 
@@ -63,6 +76,7 @@ class Host:
         self.data, self.tmp = self.root / "data", self.root / "tmp"
         for folder in (self.home, self.workspace, self.data, self.tmp):
             folder.mkdir(parents=True, exist_ok=True)
+        admit_user(self.root)
         self.model = MockModel(self.dialect)
         self.install_result: dict = {}
         self.turns: list[Turn] = []
@@ -97,7 +111,11 @@ class Host:
         folder.mkdir(exist_ok=True)
         target = self.package / "bin" / "gaia"
         if sys.platform == "win32":
-            (folder / "gaia.cmd").write_text(f'@"{sys.executable}" "{target}" %*\r\n', encoding="utf-8")
+            # The form npm writes, whose %dp0% path Gaia's CLI guard follows to the package; the interpreter is pinned.
+            (folder / "gaia.cmd").write_text(
+                "@ECHO off\nGOTO start\n:find_dp0\nSET dp0=%~dp0\nEXIT /b\n:start\nSETLOCAL\nCALL :find_dp0\n"
+                f'"{sys.executable}"  "%dp0%\\{os.path.relpath(target, folder)}" %*\n',
+                encoding="utf-8", newline="\r\n")
         else:
             (folder / "gaia").symlink_to(target)
 

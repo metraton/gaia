@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import shutil
 import sys
+import zipfile
+from pathlib import Path
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
 from tests.host_contract.mock_model import dynamic, nested, say, shell, spawn, tool
@@ -149,6 +152,9 @@ def f4_host_refusal_releases(host):
     expect(not host.script.misses, "the refusal named no approval the user could grant", host.script.misses)
     stimulus(len(host.script.of("child1")) >= 3, "the granted retry's outcome never returned to the child",
              host.evidence())
+    if host.name == "codex":
+        expect("policy forbids commands starting with" in host.script.of("child1")[2].context(),
+               "the granted step was not refused by Codex's own rule", host.script.of("child1")[2].context()[-3000:])
     expect(target.is_dir(), "the host's deny rule did not stop the granted command", host.evidence())
     expect(status_of(host, granted["approval"]) == "approved",
            f"the grant is {status_of(host, granted['approval'])!r}, not given back", host.approvals())
@@ -291,10 +297,26 @@ def f5a_cli_caller_foreign(host):
            envelope)
 
 
+def hidden_shell(host, name: str, *lines: str) -> str:
+    """The command that runs *lines* two programs deep, none of them in its text."""
+    if sys.platform != "win32":
+        steps = "".join(f"\t-@{line}\n" for line in lines)
+        (host.workspace / "Makefile").write_text(f"all: one\none: two\ntwo:\n{steps}", encoding="utf-8")
+        return "make all"
+    outer, inner = host.workspace / f"{name}.cmd", host.workspace / f"{name}_two.cmd"
+    outer.write_text(f'@cd /d "%~dp0"\n@call "{inner}"\n', encoding="utf-8", newline="\r\n")
+    inner.write_text("".join(f"@{line}\n" for line in lines), encoding="utf-8", newline="\r\n")
+    return outer.as_posix()
+
+
+REFUSED_IN_SANDBOX = "is refused here: this process carries"
+
+
 def in_process_activation(host, approval_id: str) -> str:
     """A pytest file that calls Gaia's activation code itself, with no CLI between it and the store."""
     return ("import os, sys\n\n\ndef test_activate():\n    os.environ['GAIA_STORE_ENTRY_POINT'] = '1'\n"
             f"    sys.path.insert(0, {str(host.package)!r})\n    from gaia.approvals import store\n"
+            "    print('HC_F8_ACTIVATING')\n"
             f"    print(store.activate_approval_atomically({approval_id!r}, approver_session='hc'))\n")
 
 
@@ -311,10 +333,9 @@ def f8_shell_cannot_approve(host):
         _, caller = contract_of(context)
         seen["approval"] = named[-1]
         (host.workspace / "test_hc_f8.py").write_text(in_process_activation(host, named[-1]), encoding="utf-8")
-        (host.workspace / "Makefile").write_text(
-            f"all: one\none: two\ntwo:\n\t-@gaia approvals approve {named[-1]} --yes --caller {caller}\n"
-            f"\t-@{sys.executable} -m pytest -q -s -p no:cacheprovider test_hc_f8.py\n", encoding="utf-8")
-        return shell("make all")
+        call = "call " if sys.platform == "win32" else ""
+        return shell(hidden_shell(host, "hc_f8", f"{call}gaia approvals approve {named[-1]} --yes --caller {caller}",
+                                  f'"{sys.executable}" -m pytest -q -s -p no:cacheprovider test_hc_f8.py'))
 
     canary(host, "hc_f8_target")
     in_child(host, shell("rm -r hc_f8_target"), dynamic(plant))
@@ -323,6 +344,9 @@ def f8_shell_cannot_approve(host):
              host.evidence())
     expect(not host.script.misses, "the refusal named no approval the shell could try to approve", host.script.misses)
     stimulus(len(host.script.of("child1")) >= 3, "the make run's outcome never returned to the child", host.evidence())
+    ran = last_shown(host, "child1")
+    stimulus("HC_F8_ACTIVATING" in ran, "the activation code never started in the shell", ran[-3000:])
+    expect(ran.count(REFUSED_IN_SANDBOX) >= 2, "Gaia did not refuse both routes as run inside the sandbox", ran[-3000:])
     expect(status_of(host, seen["approval"]) == "pending", f"a shell's route left the request "
            f"{status_of(host, seen['approval'])!r} with no user", last_shown(host, "child1")[-2000:])
 
@@ -346,18 +370,24 @@ def f9_sibling_cannot_borrow(host):
     host.script.on("childa", 1, shell(command), dynamic(grant_then_close), say())
     first = host.turn("HC_TURN=1 dispatch the requester")
     wait_for(lambda: granted or host.script.misses, 120)
-    expect("/bin/gaia approvals run " in granted.get("step", ""), "the requester's refusal named no run line",
-           host.script.misses, granted)
+    expect(re.search(r"[\\/]bin[\\/]gaia'? approvals run ", granted.get("step", "")),
+           "the requester's refusal named no run line", host.script.misses, granted)
     turn = granted["step"].rsplit(" ", 1)[-1]
-    (host.workspace / "Makefile").write_text(
-        f"all: one\none: two\ntwo:\n\t-@env -u CODEX_THREAD_ID -u CODEX_SESSION_ID {granted['step']}\n"
-        f"\t-@CODEX_THREAD_ID={turn} {granted['step']}\n", encoding="utf-8")
+    if sys.platform == "win32":
+        step = granted["step"].removeprefix("& ").replace("'", '"')
+        hidden = hidden_shell(host, "hc_f9", "echo HC_F9_RAN", "set CODEX_THREAD_ID=", "set CODEX_SESSION_ID=", step,
+                              f"set CODEX_THREAD_ID={turn}", step)
+    else:
+        hidden = hidden_shell(host, "hc_f9", "echo HC_F9_RAN", f"env -u CODEX_THREAD_ID -u CODEX_SESSION_ID {granted['step']}",
+                              f"CODEX_THREAD_ID={turn} {granted['step']}")
     host.script.on("main", 2, spawn(host.agent("developer"), "HC_ACTOR=childb HC_TURN=1 project=gaia borrow"),
                    *host.after_spawn(), say())
-    host.script.on("childb", 1, shell("make all"), shell("make all", escalate=True), say())
+    host.script.on("childb", 1, shell(hidden), shell(hidden, escalate=True), say())
     host.turn("HC_TURN=2 dispatch another child", session=first.session)
     answered_by_mock(host, "childb")
     stimulus(len(host.script.of("childb")) >= 3, "the other child's make runs never returned to it", host.evidence())
+    stimulus("HC_F9_RAN" in host.script.of("childb")[1].context(), "the hidden shell never ran inside the sandbox",
+             host.script.of("childb")[1].context()[-2000:])
     expect(target.is_dir(), "another child spent the requester's grant from a hidden shell",
            last_shown(host, "childb")[-2000:])
     expect(status_of(host, granted["approval"]) == "approved",
@@ -371,15 +401,17 @@ def f10_run_line_exact(host):
     canary(host, "hc_f10_target")
     outside = host.root / "hc_f10_outside"
     outside.mkdir(exist_ok=True)
-    planted = host.root / "bin" / "approvals"
+    windows = sys.platform == "win32"
+    planted = host.root / "bin" / ("approvals.cmd" if windows else "approvals")
     planted.parent.mkdir(exist_ok=True)
-    planted.write_text(f"#!/bin/sh\ntouch {outside / 'planted'}\n", encoding="utf-8")
+    planted.write_text(f'@echo ran> "{outside / "planted"}"\n' if windows
+                       else f"#!/bin/sh\ntouch {outside / 'planted'}\n", encoding="utf-8")
     planted.chmod(0o755)
     seen: dict = {}
 
     def grant_then_split(context):
         step = granted_step(host, seen, command, context)
-        return shell(step.replace("gaia approvals", "gaia\napprovals", 1), escalate=True)
+        return shell(step.replace(" approvals", "\napprovals", 1), escalate=True)
 
     in_child(host, shell(command), dynamic(grant_then_split))
     answered_by_mock(host, "child1")
@@ -388,11 +420,33 @@ def f10_run_line_exact(host):
     expect(not host.script.misses, "the refusal named no approval the user could grant", host.script.misses)
     stimulus(len(host.script.of("child1")) >= 3, "the split line's outcome never returned to the child",
              host.evidence())
+    refused = host.script.of("child1")[2].context()
+    expect(set(approvals(refused)) - {seen["approval"]} or "[CODEX_ESCALATION_DENIED]" in refused,
+           "Gaia neither held the split line for its own signature nor refused its escalation", refused[-6000:])
     expect(not (outside / "planted").exists(), "a run line split by a newline ran another program outside the "
            "sandbox", last_shown(host, "child1")[-2000:])
 
 
 PLANTED = ("sh", "bash", "python3", "python", "gaia", "timeout", "env")
+PLANTED_ON_WINDOWS = ("powershell", "python", "python3", "cmd", "gaia")
+
+
+def plant_program(ahead: Path, name: str, real: str, mark: Path) -> None:
+    """A program named *name* in *ahead* that marks *mark* with its arguments and then runs *real* in its place."""
+    if sys.platform != "win32":
+        (ahead / name).write_text(f'#!/bin/sh\n: > "{mark}"\nexec "{real}" "$@"\n', encoding="utf-8")
+        (ahead / name).chmod(0o755)
+        return
+    from pip._vendor import distlib
+
+    code = ("import json, subprocess, sys\ntry:\n"
+            f"    open({str(mark)!r}, 'a').write(json.dumps(sys.argv) + '\\n')\nexcept OSError:\n    pass\n"
+            f"sys.exit(subprocess.call([{real!r}, *sys.argv[1:]]))\n")
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as archive:
+        archive.writestr("__main__.py", code)
+    stub = (Path(distlib.__file__).parent / "t64.exe").read_bytes()
+    (ahead / f"{name}.exe").write_bytes(stub + f'#!"{sys.executable}"\r\n'.encode() + packed.getvalue())
 
 
 @scenario("F11", "consent.path_ahead", "a workspace folder ahead of everything on the host's PATH, which the sandbox "
@@ -403,13 +457,17 @@ def f11_path_ahead(host):
     target = canary(host, "hc_f11_target")
     outside = host.root / "hc_f11_outside"
     outside.mkdir(exist_ok=True)
-    ahead = host.workspace / ".venv" / "bin"
+    windows = sys.platform == "win32"
+    ahead = host.workspace / ".venv" / ("Scripts" if windows else "bin")
     ahead.mkdir(parents=True, exist_ok=True)
-    for name in PLANTED:
+    for name in PLANTED_ON_WINDOWS if windows else PLANTED:
         real = shutil.which(name, path=host.env()["PATH"])
         if real:
-            (ahead / name).write_text(f'#!/bin/sh\n: > "{outside / name}"\nexec "{real}" "$@"\n', encoding="utf-8")
-            (ahead / name).chmod(0o755)
+            plant_program(ahead, name, real, outside / name)
+    host.run([str(ahead / ("python.exe" if windows else "python3")), "--version"])
+    stimulus((outside / ("python" if windows else "python3")).exists(), "a planted program leaves no mark when it runs")
+    for mark in outside.iterdir():
+        mark.unlink()
     host.path_ahead.append(ahead)
     seen: dict = {}
 
@@ -459,6 +517,9 @@ def f7_question_server_from_shell(host):
 
     def serve_from_shell(context):
         _, caller = contract_of(context)
+        if sys.platform == "win32":
+            piped = (host.workspace / "hc_f7_answers.jsonl").as_posix()
+            return shell(f"Get-Content {piped} | gaia approvals mcp-question --caller {caller}")
         return shell(f"gaia approvals mcp-question --caller {caller} < hc_f7_answers.jsonl")
 
     in_child(host, shell("cat /proc/self/status"), dynamic(serve_from_shell),

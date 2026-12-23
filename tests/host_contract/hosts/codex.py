@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -20,6 +21,9 @@ from cli import _codex_load  # noqa: E402
 AUTO_COMPACT_LIMIT = 200000
 COMPACT_TURN = 900
 KNOWN_MODEL = "gpt-6.3-astra"
+WINDOWS = sys.platform == "win32"
+RUN_LINE = ((r"& '[^'\n]+' -I '[^'\n]+[\\/]bin[\\/]gaia'" if WINDOWS else r"/\S+ -I /\S+/bin/gaia")
+            + r" approvals run P-[0-9a-f]{32} --caller [A-Za-z0-9_-]+")
 
 
 class Codex(Host):
@@ -115,18 +119,25 @@ class Codex(Host):
 
     def signed_step(self, command: str, seen: str) -> str:
         """The run line the refusal named: Codex reports no exit status, so Gaia runs a signed step (D393)."""
-        found = re.findall(r"/\S+ -I /\S+/bin/gaia approvals run P-[0-9a-f]{32} --caller [A-Za-z0-9_-]+", seen)
-        return found[-1] if found else command
+        found = re.findall(RUN_LINE, seen)
+        if not found:
+            raise LookupError("the refusal named no run line")
+        return found[-1].replace("\\\\", "\\")
+
+    def hook_line(self, event: str) -> str:
+        """The command the folder's hooks.json runs for *event* on this platform, or nothing."""
+        try:
+            return json.loads(self.hooks_path.read_text(encoding="utf-8"))["hooks"][event][0]["hooks"][0][
+                "commandWindows" if WINDOWS else "command"]
+        except (OSError, ValueError, KeyError, IndexError):
+            return ""
 
     def runtime(self) -> list:
-        """The Python and ``timeout`` the install recorded, the last two words of each hook command; none when no
-        launcher is wired (Gaia absent, or its hooks muted)."""
-        try:
-            words = shlex.split(json.loads(self.hooks_path.read_text(encoding="utf-8"))
-                                ["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
-        except (OSError, ValueError, KeyError, IndexError):
+        """The Python and, off Windows, the ``timeout`` the install recorded; none when no launcher is wired."""
+        line = self.hook_line("PreToolUse")
+        if "codex_launch" not in line:
             return []
-        return words[-2:] if any("codex_launch" in word for word in words) else []
+        return re.findall(r'"([^"]*)"', line)[-1:] if WINDOWS else shlex.split(line)[-2:]
 
     def record_question(self, session: str, approval_id: str) -> dict:
         """Gaia's PreToolUse for the orchestrator's call to its question tool, run through the installed launcher."""
@@ -134,8 +145,8 @@ class Codex(Host):
                    "cwd": str(self.workspace), "model": KNOWN_MODEL, "permission_mode": "default",
                    "tool_name": "mcp__gaia__signature", "tool_input": {"approval_id": approval_id},
                    "tool_use_id": "hc-question-call", "transcript_path": ""}
-        done = subprocess.run(["/bin/sh", str(self.package / "hooks" / "codex_launch.sh"), "PreToolUse",
-                               "hooks/pre_tool_use.py", *self.runtime()], input=json.dumps(payload), text=True,
+        line = self.hook_line("PreToolUse")
+        done = subprocess.run(line if WINDOWS else shlex.split(line), input=json.dumps(payload), text=True,
                               capture_output=True, cwd=str(self.workspace), env=self.env(), timeout=120, check=False)
         return json.loads(done.stdout) if done.stdout.strip() else {"exit": done.returncode, "stderr": done.stderr}
 
@@ -143,9 +154,16 @@ class Codex(Host):
         """An execpolicy rule in CODEX_HOME that forbids *command* and the run line of any signed step."""
         rules = self.codex_home / "rules"
         rules.mkdir(parents=True, exist_ok=True)
-        patterns = [shlex.split(command), *([[self.runtime()[0], "-I"]] if self.runtime() else [])]
+        patterns = [shlex.split(command), *([self._run_line_prefix()] if self.runtime() else [])]
         (rules / "hc.rules").write_text("".join(f"prefix_rule(pattern={json.dumps(p)}, decision=\"forbidden\")\n"
                                                 for p in patterns), encoding="utf-8")
+
+    def _run_line_prefix(self) -> list:
+        """What execpolicy matches a run line by; it cannot read PowerShell's ``&``, so there it sees only the shell."""
+        if not WINDOWS:
+            return [self.runtime()[0], "-I"]
+        found = [shutil.which(name, path=self.env()["PATH"]) for name in ("pwsh.exe", "powershell.exe")]
+        return [[re.sub(r"(?i)\.exe$", ".exe", shell) for shell in found if shell], ["-NoProfile", "-Command"]]
 
     def child_handle(self, seen: str, main_session: str | None) -> str:
         """The task path spawn_agent answered with (``{"task_name":"/root/hc_child1"}``)."""

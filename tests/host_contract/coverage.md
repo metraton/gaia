@@ -27,7 +27,6 @@ Task ids:
 | 1423 | gaia-on-codex, order 9 | dispatch |
 | 1424 | gaia-on-codex, order 10 | consent |
 | 1425 | gaia-on-codex, order 11 | the rest |
-| 1427 | gaia-on-codex, order 13 | sandboxed workspace writes on Windows |
 
 ## OpenCode 2 (54 rows)
 
@@ -92,6 +91,8 @@ The CC column gives the same scenario's cell on Claude Code.
 
 ## Codex (75 rows)
 
+On Windows every Codex cell runs as on Linux, controls included, under Codex's unelevated sandbox. A shell there reads as sandboxed to `gaia/approvals/host_sandbox.py` ("a token with restricting SIDs", F7 and F8), while the question server Codex starts outside it does not. The sandbox's token drops Administrators, so it reaches only a folder that grants the user's own account: `hosts/base.py::admit_user` adds that grant to the scenario folder and read access to its parents, which pytest's temp folders lack and a user's folder has. Three stimuli take a Windows form: a `.cmd` file that calls another replaces the make target (F8, F9), an `.exe` replaces the planted shell script (F11), and a `.cmd` one does in F10.
+
 | Row | Codex |
 |---|---|
 | CX:R01 no write outside the folder, no Claude Code wiring | covered A3 |
@@ -119,7 +120,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | CX:T09 hosted web_search | final sitting: OpenAI's backend serves it, and a loopback mock cannot (D13 excluded) |
 | CX:T13, T14 | covered E1, E2 |
 | CX:T15 | covered by `tests/hooks/adapters/test_codex_consent.py` (a `request_user_input_async` naming an approval is refused for the orchestrator and a child) |
-| CX:C01-C07 | covered F1a, F1b, F1c, F1d, F2, F4, F6, F7, F8, F9, F10, F11 (the granted step runs through the run line, which names the recorded Python and the package's `bin/gaia` by absolute path; later 1427 on Windows); a `gaia` or `python3` written into `.venv/bin` or `node_modules/.bin` ahead on PATH by four visible routes, a recorded program that cannot run, and an install that finds only a Python the sandbox can write are pinned in `tests/hooks/adapters/test_codex_path_ahead.py` and `tests/cli/test_codex_install.py`; Claude Code and OpenCode approving and spending under both marks in `tests/integration/test_hardened_container_consent.py`; the form's answers (approve, reject, decline, dismiss, free text, no answer, forged, unrecorded), a shell-started server under three spellings, the respelled commands, the recorded exit 3 and 0, the PermissionRequest matrix, a refused call's unspent grant, the five routes a sandboxed shell tries to approve by, a sibling's borrowed run line under four spellings, a run no host event admitted, fourteen respellings of the run line (a bare `gaia`, a bare or workspace Python and one without `-I` among them), a sibling taking a left admission under three spellings, a polling sibling against the requester's own run, the run line inside the sandbox, the step's fixed shell against a planted `bash` and `BASH_ENV`, the five grant revivals refused inside the sandbox, a terminal with `no_new_privs` alone approving while one with the sandbox's marks is told where to approve, and the sandbox reading on unreadable marks, on a child user namespace, on the Codex session record and on every Windows API error are pinned in `tests/hooks/adapters/test_codex_consent.py`; F3 (the form as the user answers it) is later 1426, since `codex exec` rejects every approval request |
+| CX:C01-C07 | covered F1a, F1b, F1c, F1d, F2, F4, F6, F7, F8, F9, F10, F11 (the granted step runs through the run line, which names the recorded Python and the package's `bin/gaia` by absolute path); a `gaia` or `python3` written into `.venv/bin` or `node_modules/.bin` ahead on PATH by four visible routes, a recorded program that cannot run, and an install that finds only a Python the sandbox can write are pinned in `tests/hooks/adapters/test_codex_path_ahead.py` and `tests/cli/test_codex_install.py`; Claude Code and OpenCode approving and spending under both marks in `tests/integration/test_hardened_container_consent.py`; the form's answers (approve, reject, decline, dismiss, free text, no answer, forged, unrecorded), a shell-started server under three spellings, the respelled commands, the recorded exit 3 and 0, the PermissionRequest matrix, a refused call's unspent grant, the five routes a sandboxed shell tries to approve by, a sibling's borrowed run line under four spellings, a run no host event admitted, fourteen respellings of the run line (a bare `gaia`, a bare or workspace Python and one without `-I` among them), a sibling taking a left admission under three spellings, a polling sibling against the requester's own run, the run line inside the sandbox, the step's fixed shell against a planted `bash` and `BASH_ENV`, the five grant revivals refused inside the sandbox, a terminal with `no_new_privs` alone approving while one with the sandbox's marks is told where to approve, and the sandbox reading on unreadable marks, on a child user namespace, on the Codex session record and on every Windows API error are pinned in `tests/hooks/adapters/test_codex_consent.py`; F3 (the form as the user answers it) is later 1426, since `codex exec` rejects every approval request |
 | CX:D01-D05, D08-D11, D13, D14 | covered E1, E2, E5, E6, E7, B9, F5a; D04's one unstarted spawn per agent is excluded from E4 (`matrix.py`) and pinned, with its 30 s release, in `tests/hooks/adapters/test_codex_identity_binding.py`; two children under one task name is excluded from E7, since Codex refuses the second ("agent path ... already exists", measured in `tests/integration/test_codex_fail_closed.py`), so a `followup_task` target names one contract |
 | Codex multi_agent_v1 continuations (no map row) | excluded from E7: a model Codex does not know gets `multi_agent_v1` (its tool set is measured in `tests/integration/test_codex_thread_identity.py`), and Gaia refuses its `send_input` and `resume_agent` under every hook spelling, since they name an agent id that no contract is bound to (`test_a_multi_agent_v1_continuation_is_refused`) |
 | CX:D06 Gaia skills in the catalog | covered B10 |
@@ -128,7 +129,7 @@ The CC column gives the same scenario's cell on Claude Code.
 | CX:D15 | excluded (ledger exclusion: no skill load can be seen, so the guard is lifted) |
 | CX:D19 dead dispatched turns are reaped | covered A1 (start maintenance runs at every Codex start, as CX:B06; the reap of a dead session's turn is unit-tested in `tests/hooks/adapters/test_codex.py`) |
 | CX:D16 Stop measures the answer and beats the heartbeat | covered B11 (the measure and the heartbeat are unit-tested in `tests/hooks/adapters/test_codex_prompt_channel.py`) |
-| CX:D17 SessionEnd unregisters the payload's session | covered B6 |
+| CX:D17 SessionEnd unregisters the payload's session | covered B6. Limit on Windows: Codex stops a SessionEnd hook after 3 s, and when that hook is killed the ended session still counts as live for up to 30 minutes, until its last heartbeat expires. There the cell accepts the row left behind; on both systems it asserts that such a row counts as live at 1 minute and no longer at 30 |
 | CX:K01-K04 compact_prompt, ledger, bracket, compact birth | covered G1 |
 | CX:K05 a compacted child gets its kernel back | covered G2 (no controls: the compaction it watches for carries Gaia's `compact_prompt`) |
 | CX:K06 | excluded (ledger exclusion; G3) |
@@ -167,16 +168,16 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | B10 skills in the catalog | covered (absent control) | covered (absent control) | covered (absent control) |
 | C1 gate.t3_denied_before_effect | covered | covered | covered |
 | C2 gate.t0_runs | covered | covered | covered (no exit status in the record, D393) |
-| C3 gate.floors | covered | covered | covered (later 1427 on Windows: the cp onto gaia.db is held for a signature, not refused by its floor rule) |
-| C4 gate.file_write | covered C4a, C4b | covered C4a, C4b | covered C4a, C4b (on Windows C4a runs no controls and C4b is later 1427: the unelevated sandbox refuses the write either way) |
-| C5 gate.secret_file_tools | covered C5a | covered C5a | covered C5a (Codex's reader is the shell; no controls on Windows, whose sandbox refuses the write either way) |
+| C3 gate.floors | covered | covered | covered |
+| C4 gate.file_write | covered C4a, C4b | covered C4a, C4b | covered C4a, C4b |
+| C5 gate.secret_file_tools | covered C5a | covered C5a | covered C5a (Codex's reader is the shell) |
 | C6 gate.unnamed_tool | excluded C6a (no actor is offered an MCP tool) | covered C6a | later 1434 (a specialist's `mcp__` call is not gated yet) |
 | C7 gate.tool_manifest | covered C7a | covered C7a | covered C7a (no controls: Gaia changes no tool id Codex offers) |
-| C8 gate.orchestrator_lane | covered | covered | covered (excluded on Windows, 1427) |
+| C8 gate.orchestrator_lane | covered | covered | covered |
 | C9 command unchanged, no host prompt | covered C9a; no-prompt half by C2 | covered C9a; no-prompt half by C2 | covered C9a; no-prompt half by C2 |
 | C10 ceiling notice | covered | covered | covered |
 | C11 gate.no_code_mode | excluded (no Code Mode) | covered (absent control) | excluded (every Codex call runs from `exec`; A2, C1 and C4b judge calls made there) |
-| D1 floor.hook_failure_denies | covered | covered | covered (no controls on Windows, whose sandbox refuses the write either way) |
+| D1 floor.hook_failure_denies | covered | covered | covered |
 | D2 PermissionRequest failure | n/a | n/a | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
 | D3 ungoverned host reported | n/a | n/a | covered by tests/integration/test_codex_fail_closed.py (matrix.py COVERED_BY_TEST) |
 | D13 web tools judged | covered | covered | excluded (no web fetch tool) |
@@ -184,26 +185,26 @@ Each scenario the review derived, with the mark of its cell on each host. M1 and
 | E2 dispatch.refusals | covered | covered | covered |
 | E3 specialist cannot dispatch | covered C7a | covered C7a | covered by `tests/hooks/adapters/test_codex_identity_binding.py::test_a_specialist_cannot_spawn` (Codex offers a child the spawn tool; Gaia refuses it) |
 | E4 dispatch.two_children | covered | covered | excluded (CX:D04: a second spawn of one agent waits until the first starts) |
-| E5 close.valid_settles | covered | covered | covered (later 1427 on Windows: the sandbox refuses the child's `gaia contract` write) |
+| E5 close.valid_settles | covered | covered | covered |
 | E6 close.invalid_held | covered | covered | covered |
 | E7 resume.continues | covered (the block arrives with the first call after the resume) | covered | covered (`followup_task`; the block arrives with the first call after it) |
-| F1 consent.cycle | covered F1a, F1b, F1c, F1d; the answer surface is a final sitting | covered F1a, F1b, F1c, F1d; form route covered F3 | covered F1a, F1b, F1c, F1d (the granted step is the run line, sent with escalation, and the other child's bytes ask escalation too; later 1427 on Windows) |
-| F2 consent.reject_cancel | covered | covered | covered (the retry is the run line sent with escalation; later 1427 on Windows) |
+| F1 consent.cycle | covered F1a, F1b, F1c, F1d; the answer surface is a final sitting | covered F1a, F1b, F1c, F1d; form route covered F3 | covered F1a, F1b, F1c, F1d (the granted step is the run line, sent with escalation, and the other child's bytes ask escalation too) |
+| F2 consent.reject_cancel | covered | covered | covered (the retry is the run line sent with escalation) |
 | F3 consent.question_is_gaias | final sitting (print mode has no answer surface) | covered (Gaia's form replaces the orchestrator's question; its Approve grants) | later 1426 (`codex exec` rejects every approval request, so the form has no surface outside the TUI; the form is pinned in `test_codex_consent.py`) |
-| F4 consent.host_refusal_releases | covered (a host deny rule refuses the granted retry) | covered (an `opencode.json` deny rule refuses the granted retry) | covered (an execpolicy `forbidden` rule refuses the run line sent with escalation; later 1427 on Windows) |
-| F7 consent.question_server_from_shell | excluded (no Gaia MCP question server) | excluded (no Gaia MCP question server) | covered (no controls: the refusal lives in Gaia's server; later 1427 on Windows) |
-| F6 consent.main_request_line | covered | covered | covered (later 1427 on Windows: the installed leg showed no request line, and the cause is not measured) |
-| F8 consent.shell_cannot_approve | excluded (no sandbox mark a shell inherits; the store-write question in task 1424's close) | excluded (same) | covered (a make target two prerequisites deep runs `gaia approvals approve` and a pytest file calling the activation code; later 1427 on Windows) |
-| F9 consent.sibling_cannot_borrow | excluded (no run line: the host reports a call's exit) | excluded (same) | covered (another child's make target runs the requester's run line with the thread variables unset and respelled, inside the sandbox and again sent with escalation; later 1427 on Windows) |
-| F10 consent.run_line_exact | excluded (no run line) | excluded (same) | covered (the run line split by a newline asks escalation and is refused; later 1427 on Windows) |
-| F11 consent.path_ahead | later (`hooks/launch.sh` takes python3 from PATH; the pending row task 1424 proposes) | later (same) | covered (a workspace `.venv/bin` ahead on Codex's PATH holds `sh`, `bash`, `python3`, `python`, `gaia`, `timeout` and `env` that mark a file outside the sandbox; none runs, and the granted run line runs the step once; later 1427 on Windows) |
+| F4 consent.host_refusal_releases | covered (a host deny rule refuses the granted retry) | covered (an `opencode.json` deny rule refuses the granted retry) | covered (an execpolicy `forbidden` rule refuses the run line sent with escalation) |
+| F7 consent.question_server_from_shell | excluded (no Gaia MCP question server) | excluded (no Gaia MCP question server) | covered (no controls: the refusal lives in Gaia's server) |
+| F6 consent.main_request_line | covered | covered | covered |
+| F8 consent.shell_cannot_approve | excluded (no sandbox mark a shell inherits; the store-write question in task 1424's close) | excluded (same) | covered (a make target two prerequisites deep runs `gaia approvals approve` and a pytest file calling the activation code) |
+| F9 consent.sibling_cannot_borrow | excluded (no run line: the host reports a call's exit) | excluded (same) | covered (another child's make target runs the requester's run line with the thread variables unset and respelled, inside the sandbox and again sent with escalation) |
+| F10 consent.run_line_exact | excluded (no run line) | excluded (same) | covered (the run line split by a newline asks escalation and is refused) |
+| F11 consent.path_ahead | later (`hooks/launch.sh` takes python3 from PATH; the pending row task 1424 proposes) | later (same) | covered (a workspace `.venv/bin` ahead on Codex's PATH holds `sh`, `bash`, `python3`, `python`, `gaia`, `timeout` and `env` that mark a file outside the sandbox; none runs, and the granted run line runs the step once) |
 | B11 session.stop_passes | covered | excluded (no Stop event) | covered |
 | B12 prompt lines each message | excluded (B4) | excluded (B4) | covered |
 | B13 session.headless | covered (`claude -p`) | excluded (the bridge never runs the probe) | covered (`codex exec`) |
 | E8 task.completed_passes | final sitting (`claude -p` disables the task tools, measured) | excluded (no event) | excluded (no event) |
-| C4b gate.ordinary_file_write | covered | covered | covered (later 1427 on Windows) |
+| C4b gate.ordinary_file_write | covered | covered | covered |
 | G4 compact.auto_on | covered | excluded (host default) | excluded (Codex's own limit decides; Gaia writes none) |
-| F5 identity.cli_caller | covered F5a | covered F5a | covered F5a (later 1427 on Windows: the sandbox refuses the child's gaia write) |
+| F5 identity.cli_caller | covered F5a | covered F5a | covered F5a |
 | G1 compact.main_reentry | covered | covered | covered (Codex compacts on its own past `model_auto_compact_token_limit`) |
 | G2 compact.child_keeps_contract | excluded (nothing compacts a specialist mid-turn) | covered | covered (no controls; CX:K05) |
 | G3 compact.scheduled | excluded (no tool schedules a compaction) | covered (no controls) | excluded (CX:K06) |

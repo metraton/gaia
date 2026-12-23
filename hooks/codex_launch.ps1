@@ -29,17 +29,17 @@ function Deny([string]$why) {
     exit 0
 }
 
-function Find-Python {
-    if ($Python -and [IO.Path]::IsPathRooted($Python) -and (Test-Path -LiteralPath $Python -PathType Leaf)) {
-        return , @($Python)
-    }
-    return $null
+function Test-Python {
+    return $Python -and [IO.Path]::IsPathRooted($Python) -and (Test-Path -LiteralPath $Python -PathType Leaf)
 }
 
-function Invoke-Python([string[]]$python, [string[]]$arguments, [byte[]]$stdin, [int]$seconds) {
+function Invoke-Python([string[]]$arguments, [byte[]]$stdin, [int]$seconds) {
+    if ([Console]::InputEncoding.GetPreamble().Length) {
+        [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
+    }
     $info = New-Object System.Diagnostics.ProcessStartInfo
-    $info.FileName = $python[0]
-    $info.Arguments = ((@($python | Select-Object -Skip 1) + $arguments | ForEach-Object { '"' + $_ + '"' }) -join ' ')
+    $info.FileName = $Python
+    $info.Arguments = (($arguments | ForEach-Object { '"' + $_ + '"' }) -join ' ')
     $info.UseShellExecute = $false
     $info.RedirectStandardInput = $true
     $info.RedirectStandardOutput = $true
@@ -64,27 +64,26 @@ try {
     $buffer = New-Object System.IO.MemoryStream
     [Console]::OpenStandardInput().CopyTo($buffer)
     $stdin = $buffer.ToArray()
-    $python = Find-Python
-    if (-not $python) {
+    if (-not (Test-Python)) {
         $missing = 'the Python this folder''s .codex/hooks.json records (' + $Python + ') cannot run; re-run gaia install --channel codex in this folder to record it'
         if ($gate) { Deny $missing }
         [Console]::Error.WriteLine('gaia: ' + $missing)
         exit 1
     }
-    $env:GAIA_PYTHON = $python[0]
+    $env:GAIA_PYTHON = $Python
     $script = Join-Path $root $Entry
     if (-not $gate) {
-        $run = Invoke-Python $python @($script) $stdin 0
+        $run = Invoke-Python @($script) $stdin 0
         Write-Bytes $run.Out
         [Console]::Error.Write($run.Err)
         exit $run.Rc
     }
-    $run = Invoke-Python $python @($script) $stdin $deadline
+    $run = Invoke-Python @($script) $stdin $deadline
     $folder = Join-Path ([IO.Path]::GetTempPath()) ('gaia-codex-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $folder | Out-Null
     [IO.File]::WriteAllBytes((Join-Path $folder 'out'), $run.Out)
     [IO.File]::WriteAllText((Join-Path $folder 'err'), $run.Err)
-    $floor = Invoke-Python $python @((Join-Path $root 'hooks\codex_floor.py'), $folder, [string]$run.Rc, [string]$deadline, $HookEvent) ([byte[]]@()) 0
+    $floor = Invoke-Python @((Join-Path $root 'hooks\codex_floor.py'), $folder, [string]$run.Rc, [string]$deadline, $HookEvent) ([byte[]]@()) 0
     Remove-Item -Recurse -Force $folder -ErrorAction SilentlyContinue
     if ($floor.Rc -ne 0) { Deny ('the floor check exited ' + $floor.Rc + ' after the hook exited ' + $run.Rc) }
     Write-Bytes $floor.Out
