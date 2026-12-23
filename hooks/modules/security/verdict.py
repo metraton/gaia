@@ -50,6 +50,7 @@ REMEDIATION: Dict[str, str] = {
     "floor.cli-caller": "Name your caller after the gaia verb: --caller with the turn id your kernel gives, or --caller main from the main session.",
     "floor.protected-path": "Edit the source in the Gaia repository and install it; never write the installed copy.",
     "floor.shell-write": "Write the file with the Write or Edit tool; a throwaway dump belongs under ~/.gaia/scratch.",
+    "floor.path-shell": "Name the file otherwise, or keep it in a folder that is not on PATH.",
     "floor.obfuscated-nesting": "Run the innermost command directly, with no shell wrapper around it.",
     "floor.indirect-execution": "Run the command directly, or commit it as a script file and run that file.",
     "floor.kubectl-secret-output": "Read the secret's metadata without its data, or ask the user for the value.",

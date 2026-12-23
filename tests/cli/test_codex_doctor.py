@@ -116,3 +116,23 @@ def test_a_codex_below_the_minimum_warns(workspace, monkeypatch):
 
     assert result["severity"] == "warning"
     assert "codex 0.149.1" in result["detail"]
+
+
+def test_a_workspace_folder_ahead_of_the_shells_warns_and_a_normal_path_passes(workspace, tmp_path, monkeypatch):
+    system, ahead = tmp_path / "system", workspace / ".venv" / "bin"
+    for folder in (system, ahead):
+        folder.mkdir(parents=True)
+    for name in ("bash", "sh", "pwsh.exe", "powershell.exe", "cmd.exe"):
+        (system / name).write_text("x", encoding="utf-8")
+    monkeypatch.setattr("gaia.path_shells.sandbox_writable", lambda workspace, data_folder: [workspace.resolve()])
+
+    monkeypatch.setenv("PATH", str(system))
+    assert doctor.check_codex_shells(workspace)["severity"] == "pass"
+    monkeypatch.setenv("PATH", os.pathsep.join([str(ahead), str(system)]))
+    result = doctor.check_codex_shells(workspace)
+
+    assert result["severity"] == "warning" and str(ahead) in result["detail"], result
+
+
+def test_the_shell_check_says_nothing_where_codex_is_not_wired(tmp_path):
+    assert doctor.check_codex_shells(tmp_path)["severity"] == "info"

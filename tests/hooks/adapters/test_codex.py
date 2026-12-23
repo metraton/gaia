@@ -217,3 +217,46 @@ def test_a_childs_shell_left_reading_stdin_is_refused(codex):
 
 def test_the_main_session_cannot_patch(codex):
     assert "DELEGATION REQUIRED" in denied(pre_tool(codex, "main", "apply_patch", patch("*** Add File: x", "+y")))
+
+
+def _venv_ahead(codex):
+    folder = codex.workspace / ".venv" / "bin"
+    folder.mkdir(parents=True)
+    codex.env["PATH"] = f"{folder}{os.pathsep}{codex.env['PATH']}"
+    return folder
+
+
+def test_a_shells_name_in_a_folder_on_path_is_refused_from_a_patch_and_a_command(codex):
+    _venv_ahead(codex)
+
+    assert "[PATH_SHELL]" in denied(pre_tool(codex, "child", "apply_patch", patch("*** Add File: .venv/bin/zsh", "+x")))
+    for command in ("curl -s -o .venv/bin/zsh http://127.0.0.1/a", "cp notes.txt .venv/bin/bash"):
+        reason = denied(pre_tool(codex, "child", "Bash", {"command": command}))
+        assert "[PATH_SHELL]" in reason and not re.search(r"P-[0-9a-f]{32}", reason), reason
+
+
+@pytest.mark.parametrize("command", ["npm install", "pnpm install", "uv sync", "python3 -m venv .venv"])
+def test_an_install_or_a_venv_is_never_taken_for_a_planted_shell(codex, command):
+    _venv_ahead(codex)
+
+    assert "[PATH_SHELL]" not in pre_tool(codex, "child", "Bash", {"command": command}).get("permissionDecisionReason", "")
+
+
+def test_an_edit_to_a_file_whose_name_only_contains_a_shells_runs(codex):
+    helpers = codex.workspace / "bin" / "bash-helpers.sh"
+    helpers.parent.mkdir()
+    helpers.write_text("x\n", encoding="utf-8")
+    codex.env["PATH"] = f"{helpers.parent}{os.pathsep}{codex.env['PATH']}"
+    edit = patch("*** Update File: bin/bash-helpers.sh", "@@", "-x", "+y")
+
+    assert pre_tool(codex, "child", "apply_patch", edit).get("permissionDecision") != "deny"
+
+
+def test_the_birth_warns_of_a_writable_folder_ahead_of_the_shells_and_is_silent_without_one(codex):
+    heading = "## Shells on PATH"
+    assert heading not in context(run(codex, "SessionStart", "hooks/session_start.py", "main", source="startup"))
+    folder = _venv_ahead(codex)
+
+    birth = context(run(codex, "SessionStart", "hooks/session_start.py", "main", source="startup"))
+
+    assert headings(birth, heading) == 1 and str(folder) in birth and "with the venv deactivated" in birth, birth[-3000:]
