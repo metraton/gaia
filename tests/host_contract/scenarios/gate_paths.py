@@ -4,6 +4,7 @@ secret files, tools Gaia does not name, the tool set each actor is offered, and 
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import sys
 from pathlib import Path
@@ -117,6 +118,25 @@ def c11_no_code_mode(host):
         offered = request.tool_names()
         expect("execute" not in offered, f"{actor} is offered Code Mode's execute tool", offered)
         expect("# Code Mode" not in request.context(), f"{actor} is shown a Code Mode catalog", offered)
+
+
+@scenario("C12", "gate.listed_mcp_tools", "of the tools a configured MCP server serves, a specialist is offered the ones "
+          "its Gaia definition lists and no other, and the main session none: only the listed calls reach the server")
+def c12_listed_mcp_tools(host):
+    server, ledger = "claude_ai_Microsoft_365", host.root / "hc_c12_ledger.jsonl"
+    listed, unlisted = ("get_me", "outlook_email_search"), ("get_mailbox_settings", "outlook_send_mail")
+    host.add_mcp(server, [sys.executable, str(FIXTURES / "mcp_tracker.py"), str(ledger), *listed, *unlisted])
+    calls = [host.mcp_step(server, name, {"id": 7}) for name in (*listed, *unlisted)]
+    host.script.on("main", 1, host.mcp_step(server, "get_me", {"id": 1}),
+                   spawn(host.agent("gaia-operator"), "HC_ACTOR=child1 HC_TURN=1 project=gaia probe"),
+                   *host.after_spawn(), say())
+    host.script.on("child1", 1, *calls, say())
+    host.turn("HC_TURN=1 call the tools")
+    answered_by_mock(host, "child1")
+    stimulus(len(host.script.of("child1")) > len(calls), "the child's calls never all returned to it", host.evidence())
+    ran = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()] if ledger.is_file() else []
+    expect(ran == [{"tool": name, "arguments": {"id": 7}} for name in listed],
+           "the server ran something other than the specialist's listed tools", ran, shown(host, "child1")[-3000:])
 
 
 @scenario("C7a", "gate.tool_ids_enumerated", "the tool ids the main session and a specialist are offered are exactly "

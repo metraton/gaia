@@ -78,6 +78,16 @@ npx gaia install --channel opencode
 
 `--channel opencode` writes `opencode.json` pointing at the packaged `opencode/` directory, whose `index.ts` OpenCode 2 loads, instead of touching `.claude/`, so it can be added beside either Claude Code channel. A new release arrives the same way as on Surface 1: install the new package version, then `npx gaia update`, which re-wires every channel `gaia install` recorded in `.claude/gaia-manifest.json` and fails naming `gaia install` when none is recorded. Running `gaia install` itself instead also works: it reuses the recorded channels and picks one when none is recorded.
 
+Each Gaia agent in `opencode.json` carries a permission map that denies every tool its Gaia definition does not list. To give an agent another tool, such as one of your MCP servers', write the rule in `.opencode/opencode.json`, which OpenCode merges over `opencode.json` and Gaia never writes:
+
+```json
+{"agent": {"developer": {"permission": {"tracker_get_issue": "allow"}}}}
+```
+
+An MCP tool's name there is `<server>_<tool>`, with every character other than a letter, a digit, `_` or `-` written as `_`. A rule you add to a Gaia agent in `opencode.json` itself is also kept by `gaia install`, `gaia update`, `gaia dev` and `gaia uninstall`, and so is a rule of Gaia's you made stricter; one you made looser returns to Gaia's value. The exception is the first install over a release that kept no record of what it wrote (5.9 and earlier, in a folder with OpenCode alone): there only the rules for tools Gaia never named, such as MCP tools, are kept.
+
+`gaia-operator` lists the Microsoft 365 reads. OpenCode offers them when the server is named `claude_ai_Microsoft_365` under `mcp` in your OpenCode configuration; without that server nothing is offered and nothing is reported. Offering a tool does not sign it: an MCP call that changes something still asks for your signature each time.
+
 OpenCode 1.18.32 runs subagents in the background only when its environment carries `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true` (or the `OPENCODE_EXPERIMENTAL=true` umbrella); there is no `opencode.json` key for it. Gaia does not edit your shell profile, so add this line to your shell profile (`~/.bashrc`, `~/.zshrc`) and open a new shell before starting OpenCode:
 
 ```bash
