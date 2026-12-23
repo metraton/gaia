@@ -167,14 +167,15 @@ def test_gaia_dev_from_a_real_pack_keeps_the_users_rules_and_uninstall_leaves_on
     config = gaia("dev", "--channel", "opencode")
     rules = config["agent"]["gaia-operator"]["permission"]
     assert rules["claude_ai_Microsoft_365_get_me"] == "allow"
-    users = {"claude_ai_Microsoft_365_get_me": "deny", "tracker_get_issue": "allow"}
-    rules.update({**users, "*": "allow"})
+    kept = {"claude_ai_Microsoft_365_get_me": "deny", "tracker_get_issue": "allow"}
+    loosened = {"*": "allow"}
+    rules.update({**kept, **loosened})
     config_path.write_text(json.dumps(config))
 
     rules = gaia("dev", "--channel", "opencode")["agent"]["gaia-operator"]["permission"]
-    assert users.items() <= rules.items()
+    assert kept.items() <= rules.items()
     assert rules["*"] == "deny"
 
-    before["agent"]["gaia-operator"] = {"permission": users}
+    before["agent"]["gaia-operator"] = {"permission": {**loosened, **kept}}
     assert gaia("uninstall") == before
     assert own.read_bytes() == own_before
