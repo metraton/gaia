@@ -356,8 +356,7 @@ def _folder_kind(path: str) -> str:
     return _STORE_FOLDER if in_a_home or os.path.lexists(os.path.join(path, "gaia.db")) else _STORE_FOLDER_NAME
 
 
-def _harness_folder(path: str) -> str:
-    """The innermost ``.claude``, ``.gaia`` or store folder that is or holds *path*; empty for none."""
+def _innermost_harness_folder(path: str) -> str:
     stores = _store_folders()
     for reading in (path, os.path.realpath(path)):
         folder, above = "", posixpath.normpath(reading.replace("\\", "/"))
@@ -589,32 +588,30 @@ class _Line:
     def _spellings(self, word: Word) -> List[str]:
         return list(dict.fromkeys(item for named in self._named_by(word) for shown in _shown(named) for item in self._expanded(shown)))
 
-    def _places(self, word: Word) -> Iterator[str]:
-        """The absolute paths *word* may name; none for one on another machine."""
+    def _local_places(self, word: Word) -> Iterator[str]:
         for spelling in self._spellings(word):
             if not _REMOTE.match(spelling) and not _URL.match(spelling):
                 yield self._anchored(spelling)
 
-    def _copied(self, program: str, sources: Sequence[Word], target: Word, whole: bool = True) -> None:
-        """Record the harness folders a copy by *program* lands on; *whole* when a source folder keeps its name there."""
+    def _copied(self, program: str, sources: Sequence[Word], target: Word, keeps_name: bool = True) -> None:
         if program not in _UNSIGNED_COPIERS:
             return
         for source in [Word(spelling, spelling) for word in sources for spelling in self._spellings(word)]:
-            named = whole and not (program == "rsync" and _CONTENTS_ONLY.fullmatch(source.typed))
+            named = keeps_name and not (program == "rsync" and _CONTENTS_ONLY.fullmatch(source.typed))
             for folder in self._named_by(target):
                 self._lands([source], _joined(folder, _base(source)) if named else folder)
                 for name in _HARNESS_NAMES:
                     inner = _joined(source, name)
-                    if not named and any(os.path.isdir(place) for place in self._places(inner)):
+                    if not named and any(os.path.isdir(place) for place in self._local_places(inner)):
                         self._lands([inner], _joined(folder, name))
 
     def _lands(self, sources: Sequence[Word], landing: Word) -> None:
         """Record the harness folder at *landing*, except a throwaway one and a copy out of a folder in use to one that is not."""
         used = (self.start, self.cwd)
-        owners = [_harness_folder(place) for source in sources for place in self._places(source) if not _is_throwaway(place)]
+        owners = [_innermost_harness_folder(place) for source in sources for place in self._local_places(source) if not _is_throwaway(place)]
         copies_out = any(owner and _in_use(owner, used) for owner in owners)
-        for place in self._places(landing):
-            folder = _harness_folder(place)
+        for place in self._local_places(landing):
+            folder = _innermost_harness_folder(place)
             if folder and not _is_throwaway(place) and not (copies_out and not _in_use(folder, used)):
                 self.replaced.append(folder)
 
@@ -907,7 +904,7 @@ class _Line:
         switches = [word.text for word in args if _is_option(word) and id(word) not in values_given]
         if name != "rsync" or not any(map(_RSYNC_WRITES_NOTHING.fullmatch, switches)):
             relative = name == "rsync" and _has_switch(args, _names("-R --relative"))
-            self._copied(name, [_unslashed(source) for source in sources] if relative else sources, target, whole=name != "xcopy")
+            self._copied(name, [_unslashed(source) for source in sources] if relative else sources, target, keeps_name=name != "xcopy")
 
     def _powershell_transfer(self, name: str, args: List[Word], fed: Sequence[Word]) -> Iterator[_Hit]:
         named, positional = _parameters(args)
@@ -928,7 +925,7 @@ class _Line:
         for folder in operands[1:2]:
             yield from self._landed(name, folder, map(_base, operands[2:]))
             if "/l" not in switches:
-                self._copied(name, operands[:1], folder, whole=False)
+                self._copied(name, operands[:1], folder, keeps_name=False)
 
     def _mkdir(self, name: str, args: List[Word]) -> Iterator[_Hit]:
         yield from self._judged(name, args, folders=False)
