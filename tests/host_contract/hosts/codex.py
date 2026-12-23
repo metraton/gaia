@@ -93,6 +93,12 @@ class Codex(Host):
                     hook.pop("args", None)
         self.hooks_path.write_text(json.dumps(hooks, indent=2), encoding="utf-8")
 
+    def lose_session_end(self) -> None:
+        """Wire a SessionEnd command that outlasts Codex's 3 s limit, so Codex kills it and Gaia's code never runs."""
+        hooks = json.loads(self.hooks_path.read_text(encoding="utf-8"))
+        hooks["hooks"]["SessionEnd"][0]["hooks"][0]["commandWindows"] = r"C:\Windows\System32\ping.exe -n 30 127.0.0.1"
+        self.hooks_path.write_text(json.dumps(hooks, indent=2), encoding="utf-8")
+
     def turn(self, prompt: str, *, session: str | None = None, timeout: int = 240, cwd=None) -> Turn:
         base = [self.binary, "exec"]
         if session:
