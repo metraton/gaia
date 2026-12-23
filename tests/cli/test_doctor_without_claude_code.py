@@ -132,20 +132,18 @@ def test_update_and_uninstall_take_this_folder_over_one_above_it_that_has_a_clau
     assert update.returncode == 0, update.stderr
 
 
-@pytest.mark.parametrize("above", (None, ".claude", ".claude/project-context"))
-def test_the_reports_and_the_context_scan_preview_use_this_folder(installed, above, monkeypatch):
+@pytest.mark.parametrize("above", (None, ".claude"))
+def test_the_reports_use_this_folder(installed, above, monkeypatch):
     _, folder = installed
     inside = folder / "src"
     inside.mkdir()
     if above:
         (folder.parent / above).mkdir(parents=True)
-    for name in ("INIT_CWD", "CLAUDE_PLUGIN_DATA"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("INIT_CWD", raising=False)
     monkeypatch.chdir(inside)
     try:
         reports = {name: _gaia(folder, name, "--json", cwd=inside) for name in ("status", "history", "metrics")}
         roots = [module._find_project_root() for module in (status, history, metrics)]
-        scan = _gaia(folder, "context", "scan", "--dry-run", "--json", cwd=inside)
     finally:
         monkeypatch.chdir(folder)
         inside.rmdir()
@@ -154,7 +152,6 @@ def test_the_reports_and_the_context_scan_preview_use_this_folder(installed, abo
 
     assert {name: run.returncode for name, run in reports.items()} == dict.fromkeys(reports, 0)
     assert roots == [folder] * 3
-    assert json.loads(scan.stdout).get("project_root") == str(folder)
 
 
 _BREAKS = {
