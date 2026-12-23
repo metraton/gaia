@@ -223,6 +223,79 @@ def test_a_plant_no_word_of_the_command_shows_is_left_to_the_warnings(folders, c
     assert path_shell_floor(command, folders("tools")) is None, command
 
 
+FOLDERS = ["tools", "./tools", "tools/", ".venv/bin", ".\\tools", "tools\\", ".venv\\bin"]
+OPTION_STYLES = [
+    f"{lead}{joint}{{}}" for lead in ("-o", "-d", "-C", "-O", "-x", "-qd") for joint in ("", " ")
+] + [f"{lead}{joint}{{}}" for lead in ("--output-dir", "--dest", "--into", "-outdir") for joint in ("=", " ")] + [
+    "-OutDir:{}", "-OutDir {}", "/out:{}", "/o{}",
+]
+UNPACKS = ["7z e a.7z {} bash", "unpack {} a.z pwsh.cmd", "unpack a.z sh {}"]
+
+
+@pytest.mark.parametrize("folder", FOLDERS)
+@pytest.mark.parametrize("style", OPTION_STYLES)
+@pytest.mark.parametrize("line", UNPACKS)
+def test_a_folder_any_option_gives_is_where_the_named_shell_lands(folders, line, style, folder):
+    command = line.format(style.format(folder))
+
+    assert path_shell_floor(command, folders("tools")), command
+
+
+FOLDER_SETTERS = [
+    "git -C {} mv a zsh", "git -C . -C {} mv a zsh", "git -c x.y=z -C {} mv a zsh", "git -C {} checkout HEAD -- bash",
+    "git -C {} restore bash", "git -C {} show --output=bash HEAD:x", "git -C {} show --output bash HEAD:x", "git -C {} archive -obash HEAD",
+    "git --work-tree {} checkout HEAD -- bash", "git --work-tree={} restore bash", "git -C . --work-tree={} checkout -- bash",
+    "GIT_WORK_TREE={} git checkout -- bash", "export GIT_WORK_TREE={}; git checkout -- bash",
+    "env -C {} cp a bash", "env -C{} cp a bash", "env --chdir={} cp a bash", "env --chdir {} git mv a bash", "sudo -D {} cp a bash",
+    "sudo --chdir={} touch bash", "find {} -name a -execdir mv {{}} bash \\;", "go build -C {} -o bash ./x", "gcc -C {} -obash a.c",
+    "cp -t{} src/bash", "cp -ft {} src/bash", "cp -ft{} src/bash", "cp --target={} src/bash", "mv -t{} src/bash", "ln -st{} src/bash",
+    "install -m755 -t{} src/bash", "install -Dt {} src/bash", "tar -xC{} -f a.tar bash", "tar -xC {} -f a.tar bash", "tar xfC a.tar {} bash",
+    "unzip -qd {} a.zip bash", "unzip a.zip bash -d{}", "7z e a.7z -o{} -ir!bash", "7z e a.7z -o{} -r bash", "wget -P{} http://h/bash",
+    "wget -P {} http://h/bash", "curl --output-dir {} -O http://h/bash", "curl --output-dir={} -O http://h/bash", "aria2c -d{} -o bash http://h/a",
+]
+
+
+@pytest.mark.parametrize("folder", FOLDERS)
+@pytest.mark.parametrize("line", FOLDER_SETTERS)
+def test_a_folder_set_beside_the_verb_is_where_it_writes(folders, line, folder):
+    command = line.format(folder)
+
+    assert path_shell_floor(command, folders("tools")), command
+
+
+@pytest.mark.parametrize("command", [
+    "7z e a.7z -o$HC_UNSET bash", "7z e a.7z -o\"$HC_UNSET\" bash", "unpack -o $HC_UNSET bash", "unpack --output-dir=$(cat f) bash",
+    "unzip a.zip bash -d$HC_UNSET", "git -C $HC_UNSET mv a zsh", "git --work-tree=$HC_UNSET checkout -- bash", "env -C $HC_UNSET cp a bash",
+    "cp -t$HC_UNSET src/bash", "find src -name a -execdir mv {} bash \\;", "tar -xf a.tar -C $HC_UNSET bash",
+])
+def test_a_folder_option_whose_value_is_hidden_is_refused_beside_a_shells_name(folders, command):
+    refused = path_shell_floor(command, folders())
+
+    assert refused, command
+    assert "has to be written out" in refused.reason
+
+
+@pytest.mark.parametrize("command", [
+    "xxd -r src/tool.txt tools/bash", "xxd src/tool.txt tools/bash", "xxd -p 1 tools/bash", "xxd -c 8 src/tool.txt tools/bash",
+    "xxd -r dump > tools/bash", "rsync -t src/tool.txt tools/bash", "cd tools && gcc -obash a.c",
+])
+def test_a_second_file_or_a_glued_one_is_still_a_destination(folders, command):
+    assert path_shell_floor(command, folders("tools")), command
+
+
+@pytest.mark.parametrize("command", [
+    "xxd tools/bash", "xxd -l 16 tools/bash", "xxd -c 8 -g 1 tools/bash", "git hash-object tools/bash", "git -C tools status bash",
+    "git -C tools log -- bash", "git -C src mv bash x", "git -C src mv tool.txt bash", "git --work-tree=src checkout -- bash", "7z l a.7z -oout bash",
+    "7z e a.7z -oout bash", "cp -tout src/bash", "cp -ft out src/bash", "rsync -rt tools/ out/", "env -C src cp tool.txt bash",
+    "env -C tools bash run.sh", "tar -C tools -czf out/a.tgz bash", "cargo -C tools run --bin sh", "docker run --workdir tools img bash",
+    "docker build -t $HC_UNSET bash", "docker run -d $HC_UNSET bash", "ssh -o $HC_UNSET h bash", "pytest --rootdir tools -k bash",
+    "find . -name '*.sh' -execdir bash {} \\;", "git -C $HC_UNSET status", "git -C $HC_UNSET checkout main", "make -C $HC_UNSET all",
+    "gcc -Os -otools/x cmd.c", "tar -C $HC_UNSET -czf out/a.tgz bash", "npm --prefix tools run bash", "strace -o out/log bash x.sh",
+])
+def test_a_folder_option_that_plants_nothing_is_free(folders, command):
+    assert path_shell_floor(command, folders("tools")) is None, command
+
+
 @pytest.mark.parametrize("lines", [
     ("*** Add File: ok.txt", "+x", " *** Add File: .venv/bin/zsh", "+x"),
     ("*** Add File: ok.txt", "+x", "  *** Update File: src/tool.txt", "*** Move to: .venv/bin/zsh", "@@", "-x", "+y"),
