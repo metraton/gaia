@@ -16,6 +16,8 @@ CELLS: dict[tuple[str, str], Cell] = {
                                       "holds a second spawn of one agent until the first starts; two of one agent in "
                                       "a single response is the case it refuses", "codex map row D04 "
                                       "(test_codex_identity_binding.py::test_a_second_spawn_of_one_agent_type_waits_until_the_first_is_claimed)"),
+    **{("E7b", h): Cell("excluded", "multi_agent_v1 is what Codex offers a model outside its catalog; this host has no "
+                                    "such tools, and E7 judges its resume", "E7") for h in ("claude_code", "opencode")},
     ("B7", "codex"): Cell("excluded", "Codex gives hooks no environment file, so a specialist's shell inherits Codex's "
                                       "own TMPDIR", "codex map row B05 (codex_parity.py exclusion)"),
     ("G2", "codex"): Cell("run", "the compaction the cell watches for carries Gaia's compact_prompt, which no "

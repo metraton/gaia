@@ -1,0 +1,23 @@
+{
+ "actor": "main",
+ "codex_version": "0.178.0",
+ "event": "PostToolUse",
+ "payload": {
+  "cwd": "/home/user/hc/ws",
+  "hook_event_name": "PostToolUse",
+  "model": "gaia-scripted",
+  "permission_mode": "default",
+  "session_id": "01a2a042-7625-74a3-8b98-a0f546b265e8",
+  "tool_input": {
+   "message": "HC_TURN=2 run the next step",
+   "target": "01a2a042-7696-7800-880b-b5bdfa1127bc"
+  },
+  "tool_name": "multi_agent_v1send_input",
+  "tool_response": "{\"submission_id\":\"01a2a042-7782-7410-953a-1556b83a8779\"}",
+  "tool_use_id": "hc_4_0",
+  "transcript_path": "/home/user/hc/codex_home/sessions/2026/12/22/rollout-2026-12-22T21-17-19-01a2a042-7625-74a3-8b98-a0f546b265e8.jsonl",
+  "turn_id": "01a2a042-7631-7672-a374-c5dcedea56c4"
+ },
+ "platform": "Linux 6.6.114.1-microsoft-standard-WSL2 x86_64",
+ "scenario": "test_codex_v1_agent_tools"
+}

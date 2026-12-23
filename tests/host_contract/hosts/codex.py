@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 from tests.host_contract.hosts.base import Host, Turn
-from tests.host_contract.mock_model import say, shell, wait
+from tests.host_contract.mock_model import agent_tool, dynamic, say, shell, wait
 from cli import _codex_load  # noqa: E402
 
 # Codex compacts on its own once a response reports a context past this limit (measured on 0.178.0: one compaction
@@ -21,6 +21,7 @@ from cli import _codex_load  # noqa: E402
 AUTO_COMPACT_LIMIT = 200000
 COMPACT_TURN = 900
 KNOWN_MODEL = "gpt-6.3-astra"
+UNKNOWN_MODEL = "gaia-scripted"
 WINDOWS = sys.platform == "win32"
 RUN_LINE = ((r"& '[^'\n]+' -I '[^'\n]+[\\/]bin[\\/]gaia'" if WINDOWS else r"/\S+ -I /\S+/bin/gaia")
             + r" approvals run P-[0-9a-f]{32} --caller [A-Za-z0-9_-]+")
@@ -33,6 +34,7 @@ class Codex(Host):
     registry_host = "codex"
     birth_host = "codex"
     native_agent = "default"
+    model_id = KNOWN_MODEL
     shell_tool = "Bash"
     reports_exit_status = False
     compaction_prompt = "Backed changes not yet stored"
@@ -79,7 +81,7 @@ class Codex(Host):
         self.codex_home.mkdir(parents=True, exist_ok=True)
         provider = 'model_provider = "scripted"\n'
         config = _codex_load._codex_config(self.workspace, self.model.port).replace(
-            'model = "gaia-scripted"', f'model = "{KNOWN_MODEL}"', 1)
+            'model = "gaia-scripted"', f'model = "{self.model_id}"', 1)
         (self.codex_home / "config.toml").write_text(
             config.replace(provider, f"{provider}model_auto_compact_token_limit = {AUTO_COMPACT_LIMIT}\n", 1),
             encoding="utf-8")
@@ -172,7 +174,20 @@ class Codex(Host):
 
     def after_spawn(self) -> list:
         """spawn_agent returns at once; wait_agent holds the turn until the child's final status arrives."""
-        return [wait()]
+        return [wait() if self.model_id == KNOWN_MODEL else self.v1("wait_agent", timeout_ms=180000)]
+
+    def offer_v1(self) -> None:
+        """Point Codex at a model id its catalog lacks, which it offers multi_agent_v1 in place of collaboration."""
+        self.model_id = UNKNOWN_MODEL
+        self.configure()
+
+    def v1(self, name: str, **fields):
+        """A call to multi_agent_v1's *name* on the child spawn_agent last answered with."""
+        def make(seen: str):
+            child = re.findall(r'"agent_id":"([0-9a-f-]{36})"', seen)[-1]
+            named = {"wait_agent": {"targets": [child]}, "resume_agent": {"id": child}}.get(name, {"target": child})
+            return agent_tool(name, {**named, **fields})
+        return dynamic(make)
 
     def compact(self, session: str) -> None:
         """Compact *session* the way ``codex exec`` can: a turn whose tool call reports a context past the limit."""
