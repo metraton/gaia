@@ -68,12 +68,32 @@ def finalize(codex, contract: str, state: str = "BLOCKED", **envelope) -> None:
         assert done.returncode == 0, done.stderr[-2000:]
 
 
-def row(codex, contract: str) -> dict:
+def rows(codex, **match) -> list:
     sys.path.insert(0, str(ROOT))
     from gaia.store.writer import list_agent_contract_handoffs
 
-    rows = list_agent_contract_handoffs(contract_id=contract, db_path=codex.data / "gaia.db", limit=1)
-    return rows[0] if rows else {}
+    return list_agent_contract_handoffs(**match, db_path=codex.data / "gaia.db", limit=10)
+
+
+def row(codex, contract: str) -> dict:
+    return next(iter(rows(codex, contract_id=contract)), {})
+
+
+def v1_payload(event: str, tool: str) -> dict:
+    """The payload Codex sent for multi_agent_v1's *tool*, its child's id replaced by this suite's."""
+    folder = FIXTURES / "multi_agent_v1"
+    spawned = json.loads((folder / "PostToolUse.spawn_agent.json").read_text(encoding="utf-8"))["payload"]
+    child = json.loads(spawned["tool_response"])["agent_id"]
+    measured = json.loads((folder / f"{event}.{tool}.json").read_text(encoding="utf-8").replace(child, CHILD))["payload"]
+    return {key: value for key, value in measured.items() if key not in ("cwd", "session_id")}
+
+
+def v1(codex, event: str, tool: str, tool_name: str | None = None, **tool_input) -> dict:
+    """The hookSpecificOutput for that payload, with *tool_name* or a *tool_input* field changed when given."""
+    payload = v1_payload(event, tool)
+    payload.update(tool_name=tool_name or payload["tool_name"], tool_input={**payload["tool_input"], **tool_input})
+    entry = {"PreToolUse": "hooks/pre_tool_use.py", "PostToolUse": "hooks/post_tool_use.py"}[event]
+    return run(codex, event, entry, "main", **payload).get("hookSpecificOutput") or {}
 
 
 def test_a_spawn_whose_message_names_no_project_is_refused(codex):
@@ -107,11 +127,76 @@ def test_a_specialist_cannot_spawn(codex, name):
     assert "[CODEX_SPAWN]" in denied(child_call(codex, spawned, tool_name=name))
 
 
-@pytest.mark.parametrize("name", ["send_input", "multi_agent_v1send_input", "resume_agent", "multi_agent_v1resume_agent"])
-def test_a_multi_agent_v1_continuation_is_refused(codex, name):
-    born(codex)
+@pytest.mark.parametrize("spelled", [str, str.upper], ids=["as-spawned", "upper-case"])
+def test_send_input_to_a_bound_child_lands_on_its_own_contract(codex, spelled):
+    contract = born(codex)
 
-    assert "[CODEX_CONTINUE]" in denied(pre_tool(codex, "main", name, {"id": CHILD, "message": "go on"}))
+    sent = v1(codex, "PreToolUse", "send_input", target=spelled(CHILD))
+    continued = child_call(codex, "echo hc_continued").get("additionalContext", "")
+    finalize(codex, contract)
+
+    assert sent.get("permissionDecision") != "deny", sent
+    assert "# Your Contract (resumed)" in continued and f"contract_id: {contract}" in continued, continued
+    assert stop(codex) == {} and row(codex, contract).get("agent_state") == "BLOCKED"
+    assert [found["contract_id"] for found in rows(codex, harness_agent_id=CHILD)] == [contract]
+
+
+@pytest.mark.parametrize("name", ["resume_agent", "send_input"])
+def test_continuing_a_closed_child_by_its_agent_id_opens_the_row_that_continues_it(codex, name):
+    contract = born(codex)
+    finalize(codex, contract)
+    assert stop(codex).get("decision") != "block"
+
+    assert v1(codex, "PreToolUse", name).get("permissionDecision") != "deny"
+    resumed = CONTRACT.search(child_call(codex, "echo hc_continued").get("additionalContext", ""))
+
+    assert resumed and resumed.group(1) != contract, "no row continues the closed contract"
+    finalize(codex, resumed.group(1), "NEEDS_INPUT")
+    assert row(codex, resumed.group(1)).get("continues_handoff_id") == row(codex, contract).get("id")
+    assert row(codex, resumed.group(1)).get("agent_state") == "NEEDS_INPUT"
+    assert row(codex, contract).get("agent_state") == "BLOCKED"
+
+
+@pytest.mark.parametrize("name", ["send_input", "resume_agent"])
+def test_continuing_an_agent_no_contract_is_bound_to_is_refused_saying_so(codex, name):
+    born(codex, child=SIBLING)
+
+    reason = denied(v1(codex, "PreToolUse", name))
+
+    assert "no Gaia contract" in reason and CHILD in reason, reason
+
+
+@pytest.mark.parametrize("name", ["multi_agent_v1.send_input", "multi_agent_v1__send_input", "Send_Input", "send_input",
+                                  "MULTI_AGENT_V1.RESUME_AGENT", "multi_agent_v1/resume_agent"])
+def test_a_continuation_in_a_spelling_codex_does_not_send_is_refused(codex, name):
+    born(codex)
+    measured = "resume_agent" if "resume" in name.lower() else "send_input"
+
+    assert "[CODEX_CONTINUE]" in denied(v1(codex, "PreToolUse", measured, tool_name=name))
+
+
+def test_close_agent_settles_a_running_childs_row_and_a_resume_reopens_that_contract(codex):
+    contract = born(codex)
+    assert row(codex, contract).get("agent_state") == "DISPATCHED"
+
+    assert v1(codex, "PreToolUse", "close_agent").get("permissionDecision") != "deny"
+    closed = row(codex, contract)
+    v1(codex, "PreToolUse", "resume_agent")
+    resumed = child_call(codex, "echo hc_continued").get("additionalContext", "")
+    finalize(codex, contract)
+
+    assert closed.get("agent_state") != "DISPATCHED" and closed.get("cut_reason") == "backstop_capture", closed
+    assert f"contract_id: {contract}" in resumed, resumed
+    assert row(codex, contract).get("agent_state") == "BLOCKED"
+
+
+@pytest.mark.parametrize("name", ["send_input", "resume_agent", "close_agent"])
+def test_a_specialist_neither_continues_nor_closes_a_child(codex, name):
+    contract = born(codex)
+    measured = v1_payload("PreToolUse", name)
+
+    assert "Only the orchestrator" in denied(child_call(codex, measured["tool_input"], tool_name=measured["tool_name"]))
+    assert row(codex, contract).get("agent_state") == "DISPATCHED"
 
 
 def test_a_spawn_codex_never_started_stops_blocking_once_it_is_past_the_start_window(codex):
@@ -169,6 +254,21 @@ def test_continuing_a_closed_child_continues_its_contract(codex):
     assert spawn(codex).get("permissionDecision") != "deny", "the continuation left an unclaimed row behind"
 
 
+@pytest.mark.parametrize("tool", ["followup_task", "send_input"])
+def test_a_continued_turn_that_calls_no_tool_ends_free_and_opens_no_row(codex, tool):
+    contract = born(codex)
+    finalize(codex, contract)
+    stop(codex)
+
+    sent = v1(codex, "PreToolUse", tool) if tool == "send_input" else pre_tool(
+        codex, "main", "collaborationfollowup_task", {"target": "/root/hc_child", "message": "go on"})
+
+    assert sent.get("permissionDecision") != "deny"
+    assert stop(codex, last_assistant_message="plain answer") == {}
+    assert [(found["contract_id"], found["agent_state"]) for found in rows(codex, harness_agent_id=CHILD)] == [
+        (contract, "BLOCKED")]
+
+
 def test_a_child_compaction_hands_its_kernel_back_on_its_next_tool_call(codex):
     contract = born(codex)
     assert child_call(codex, "echo before").get("additionalContext", "").count("# Your Contract") == 0
@@ -207,12 +307,15 @@ def test_a_valid_close_stores_its_proposals(codex):
     assert list_proposals(contract_id=contract, db_path=codex.data / "gaia.db")
 
 
-def test_the_orchestrator_reads_the_close_on_its_next_wait_agent_once(codex):
+@pytest.mark.parametrize("wait", [
+    {"tool_name": "collaborationwait_agent", "tool_input": {"timeout_ms": 10000},
+     "tool_response": '{"message":"Wait completed.","timed_out":false}'},
+    v1_payload("PostToolUse", "wait_agent"),
+], ids=["collaboration", "multi_agent_v1"])
+def test_the_orchestrator_reads_the_close_on_its_next_wait_agent_once(codex, wait):
     contract = born(codex)
     finalize(codex, contract)
     stop(codex)
-    wait = {"tool_name": "collaborationwait_agent", "tool_input": {"timeout_ms": 10000},
-            "tool_response": '{"message":"Wait completed.","timed_out":false}'}
 
     first = run(codex, "PostToolUse", "hooks/post_tool_use.py", "main", **wait)
     again = run(codex, "PostToolUse", "hooks/post_tool_use.py", "main", **wait)

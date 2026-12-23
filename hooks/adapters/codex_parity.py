@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import FrozenSet, Optional, Tuple
+from typing import Dict, FrozenSet, Optional, Tuple
 
 from .opencode_parity import COMMAND_GATE_MATCHER, Registration
 
@@ -12,6 +12,15 @@ CODEX_EVENTS: FrozenSet[str] = frozenset({
     "SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest",
     "Stop", "SubagentStart", "SubagentStop", "PreCompact", "PostCompact",
 })
+
+# multi_agent_v1, which a model outside Codex's catalog gets: each tool's hook spelling and the input key naming the child.
+V1_AGENT_TOOLS: Dict[str, Tuple[str, Optional[str]]] = {
+    "spawn_agent": ("spawn_agent", None),
+    "wait_agent": ("multi_agent_v1wait_agent", "targets"),
+    "send_input": ("multi_agent_v1send_input", "target"),
+    "resume_agent": ("multi_agent_v1resume_agent", "id"),
+    "close_agent": ("multi_agent_v1close_agent", "target"),
+}
 
 
 @dataclass(frozen=True)

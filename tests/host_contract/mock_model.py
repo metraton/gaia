@@ -86,6 +86,11 @@ def wait(timeout_ms: int = 180000) -> Step:
     return Step("tools", ({"kind": "wait", "timeout_ms": timeout_ms},))
 
 
+def agent_tool(name: str, arguments: dict) -> Step:
+    """A call to Codex's agent tool *name*, under the namespace that offers it."""
+    return Step("tools", ({"kind": "agent", "name": name, "arguments": arguments},))
+
+
 def task_name(prompt: str, description: str) -> str:
     """The Codex task a spawn names: its HC_ACTOR, so two children of one response get two names."""
     actor = ACTOR.search(prompt)
@@ -439,6 +444,8 @@ class Model(BaseHTTPRequestHandler):
                 return _namespaced(tools, "spawn_agent", arguments, call_id)
             if kind == "wait":
                 return _namespaced(tools, "wait_agent", {"timeout_ms": call["timeout_ms"]}, call_id)
+            if kind == "agent":
+                return _namespaced(tools, call["name"], call["arguments"], call_id)
             if kind == "resume":
                 return _namespaced(tools, "followup_task", {"target": call["session"], "message": call["prompt"]},
                                    call_id)
