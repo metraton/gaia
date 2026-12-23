@@ -125,8 +125,10 @@ def ended(owner: dict) -> bool:
 
 def watch(owner: dict) -> None:
     """Remove *owner*'s rows once it ends, again until none is left: a registry write in flight can restore one."""
-    from modules.session.session_registry import unregister_owner
+    from modules.session.session_registry import owner_recorded, unregister_owner
 
+    # The registry imports its paths on first use, and an uninstall can delete them before *owner* ends.
+    owner_recorded(owner)
     if ended(owner):
         while unregister_owner(owner):
             time.sleep(_RECHECK_SECONDS)
