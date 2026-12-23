@@ -87,7 +87,6 @@ _INTO_OPTION = re.compile(r"-(?:(?![gmotS])[A-Za-z])*t(.*)|--t[a-z-]*(?:=(.*))?"
 _INTO_PROGRAMS = frozenset({"cp", "mv", "ln", "install"})
 _RUN_FOLDER_OPTION = re.compile(r"-C|(?i:--chdir|--cwd|--directory|--work(?:ing)?-?(?:dir(?:ectory)?|tree)|-wo[a-z]*)")
 _XXD_VALUE_OPTION = re.compile(r"-(?:c(?:ols)?|g(?:roupsize)?|l(?:en)?|n(?:ame)?|o(?:ffset)?|R|s(?:eek|kip)?)")
-# Programs whose operands name an image, a host or a command to run there, not a file they leave here.
 _RUN_ELSEWHERE = frozenset({"docker", "podman", "nerdctl", "kubectl", "oc", "tmux", "screen", "ssh", "nix-shell", "nix"})
 _CODE_OPTION = re.compile(r"-[a-zA-Z]*[cer]|--eval|--print|-p")
 _SWITCH = re.compile(r"-(?:force|nonewline|noclobber|append|passthru|confirm|verbose|whatif|recurse|T)")
@@ -298,7 +297,6 @@ class _Given(NamedTuple):
 
 
 def _option_values(words: List[str]) -> Iterator[_Given]:
-    """Every value an option may give, detached, joined or glued to a bundle, and whether that option names an output."""
     for word, after in zip(words[1:], [*words[2:], ""]):
         if joined := _JOINED_VALUE.fullmatch(word):
             yield _Given(joined[2], bool(_OUTPUT_OPTION.fullmatch(joined[1].replace("/", "-"))))
