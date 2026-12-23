@@ -108,6 +108,15 @@ class OpenCode(Host):
         config.setdefault("mcp", {})[name] = {"type": "local", "command": list(argv), "enabled": True}
         self._write_config(config)
 
+    def mcp_step(self, server: str, name: str, arguments: dict):
+        return tool(f"{server}_{name}", arguments)
+
+    def deny_mcp(self, server: str, name: str) -> None:
+        config = self._config()
+        for holder in (config, *(a for a in (config.get("agent") or {}).values() if isinstance(a, dict))):
+            holder.setdefault("permission", {})[f"{server}_{name}"] = "deny"
+        self._write_config(config)
+
     def deny_shell(self, command: str) -> None:
         """The deny goes last in the folder's shell rules and in every agent's, since OpenCode's last match wins."""
         config = self._config()

@@ -17,6 +17,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
+from gaia.approvals.mcp_text import is_call_text
+
 from .types import ConsentRequest, HookEvent, ToolResult
 
 logger = logging.getLogger(__name__)
@@ -232,8 +234,25 @@ def failure_verdict(error: Exception) -> PolicyVerdict:
     return PolicyVerdict(refusal=f"Error during security validation: {str(error)}")
 
 
+MCP_UNSIGNABLE = "[MCP_UNSIGNABLE] This MCP call did not run and Gaia cannot offer it for a signature:"
+
+
+def _mcp_held_reason(held: dict) -> str:
+    refusal = held["refusal"] or {}
+    if refusal.get("check") == "order":
+        why = f"it is out of order: run step [{held['next_index']}] first, then this one"
+    elif refusal.get("check") == "held":
+        why = (f"call {refusal['tool_use_id']} already took it and its outcome was never reported, so it may have run. "
+               "Read the server for the result; request a new signature only if it did not happen")
+    else:
+        why = "this call already took a step of it; retry from a new call"
+    return f"[MCP_SIGNED_ONCE] {held['approval_id']} signs this exact call, but {why}. Nothing ran."
+
+
 class ToolPolicy:
-    """Gaia's decisions about shell, Task/Agent and file calls.
+    """Gaia's decisions about shell, Task/Agent, file and MCP calls.
+
+    ``OWN_MCP_TOOLS`` names Gaia's own MCP tools on this host, which are never signed or refused.
 
     ``PRIMARY_AGENT_TYPE`` names the requester of a Bash call whose event
     carries no agent; the approval core never defaults an identity, so a host
@@ -245,6 +264,7 @@ class ToolPolicy:
     local-work relief.
     """
 
+    OWN_MCP_TOOLS: frozenset = frozenset()
     PRIMARY_AGENT_TYPE = ""
     HOST_NAME = "unattributed"
     AGENT_ID_NAMES_SCRATCH = False
@@ -274,6 +294,10 @@ class ToolPolicy:
         logger.info("Hook invoked: tool=%s, params=%s", tool_name, json.dumps(tool_input)[:200])
 
         try:
+            if tool_name in self.OWN_MCP_TOOLS or is_call_text(tool_name):
+                ungated = ungated_command_verdict(tool_name, tool_input)
+                if tool_name in self.OWN_MCP_TOOLS or not ungated.is_silent:
+                    return ungated
             # Delegate mode restricts the orchestrator (main session) before any
             # other logic runs; subagents are unaffected.
             from modules.orchestrator.delegate_mode import check_delegate_mode
@@ -292,6 +316,8 @@ class ToolPolicy:
             if not isinstance(tool_input, dict):
                 return PolicyVerdict(refusal="Error: Invalid parameters")
 
+            if is_call_text(tool_name):
+                return self._mcp_verdict(tool_name, tool_input, hook_data)
             lowered = tool_name.lower()
             if lowered in SHELL_TOOLS:
                 return self._bash_verdict(tool_name, tool_input, hook_data=hook_data)
@@ -321,6 +347,76 @@ class ToolPolicy:
             return ungated_command_verdict(tool_name, tool_input)
         except Exception as e:
             return failure_verdict(e)
+
+    def _mcp_verdict(self, tool_name: str, arguments: dict, hook_data: dict) -> PolicyVerdict:
+        """Let a read run; run a change once, on the grant this turn holds for exactly this call, else deny it naming a request."""
+        from gaia.approvals.core import CLEAR_SECRET_REFUSAL, RequesterError, event_turn, match_command, resolve_requester
+        from gaia.approvals.mcp_text import UnsignableCall, call_text
+        from gaia.redaction import has_clear_secret
+        from gaia.store.writer import find_unconsumed_plan_item, settle_plan_command
+        from modules.core.state import create_pre_hook_state, save_hook_state
+        from modules.security.mcp_calls import judge
+
+        session_id, tool_use_id = str(hook_data.get("session_id") or ""), str(hook_data.get("tool_use_id") or "")
+        agent_type, turn = str(hook_data.get("agent_type") or ""), event_turn(hook_data.get("agent_id"))
+        try:
+            call = judge(tool_name)
+            if call.is_free:
+                return PolicyVerdict()
+            text = call_text(tool_name, arguments)
+            resolve_requester(session_id, agent_type)
+        except (UnsignableCall, RequesterError) as exc:
+            return PolicyVerdict(decision="deny", reason=f"{MCP_UNSIGNABLE} {exc}.")
+        if has_clear_secret(text):
+            return PolicyVerdict(decision="deny", reason=f"{MCP_UNSIGNABLE} {CLEAR_SECRET_REFUSAL}.")
+        if not tool_use_id:
+            return PolicyVerdict(decision="deny", reason=f"{MCP_UNSIGNABLE} the host names no id for this call.")
+
+        held = find_unconsumed_plan_item(
+            text, session_id=session_id, agent_id=agent_type, turn=turn, tool_use_id=tool_use_id,
+        )
+        if held is None:
+            return self._mcp_request(call, text, session_id, agent_type, turn, hook_data.get("cwd") or os.getcwd())
+        reserved = None if held["refusal"] else match_command(
+            text, cwd=held["cwd"], session_id=session_id, agent_id=agent_type, tool_use_id=tool_use_id,
+            turn=turn, lane="mcp",
+        )
+        if reserved is None:
+            return PolicyVerdict(decision="deny", reason=_mcp_held_reason(held))
+        saved = save_hook_state(create_pre_hook_state(
+            tool_name=tool_name, command=text, tier="T3", session_id=session_id, tool_use_id=tool_use_id,
+            allowed=True, consumed_approval_id=reserved["approval_id"], command_set_reservation=reserved,
+        ))
+        if not saved:
+            settle_plan_command(
+                reserved["approval_id"], session_id=session_id, tool_use_id=tool_use_id, success=False,
+                failure_reason="PreToolUse correlation state could not be persisted",
+            )
+            return PolicyVerdict(refusal="MCP call denied: host correlation state unavailable")
+        return PolicyVerdict()
+
+    @staticmethod
+    def _mcp_request(call, text: str, session_id: str, agent_type: str, turn: str, cwd: str) -> PolicyVerdict:
+        """Deny *call* naming the request that already holds it, else a new one sealed without phrases."""
+        from gaia.approvals.core import seal_request
+        from gaia.approvals.store import insert_requested
+        from gaia.approvals.surface import TITLE_MAX
+        from modules.security.approval_messages import build_t3_blocked_denial_message
+        from modules.security.mcp_calls import sealed_verdict
+        from modules.tools.bash_validator import _find_pending_plan_set_in_db, _phrases_request_line
+
+        approval_id = _find_pending_plan_set_in_db(text, session_id, agent_type, turn) or insert_requested(
+            seal_request(
+                "command_set", [{"command": text, "cwd": cwd, "verdict": sealed_verdict(call)}],
+                what=f"Call {call.tool} on {call.server}"[:TITLE_MAX], session_id=session_id, agent_id=agent_type,
+                turn=turn,
+            ),
+            agent_id=agent_type, session_id=session_id,
+        )
+        return PolicyVerdict(decision="deny", approval_id=approval_id, reason=build_t3_blocked_denial_message(
+            approval_id=approval_id, command=text, verb=call.verb, category="MCP CALL",
+            request_line=_phrases_request_line(approval_id),
+        ))
 
     def _bash_verdict(
         self,
@@ -1038,7 +1134,8 @@ class ToolPolicy:
             consumed_approval_id = (
                 pre_state.metadata.get("consumed_approval_id") if pre_state else None
             )
-            if str(tool_name).lower() in SHELL_TOOLS and consumed_approval_id:
+            is_mcp = is_call_text(tool_name)
+            if (is_mcp or str(tool_name).lower() in SHELL_TOOLS) and consumed_approval_id:
                 reservation = pre_state.metadata.get("command_set_reservation") or {}
                 if hook_data.get("is_interrupt") is True:
                     logger.info(
@@ -1065,7 +1162,8 @@ class ToolPolicy:
                         command=reservation.get("command") or pre_state.command,
                         session_id=post_session_id,
                         tool_use_id=tool_use_id,
-                        exit_code=tool_result.exit_code,
+                        exit_code=None if is_mcp else tool_result.exit_code,
+                        succeeded=success if is_mcp else None,
                         reserved=bool(reservation),
                         terminal_event=str(hook_data.get("hook_event_name") or ""),
                         error="" if success else str(output),

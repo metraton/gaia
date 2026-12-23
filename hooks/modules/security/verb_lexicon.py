@@ -40,6 +40,13 @@ CHANGE_VERB_CLASSES: Dict[str, FrozenSet[str]] = {
     }),
 }
 
+# Words of an MCP tool's name only; as shell verbs they are local or free, so no command verdict reads them.
+MCP_CHANGE_WORDS: FrozenSet[str] = frozenset({"add", "archive", "draft", "forward", "reject", "resolve", "run"})
+MCP_READ_WORDS: FrozenSet[str] = frozenset({
+    "check", "count", "describe", "fetch", "find", "get", "inspect", "list", "locate", "lookup",
+    "open", "preview", "query", "read", "search", "show", "view",
+})
+
 # Only a family proven local relieves these words; an unmodelled CLI (`rclone copy`) is not proven local.
 AMBIGUOUS_VERBS: FrozenSet[str] = frozenset({"set", "copy", "start", "tag", "label", "annotate"})
 LOCAL_FAMILIES: FrozenSet[str] = frozenset({"docker"})

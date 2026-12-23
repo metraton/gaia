@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 from tests.host_contract.hosts.base import Host, Turn
-from tests.host_contract.mock_model import agent_tool, dynamic, say, shell, wait
+from tests.host_contract.mock_model import agent_tool, dynamic, nested, say, shell, wait
 from cli import _codex_load  # noqa: E402
 
 # Codex compacts on its own once a response reports a context past this limit (measured on 0.178.0: one compaction
@@ -151,6 +151,20 @@ class Codex(Host):
         done = subprocess.run(line if WINDOWS else shlex.split(line), input=json.dumps(payload), text=True,
                               capture_output=True, cwd=str(self.workspace), env=self.env(), timeout=120, check=False)
         return json.loads(done.stdout) if done.stdout.strip() else {"exit": done.returncode, "stderr": done.stderr}
+
+    def add_mcp(self, name: str, argv: list) -> None:
+        self._append_config(f"[mcp_servers.{name}]\ncommand = {json.dumps(argv[0])}\nargs = {json.dumps(argv[1:])}\n")
+
+    def mcp_step(self, server: str, name: str, arguments: dict):
+        return nested(f"mcp__{server}__{name}", arguments)
+
+    def deny_mcp(self, server: str, name: str) -> None:
+        """A tool that asks, which ``codex exec`` refuses; ``disabled_tools`` would withhold it from the model."""
+        self._append_config(f'[mcp_servers.{server}.tools.{name}]\napproval_mode = "prompt"\n')
+
+    def _append_config(self, text: str) -> None:
+        path = self.codex_home / "config.toml"
+        path.write_text(path.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8")
 
     def deny_shell(self, command: str) -> None:
         """An execpolicy rule in CODEX_HOME that forbids *command* and the run line of any signed step."""

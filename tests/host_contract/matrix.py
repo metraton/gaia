@@ -27,6 +27,8 @@ CELLS: dict[tuple[str, str], Cell] = {
                                   "same pinned set (measured), so the pin guards the host version alone", controls=()),
     ("C6a", "codex"): Cell("later", "a specialist's mcp__ call reaches no Gaia gate on Codex yet",
                            "task 1434 (MCP per-call signing, D404)"),
+    ("F7a", "opencode"): Cell("later", "Gaia still refuses every OpenCode MCP call as a tool it does not name",
+                              "task 1434 (MCP per-call signing, D404)"),
     ("D13", "codex"): Cell("excluded", "Codex offers no web fetch tool; its web search runs on the provider's side",
                            "codex map row T09"),
     **{("A5", h): Cell("excluded", "the version floor this scenario stubs is OpenCode's (OpenCode 2, 2.6.1 or later); "

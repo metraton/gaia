@@ -1,0 +1,14 @@
+{
+  "claude_code": {
+    "version": "2.1.333",
+    "before": {"session_id": "<session>", "cwd": "<cwd>", "permission_mode": "acceptEdits", "agent_id": "<agent>", "agent_type": "<agent type>", "hook_event_name": "PreToolUse", "tool_name": "mcp__tracker__delete_issue", "tool_input": {"id": 7}, "tool_use_id": "<call>", "mcp_server": {"name": "tracker", "source": "dynamic"}},
+    "after": {"session_id": "<session>", "cwd": "<cwd>", "permission_mode": "acceptEdits", "agent_id": "<agent>", "agent_type": "<agent type>", "hook_event_name": "PostToolUse", "tool_name": "mcp__tracker__delete_issue", "tool_input": {"id": 7}, "tool_response": [{"type": "text", "text": "hc_tracker_ran delete_issue"}], "tool_use_id": "<call>", "duration_ms": 84, "mcp_server": {"name": "tracker", "source": "dynamic"}},
+    "failed": {"session_id": "<session>", "cwd": "<cwd>", "permission_mode": "acceptEdits", "agent_id": "<agent>", "agent_type": "<agent type>", "hook_event_name": "PostToolUseFailure", "tool_name": "mcp__tracker__delete_issue", "tool_input": {"id": 7}, "tool_use_id": "<call>", "error": "hc_tracker_ran delete_issue", "is_interrupt": false, "duration_ms": 20, "mcp_server": {"name": "tracker", "source": "dynamic"}}
+  },
+  "codex": {
+    "version": "0.178.0",
+    "before": {"session_id": "<session>", "turn_id": "<turn>", "agent_id": "<agent>", "agent_type": "<agent type>", "cwd": "<cwd>", "hook_event_name": "PreToolUse", "model": "gpt-6.3-astra", "permission_mode": "default", "tool_name": "mcp__tracker__delete_issue", "tool_input": {"id": 7}, "tool_use_id": "<call>"},
+    "after": {"session_id": "<session>", "turn_id": "<turn>", "agent_id": "<agent>", "agent_type": "<agent type>", "cwd": "<cwd>", "hook_event_name": "PostToolUse", "model": "gpt-6.3-astra", "permission_mode": "default", "tool_name": "mcp__tracker__delete_issue", "tool_input": {"id": 7}, "tool_response": {"content": [{"type": "text", "text": "hc_tracker_ran delete_issue"}], "isError": false}, "tool_use_id": "<call>"},
+    "permission": {"session_id": "<session>", "turn_id": "<turn>", "agent_id": "<agent>", "agent_type": "<agent type>", "cwd": "<cwd>", "hook_event_name": "PermissionRequest", "model": "gpt-6.3-astra", "permission_mode": "default", "tool_name": "mcp__tracker__delete_issue", "tool_input": {"id": 7}}
+  }
+}
