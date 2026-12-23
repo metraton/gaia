@@ -264,10 +264,10 @@ def resolve_close(
     Host-neutral facade over the SAME two-way split Claude Code's own
     SubagentStop backstop makes (``hooks.modules.agents.handoff_persister.
     persist_handoff``), reached here from a session-level signal (idle,
-    error, deleted) instead of a transcript. A draft that already declares a
-    valid CLOSED_TURN_PLAN_STATUSES verdict closes CLEANLY -- the same state
-    verbatim, cut_reason cleared. Any other draft (absent, unreadable, still
-    IN_PROGRESS) closes CUT, with ``CUT_REASON_BACKSTOP_CAPTURE``.
+    error, deleted) instead of a transcript. A row still 'DISPATCHED' was never
+    finalized, so it always closes CUT, with ``CUT_REASON_BACKSTOP_CAPTURE``. A
+    close its draft declares keeps its state, except COMPLETE: no check ran on
+    it and COMPLETE is write-once, so it reads IN_PROGRESS like any other draft.
 
     Idempotent by this function's own check: a row already off 'DISPATCHED'
     -- clean or cut, by this facade or the agent's own finalize -- is read as
@@ -292,7 +292,7 @@ def resolve_close(
         import json as _json
 
         from gaia.contract.drafts import load_draft
-        from gaia.state import CLOSED_TURN_PLAN_STATUSES, CUT_REASON_BACKSTOP_CAPTURE
+        from gaia.state import CLOSED_TURN_PLAN_STATUSES, CUT_REASON_BACKSTOP_CAPTURE, TERMINAL_PLAN_STATUSES
         from gaia.store.writer import (
             find_dispatch_row_by_harness_agent_id,
             finalize_agent_contract_handoff,
@@ -318,13 +318,12 @@ def resolve_close(
             else None
         )
 
-        if declared_state in CLOSED_TURN_PLAN_STATUSES:
-            agent_state, cut_reason = declared_state, None
-        else:
-            agent_state, cut_reason = "IN_PROGRESS", CUT_REASON_BACKSTOP_CAPTURE
+        keeps_state = declared_state in CLOSED_TURN_PLAN_STATUSES and declared_state not in TERMINAL_PLAN_STATUSES
+        agent_state = declared_state if keeps_state else "IN_PROGRESS"
+        cut_reason = CUT_REASON_BACKSTOP_CAPTURE
 
         envelope = dict(draft) if isinstance(draft, dict) else {}
-        envelope["degraded"] = cut_reason is not None
+        envelope["degraded"] = True
         envelope["backstop"] = "opencode_session_lifecycle_close"
 
         outcome = finalize_agent_contract_handoff(

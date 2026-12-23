@@ -190,6 +190,22 @@ def test_close_agent_settles_a_running_childs_row_and_a_resume_reopens_that_cont
     assert row(codex, contract).get("agent_state") == "BLOCKED"
 
 
+def test_close_agent_on_a_complete_finalize_refuses_records_a_cut_turn(codex):
+    contract = born(codex)
+    never_ran = {"type": "command", "command": "pytest hc_never_ran", "result": "pass", "details": "hc"}
+    patch = {"agent_status": {"agent_state": "COMPLETE", "pending_steps": [], "next_action": "done"},
+             "conclusion": "hc claims it is done", "evidence_report": {"verification": never_ran}}
+    common = ("--draft-id", contract, "--caller", CHILD)
+    written = gaia(codex, "contract", "fill", *common, "--json", json.dumps(patch))
+    refused = gaia(codex, "contract", "finalize", *common)
+    assert written.returncode == 0 and refused.returncode != 0, (written.stderr[-2000:], refused.stdout[-2000:])
+
+    assert v1(codex, "PreToolUse", "close_agent").get("permissionDecision") != "deny"
+
+    closed = row(codex, contract)
+    assert (closed.get("agent_state"), closed.get("cut_reason")) == ("IN_PROGRESS", "backstop_capture"), closed
+
+
 @pytest.mark.parametrize("name", ["send_input", "resume_agent", "close_agent"])
 def test_a_specialist_neither_continues_nor_closes_a_child(codex, name):
     contract = born(codex)

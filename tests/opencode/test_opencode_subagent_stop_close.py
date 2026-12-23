@@ -7,11 +7,9 @@ on ``event.session_id`` as the harness_agent_id -- see
 ``hooks/adapters/opencode.py::adapt_subagent_stop``.
 
 Named cases (evidence_shape, task_gates.id=1014):
-  (a) session.idle with a FINALIZED draft (a valid CLOSED_TURN_PLAN_STATUSES
-      verdict already written to the draft, e.g. by 'gaia contract
-      set/fill', even though the row itself is still DISPATCHED because the
-      process died before running 'gaia contract finalize') -> clean
-      terminal, cut_reason cleared.
+  (a) session.idle with a draft that DECLARES a close nobody finalized ->
+      cut: a COMPLETE reads IN_PROGRESS, any other close keeps its state, and
+      the agent's own finalize still lands afterwards.
   (b) session.idle AFTER session.error already closed the row -> covered:
       idle is a no-op, the row stays byte-identical to what error left.
   (c) a child with ZERO tool calls -- bound ONLY via message.part.updated
@@ -98,16 +96,20 @@ def _row(db, contract_id):
 
 
 # ---------------------------------------------------------------------------
-# (a) session.idle with a finalized draft -> clean terminal, cut_reason cleared
+# (a) session.idle with a declared, never finalized close -> cut, never COMPLETE
 # ---------------------------------------------------------------------------
 
-def test_case_a_idle_with_finalized_draft_closes_clean_with_cut_reason_cleared(tmp_path):
+@pytest.mark.parametrize("declared, recorded", [
+    ("COMPLETE", "IN_PROGRESS"), ("NEEDS_VERIFICATION", "NEEDS_VERIFICATION"), ("BLOCKED", "BLOCKED"),
+])
+def test_case_a_a_declared_close_nobody_finalized_is_recorded_as_cut(tmp_path, declared, recorded):
+    from gaia.store.writer import finalize_agent_contract_handoff
     from modules.agents.dispatch_lifecycle import resolve_close
 
     db = _db(tmp_path)
     contract_id = _birth_and_bind(db, "aaa111", "child-session-A")
     save_draft(contract_id, {
-        "agent_status": {"agent_state": "COMPLETE", "pending_steps": [], "next_action": "done"},
+        "agent_status": {"agent_state": declared, "pending_steps": [], "next_action": "done"},
         "evidence_report": {"verification": {"result": "pass"}},
     })
 
@@ -115,11 +117,16 @@ def test_case_a_idle_with_finalized_draft_closes_clean_with_cut_reason_cleared(t
 
     assert outcome == {
         "status": "closed", "contract_id": contract_id,
-        "agent_state": "COMPLETE", "cut_reason": None,
+        "agent_state": recorded, "cut_reason": CUT_REASON_BACKSTOP_CAPTURE,
     }
     row = _row(db, contract_id)
-    assert row["agent_state"] == "COMPLETE"
-    assert row["cut_reason"] is None
+    assert (row["agent_state"], row["cut_reason"]) == (recorded, CUT_REASON_BACKSTOP_CAPTURE)
+    finalize_agent_contract_handoff(
+        contract_id=contract_id, agent_id=row["agent_id"], workspace=WORKSPACE, agent_state="BLOCKED",
+        raw_handoff_json="{}", db_path=db,
+    )
+    row = _row(db, contract_id)
+    assert (row["agent_state"], row["cut_reason"]) == ("BLOCKED", None)
 
 
 # ---------------------------------------------------------------------------
