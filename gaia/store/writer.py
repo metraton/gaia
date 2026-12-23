@@ -9171,9 +9171,11 @@ def revoke_approval_grant(
 
 
 def holds_any(items: list[dict], commands: list[tuple[str | None, str]]) -> bool:
-    """Return whether a sealed item is one of ``commands``, ``(cwd, command)`` pairs; one sealed without a directory holds its command in all."""
+    """Return whether a sealed item is one of ``commands``, ``(cwd, command)`` pairs; an MCP call, or one sealed without a directory, holds in all."""
+    from gaia.approvals.mcp_text import is_call_text
+
     return any(
-        item.get("command") == command and item.get("cwd") in (None, cwd)
+        item.get("command") == command and (is_call_text(command) or item.get("cwd") in (None, cwd))
         for item in items
         for cwd, command in commands
     )

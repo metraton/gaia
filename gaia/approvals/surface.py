@@ -248,6 +248,13 @@ def _allowed_exit(item: Mapping[str, Any]) -> list[str]:
     return [f"[ ALLOWED EXIT: {','.join(str(code) for code in codes)} ]"] if codes else []
 
 
+def _call_effect(item: Mapping[str, Any]) -> list[str]:
+    """The ``EFFECT`` field of an MCP call, placed before its text so no argument can write it; none for a shell command."""
+    from gaia.approvals.effects import effect_line
+
+    return [f"[ EFFECT: {_one_line(effect_line(item))} ]"] if is_call_text(item.get("command")) else []
+
+
 def _steps_text(payload: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]) -> str:
     """Who asks and each exact step in order, a signed one as ``COMMAND`` and any other as ``UNSIGNED STEP``.
 
@@ -256,6 +263,7 @@ def _steps_text(payload: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]) 
     """
     fields = (
         " ".join([
+            *_call_effect(step),
             f"[ {'COMMAND' if is_signed(step) else 'UNSIGNED STEP'} ] [ {_target(step)} ]",
             *(_allowed_exit(step) if is_signed(step) else []),
         ])
@@ -346,6 +354,7 @@ def _details_text(payload: Mapping[str, Any], item: Mapping[str, Any]) -> str:
     fields = [
         "[ DETAILS ]",
         f"[ {_agent(payload)} ]",
+        *_call_effect(item),
         f"[ COMMAND: {_target(item)} ]",
         *_allowed_exit(item),
         f"[ DOES: {_one_line(item.get('does') or _NO_DOES)} ]",
