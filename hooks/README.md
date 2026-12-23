@@ -85,7 +85,8 @@ Orchestrator dispatches agent (Task/Agent tool call)
         |        continuation when its contract closed (ClaudeCodeAdapter._with_late_claim)
         |  Write/Edit calls: protected path validation (protected_paths.is_protected_hook_path)
         |  NOTE: .claude/ tree is protected on BOTH surfaces -- is_protected_hook_path for Write/Edit
-        |        file_path, protected_path_guard.py for Bash command strings (categorical deny)
+        |        file_path, protected_path_guard.py and protected_write_guard.py for Bash command
+        |        strings (categorical deny)
         |  Write/Edit calls, subagent-only, non-protected path: advisory
         |        artifact-skill reminder (artifact_skill_map + artifact_skill_reminder) --
         |        always "allow", never blocks

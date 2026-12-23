@@ -16,7 +16,7 @@ if str(REPO) not in sys.path:
 from tools.validator_replay import replay  # noqa: E402
 
 CAPS = {"history_newly_asking_max_count": 5, "history_newly_asking_max_fraction": 0.5,
-        "pinned_changes_max_outside_declared": 0, "loosened_unreviewed_max": 0, "new_errors_max": 0}
+        "pinned_changes_max_outside_declared": 0, "loosened_unreviewed_max": 0, "newly_blocked_unreasoned_max": 0, "new_errors_max": 0}
 COMMANDS = ("ls", "cat a", "pwd")
 LOST = {"verdict": "ERROR", "rule": "worker-lost"}
 

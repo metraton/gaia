@@ -929,9 +929,10 @@ def rejection_message(path: str) -> str:
         f"[PROTECTED_PATH] Refusing to write Gaia's installed code or settings "
         f"via Bash: {path}. Gaia's installed code, the .claude hook trees and "
         f"the .claude settings files are a hard security boundary: no shell "
-        f"command may modify them, and this block is not approvable. Edit the "
-        f"Gaia source checkout and let `gaia install` or `gaia dev` propagate "
-        f"the change."
+        f"command may modify them, and this block is not approvable. To read the file "
+        f"use the Read tool, cat, grep or jq. To change a .claude file use the Edit or "
+        f"Write tool, which asks the user for a signature; to change Gaia's own code edit "
+        f"its source checkout and let `gaia install` or `gaia dev` propagate the change."
     )
 
 

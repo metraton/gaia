@@ -99,7 +99,8 @@ REACH_REJECTION_PREFIX = "sqlite3 reaches a command or file the shell itself is 
 FILE_WRITE_REJECTION_MESSAGE = (
     "Writing the gaia.db file from the shell (copy, move, redirect, truncate, "
     "or an interpreter) is not allowed: it replaces or corrupts the store "
-    "without agent_permissions enforcement. Use the `gaia` CLI."
+    "without agent_permissions enforcement. To change it use the gaia CLI; to "
+    "read it use `gaia context query`."
 )
 
 _GAIA_DB_FILE_NAMES = frozenset({
@@ -659,7 +660,7 @@ def _target_verdicts(text: str, cwd: Optional[str]) -> Iterator[Optional[str]]:
 def _command_refusal(command: str, cwd: Optional[str]) -> Optional[str]:
     """Refuse a shell command sqlite3 would run when a plain Bash line running it is refused."""
     from .blocked_commands import is_blocked_command
-    from . import protected_path_guard, sensitive_read_guard, shell_write_guard
+    from . import protected_path_guard, protected_write_guard, sensitive_read_guard, shell_write_guard
 
     for component in _split_components(command):
         component = component.strip()
@@ -671,6 +672,9 @@ def _command_refusal(command: str, cwd: Optional[str]) -> Optional[str]:
             allowed, reason = guard(component, cwd)
             if not allowed:
                 return REACH_REJECTION_PREFIX + (reason or "")
+        unproven = protected_write_guard.check(component, cwd)
+        if unproven:
+            return REACH_REJECTION_PREFIX + unproven.reason
     return None
 
 
