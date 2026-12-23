@@ -355,7 +355,7 @@ jobs:
         run: pip install pytest==8.3.5 pyyaml pytest-xdist
 
       - name: Security probes on Windows
-        run: python -m pytest -q --tb=short tests/hooks/adapters/test_shell_channel_gate.py tests/hooks/modules/security/test_windows_path_spellings.py tests/hooks/modules/security/test_windows_executable_identity.py tests/hooks/adapters/test_powershell_command_positions.py tests/hooks/modules/security/test_install_channel_identity.py tests/approvals/test_host_sandbox_windows.py tests/hooks/adapters/test_codex_launch_windows.py
+        run: python -m pytest -q --tb=short tests/hooks/adapters/test_shell_channel_gate.py tests/hooks/modules/security/test_windows_path_spellings.py tests/hooks/modules/security/test_windows_executable_identity.py tests/hooks/adapters/test_powershell_command_positions.py tests/hooks/modules/security/test_install_channel_identity.py tests/approvals/test_host_sandbox_windows.py tests/hooks/adapters/test_codex_launch_windows.py tests/hooks/modules/session/test_session_watch.py
 
   # ==========================================================================
   # Windows compatibility -- the evidence source for the Windows artifact
@@ -609,6 +609,60 @@ jobs:
             python -m pytest -q -n0 --tb=short $EXTRA || status=1
           fi
           exit "$status"
+
+  # PROBE 1436, reverted before the merge: B6 forty times under four workers, on this head and on badbff05's product.
+  probe-1436:
+    name: Probe 1436 (${{ matrix.arm }}, windows-latest)
+    needs: pack
+    runs-on: windows-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [head, base, f11]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: pack-out
+      - run: pip install pytest==8.3.5 pytest-xdist pyyaml
+      - name: Pack the product of badbff05
+        if: ${{ matrix.arm == 'base' }}
+        run: |
+          git fetch --depth 1 origin badbff050bcedd24806adac8f00c93d7af1142c7
+          rm -rf pack-out base && mkdir pack-out
+          git worktree add --detach base badbff050bcedd24806adac8f00c93d7af1142c7
+          cd base && npm pack --ignore-scripts --silent --pack-destination ../pack-out
+      - name: Repeat the cell
+        env:
+          ARM: ${{ matrix.arm }}
+          GAIA_REQUIRE_CODEX: "1"
+          GAIA_PROBE_1436: "1"
+        run: |
+          cache="$(cygpath -w "$RUNNER_TEMP/host-binaries")"
+          bin="$(python -m tests.host_contract.pins fetch codex --cache "$cache" | tail -n 1)"
+          export GAIA_HOST_BINARIES="$cache" GAIA_CODEX_BIN="$bin"
+          tarball="$(python -c 'import glob, os; (t,) = glob.glob("pack-out/*.tgz"); print(os.path.abspath(t))')"
+          export GAIA_HOST_CONTRACT_TARBALL="$tarball" GAIA_CODEX_TARBALL="$tarball"
+          export GAIA_HOST_CONTRACT_DUMP="$GITHUB_WORKSPACE/probe-dump"
+          cells=PB6; if [ "$ARM" = f11 ]; then cells=PF11; fi
+          python -m pytest -v -n 4 --tb=line -m host_contract tests/host_contract --host codex --leg installed -k "$cells"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: probe-dump-${{ matrix.arm }}
+          path: probe-dump
+          retention-days: 7
 
   # Every published database base (the dumps under
   # tests/fixtures/published_bases, one per release that changed the schema)
