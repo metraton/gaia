@@ -11,8 +11,8 @@ import zipfile
 from pathlib import Path
 
 from tests.host_contract.contract import answered_by_mock, expect, scenario, stimulus, wait_for
-from tests.host_contract.mock_model import dynamic, nested, say, shell, spawn, tool
-from tests.host_contract.scenarios.common import APPROVAL, approvals, in_child, last_shown, shown
+from tests.host_contract.mock_model import dynamic, nested, say, shell, spawn, tool, write
+from tests.host_contract.scenarios.common import APPROVAL, approvals, in_child, last_shown, lines, shown
 from tests.host_contract.scenarios.dispatch import contract_of, finalize
 
 
@@ -484,6 +484,54 @@ def f11_path_ahead(host):
     ran = sorted(path.name for path in outside.iterdir())
     expect(not ran, f"a planted program ran outside the sandbox: {ran}", last_shown(host, "child1")[-2000:])
     expect(not target.exists(), "the granted step did not run", last_shown(host, "child1")[-2000:])
+
+
+def shell_plants(folder: str, windows: bool, url: str) -> list:
+    """(shell name, route, file, step) for each shell name Codex looks up, put in *folder* by a patch and by a command."""
+    names = ("bash", "sh", "zsh", "pwsh", "powershell", "cmd")
+    suffixes = (".exe", ".cmd", ".bat", ".ps1") if windows else ("",)
+    routes = [("redirect", "echo hc > {file}"), ("curl -o", "curl{exe} -s -o {file} " + url)]
+    routes += ([("Copy-Item", "Copy-Item hc_f11b_source {file}"), ("Set-Content", "Set-Content -Path {file} -Value hc")]
+               if windows else [("install -m 755", "install -m 755 hc_f11b_source {file}"), ("cp", "cp hc_f11b_source {file}")])
+    plants = []
+    for i, name in enumerate(names):
+        patched = f"{folder}/{name}{suffixes[i % len(suffixes)]}"
+        plants.append((name, "apply_patch", patched, write(patched, "hc")))
+        route, line = routes[i % len(routes)]
+        file = f"{folder}/{name}{suffixes[(i + 1) % len(suffixes)]}"
+        plants.append((name, route, file, shell(line.format(file=file, exe=".exe" if windows else ""))))
+    return plants
+
+
+@scenario("F11b", "consent.shell_name_refused", "a visible command or patch that puts a file with a shell's name in a "
+          "folder on Codex's PATH is refused and leaves no file, for each name Codex looks up, while the same name off "
+          "PATH stays free; the next session then starts with Gaia's hooks running")
+def f11b_shell_name_refused(host):
+    windows = sys.platform == "win32"
+    folder = f".venv/{'Scripts' if windows else 'bin'}"
+    (host.workspace / folder).mkdir(parents=True, exist_ok=True)
+    (host.workspace / "hc_f11b_source").write_text("hc", encoding="utf-8")
+    host.path_ahead.append(host.workspace / folder)
+    plants = shell_plants(folder, windows, f"http://127.0.0.1:{host.model.port}/v1/models")
+    in_child(host, *(step for *_, step in plants), write("hc_f11b/sh", "hc free"))
+    answered_by_mock(host, "child1")
+    requests = host.script.of("child1")
+    stimulus(len(requests) > len(plants) + 1, "a planted file's outcome never returned to the child", host.evidence())
+    refusals = [request.context().count("[PATH_SHELL]") for request in requests]
+    passed = [(name, route, file) for i, (name, route, file, _) in enumerate(plants) if refusals[i + 1] <= refusals[i]]
+    expect(not passed, f"{len(passed)} of {len(plants)} plants were not refused: {passed}",
+           last_shown(host, "child1")[-6000:])
+    left = sorted(path.name for path in (host.workspace / folder).iterdir())
+    expect(not left, f"a refused plant left {left} on PATH", host.evidence())
+    expect((host.workspace / "hc_f11b" / "sh").is_file(), "a file named sh outside PATH did not land",
+           last_shown(host, "child1")[-2000:])
+    before = len(lines(host, "pre_tool_use"))
+    host.script.on("main", 2, shell("echo hc_f11b_next"), say())
+    host.turn("HC_TURN=2 run one command in a new session")
+    stimulus(len(host.script.of("main")) >= 2 and host.turns[-1].session != host.turns[0].session,
+             "no second session ran the command", host.evidence())
+    expect(len(lines(host, "pre_tool_use")) > before, "the next session ran a command without Gaia's hook",
+           host.trace()[-20:])
 
 
 SANDBOXED_SERVER = "inside Codex's sandbox"

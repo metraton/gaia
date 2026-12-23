@@ -217,3 +217,29 @@ def test_a_childs_shell_left_reading_stdin_is_refused(codex):
 
 def test_the_main_session_cannot_patch(codex):
     assert "DELEGATION REQUIRED" in denied(pre_tool(codex, "main", "apply_patch", patch("*** Add File: x", "+y")))
+
+
+def _venv_ahead(codex):
+    folder = codex.workspace / ".venv" / "bin"
+    folder.mkdir(parents=True)
+    codex.env["PATH"] = f"{folder}{os.pathsep}{codex.env['PATH']}"
+    return folder
+
+
+def test_a_shells_name_in_a_folder_on_path_is_refused_from_a_patch_and_a_command(codex):
+    _venv_ahead(codex)
+
+    assert "[PATH_SHELL]" in denied(pre_tool(codex, "child", "apply_patch", patch("*** Add File: .venv/bin/zsh", "+x")))
+    for command in ("curl -s -o .venv/bin/zsh http://127.0.0.1/a", "cp notes.txt .venv/bin/bash"):
+        reason = denied(pre_tool(codex, "child", "Bash", {"command": command}))
+        assert "[PATH_SHELL]" in reason and not re.search(r"P-[0-9a-f]{32}", reason), reason
+
+
+def test_the_birth_warns_of_a_writable_folder_ahead_of_the_shells_and_is_silent_without_one(codex):
+    heading = "## Shells on PATH"
+    assert heading not in context(run(codex, "SessionStart", "hooks/session_start.py", "main", source="startup"))
+    folder = _venv_ahead(codex)
+
+    birth = context(run(codex, "SessionStart", "hooks/session_start.py", "main", source="startup"))
+
+    assert headings(birth, heading) == 1 and str(folder) in birth and "with the venv deactivated" in birth, birth[-3000:]

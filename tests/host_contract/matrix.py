@@ -65,6 +65,9 @@ CELLS: dict[tuple[str, str], Cell] = {
                                  "and hooks/launch.sh still takes python3 from PATH; that launcher is outside "
                                  "gaia-on-codex task 1424", "the pending row task 1424 proposes for hooks/launch.sh")
        for h in ("claude_code", "opencode")},
+    **{("F11b", h): Cell("excluded", "only Codex takes its own shell by name from PATH before a hook runs, and only its "
+                                     "shell calls run in a sandbox, so Gaia refuses the plant there alone", "D410")
+       for h in ("claude_code", "opencode")},
     ("G2", "claude_code"): Cell("excluded", "Claude Code compacts a specialist only at its context limit, and nothing "
                                             "a user or the suite sends compacts one mid-turn", "OpenCode map row C3"),
     ("G3", "claude_code"): Cell("excluded", "Claude Code offers no tool that schedules a compaction; the user types "
