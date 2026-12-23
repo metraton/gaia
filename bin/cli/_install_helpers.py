@@ -532,11 +532,7 @@ _OPENCODE_STRICTNESS = {"allow": 0, "ask": 1, "deny": 2}
 
 
 def _opencode_permission_name(tool: str) -> str | None:
-    """The name OpenCode's permission map gives a tool Gaia's frontmatter lists; None for one it has no name for.
-
-    OpenCode 2.6.1 registers an MCP tool as ``<server>_<tool>``, each part with
-    what is not a letter, digit, ``_`` or ``-`` written as ``_``.
-    """
+    """The OpenCode id of a tool a frontmatter lists, or None (MCP ids: tests/opencode/fixtures/v2-2.6.1/README.md)."""
     server, _, name = tool.removeprefix("mcp__").partition("__")
     if tool.startswith("mcp__") and server and name:
         return "_".join(re.sub(r"[^A-Za-z0-9_-]", "_", part) for part in (server, name))
@@ -586,7 +582,6 @@ def _with_user_rules(gaias: dict, users: dict, *, permission: bool = False) -> d
 
 
 def _strictness(rule: object) -> list[int]:
-    """How strict each action of an OpenCode permission rule is; an unknown one counts as the loosest."""
     actions = rule.values() if isinstance(rule, dict) and rule else [rule]
     return [_OPENCODE_STRICTNESS.get(action, 0) if isinstance(action, str) else 0 for action in actions]
 
