@@ -1,5 +1,4 @@
-"""A stdio MCP server with one read tool and two change tools, or the tools argv[2:] names; each appends its name and
-arguments to the ledger file named by argv[1], and an ``id`` of 0 answers with an MCP error result after it ran."""
+"""A stdio MCP server whose tools (argv[2:], or three of its own) log each call to argv[1]; ``id`` 0 answers an error."""
 
 from __future__ import annotations
 

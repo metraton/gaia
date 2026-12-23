@@ -540,7 +540,6 @@ def _opencode_permission_name(tool: str) -> str | None:
 
 
 def _users_agent_rules(workspace: Path, config: dict, agents: dict) -> dict:
-    """What the user wrote inside the agents of opencode.json: what the install manifest does not record as Gaia's."""
     from cli import _manifest  # noqa: PLC0415
 
     recorded = _manifest.user_part(workspace, "opencode.json", config)
