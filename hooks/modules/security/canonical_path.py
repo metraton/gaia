@@ -32,6 +32,17 @@ _ROOTED_WINDOWS_PATH = re.compile(
     r"(?:[A-Za-z]:\\|\\\\(?:[?.]|[A-Za-z0-9][\w.$-]*)\\|%[A-Za-z_][\w()]*%\\|\$env:[A-Za-z_]\w*\\|~\\)"
     r"[^\s\"'`|;&<>()]*"
 )
+_FLOOR_WINDOWS_PATH = re.compile(
+    r"(?<![^\s\"'=:,(<>|;&])"
+    r"(?:[A-Za-z]:\\|\\\\(?:[?.]|[A-Za-z0-9][\w.$-]*)\\|%[A-Za-z_][\w()]*%\\|\$env:[A-Za-z_]\w*\\|~\\"
+    r"|(?:\.\.?\\)?\.claude\\)"
+    r"[^\s\"'`|;&<>()]*"
+)
+_ABOVE_THE_FLOOR = re.compile(
+    r"Add-Content \.gitignore \.claude\\[\w.\\/-]+"
+    r"|curl (?:-d|--json) (?:\.\.?\\)?\.claude\\[\w.\\/-]+ https?://[\w.:/-]+"
+    r"|cp (?:-r )?\w+\\ [A-Za-z]:\\[\w.\\/-]+"
+)
 
 
 def git_bash_to_windows(path: str) -> str:
@@ -85,6 +96,15 @@ def rooted_reading(command: str) -> Optional[str]:
 
     Inside bash single quotes a backslash right before ``"`` stays, so a JSON ``\\"`` keeps its meaning.
     """
+    return _with_separators(command, _ROOTED_WINDOWS_PATH)
+
+
+def floor_reading(command: str) -> Optional[str]:
+    """:func:`rooted_reading` with a relative ``.claude\\`` too, wherever it stands; None for the few whole commands known to send or store it as text."""
+    return None if _ABOVE_THE_FLOOR.fullmatch(command) else _with_separators(command, _FLOOR_WINDOWS_PATH)
+
+
+def _with_separators(command: str, paths: "re.Pattern[str]") -> Optional[str]:
     quoted = list(_single_quoted_spans(command))
 
     def separators(match: "re.Match[str]") -> str:
@@ -95,7 +115,7 @@ def rooted_reading(command: str) -> Optional[str]:
             return path[:-1].replace("\\", "/") + "\\"
         return path.replace("\\", "/")
 
-    reading = _ROOTED_WINDOWS_PATH.sub(separators, command)
+    reading = paths.sub(separators, command)
     return reading if reading != command else None
 
 

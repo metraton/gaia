@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Callable, Dict, List, Optional, Tuple
 
-from .canonical_path import command_name, rooted_reading
+from .canonical_path import command_name, floor_reading, rooted_reading
 
 FILE, TEXT, PRINTED, COMMAND = "file", "text", "printed", "command"
 
@@ -74,6 +74,8 @@ _SEARCH_FAMILY = {
 _SIGNAL = re.compile(r"-(?:SIG)?[A-Z]{3,}\d?")
 _SHORT_NUMBER = re.compile(r"-[A-Za-z]\d+")
 _SPLAT = re.compile(r"@\w+")
+_DOUBTFUL_PARAMETER = re.compile("[\u2012-\u2015\u2212]|\\\\?['\"]+-[A-Za-z]\\w*:?\\\\?['\"]")
+_ITEM_THAT_MAY_BE_A_LINK = re.compile(r"(?i)(?:^| )(?:@\w+|-(?:it|ty)\w*(?::| |$)(?! ?(?:file|directory)(?: |$)))")
 _FILE_VALUES = frozenset({"-L", "--slurpfile", "--rawfile", "--exclude-from"})
 _SEARCH_JUMP = "+/"
 _VALUE_WRITERS = frozenset({"set-content", "sc", "add-content", "ac"})
@@ -197,6 +199,11 @@ def windows_reading(command: str) -> Optional[str]:
     _read(text, 0, len(text), edits)
     reading = "".join(edits.get(index, char) for index, char in enumerate(text)) if edits else text
     return reading if reading != command else None
+
+
+def windows_readings(command: str) -> List[str]:
+    """Every Windows reading a guard judges beside the line as written; the floor reading does not depend on any word's position."""
+    return [reading for reading in (windows_reading(command), floor_reading(command)) if reading]
 
 
 def _read(text: str, start: int, end: int, edits: Dict[int, str], in_double: bool = False, depth: int = 0) -> None:
@@ -460,6 +467,10 @@ def _command_roles(raws: List[str]) -> List[str]:
 
     values = [_unquoted(raw) for raw in raws]
     program = command_name(values[0])
+    if program in _VALUE_WRITERS or program == "sls" or _is_cmdlet(program) or program in _file_programs():
+        if any(map(_DOUBTFUL_PARAMETER.match, raws[1:])):
+            return [FILE] * len(raws)
+        values = [value.strip(",") if raw[-1:] in ("'", '"') else value for raw, value in zip(raws, values)]
     if program == "find":
         return _find_roles(raws, values)
     if program in _runners():
@@ -471,18 +482,26 @@ def _command_roles(raws: List[str]) -> List[str]:
         return positional(program, values)
     if program in _file_programs():
         flags = _flags_at(values, 0)
+        if program in ("new-item", "ni") and _ITEM_THAT_MAY_BE_A_LINK.search(" ".join(values)):
+            return [FILE] * len(values)
         return [FILE] + [
-            TEXT if values[index].startswith(_SEARCH_JUMP) or _filters(_option_of(values, index), flags) else FILE
+            TEXT if values[index].startswith(_SEARCH_JUMP) or _filters(_option_of(values, index, flags), flags) else FILE
             for index in range(1, len(values))
         ]
     return _unmodelled_roles(program, raws, values)
 
 
-def _option_of(values: List[str], index: int) -> str:
-    """The option whose value the word at *index* is: its own ``--name=``, else the word before it."""
-    value = values[index]
-    option = value if value.startswith("-") and ("=" in value or ":" in value) else values[index - 1]
-    return re.split(r"[=:]", option, maxsplit=1)[0]
+def _option_of(values: List[str], index: int, flags: frozenset) -> str:
+    """The option whose value the word at *index* is: its own ``--name=``, else the word before it unless that one holds its value or may be one."""
+    value, previous = values[index], values[index - 1]
+    if value.startswith("-") and ("=" in value or ":" in value):
+        return re.split(r"[=:]", value, maxsplit=1)[0]
+    if not previous.startswith("-"):
+        return previous
+    before = values[index - 2] if index > 1 else ""
+    if not re.fullmatch(r"[^=:]*:?", previous) or _filters(before, flags) or _is_a_text_option(before):
+        return ""
+    return previous.removesuffix(":")
 
 
 def _filters(option: str, flags: frozenset) -> bool:
@@ -595,7 +614,7 @@ def _runner_roles(raws: List[str], values: List[str]) -> List[str]:
     inner = next(filter(runs, range(1, len(values))), len(values))
     own = _unmodelled_roles(command_name(values[0]), raws[:inner], values[:inner])
     for index in range(1, inner):
-        if raws[index][:1] in ("'", '"') and raws[index][-1:] == raws[index][:1] and re.search(r"\s", raws[index]):
+        if raws[index][:1] in ("'", '"') and raws[index][-1:] == raws[index][:1] and re.search(r"[\s<>|;&()]", raws[index]):
             own[index] = COMMAND
     return own + (_command_roles(raws[inner:]) if inner < len(raws) else [])
 
@@ -708,9 +727,9 @@ def _parameter_roles(values: List[str], positional: List[str], takes_text: "Call
             roles.append(roles[-1])
         elif parameter or _SPLAT.fullmatch(value):
             role = TEXT if takes_text(parameter) else FILE
-            takes_value = role == TEXT or parameter in _CONTENT_PARAMETERS
+            takes_value = role == TEXT or parameter in _CONTENT_PARAMETERS or value.endswith(":") and parameter in _SWITCH_PARAMETERS
             roles.append(role)
-            expects = role if takes_value and ":" not in value else ""
+            expects = role if takes_value and not value.partition(":")[2] else ""
             positional = positional if takes_value or parameter in _SWITCH_PARAMETERS else []
         elif expects:
             roles.append(expects)
@@ -738,8 +757,9 @@ def _findstr_roles(_program: str, values: List[str]) -> List[str]:
 
 
 def _value_writer_roles(_program: str, values: List[str]) -> List[str]:
-    path_named = any(_parameter(value) in _PATH_PARAMETERS for value in values[1:])
-    return _parameter_roles(values, [TEXT] if path_named else [FILE, TEXT], lambda name: name == "value")
+    named = set(map(_parameter, values[1:]))
+    content = [] if "value" in named else [TEXT]
+    return _parameter_roles(values, content if named & _PATH_PARAMETERS else [FILE] + content, lambda name: name == "value")
 
 
 def _gaia_role(values: List[str], index: int) -> str:
@@ -773,7 +793,7 @@ def _unmodelled_roles(program: str, raws: List[str], values: List[str]) -> List[
             flags = flags | _flags_at(values, index)
         if program in _SCRIPT_RUNNERS and value.partition(":")[0] == "test":
             flags = flags | {"-t"}
-        name = _option_of(values, index)
+        name = _option_of(values, index, flags)
         operand = index > subcommand and not value.startswith("-")
         query = searching and operand and (forge or not _may_take_a_value(previous, query_switches))
         known_text = (

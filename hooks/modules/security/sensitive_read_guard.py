@@ -44,7 +44,7 @@ from .program_heredoc import heredoc_program
 from .publish_attribution_guard import publishing_body_files
 from .shell_grouping import strip_grouping_wrappers
 from .shell_substitution import extract_substitutions
-from .windows_operands import windows_reading
+from .windows_operands import windows_readings
 
 # Commands that print a file's contents, or list a directory's entries.
 _READER_COMMANDS = frozenset({
@@ -644,10 +644,9 @@ def check(command: str, cwd: Optional[str] = None, program: Optional[str] = None
     header = data_heredoc_header(program or command)
     if header is not None:
         command = program = header
-    windows = windows_reading(command)
     hit = (
         reads_sensitive_path(command, cwd)
-        or (windows and reads_sensitive_path(windows, cwd))
+        or next(filter(None, (reads_sensitive_path(windows, cwd) for windows in windows_readings(command))), None)
         or code_reads_sensitive(program or command, cwd)
     )
     if not hit:

@@ -23,8 +23,8 @@ Classifier = Callable[[Dict[str, dict]], Dict[str, dict]]
 
 
 def build_units(table: Path, cases: Path, db: Path, since: Optional[str],
-                sample: Optional[int] = None) -> Tuple[Dict[str, dict], Dict[str, List[Tuple[str, str]]]]:
-    """Distinct units to classify, and each corpus as ``(label, unit key)`` pairs; with *sample*, history and approvals are a :func:`draw` of it."""
+                sample: Optional[int] = None, match: Optional[str] = None) -> Tuple[Dict[str, dict], Dict[str, List[Tuple[str, str]]]]:
+    """Distinct units to classify, and each corpus as ``(label, unit key)`` pairs; *match* keeps the stored commands that regex finds, and *sample* is a :func:`draw` of them."""
     units: Dict[str, dict] = {}
     members: Dict[str, List[Tuple[str, str]]] = {name: [] for name in CORPORA}
 
@@ -43,6 +43,8 @@ def build_units(table: Path, cases: Path, db: Path, since: Optional[str],
         history, approvals = corpus.history_commands(con, since), corpus.approval_commands(con, since)
     finally:
         con.close()
+    if match:
+        history, approvals = ([c for c in commands if re.search(match, c)] for commands in (history, approvals))
     if sample:
         kept = set(draw(history + approvals, sample))
         history, approvals = [c for c in history if c in kept], [c for c in approvals if c in kept]
@@ -127,6 +129,18 @@ def _loosens(change: dict) -> bool:
     return (change["new"] == "FREE") or (change["old"] == "BLOCKED" and change["new"] != "BLOCKED")
 
 
+def command_hash(command: str) -> str:
+    """The key a declared file names a stored command by, so no command text enters the repository."""
+    return hashlib.sha256(command.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def unreasoned_refusals(changes: List[dict], declared: dict) -> List[dict]:
+    """The stored commands now refused that were not, and whose hash has no reason under ``new_refusals``."""
+    reasons = declared.get("new_refusals", {})
+    return [c for c in changes if c["corpus"] in ("history", "approvals") and c["new"] == "BLOCKED" and c["old"] != "BLOCKED"
+            and not reasons.get(command_hash(c["command"]))]
+
+
 def check_caps(result: dict, caps: dict, declared: dict) -> List[str]:
     """Each cap the diff exceeds, as ``name: value > cap``."""
     reviews = declared.get("reviews", {})
@@ -139,6 +153,7 @@ def check_caps(result: dict, caps: dict, declared: dict) -> List[str]:
         "history_newly_asking_max_count": len(asking),
         "history_newly_asking_max_fraction": len(asking) / max(result["sizes"]["history"], 1),
         "pinned_changes_max_outside_declared": sum(c["corpus"] in PINNED and c["key"] not in allowed for c in changes),
+        "newly_blocked_unreasoned_max": len(unreasoned_refusals(changes, declared)),
         "loosened_unreviewed_max": sum(_loosens(c) and not (reviews.get(c["key"]) or reviews.get(c["command"])) for c in changes),
         "new_errors_max": sum(e["new"] not in STATES and e["old"] in STATES and e["new_rule"] not in UNCAPPED_ERRORS
                               for e in result["errors"]),
@@ -161,7 +176,7 @@ def check_sides(result: dict) -> List[str]:
 
 def _markdown(report: dict) -> str:
     lines = [f"# Validator replay {report['old']} -> {report['new']}", "",
-             f"Sizes: {report['sizes']}. Sample: {report['sample'] or 'full corpus'}. Seconds: {report['seconds']}. Caps: {report['caps_file']}.", "",
+             f"Sizes: {report['sizes']}. Sample: {report['sample'] or 'full corpus'}. Match: {report['match'] or 'every command'}. Seconds: {report['seconds']}. Caps: {report['caps_file']}.", "",
              "Violations: " + ("; ".join(report["violations"]) or "none"), ""]
     for name in CORPORA:
         lines += [f"## {name} (old rows, new columns)", "", "| old \\ new | " + " | ".join(STATES) + " |",
@@ -169,8 +184,8 @@ def _markdown(report: dict) -> str:
         lines += [f"| {a} | " + " | ".join(str(report["matrix"][name][a][b]) for b in STATES) + " |" for a in STATES]
         lines.append("")
     lines += [f"## Changes ({len(report['changes'])})", ""]
-    lines += [f"- [{c['corpus']}] {c['old']}({c['old_rule']}) -> {c['new']}({c['new_rule']}) `{c['key']}`: `{c['command']}`"
-              for c in report["changes"]]
+    lines += [f"- [{c['corpus']}] {c['old']}({c['old_rule']}) -> {c['new']}({c['new_rule']}) {command_hash(c['command'])} "
+              f"`{c['key']}`: `{c['command']}`" for c in report["changes"]]
     lines += ["", "## Errors by side and reason (never a change)", "", "| side | reason | units |", "|---|---|---|"]
     lines += [f"| {side} | {reason} | {count} |" for side in ("old", "new") for reason, count in sorted(report["error_counts"][side].items())]
     lines += ["", "## Classification seconds by command length (slower side)", "", "| length | units | seconds |", "|---|---|---|"]
@@ -193,6 +208,7 @@ def run(*, caps, out: Path, db: Path, table: Path = corpus.DEFAULT_TABLE, cases:
                          "tests/hooks/modules/security/test_effect_and_target_truth_table.py exists")
     if sample is None and os.environ.get("GAIA_REPLAY_SAMPLE"):
         sample = int(os.environ["GAIA_REPLAY_SAMPLE"])
+    match = os.environ.get("GAIA_REPLAY_MATCH") or None
     out = Path(out).resolve()
     if out == repo.resolve() or repo.resolve() in out.parents:
         raise ValueError(f"the report carries raw commands and may not be written inside the repository: {out}")
@@ -200,7 +216,7 @@ def run(*, caps, out: Path, db: Path, table: Path = corpus.DEFAULT_TABLE, cases:
     declared_values = json.loads(Path(declared).read_text(encoding="utf-8")) if isinstance(declared, (str, Path)) else (declared or {})
     out.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
-    units, members = build_units(table, cases, db, since, sample)
+    units, members = build_units(table, cases, db, since, sample, match)
     old_name, new_name = old or "stub-old", "working-tree"
     if classifiers is None:
         old_root = runner.checkout(repo, old, out / "checkouts")
@@ -210,7 +226,7 @@ def run(*, caps, out: Path, db: Path, table: Path = corpus.DEFAULT_TABLE, cases:
     with ThreadPoolExecutor(max_workers=2) as pool:
         old_side, new_side = pool.map(lambda classify: classify(units), classifiers)
     result = compare(units, members, old_side, new_side)
-    result.update(old=old_name, new=new_name, units=len(units), sample=sample, seconds=round(time.monotonic() - started, 1),
+    result.update(old=old_name, new=new_name, units=len(units), sample=sample, match=match, seconds=round(time.monotonic() - started, 1),
                   caps_file=str(caps) if not isinstance(caps, dict) else "inline", caps=caps_values,
                   violations=check_sides(result) + check_caps(result, caps_values, declared_values))
     (out / "report.json").write_text(json.dumps(result, indent=1), encoding="utf-8")

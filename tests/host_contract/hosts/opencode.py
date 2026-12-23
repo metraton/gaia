@@ -18,6 +18,7 @@ from tests.host_contract.mock_model import tool
 from cli import _opencode_load  # noqa: E402
 
 MODEL = "hcmock/hc-model"
+PATCH_MODEL = "gpt-hc"
 MUTE_PLUGIN = 'export default { id: "gaia", async setup() { return {} } }\n'
 
 
@@ -110,6 +111,15 @@ class OpenCode(Host):
 
     def mcp_step(self, server: str, name: str, arguments: dict):
         return tool(f"{server}_{name}", arguments)
+
+    def offer_patch(self) -> None:
+        """Name the mock model as a GPT one, the only kind OpenCode offers `patch` to (its tool/model-policy.ts)."""
+        config = self._config()
+        config["provider"]["hcmock"]["models"][PATCH_MODEL] = {"name": "hc", "tool_call": True}
+        self._write_config({**config, "model": f"hcmock/{PATCH_MODEL}"})
+
+    def patch_step(self, patch: str):
+        return tool("patch", {"patchText": patch})
 
     def mcp_agent(self, server: str, names: tuple) -> str:
         """The developer, allowed the tools in ``opencode.json``: the map Gaia writes denies what it does not name."""

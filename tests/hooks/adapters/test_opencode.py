@@ -164,6 +164,13 @@ def test_apply_patch_extracts_every_added_and_updated_path():
 *** End Patch""") == ["src/a.py", "src/b.py"]
 
 
+def test_apply_patch_reads_a_spaced_header_as_opencode_does():
+    assert _apply_patch_paths("*** Begin Patch\n*** Add File: ok.txt\n+x\n  *** Add File:  .claude/settings.json\n+{}\n*** End Patch") == [
+        "ok.txt", ".claude/settings.json"]
+    with pytest.raises(ValueError, match="rm -- src/d.py"):
+        _apply_patch_paths("*** Begin Patch\n*** Add File: ok.txt\n+x\n *** Delete File: src/d.py\n*** End Patch")
+
+
 @pytest.mark.parametrize(("patch", "command"), [
     ("*** Begin Patch\n*** Delete File: src/d.py\n*** End Patch", "rm -- src/d.py"),
     ("*** Begin Patch\n*** Update File: src/b.py\n*** Move to: src/c.py\n*** End Patch", "mv -- src/b.py src/c.py"),

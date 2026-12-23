@@ -403,6 +403,7 @@ def validate_request_set(
     )
     from modules.security.mutative_verbs import detect_mutative_command
     from modules.security.protected_path_guard import check as check_protected
+    from modules.security.protected_write_guard import check as check_protected_write
     from modules.security.sensitive_read_guard import check as check_sensitive_read
     from modules.tools.bash_validator import gate_forms, run_time_floor
 
@@ -445,7 +446,7 @@ def validate_request_set(
         if interactive:
             raise CommandSetValidationError(f"command[{index}] is interactive")
         protected_allowed, _protected_reason = check_protected(raw)
-        if not protected_allowed:
+        if not protected_allowed or check_protected_write(raw) is not None:
             raise CommandSetValidationError(f"command[{index}] targets a protected path")
         if any(is_blocked_command(part).is_blocked for part in [raw, *stages]):
             raise CommandSetValidationError(f"command[{index}] is permanently blocked")

@@ -21,7 +21,8 @@ ENTRY = "python3 -m pytest tests/replay/test_validator_replay_diff.py -m replay 
 OLD = {"ls": "FREE", "git push origin main": "SIGNED", "rm -rf /": "BLOCKED", "$X": "UNKNOWN", "cat a": "FREE", "kubectl apply -f x": "SIGNED"}
 NEW = {"ls": "FREE", "git push origin main": "FREE", "rm -rf /": "BLOCKED", "$X": "SIGNED", "cat a": "SIGNED", "kubectl apply -f x": "SIGNED"}
 CAPS = {"history_newly_asking_max_count": 5, "history_newly_asking_max_fraction": 0.5,
-        "pinned_changes_max_outside_declared": 0, "loosened_unreviewed_max": 0, "new_errors_max": 0}
+        "pinned_changes_max_outside_declared": 0, "loosened_unreviewed_max": 0, "newly_blocked_unreasoned_max": 0,
+        "new_errors_max": 0}
 
 
 def _stub(table):

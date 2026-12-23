@@ -116,6 +116,7 @@ _MEMORY_GUARD_RULES = {
 from ..security.contract_ownership_guard import check as check_contract_ownership
 from ..security.gaia_cli_invocation import other_install_entry
 from ..security.protected_path_guard import check as check_protected_path_write
+from ..security.protected_write_guard import check as check_protected_write
 from ..security.shell_write_guard import check as check_shell_write
 from ..security.host_output_guard import RULE as HOST_OUTPUT_RULE, check as check_host_tool_output
 from ..security.signing_guards import signing_guard
@@ -1161,9 +1162,19 @@ class BashValidator:
                 reason=pp_write_reason,
                 rule="floor.protected-path",
                 suggestions=[
-                    "Edit the SOURCE under gaia/ and run `gaia install` to "
-                    "propagate; never modify .claude/ directly.",
+                    "Change a .claude file with the Edit or Write tool, or Gaia's "
+                    "code in its source and run `gaia install`.",
                 ],
+            )
+
+        unproven_write = check_protected_write(write_guard_scope, cwd)
+        if unproven_write is not None:
+            logger.warning("BLOCKED protected path handed to an unproven program: %s", command[:120])
+            return BashValidationResult(
+                allowed=False,
+                tier=SecurityTier.T3_BLOCKED,
+                reason=unproven_write.reason,
+                rule=unproven_write.rule,
             )
 
         # A shell-authored write (redirect, `tee`, `sed -i`, `dd of=`) into a git
@@ -2252,6 +2263,11 @@ def _other_gaia_copy_refusal(command: str, cwd: Optional[str]) -> Optional[BashV
     )
 
 
+def without_data_heredocs(command: str) -> str:
+    """*command* with the body of each heredoc that is only data left out."""
+    return data_heredoc_header(command) or _scan_heredocs(command)[0]
+
+
 def path_shell_floor(command: str, cwd: Optional[str]) -> Optional[BashValidationResult]:
     """On Codex, the refusal of a command that puts a file with a shell's name in a PATH folder, else None."""
     from gaia.path_shells import on_codex
@@ -2260,7 +2276,7 @@ def path_shell_floor(command: str, cwd: Optional[str]) -> Optional[BashValidatio
         return None
     from ..security.path_shell_guard import PATH_SHELL_RULE, planted_by_command, rejection_message
 
-    file = planted_by_command(data_heredoc_header(command) or _scan_heredocs(command)[0], cwd)
+    file = planted_by_command(without_data_heredocs(command), cwd)
     if file is None:
         return None
     return BashValidationResult(

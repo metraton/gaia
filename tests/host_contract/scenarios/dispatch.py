@@ -198,7 +198,8 @@ def e7_resume_continues(host):
     stimulus(handles and handles[-1], "the orchestrator was shown no child id to resume", host.evidence())
     resumed = [r for r in host.script.of("child1") if r.turn == 2]
     stimulus(len(resumed) >= 2 and "hc_e7_resumed" in resumed[-1].context().replace("echo hc_e7_resumed", ""),
-             "the resumed child's shell call never ran", host.evidence())
+             "the resumed child was never shown its shell call's output", last_shown(host, "child1")[-3000:],
+             host.evidence())
     heading = "# Your Contract (resumed)"
     born = host.script.of("child1")[0].context().count(heading)
     expect(resumed[-1].context().count(heading) > born, "the resumed child carries no resumed contract",

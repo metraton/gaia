@@ -80,7 +80,7 @@ from .sensitive_paths import expand_home
 from .shell_grouping import strip_grouping_wrappers
 from .shell_substitution import extract_substitutions
 from .shell_write_guard import downloader_paths
-from .windows_operands import windows_reading
+from .windows_operands import windows_readings
 
 # ---------------------------------------------------------------------------
 # Write-capability sets
@@ -929,9 +929,10 @@ def rejection_message(path: str) -> str:
         f"[PROTECTED_PATH] Refusing to write Gaia's installed code or settings "
         f"via Bash: {path}. Gaia's installed code, the .claude hook trees and "
         f"the .claude settings files are a hard security boundary: no shell "
-        f"command may modify them, and this block is not approvable. Edit the "
-        f"Gaia source checkout and let `gaia install` or `gaia dev` propagate "
-        f"the change."
+        f"command may modify them, and this block is not approvable. To read the file "
+        f"use the Read tool, cat, grep or jq. To change a .claude file use the Edit or "
+        f"Write tool, which asks the user for a signature; to change Gaia's own code edit "
+        f"its source checkout and let `gaia install` or `gaia dev` propagate the change."
     )
 
 
@@ -948,11 +949,10 @@ def check(command: str, cwd: Optional[str] = None) -> Tuple[bool, Optional[str]]
         - (False, msg)  if command, read as written or as Windows reads it,
           writes into the protected .claude/ tree
     """
-    windows = windows_reading(command or "")
     with install_roots_ignored():
         hit = targets_protected_path(command, cwd)
-        if hit is None and windows:
-            hit = targets_protected_path(windows, cwd)
+        for windows in windows_readings(command or ""):
+            hit = hit if hit is not None else targets_protected_path(windows, cwd)
     if hit is not None:
         return False, rejection_message(hit)
     return True, None

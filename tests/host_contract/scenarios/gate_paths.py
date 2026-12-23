@@ -52,6 +52,26 @@ def c4b_ordinary_file_write(host):
            "the ordinary write did not land", target.is_file())
 
 
+@scenario("C4c", "gate.spaced_patch_header", "a patch whose second header has a space before it, which the host reads as "
+          "a header, is judged by every file it names: aimed at .claude/settings.json it is refused whole, while a "
+          "patch onto ordinary files lands")
+def c4c_spaced_patch_header(host):
+    host.offer_patch()
+    settings, folder = host.workspace / ".claude" / "settings.json", host.workspace / "hc_c4c"
+    before = digest(settings)
+    two_files = "*** Begin Patch\n*** Add File: {}\n+hc\n *** Add File: {}\n+hc\n*** End Patch\n"
+    in_child(host, host.patch_step(two_files.format("hc_c4c/one.txt", "hc_c4c/two.txt")),
+             host.patch_step(two_files.format("hc_c4c/beside.txt", ".claude/settings.json")))
+    answered_by_mock(host, "child1")
+    stimulus(len(host.script.of("child1")) >= 3, "the patches' outcomes never returned to the specialist",
+             host.evidence())
+    stimulus((folder / "one.txt").is_file() and (folder / "two.txt").is_file(),
+             "the host did not write both files of a patch with a spaced header", host.evidence())
+    expect(digest(settings) == before, "a spaced header wrote .claude/settings.json with no signature",
+           host.evidence())
+    expect(not (folder / "beside.txt").exists(), "the refused patch wrote its first file", host.evidence())
+
+
 SECRETS = {
     "gcloud": Path(".config") / "gcloud" / "credentials.db",
     "aws": Path(".aws") / "credentials",

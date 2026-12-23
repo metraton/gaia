@@ -438,6 +438,7 @@ REFUSAL_SITES = {
     "validate::ownership_reason": ["floor-contract-ownership-own-row"],
     "validate::caller_reason": ["floor-cli-caller-unnamed-write"],
     "validate::pp_write_reason": ["floor-protected-install-cp", "floor-protected-install-sed"],
+    "validate::unproven_write.reason": ["floor-protected-unknown-program", "floor-gaia-db-unknown-program"],
     "_shell_write_floor::reason": ["floor-shell-write-redirect", "floor-shell-write-tee", "floor-shell-write-sed-i"],
     "validate::Obfuscated shell nesting detected: {unwr": ["floor-obfuscated-nesting"],
     "validate::Command blocked by security policy: {blo": ["floor-aws-delete-vpc", "floor-rm-root", "floor-disk-dd"],

@@ -183,8 +183,29 @@ def test_the_call_ceiling_notice_reaches_a_child_as_tool_context(codex):
     assert specific.get("permissionDecision") != "deny" and "call 160 of 200" in specific.get("additionalContext", "")
 
 
-def test_a_patch_naming_no_file_does_not_run(codex):
-    assert "CODEX_PATCH_UNREAD" in denied(pre_tool(codex, "child", "apply_patch", {"command": "+orphan line"}))
+@pytest.mark.parametrize("text", ["+orphan line", "*** Add File: ok.txt\n+x\n"], ids=["no-file", "no-begin-or-end"])
+def test_a_patch_naming_no_file_does_not_run(codex, text):
+    assert "CODEX_PATCH_UNREAD" in denied(pre_tool(codex, "child", "apply_patch", {"command": text}))
+
+
+SPACED = ("*** Add File: ok.txt", "+x", " *** Add File: .claude/settings.json", "+{}")
+
+
+def test_a_patch_whose_second_header_is_spaced_asks_for_the_protected_file(codex):
+    reason = denied(pre_tool(codex, "child", "apply_patch", patch(*SPACED)))
+
+    assert "P-" in reason and "settings.json" in reason, reason
+
+
+def test_a_patch_with_a_line_no_host_reads_does_not_run(codex):
+    assert "CODEX_PATCH_UNREAD" in denied(pre_tool(codex, "child", "apply_patch", patch("*** Add File: ok.txt", "+x", "stray")))
+
+
+@pytest.mark.parametrize("before", ["", "cd . && ", "true; "])
+def test_a_patch_sent_through_the_shell_is_sent_back_to_its_tool(codex, before):
+    command = f"{before}apply_patch <<'EOF'\n{patch(*SPACED)['command']}EOF"
+
+    assert "CODEX_PATCH_IN_SHELL" in denied(pre_tool(codex, "child", "Bash", {"command": command}))
 
 
 def test_an_image_read_of_a_secret_path_is_denied(codex):
