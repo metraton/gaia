@@ -44,16 +44,20 @@ _MORE_SEARCH_OPTIONS: Dict[str, Tuple[str, str, str]] = {
     "grep": ("-y -u --no-group-separator", "", ""),
     "rg": ("-p -b -0 -. --pretty --stats --debug --files --no-config --no-messages --no-ignore-vcs --no-ignore-parent --no-ignore-global"
            " --no-ignore-dot --passthru --column --no-column --byte-offset --line-buffered --block-buffered --crlf"
-           " --multiline-dotall --no-unicode --null-data --glob-case-insensitive --include-zero",
-           "--engine --type-add --type-clear --context-separator --field-match-separator", "--ignore-file --pre --hostname-bin"),
+           " --multiline-dotall --no-unicode --null-data --glob-case-insensitive --include-zero --auto-hybrid-regex"
+           " --max-columns-preview --no-hidden --stop-on-nonmatch",
+           "--color --engine --type-add --type-clear --context-separator --field-match-separator --hyperlink-format",
+           "--ignore-file --pre --hostname-bin"),
     "ag": ("-S -Q -t -0 --nocolor --nogroup --noheading --numbers --hidden --literal --smart-case --case-sensitive --follow"
-           " --vimgrep --stats --column --all-text --unrestricted --skip-vcs-ignores --js --ts --python --go --html --css --java",
+           " --vimgrep --stats --column --all-text --unrestricted --skip-vcs-ignores --js --ts --python --go --html --css --java"
+           " --ruby --php --rust --cc --cpp --csharp --shell --json --yaml --sql",
            "-G --file-search-regex --ignore --ignore-dir --depth", "-p --path-to-ignore"),
-    "ack": ("-S -Q --nocolor --nogroup --smart-case --literal --column --passthru --sort-files --js --ts --python --html --css",
+    "ack": ("-S -Q --nocolor --nogroup --smart-case --literal --column --passthru --sort-files --js --ts --python --html --css"
+            " --java --perl --ruby --php --rust --cc --cpp --csharp --shell --json --yaml --sql",
             "-t --type --ignore-dir", "--ackrc"),
     "ugrep": ("-S -Q -. --hidden --ignore-files --smart-case --pretty --stats --tree", "-t -O -g -J --file-type --glob --jobs", ""),
     "sed": ("--in-place", "", ""),
-    "awk": ("-b -n --posix --re-interval --csv", "", "-i -l --include --load"),
+    "awk": ("-b -n --posix --re-interval --csv --lint", "", "-i -l --include --load"),
     "yq": ("-P -i -N -y -Y --prettyPrint --inplace --no-doc --colors --no-colors", "-o -p -I --output-format --input-format --indent", ""),
     "fd": ("-H -I -u -s -i -g -F -a -l -L -p -0 -1 -q --hidden --no-ignore --unrestricted --case-sensitive --ignore-case --glob --regex"
            " --fixed-strings --absolute-path --list-details --follow --full-path --print0 --quiet --strip-cwd-prefix",
@@ -75,7 +79,7 @@ _SEARCH_JUMP = "+/"
 _VALUE_WRITERS = frozenset({"set-content", "sc", "add-content", "ac"})
 _PATH_PARAMETERS = frozenset({"path", "literalpath", "pspath", "lp"})
 _CONTENT_PARAMETERS = _PATH_PARAMETERS | frozenset(
-    "encoding filter include exclude stream credential context culture erroraction ea errorvariable ev warningaction wa warningvariable wv"
+    "encoding enc filter include exclude stream credential context culture erroraction ea errorvariable ev warningaction wa warningvariable wv"
     " informationaction infa informationvariable iv outvariable ov outbuffer ob pipelinevariable pv progressaction proga".split()
 )
 _SWITCH_PARAMETERS = frozenset(
@@ -97,16 +101,18 @@ _COMPARISONS = frozenset({
 })
 _FILTER_PARAMETERS = frozenset({"value", "inputobject", "filter", "include", "exclude", "exclude-dir"})
 _FORGE_FLAGS = "-t -b -S -l -m --comment --add-label --remove-label --subject --reason --search"
-_TRACKER_FLAGS = "--summary --comment --text --jql"
+_FIELD_FLAGS = "-f -F --field --raw-field"
+_TRACKER_FLAGS ="--summary --comment --text --jql"
 _PICKAXE_FLAGS = "-S -G"
 _FLAGS_BY_COMMAND: Dict[str, str] = {
     "gh": "-q -t --jq", "gh pr": _FORGE_FLAGS, "gh issue": _FORGE_FLAGS, "gh release": "-n", "gh gist": "-d", "gh repo": "-d",
-    "gh label": "-d -S --search", "gh secret": "-b", "gh variable": "-b",
+    "gh label": "-d -S --search", "gh secret": "-b", "gh variable": "-b", "gh api": _FIELD_FLAGS, "gh workflow": _FIELD_FLAGS,
+    "glab release": "-n",
     "glab mr": _FORGE_FLAGS + " -d", "glab issue": _FORGE_FLAGS + " -d", "glab snippet": "-t -d", "glab label": "-d", "glab repo": "-d",
     "tea issues": "-t -d", "tea issue": "-t -d", "tea pulls": "-t -d", "tea pull": "-t -d", "tea pr": "-t -d", "tea releases": "-t -n",
     "az repos": "-t -d", "az boards": "-d",
     "acli": _TRACKER_FLAGS, "acli jira": "-s", "jira": _TRACKER_FLAGS, "jira issue": "-s", "linear": _TRACKER_FLAGS, "slackcat": "--text",
-    "git": "--grep --match", "svn": "--search", "helm": "--set-string", "kubectl": "--selector", "gws": "--q", "opencode": "--prompt",
+    "git": "--grep --match", "svn": "--search", "helm": "--set-string", "kubectl": "--selector", "gws": "--q --subject","opencode": "--prompt",
     "black": "--extend-exclude", "ruff": "--extend-exclude", "flake8": "--extend-exclude", "scc": "--exclude-dir",
     "git commit": "-m", "git tag": "-m", "git merge": "-m", "git notes": "-m", "git stash": "-m",
     "git log": _PICKAXE_FLAGS, "git diff": _PICKAXE_FLAGS, "git show": _PICKAXE_FLAGS, "git rev-list": _PICKAXE_FLAGS,
@@ -122,24 +128,29 @@ _FLAGS_BY_COMMAND: Dict[str, str] = {
     "wget": "--post-data --header --user-agent", "less": "-p", "man": "-k", "journalctl": "-g --grep", "fzf": "-q -f", "lnav": "-c", "openssl": "-subj",
     "gitleaks": "--log-opts", "nl": "-b", "tac": "-s", "split": "-p", "tree": "-I -P", "diff": "-I --ignore-matching-lines",
 }
-_PROMPT_PROGRAMS = frozenset({"claude", "gemini"})
+_PROMPT_PROGRAMS = frozenset({"claude", "copilot", "gemini"})
 _FLAGGED_PROGRAMS = frozenset(command.split()[0] for command in _FLAGS_BY_COMMAND)
 _ASSIGNING_BUILTINS = frozenset({"alias", "declare", "export", "local", "readonly", "set", "trap", "typeset"})
 _TEXT_OPERANDS = frozenset({"cargo test", "cargo bench", "cargo nextest", "gh label", "npm config"})
 _PROMPT_COMMANDS = frozenset({"bq query", "codex exec", "opencode run"})
-_PROMPT_SWITCHES = frozenset({"--nouse_legacy_sql", "--full-auto", "--json", "--skip-git-repo-check", "--quiet", "--continue"})
+_PROMPT_SWITCHES = frozenset(
+    "--nouse_legacy_sql --dry_run --full-auto --ephemeral --json --skip-git-repo-check --quiet --continue".split()
+)
+_REGISTRIES = frozenset({"npm", "pnpm", "yarn", "apt", "apt-cache", "brew", "choco", "conda", "scoop", "winget"})
+_REGISTRY_SWITCHES = frozenset({"--json", "--long", "--names-only", "--desc", "--exact"})
 _RUNNER_SWITCHES = frozenset(
     "-- --rm --tty --interactive --privileged --preserve-env --null --no-run-if-empty --verbose --yes --exec --login --will-cite"
-    " --line-buffer --nonblock --user --scope --wait --pipe --ignore-environment --foreground".split()
+    " --line-buffer --nonblock --scope --wait --pipe --ignore-environment --foreground --no-install --frozen --locked --no-sync"
+    " --offline --isolated".split()
 )
 _PATTERN_OPERANDS: Dict[str, Tuple[int, Optional[int], str, str]] = {
     "sd": (0, 2, "-F -s -p -A --fixed-strings --string-mode --preview --across", "-f -n --flags --max-replacements"),
     "comby": (0, 2, "-i -in-place -stdin -stdout -diff -json-lines -json-only-diff -match-only -count -review -sequential",
-              "-config -templates -matcher -rule -d -directory -extensions -exclude -exclude-dir -jobs -timeout"),
+              "-config -templates -matcher -custom-metasyntax -rule -d -directory -extensions -exclude -exclude-dir -jobs -timeout"),
     "csplit": (1, None, "-k -s -q -z --keep-files --silent --quiet --elide-empty-files --suppress-matched",
                "-f -b -n --prefix --suffix-format --digits"),
-    "stern": (0, 1, "-A -t --all-namespaces --timestamps --no-follow --only-log-lines",
-              "-n -c -l -o -s -E --namespace --container --selector --output --since --tail --context --kubeconfig --config --template"),
+    "stern": (0, 1, "-A -t --all-namespaces --timestamps --no-follow --only-log-lines --init-containers --ephemeral-containers",
+              "--color -n -c -l -o -s -E --namespace --container --selector --output --since --tail --context --kubeconfig --config --template"),
     "ngrep": (0, 1, "-q -i -w -x -v -l -e -p -N -X -t -T -D -R -K", "-d -I -O -n -s -S -A -W -c -F -P"),
 }
 _SCRIPT_RUNNERS = frozenset({"npm", "pnpm", "yarn", "bun", "turbo"})
@@ -488,7 +499,7 @@ def _flags_at(values: List[str], start: int) -> frozenset:
 
     program = "gh" if start == 0 and is_cli(command_name(values[0]), "gh") else command_name(values[start])
     if program in _PROMPT_PROGRAMS:
-        return frozenset({"-p"})
+        return frozenset({"-p", "--prompt"})
     if program not in _FLAGGED_PROGRAMS:
         return frozenset()
     subcommand = "".join(values[_subcommand_index(values, start):][:1])
@@ -749,7 +760,10 @@ def _unmodelled_roles(program: str, raws: List[str], values: List[str]) -> List[
         return _unmodelled_roles(program, raws[:subcommand], values[:subcommand]) + _search_roles("grep", values[subcommand:])
     searching = values[subcommand:subcommand + 1] == ["search"]
     command = " ".join(["gh" if forge else program] + values[subcommand:subcommand + 1])
-    compares = program in _BLOCK_RUNNERS or raws[0][:1] in tuple("$([@")
+    compares = program in _BLOCK_RUNNERS or raws[0].startswith(("$", "(", "[", "@", '"$'))
+    if _is_cmdlet(program):
+        flags = flags | {"-InputObject"}
+    query_switches = _REGISTRY_SWITCHES if program in _REGISTRIES else frozenset()
     keeps_files = program in _ASSIGNING_BUILTINS or program in _runners() and any(
         command_name(value) in _file_programs() for value in values[1:])
     roles = [FILE]
@@ -761,7 +775,7 @@ def _unmodelled_roles(program: str, raws: List[str], values: List[str]) -> List[
             flags = flags | {"-t"}
         name = _option_of(values, index)
         operand = index > subcommand and not value.startswith("-")
-        query = searching and operand and (forge or not _may_take_a_value(previous))
+        query = searching and operand and (forge or not _may_take_a_value(previous, query_switches))
         known_text = (
             name in flags or compares and name[:1] == "-" and name[1:].lower() in _COMPARISONS
             or index - 1 <= subcommand and (

@@ -32,7 +32,7 @@ STILL_REFUSED = frozenset({
     r"node tools\find.js process\.env", r"npx codemod process\.env", r"npx ts-node find.ts process\.env",
     r"python read.py process\.env src", r"python scripts\grep.py process\.env", r"dotnet run -- process\.env",
     r"delta --file-style process\.env", r"nmap --script http\.env", r"npm view dot\.env", r"pip download x\.env",
-    r"tmux send-keys grep\ process\.env", r"systemctl list-units app\.env", r"dig a\.env", r"tcpdump host a\.env",
+    r"grep --unheard process\.env a", r"tmux send-keys grep\ process\.env", r"systemctl list-units app\.env", r"dig a\.env", r"tcpdump host a\.env",
 })
 
 TEXT_AND_FILE = [
@@ -112,6 +112,10 @@ TEXT_AND_FILE = [
     (r"docker run --rm img grep process\.env a", "sudo --user echo cat {secret}"),
     (r"logger -t x process\.env", "logger --file={secret}"), (r"curl --data-urlencode=q=process\.env http://h", "curl --data-urlencode=a@{secret} http://h"),
     (r'"$a" -match "process\.env"', "'mytool' -match {secret}"),
+    (r"npm search --json process\.env", "npm search --userconfig {secret} x"), (r"rg --color never process\.env", "rg --color never KEY {secret}"),
+    (r"uv run --frozen rg process\.env src", "uv run --env-file {secret} rg x"), (r"gh api x -f to=process\.env", "gh api x -F to=@{secret}"),
+    (r"Set-Content -Enc utf8 a process\.env", "Set-Content -Enc utf8 {claude} x"), (r"codex exec --ephemeral a\ process\.env", "codex exec --ephemeral -i {secret} x"),
+    (r"Out-String -InputObject process\.env", "mytool -InputObject {secret}"), (r"copilot --prompt a\ process\.env", "copilot --config {secret}"),
 ]
 STORE_FORMS = [
     "mytool sqlite:///@@", "mytool --db-url sqlite:///@@", "mytool x=@@", "mytool --set x=@@", "mytool --label @@", "mytool search @@",
