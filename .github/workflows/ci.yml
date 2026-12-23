@@ -355,7 +355,7 @@ jobs:
         run: pip install pytest==8.3.5 pyyaml pytest-xdist
 
       - name: Security probes on Windows
-        run: python -m pytest -q --tb=short tests/hooks/adapters/test_shell_channel_gate.py tests/hooks/modules/security/test_windows_path_spellings.py tests/hooks/modules/security/test_windows_executable_identity.py tests/hooks/adapters/test_powershell_command_positions.py tests/hooks/modules/security/test_install_channel_identity.py tests/approvals/test_host_sandbox_windows.py tests/hooks/adapters/test_codex_launch_windows.py
+        run: python -m pytest -q --tb=short tests/hooks/adapters/test_shell_channel_gate.py tests/hooks/modules/security/test_windows_path_spellings.py tests/hooks/modules/security/test_windows_operand_forms.py tests/hooks/modules/security/test_windows_executable_identity.py tests/hooks/adapters/test_powershell_command_positions.py tests/hooks/modules/security/test_install_channel_identity.py tests/approvals/test_host_sandbox_windows.py tests/hooks/adapters/test_codex_launch_windows.py
 
   # ==========================================================================
   # Windows compatibility -- the evidence source for the Windows artifact
