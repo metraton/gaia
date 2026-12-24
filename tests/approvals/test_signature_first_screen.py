@@ -377,7 +377,8 @@ def test_more_effects_than_the_screen_holds_fold_the_least_severe_into_one_line(
     assert lines[5] == "✖ Deletes 1 folder in /srv  (cannot be undone)"
     assert lines[-1] == "⚠ 3 more effects, each above its step in the Approve preview"
     monkeypatch.setattr(store, "get_by_id", lambda approval_id: {"payload_json": json.dumps(payload)})
-    assert "⚠ 3 more effects, each above its step below\n\nStep 1: " in form_question.message("P-" + "f" * 32)
+    monkeypatch.setattr(form_question, "MESSAGE_ROWS", 99)
+    assert "⚠ 3 more effects, each above its step at the top\n\nWhy: " in form_question.message("P-" + "f" * 32)
 
 
 def test_the_lines_come_from_the_verdict_the_classifier_seals_today():

@@ -110,6 +110,7 @@ from cli import migrate  # type: ignore  # noqa: E402
 from cli import _manifest  # type: ignore  # noqa: E402
 from cli import _legacy_cleanup  # type: ignore  # noqa: E402
 from gaia.paths import db_path as _resolved_db_path  # noqa: E402
+from gaia.project import gaia_command  # noqa: E402
 
 _BOOTSTRAP_SCRIPT = migrate.ENGINE
 
@@ -257,15 +258,15 @@ def _run_bootstrap(db_path: str | None, verbose: bool, quiet: bool) -> dict:
     if not _BOOTSTRAP_SCRIPT.is_file():
         msg = f"bootstrap script not found at {_BOOTSTRAP_SCRIPT}"
         print(f"gaia install: {msg}; this Gaia package is incomplete. Reinstall it: `{_reinstall_command()}`, "
-              "then run `gaia doctor`.", file=sys.stderr)
+              f"then run `{gaia_command()} doctor`.", file=sys.stderr)
         return {"rc": 1, "detail": msg}
 
     try:
         result = migrate.run("apply", db_path=db_path, capture=True, after_backup=True)
     except OSError as exc:
         msg = f"failed to invoke python bootstrapper -- {exc}"
-        print(f"gaia install: {msg}. Next: `gaia doctor` checks the Python the hooks and the CLI start with.",
-              file=sys.stderr)
+        print(f"gaia install: {msg}. Next: `{gaia_command()} doctor` checks the Python the hooks and the CLI "
+              "start with.", file=sys.stderr)
         return {"rc": 1, "detail": msg}
 
     # Without --verbose, --quiet shows the output only when bootstrap fails.
@@ -331,7 +332,8 @@ def _stranding_refusal(workspace: Path, db_path: str, then: str = _RERUN_INSTALL
     lines = [f"the migration chain {store_report['chain']} lets only builds of schema v{stranded[0]['needs']} or "
              f"later write {db_path}, and these copies on this machine would be left unable to write it:"]
     lines += [f"  {copy['label']} {copy['version']} ({copy['root']}) writes schema v{copy['expects']}" for copy in stranded]
-    lines += ["", f"Upgrade them first. `gaia doctor --target {version}` lists every step; these are theirs:"]
+    lines += ["", f"Upgrade them first. `{gaia_command()} doctor --target {version}` lists every step; "
+                  "these are theirs:"]
     channels = {copy["channel"] for copy in stranded}
     for step in _install_state.plan(report, version)["steps"]:
         if step["channel"] not in channels or step["migrates"]:

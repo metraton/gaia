@@ -39,7 +39,7 @@ import sqlite3
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Callable, Iterable, Mapping, Optional
 
 from gaia.redaction import carries_clear_secret, has_clear_secret, mask_clear_secrets, redact_text
 from gaia.store.writer import APPROVAL_WINDOW_MINUTES as WINDOW_MINUTES
@@ -568,6 +568,7 @@ def request_command_set(
     requested_from: Optional[str] = None,
     turn: Optional[str] = None,
     command_cap: Optional[int] = None,
+    check: Optional[Callable[[Mapping[str, Any]], None]] = None,
 ) -> str:
     """Validate a plan-first set, seal it and persist the pending request; return its approval_id.
 
@@ -580,7 +581,7 @@ def request_command_set(
     grant of its own still holding a command the set signs, unconsumed, in the
     same directory. Each signed step is sealed with the classifier verdict and
     the content of the files its command runs or reads. ``requested_from`` is the
-    requester's shell folder.
+    requester's shell folder; ``check`` raises on a payload the host cannot show whole.
     """
     from gaia.approvals.command_set import CommandSetValidationError, validate_request_set
 
@@ -604,6 +605,8 @@ def request_command_set(
         shared_state=shared_state, on_failure=on_failure, requested_from=requested_from, turn=turn,
         command_cap=command_cap,
     )
+    if check:
+        check(payload)
     return _persist_replacing(payload)
 
 

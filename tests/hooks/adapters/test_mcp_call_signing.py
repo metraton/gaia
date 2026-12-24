@@ -337,7 +337,7 @@ def test_gaias_own_tools_are_never_signed_and_a_command_stays_ungated(host):
 
 
 def test_every_screen_shows_the_effect_and_the_whole_exact_call(host):
-    arguments = {"id": 7, "note": "a \"quoted\" `word`; it's $HOME\nline two \u202e" + "x" * 20_000}
+    arguments = {"id": 7, "note": "a \"quoted\" `word`; it's $HOME\nline two \u202e" + "x" * (400 if host.name == "codex" else 20_000)}
     approval_id = requested(host, arguments)
     payload = json.loads(store.get_by_id(approval_id)["payload_json"])
     text = call_text(DELETE, arguments)
@@ -359,7 +359,9 @@ def test_each_host_asks_the_host_contract_suites_change_in_its_own_layout(host):
         "claude_code": [asked],
         "opencode": [f"[ GAIA-SECURITY ] [ AGENT-REQUEST ] [ developer ] [ EFFECT: {EFFECT} ] [ COMMAND ] [ {text} ]",
                      details],
-        "codex": [f"{asked}\n\nWhy: Gate 2459.\n\nWhat it touches: The tracker.\n\nIf it fails midway: The issue stays.\n\n"
+        "codex": [f"Approval request · developer · 1 command\nDetail: Delete one issue.\n\nStep 1: {EFFECT}\n`{text}`\n\n"
+                  f"What will happen:\n{EFFECT}\n\n"
+                  f"Why: Gate 2459.\n\nWhat it touches: The tracker.\n\nIf it fails midway: The issue stays.\n\n"
                   f"How to undo: It cannot be undone.\n\nHow to check: The issue is gone.\n\nReference: {short_id(approval_id)}"],
     }[host.name]
 

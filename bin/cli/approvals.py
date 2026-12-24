@@ -1787,8 +1787,9 @@ def cmd_request_set(args) -> int:
     and listed.
     """
     try:
-        from gaia.approvals import core
+        from gaia.approvals import core, form_question
         from gaia.approvals.surface import command_cap
+        from gaia.path_shells import on_codex
         session_id, agent_id = _requester_identity(args)
         items = _request_set_items(args)
         approval_id = core.request_command_set(
@@ -1805,6 +1806,7 @@ def cmd_request_set(args) -> int:
             requested_from=os.getcwd(),
             turn=_requesting_turn(),
             command_cap=command_cap(_in_opencode()),
+            check=form_question.check_request if on_codex() else None,
         )
         sealed = json.loads(_import_approval_store().get_by_id(approval_id)["payload_json"])
         replaced = core.replaced_by(approval_id)

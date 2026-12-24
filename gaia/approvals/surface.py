@@ -441,6 +441,14 @@ def approve_preview(items: Sequence[Mapping[str, Any]]) -> str:
     )
 
 
+def compact_steps(payload: Mapping[str, Any]) -> str:
+    """:func:`approve_preview` with no blank lines, for Codex's form, whose height is short."""
+    from gaia.approvals.effects import effect_line
+
+    return "\n".join(f"Step {position}: {effect_line(item)}\n{_exact_bytes(item)}"
+                     for position, item in enumerate(_items(payload), start=1))
+
+
 def _exact_bytes(item: Mapping[str, Any]) -> str:
     command = str(item.get("command") or item.get("path") or "")
     return _code_span(command) if _fits_a_span(command) else _fenced(command)

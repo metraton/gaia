@@ -91,7 +91,9 @@ class Server:
             text = form_question.message(approval_id)
         except Exception as error:
             return _text(f"Gaia could not write the question for {approval_id} ({error}); nothing was asked and "
-                         "nothing was decided. It stays pending.", error=True)
+                         "nothing was decided. It stays pending: the user can read it whole in their own terminal with "
+                         f"gaia approvals show {approval_id}, then answer with gaia approvals approve {approval_id} "
+                         f"or gaia approvals reject {approval_id}.", error=True)
         result = self._elicit(call_id, text, form_question.form_schema())
         decided = form_question.settle(ref, session_id=session_id, result=result or {})
         if decided.status == "activated":

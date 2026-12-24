@@ -33,15 +33,19 @@ def requested(codex, command: str) -> str:
     return approval_id
 
 
-def presentable(codex, *commands: str) -> str:
-    """The child's refused command requested again with its phrases, as its denial's request line asks: the id to ask."""
+def request_set(codex, *commands: str) -> subprocess.CompletedProcess:
     requested(codex, commands[0])
     phrases = {"what": "Remove the test folder.", "question": "Remove it?", "rationale": "Gate 2435.",
                "rollback": "Cannot be undone.", "verification": "The folder is gone.",
                "shared-state": "Nothing shared.", "if-fails": "The folder stays."}
     words = [part for flag, text in phrases.items() for part in (f"--{flag}", text)]
     steps = [part for command in commands for part in ("--command", command)]
-    done = gaia(codex, "approvals", "request-set", *steps, *words, "--caller", CHILD)
+    return gaia(codex, "approvals", "request-set", *steps, *words, "--caller", CHILD)
+
+
+def presentable(codex, *commands: str) -> str:
+    """The child's refused command requested again with its phrases, as its denial's request line asks: the id to ask."""
+    done = request_set(codex, *commands)
     assert done.returncode == 0, done.stderr[-2000:]
     return re.findall(r"Requested (P-[0-9a-f]{32})", done.stdout + done.stderr)[-1]
 
@@ -188,20 +192,40 @@ def test_anything_but_approve_on_the_form_runs_nothing(codex, target, answer):
     assert run_step(codex, approval_id).returncode == 2 and target.is_dir()
 
 
-@pytest.mark.parametrize("count, decision, ends", [(5, "reject", "rejected"), (10, "approve", "approved")])
-def test_a_long_request_shows_every_command_whole_and_opens_on_reject(codex, target, count, decision, ends):
-    commands = [f"rm -r hc_target/{'deep/' * 30}part_{step}" for step in range(1, count + 1)]
+@pytest.mark.parametrize("decision, ends", [("reject", "rejected"), ("approve", "approved")])
+def test_five_commands_are_whole_in_what_a_small_terminal_shows_and_the_form_opens_on_reject(
+        codex, target, decision, ends):
+    commands = [f"kubectl delete pod hc-pod-{step}" for step in range(1, 6)]
     approval_id = presentable(codex, *commands)
     _, forms = ask(codex, approval_id, {"action": "accept", "content": {"decision": decision}})
 
     assert status(codex, approval_id) == ends
     message, choice = forms[0]["message"], forms[0]["requestedSchema"]["properties"]["decision"]
-    _, *steps = re.split(r"\n\nStep \d+: ", message)
-    assert len(steps) == count and all(f"\n\n`{command}`" in step for command, step in zip(commands, steps))
+    first_screen = message.split("\n")[:17]
+    assert max(map(len, first_screen)) <= 76 and first_screen[4:13:2] == [f"`{command}`" for command in commands]
     assert [phrase for phrase in ("Detail: Remove the test folder.", "Why: Gate 2435.", "The folder stays.")
             if phrase not in message] == []
     assert [*zip(choice["enum"], choice["enumNames"])] == [
         ("reject", "Reject: run nothing"), ("approve", "Approve: run it once")]
+
+
+@pytest.mark.parametrize("commands", [
+    [f"kubectl delete pod hc-pod-{step}" for step in range(1, 11)],
+    ["rm -r hc_target", f"rm -r hc_target/{'deep/' * 200}"],
+], ids=["ten-short", "two-with-one-long"])
+def test_a_set_the_form_would_cut_is_refused_when_it_is_requested(codex, target, commands):
+    done = request_set(codex, *commands)
+
+    assert done.returncode == 1 and "Split it into requests" in done.stdout + done.stderr, done
+    assert "Requested P-" not in done.stdout + done.stderr
+
+
+def test_one_command_the_form_would_cut_is_left_for_the_users_terminal(codex, target):
+    approval_id = presentable(codex, f"rm -r hc_target/{'deep/' * 250}")
+    result, forms = ask(codex, approval_id, {"action": "accept", "content": {"decision": "approve"}})
+
+    assert result["isError"] and not forms and status(codex, approval_id) == "pending", result
+    assert f"gaia approvals show {approval_id}" in result["content"][0]["text"]
 
 
 def test_a_question_that_cannot_be_written_is_an_error_and_never_an_approval(codex, target):

@@ -11,6 +11,8 @@ ASK_SECONDS = 120
 DECISION_FIELD = "decision"
 # Codex opens the form with the first choice marked, so a stray Enter submits it.
 CHOICES = (("reject", "Reject: run nothing"), ("approve", "Approve: run it once"))
+# Codex cuts the message at the terminal's height, with no mark and no scrolling: this is what 80x24 shows.
+MESSAGE_ROWS, MESSAGE_COLUMNS = 17, 76
 
 
 def form_schema() -> dict:
@@ -127,11 +129,45 @@ def settle(ref: str, *, session_id: str, result: Mapping[str, Any]):
     return decide(native_ref=ref, session_id=session_id, option_key=choice, free_text=free_text)
 
 
+def _rows(text: str) -> int:
+    from textwrap import wrap
+    from unicodedata import east_asian_width
+
+    wide = "".join(char * 2 if east_asian_width(char) in "FW" else char for char in text.expandtabs())
+    return sum(len(wrap(line, MESSAGE_COLUMNS, drop_whitespace=False, break_on_hyphens=False)) or 1
+               for line in wide.splitlines())
+
+
+def layout(payload: Mapping[str, Any], approval_id: str) -> str:
+    """The form's text: every exact command first, or ``SurfaceLimitError`` when 80x24 would cut one, then effects and details."""
+    from gaia.approvals import effects, surface
+
+    shown = surface.render_signature(payload, approval_id, 1, 1)
+    details = {option["label"]: option["preview"] for option in shown.questions[0]["options"]}["Details"]
+    heading, detail, happens = shown.text.replace(effects.IN_PREVIEW, "at the top").split("\n\n", 2)
+    commands = f"{heading}\n{detail}\n\n{surface.compact_steps(payload)}"
+    if _rows(commands) > MESSAGE_ROWS:
+        raise surface.SurfaceLimitError(
+            f"Codex's form shows {MESSAGE_ROWS} lines in an 80x24 terminal and cuts the rest; the commands need "
+            f"{_rows(commands)}")
+    return "\n\n".join([commands, happens, details])
+
+
+def check_request(payload: Mapping[str, Any]) -> None:
+    """Refuse, before it is sealed, a set whose commands the form would cut; one command alone can still be signed in a terminal."""
+    from gaia.approvals.surface import SurfaceLimitError
+
+    if len(payload.get("items") or ()) < 2:
+        return
+    try:
+        layout(payload, "P-" + "0" * 32)
+    except SurfaceLimitError as error:
+        raise SurfaceLimitError(f"{error}. Split it into requests with fewer or shorter commands") from error
+
+
 def message(approval_id: str) -> str:
-    """The text the form shows: who asks and what will happen, each exact command whole, then why, how to undo and how to check."""
-    from gaia.approvals import effects, store, surface
+    """The text the form shows for a stored request (:func:`layout`)."""
+    from gaia.approvals import store
 
     row = store.get_by_id(approval_id) or {}
-    shown =surface.render_signature(json.loads(row.get("payload_json") or "{}"), approval_id, 1, 1)
-    previews = {option["label"]: option["preview"] for option in shown.questions[0]["options"]}
-    return "\n\n".join([shown.text.replace(effects.IN_PREVIEW, "below"), previews["Approve"], previews["Details"]])
+    return layout(json.loads(row.get("payload_json") or "{}"), approval_id)

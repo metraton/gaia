@@ -117,8 +117,9 @@ a specialist tries a command that changes something
         Esc                    closes the form        -> the request stays pending
 ```
 
-- The form opens where you type. If you were writing when it appeared, an Enter rejects the request and nothing runs; ask the orchestrator to request it again.
-- It says who asks, what the request does and what Gaia computes will happen. Then it shows each exact command whole, up to ten, with its own effect, and last why, what happens if it fails, how to undo it and how to check it. Read the commands: they are what runs.
+- The form opens where you type. If you were writing when it appeared, an Enter rejects the request and nothing runs; ask the orchestrator to request it again. A number answers at once, with no Enter: do not type `2` into the form unless you mean to approve.
+- It says who asks and what the request does, then shows each exact command whole, with its own effect. Below come a summary of the effects, why, what happens if it fails, how to undo it and how to check it. Read the commands: they are what runs.
+- Codex cuts the form at the height of your terminal and does not scroll it. Gaia keeps the commands within what a terminal of 80 columns by 24 lines shows, so use one at least that large; make it taller to see the rest. A request with more or longer commands than that is refused, and the specialist splits it. One command too long for the form is left for your own terminal, where `npx gaia approvals show <id>` prints it whole.
 - There is nothing to type in it. Gaia's own words are in English; the specialist's are as it wrote them.
 - A signature covers the exact command, once, for the specialist that asked. A second run, one more space or another specialist asks again.
 - You can also answer from your own terminal, in the same folder: `npx gaia approvals pending` lists what waits, then `npx gaia approvals approve <id>` or `npx gaia approvals reject <id>`.
