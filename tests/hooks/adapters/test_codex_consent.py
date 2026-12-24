@@ -33,14 +33,15 @@ def requested(codex, command: str) -> str:
     return approval_id
 
 
-def presentable(codex, command: str) -> str:
+def presentable(codex, *commands: str) -> str:
     """The child's refused command requested again with its phrases, as its denial's request line asks: the id to ask."""
-    requested(codex, command)
+    requested(codex, commands[0])
     phrases = {"what": "Remove the test folder.", "question": "Remove it?", "rationale": "Gate 2435.",
                "rollback": "Cannot be undone.", "verification": "The folder is gone.",
                "shared-state": "Nothing shared.", "if-fails": "The folder stays."}
     words = [part for flag, text in phrases.items() for part in (f"--{flag}", text)]
-    done = gaia(codex, "approvals", "request-set", "--command", command, *words, "--caller", CHILD)
+    steps = [part for command in commands for part in ("--command", command)]
+    done = gaia(codex, "approvals", "request-set", *steps, *words, "--caller", CHILD)
     assert done.returncode == 0, done.stderr[-2000:]
     return re.findall(r"Requested (P-[0-9a-f]{32})", done.stdout + done.stderr)[-1]
 
@@ -163,8 +164,7 @@ def test_approve_on_gaias_form_runs_the_signed_bytes_once_through_the_run_line(c
     result, forms = ask(codex, approval_id, {"action": "accept", "content": {"decision": "approve"}})
 
     assert not result["isError"] and status(codex, approval_id) == "approved", result
-    assert forms and forms[0]["requestedSchema"]["properties"]["decision"]["enum"] == ["approve", "reject"]
-    assert "rm -r hc_target" in forms[0]["message"]
+    assert forms and "rm -r hc_target" in forms[0]["message"]
     retry = denied(child_call(codex, "rm -r hc_target"))
     assert "CODEX_SIGNED_STEP" in retry and target.is_dir(), retry
     assert run_step(codex, approval_id).returncode == 0 and not target.exists()
@@ -186,6 +186,40 @@ def test_anything_but_approve_on_the_form_runs_nothing(codex, target, answer):
     assert status(codex, approval_id) == ("rejected" if answer and answer.get("content") == {"decision": "reject"}
                                           else "pending")
     assert run_step(codex, approval_id).returncode == 2 and target.is_dir()
+
+
+@pytest.mark.parametrize("count, decision, ends", [(5, "reject", "rejected"), (10, "approve", "approved")])
+def test_a_long_request_shows_every_command_whole_and_opens_on_reject(codex, target, count, decision, ends):
+    commands = [f"rm -r hc_target/{'deep/' * 30}part_{step}" for step in range(1, count + 1)]
+    approval_id = presentable(codex, *commands)
+    _, forms = ask(codex, approval_id, {"action": "accept", "content": {"decision": decision}})
+
+    assert status(codex, approval_id) == ends
+    message, choice = forms[0]["message"], forms[0]["requestedSchema"]["properties"]["decision"]
+    _, *steps = re.split(r"\n\nStep \d+: ", message)
+    assert len(steps) == count and all(f"\n\n`{command}`" in step for command, step in zip(commands, steps))
+    assert [phrase for phrase in ("Detail: Remove the test folder.", "Why: Gate 2435.", "The folder stays.")
+            if phrase not in message] == []
+    assert [*zip(choice["enum"], choice["enumNames"])] == [
+        ("reject", "Reject: run nothing"), ("approve", "Approve: run it once")]
+
+
+def test_a_question_that_cannot_be_written_is_an_error_and_never_an_approval(codex, target):
+    from gaia.approvals import store
+
+    approval_id = presentable(codex, "rm -r hc_target")
+    payload = json.loads(store.get_by_id(approval_id)["payload_json"])
+    con = store._open_db()
+    try:
+        con.execute("UPDATE approvals SET payload_json = ? WHERE id = ?",
+                    (json.dumps({**payload, "items": payload["items"] * 11}), approval_id))
+        con.commit()
+    finally:
+        con.close()
+    result, forms = ask(codex, approval_id, {"action": "accept", "content": {"decision": "approve"}})
+
+    assert result["isError"] and "at most 10" in result["content"][0]["text"] and not forms, result
+    assert status(codex, approval_id) == "pending" and not grant_rows(approval_id)
 
 
 def test_a_model_forged_answer_in_the_call_decides_nothing(codex, target):

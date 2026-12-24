@@ -216,6 +216,7 @@ def test_only_the_declared_folder_itself_may_hold_no_repository_yet(gaia_home, t
 def test_printed_commands_take_the_form_that_runs_for_this_install(
     gaia_home, tmp_path, monkeypatch, capsys, package, form
 ):
+    from cli.install import _print_next_steps
     from cli.workspace import _cmd_declare
     from gaia import project
 
@@ -233,6 +234,8 @@ def test_printed_commands_take_the_form_that_runs_for_this_install(
     assert f"Declare one with: {form} workspace declare <name> <path>" in project.not_declared_message(folder)
     assert _cmd_declare(argparse.Namespace(name="acme", path=str(folder), dry_run=False)) == 0
     assert f"Index its repositories with: {form} scan --workspace acme " in capsys.readouterr().out
+    _print_next_steps(quiet=False, postinstall=False, hosts=["codex"])
+    assert f"1. Run `{form} doctor` to verify the installation." in capsys.readouterr().out
 
 
 def test_scan_of_an_undeclared_workspace_is_refused_and_writes_nothing(gaia_home, tmp_path):

@@ -110,14 +110,16 @@ You talk to one agent, the orchestrator. It answers, reads, and sends the work t
 ```
 a specialist tries a command that changes something
    -> Gaia stops it and records a request
-   -> the orchestrator opens Gaia's form in Codex: who asks, and the exact command
+   -> the orchestrator opens Gaia's form in Codex, with Reject marked
    -> you choose
-        Approve: run it once   -> the specialist runs that exact command, once, outside the sandbox
-        Reject: run nothing    -> it never runs
-        close it               -> the request stays pending
+        Enter                  Reject: run nothing    -> it never runs
+        down arrow, then Enter Approve: run it once   -> the specialist runs that exact command, once, outside the sandbox
+        Esc                    closes the form        -> the request stays pending
 ```
 
-- The form has one choice and nothing to type. Gaia writes the request in Spanish and the two choices in English.
+- The form opens where you type. If you were writing when it appeared, an Enter rejects the request and nothing runs; ask the orchestrator to request it again.
+- It says who asks, what the request does and what Gaia computes will happen. Then it shows each exact command whole, up to ten, with its own effect, and last why, what happens if it fails, how to undo it and how to check it. Read the commands: they are what runs.
+- There is nothing to type in it. Gaia's own words are in English; the specialist's are as it wrote them.
 - A signature covers the exact command, once, for the specialist that asked. A second run, one more space or another specialist asks again.
 - You can also answer from your own terminal, in the same folder: `npx gaia approvals pending` lists what waits, then `npx gaia approvals approve <id>` or `npx gaia approvals reject <id>`.
 - `gaia approvals approve` does not work from a shell inside Codex. It is also refused in a container that runs with both `no-new-privileges` and a seccomp filter; answer in the form there.
@@ -211,7 +213,6 @@ What stays:
 
 Gaia is tested against the real Codex, 0.178.0 and 0.180.0 on Linux and 0.178.0 on Windows, with a scripted model. These wait for a person to sit down with them:
 
-- **The signature form:** how it looks, and how long Codex keeps it open.
-- **The first start of all:** the hooks screen was seen in a folder Codex already trusted, not right after `Trust this folder?`. If step 5 or 6 of [First start](#first-start) does not show Gaia, leave Codex and open it again.
+- **How long Codex keeps the signature form open:** it was seen on 0.180.0, open for at least 2 minutes and 15 seconds. Its longest time was not measured.
 - **A real model:** that it sends work to specialists and asks for signatures the way this guide describes.
 - **Windows on a user's machine:** the tests pass in CI with the sandbox mode Codex calls `unelevated`. The other two, `elevated` and `mxc`, have not been measured with Gaia, and Gaia sets no mode. [OpenAI's page](https://learn.chatgpt.com/docs/windows/windows-sandbox) recommends `mxc` where the device supports it, and says Codex prefers `elevated` when you select none.

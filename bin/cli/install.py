@@ -702,7 +702,9 @@ def _print_next_steps(
         else:
             open_steps.append("Open Claude Code in this workspace.")
 
-    verify = "Run `gaia doctor` to verify the installation."
+    from gaia.project import gaia_command
+
+    verify = f"Run `{gaia_command()} doctor` to verify the installation."
     # A restart is what makes freshly installed hooks live, so it leads when
     # there is one; with nothing to restart, verifying leads instead. `gaia
     # doctor` covers the whole install, so it is listed once however many hosts

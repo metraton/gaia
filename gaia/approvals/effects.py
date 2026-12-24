@@ -19,6 +19,7 @@ PATTERN_MAX = 40
 NAMES_SHOWN = 3
 # Seven effect lines under surface._request_text's five header lines keep the first screen at twelve.
 LINES_SHOWN = 7
+IN_PREVIEW = "in the Approve preview"
 COUNT_UNKNOWN = "count unknown"
 
 _DELETE_PROGRAMS = frozenset({"rm", "rmdir", "unlink", "shred", "srm"})
@@ -739,7 +740,7 @@ def effect_lines(items: Sequence[Mapping[str, Any]]) -> list[str]:
         line, previous = _line(effect, previous)
         lines.append(mask_clear_secrets(line))
     if folded:
-        lines.append(f"{SYMBOLS[folded[0].rank]} {len(folded)} more effects, each above its step in the Approve preview")
+        lines.append(f"{SYMBOLS[folded[0].rank]} {len(folded)} more effects, each above its step {IN_PREVIEW}")
     return lines
 
 

@@ -216,7 +216,9 @@ T3 approval lifecycle, the same on Claude Code and OpenCode:
    when long), with the exact bytes in the Approve preview; a signature holds
    at most ten commands there (gaia/approvals/surface.py::command_cap).
    `--details` re-asks with each full command and the requester's phrases.
-   OpenCode's question is being rebuilt under brief gaia-on-opencode-2.
+   On OpenCode the plugin refuses the `question` call and opens Gaia's own
+   form in its place, one per signature with one field per command, at most
+   four (opencode/index.ts::presentSignatures).
 4. Gaia checks the call before it opens -- the PreToolUse hook on Claude Code,
    the plugin on OpenCode, where only the orchestrator may open it -- and ties
    each answer to its signature. Approve on every question of a signature

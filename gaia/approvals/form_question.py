@@ -9,7 +9,8 @@ NATIVE_PREFIX = "mcp-form:"
 TAKEN_KIND = "form_taken"
 ASK_SECONDS = 120
 DECISION_FIELD = "decision"
-CHOICES = (("approve", "Approve: run it once"), ("reject", "Reject: run nothing"))
+# Codex opens the form with the first choice marked, so a stray Enter submits it.
+CHOICES = (("reject", "Reject: run nothing"), ("approve", "Approve: run it once"))
 
 
 def form_schema() -> dict:
@@ -127,8 +128,10 @@ def settle(ref: str, *, session_id: str, result: Mapping[str, Any]):
 
 
 def message(approval_id: str) -> str:
-    """The text the form shows: the request as Gaia renders it, with its Details."""
-    from gaia.approvals import store, surface
+    """The text the form shows: who asks and what will happen, each exact command whole, then why, how to undo and how to check."""
+    from gaia.approvals import effects, store, surface
 
     row = store.get_by_id(approval_id) or {}
-    return surface.render(json.loads(row.get("payload_json") or "{}"), approval_id).details
+    shown =surface.render_signature(json.loads(row.get("payload_json") or "{}"), approval_id, 1, 1)
+    previews = {option["label"]: option["preview"] for option in shown.questions[0]["options"]}
+    return "\n\n".join([shown.text.replace(effects.IN_PREVIEW, "below"), previews["Approve"], previews["Details"]])

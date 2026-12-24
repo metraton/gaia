@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import fnmatch
+import functools
 import os
 import posixpath
 import re
@@ -326,11 +327,16 @@ def _holds_store_name(canonical: str) -> bool:
     return canonical.rsplit("/", 1)[-1] in _GAIA_DB_FILE_NAMES and canonical.split("/")[-2:-1] == [".gaia"]
 
 
+@functools.lru_cache(maxsize=1)
+def _stores() -> Tuple[str, ...]:
+    return _store_files()
+
+
 def _is_store_file(path: str) -> bool:
     if _holds_store_name(posixpath.normpath(canonical_path(path, _SHORT_NAMES))):
         return True
     real = os.path.realpath(path)
-    stores = _store_files()
+    stores = _stores()
     if real in stores or _holds_store_name(canonical_path(real, _SHORT_NAMES)):
         return True
     try:
@@ -348,7 +354,7 @@ def _folder_kind(path: str) -> str:
     canonical = posixpath.normpath(canonical_path(path, _SHORT_NAMES))
     if posixpath.basename(canonical) == ".claude":
         return _WIRING_FOLDER
-    if os.path.realpath(path) in {os.path.dirname(store) for store in _store_files()}:
+    if os.path.realpath(path) in {os.path.dirname(store) for store in _stores()}:
         return _STORE_FOLDER
     if posixpath.basename(canonical) != ".gaia":
         return ""
@@ -369,7 +375,7 @@ def _innermost_harness_folder(path: str) -> str:
 
 
 def _store_folders() -> FrozenSet[str]:
-    return frozenset(canonical_path(os.path.dirname(store)) for store in _store_files())
+    return frozenset(canonical_path(os.path.dirname(store)) for store in _stores())
 
 
 def _in_use(folder: str, places: Iterable[str]) -> bool:
@@ -392,6 +398,7 @@ def _is_sentence(place: str, cwd: str) -> bool:
     return bool(slash and re.search(r"\s", first)) and not os.path.isdir(os.path.join(cwd, first))
 
 
+@functools.lru_cache(maxsize=None)
 def _protection(piece: str, cwd: str) -> str:
     """What protected thing *piece* names, seen from *cwd*; empty for none."""
     piece = _PROVIDER.sub("", piece)
@@ -1164,11 +1171,20 @@ def _reason(hit: _Hit) -> str:
     )
 
 
+@contextlib.contextmanager
+def _judging_one_line() -> Iterator[None]:
+    """Look each path up once per line: the store and the folders may change before the next one."""
+    _stores.cache_clear()
+    _protection.cache_clear()
+    with install_roots_ignored():
+        yield
+
+
 def check(command: str, cwd: Optional[str] = None) -> Optional[Refusal]:
     """The refusal of *command* when it shows a protected path to a program not proven to only read it, else None."""
     if not command:
         return None
-    with install_roots_ignored():
+    with _judging_one_line():
         hit = next(_Line(cwd).hits(visible_commands(command)), None)
     if hit is None:
         return None
@@ -1178,7 +1194,7 @@ def check(command: str, cwd: Optional[str] = None) -> Optional[Refusal]:
 def harness_folder_copied_over(command: str, cwd: Optional[str] = None) -> Optional[str]:
     """The ``.claude`` or ``.gaia`` folder a copier the verb scan leaves free puts files in, else None: ``cp`` already signs."""
     line = _Line(cwd)
-    with install_roots_ignored():
+    with _judging_one_line():
         for _ in line.hits(visible_commands(command)):
             pass
     return line.replaced[0] if line.replaced else None

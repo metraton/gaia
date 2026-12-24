@@ -356,8 +356,8 @@ def test_the_three_live_probe_sets_name_each_deletion_with_its_object(steps, lin
     assert effect_lines(steps) == lines
 
 
-def test_more_effects_than_the_screen_holds_fold_the_least_severe_into_one_line():
-    from gaia.approvals import surface
+def test_more_effects_than_the_screen_holds_fold_the_least_severe_into_one_line(monkeypatch):
+    from gaia.approvals import form_question, store, surface
 
     steps = [
         _step("rm -r /srv/a"),
@@ -376,6 +376,8 @@ def test_more_effects_than_the_screen_holds_fold_the_least_severe_into_one_line(
     assert len(lines) == 12
     assert lines[5] == "✖ Deletes 1 folder in /srv  (cannot be undone)"
     assert lines[-1] == "⚠ 3 more effects, each above its step in the Approve preview"
+    monkeypatch.setattr(store, "get_by_id", lambda approval_id: {"payload_json": json.dumps(payload)})
+    assert "⚠ 3 more effects, each above its step below\n\nStep 1: " in form_question.message("P-" + "f" * 32)
 
 
 def test_the_lines_come_from_the_verdict_the_classifier_seals_today():

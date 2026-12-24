@@ -87,7 +87,12 @@ class Server:
             return _text(f"Gaia's hook recorded no question for {approval_id}: only the orchestrator's own call "
                          "to this tool, judged by Gaia, asks one. Nothing was decided.", error=True)
         ref, session_id = asked
-        result = self._elicit(call_id, form_question.message(approval_id), form_question.form_schema())
+        try:
+            text = form_question.message(approval_id)
+        except Exception as error:
+            return _text(f"Gaia could not write the question for {approval_id} ({error}); nothing was asked and "
+                         "nothing was decided. It stays pending.", error=True)
+        result = self._elicit(call_id, text, form_question.form_schema())
         decided = form_question.settle(ref, session_id=session_id, result=result or {})
         if decided.status == "activated":
             return _text(f"Approved: {approval_id} is granted. The specialist that asked runs it with the run "

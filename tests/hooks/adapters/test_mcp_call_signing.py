@@ -19,6 +19,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "hooks")]
 from adapters.claude_code import ClaudeCodeAdapter
 from adapters.codex import CodexAdapter, permission_decision
 from gaia.approvals import core, form_question, store
+from gaia.approvals.display import short_id
 from gaia.approvals.mcp_text import UnsignableCall, call_text, parse_text
 from modules.security.mcp_calls import judge
 
@@ -351,12 +352,15 @@ def test_each_host_asks_the_host_contract_suites_change_in_its_own_layout(host):
     details = (f"[ GAIA-SECURITY ] [ DETAILS ] [ developer ] [ EFFECT: {EFFECT} ] [ COMMAND: {text} ] "
                "[ DOES: (sin descripción declarada) ] [ IMPACT: no declarado ] [ VERIFICATION: The issue is gone. ] "
                "[ SHARED-STATE: The tracker. ] [ ROLLBACK: It cannot be undone. ]")
-    assert host.screens(requested(host, {"note": "hc f7a", "id": 7})) == {
-        "claude_code": ["Approval request · developer · 1 command\n\nDetail: Delete one issue.\n\nWhat will happen:\n"
-                        f"{EFFECT}\n\nStep 1: {EFFECT}\n\n`{text}`"],
+    approval_id = requested(host, {"note": "hc f7a", "id": 7})
+    asked = (f"Approval request · developer · 1 command\n\nDetail: Delete one issue.\n\nWhat will happen:\n{EFFECT}\n\n"
+             f"Step 1: {EFFECT}\n\n`{text}`")
+    assert host.screens(approval_id) == {
+        "claude_code": [asked],
         "opencode": [f"[ GAIA-SECURITY ] [ AGENT-REQUEST ] [ developer ] [ EFFECT: {EFFECT} ] [ COMMAND ] [ {text} ]",
                      details],
-        "codex": [details],
+        "codex": [f"{asked}\n\nWhy: Gate 2459.\n\nWhat it touches: The tracker.\n\nIf it fails midway: The issue stays.\n\n"
+                  f"How to undo: It cannot be undone.\n\nHow to check: The issue is gone.\n\nReference: {short_id(approval_id)}"],
     }[host.name]
 
 
