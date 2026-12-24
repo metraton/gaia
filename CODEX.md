@@ -42,6 +42,7 @@ Run these from the folder you will open Codex in:
    ```bash
    npm install @jaguilar87/gaia@<version> --save-exact
    ```
+   `<version>` is the exact release, `5.10.0` or later: earlier ones do not run on Codex.
 2. Connect it to Codex:
    ```bash
    npx gaia install --channel codex
@@ -207,4 +208,4 @@ Gaia is tested against the real Codex 0.178.0 on Linux and Windows, but with a s
 
 - **The terminal interface:** how Codex words its trust questions, how Gaia's form looks, and how long Codex keeps it open.
 - **A real model:** that it sends work to specialists and asks for signatures the way this guide describes.
-- **Windows on a user's machine:** the tests pass in CI with the sandbox mode Codex calls `unelevated`. The elevated mode has not been measured with Gaia. Gaia sets no mode, and [OpenAI's page](https://learn.chatgpt.com/docs/windows/windows-sandbox) says Codex then prefers the elevated one.
+- **Windows on a user's machine:** the tests pass in CI with the sandbox mode Codex calls `unelevated`. The other two, `elevated` and `mxc`, have not been measured with Gaia, and Gaia sets no mode. [OpenAI's page](https://learn.chatgpt.com/docs/windows/windows-sandbox) recommends `mxc` where the device supports it, and says Codex prefers `elevated` when you select none.

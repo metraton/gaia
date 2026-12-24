@@ -35,7 +35,7 @@ npm install @jaguilar87/gaia@<version> --save-exact   # or: pnpm add @jaguilar87
 npx gaia install --channel npm    # or: pnpm exec gaia install --channel npm
 ```
 
-`<version>` is the exact release, such as `5.8.0`; `--save-exact` keeps `package.json` on it instead of a range. Gaia puts no `gaia` on your terminal's `PATH`: a session in this folder puts its own `bin/gaia` first on the `PATH` of the commands it runs, and from a terminal the folder's copy is `npx gaia`, the form the examples below write.
+`<version>` is the exact release, such as `5.10.0`; `--save-exact` keeps `package.json` on it instead of a range. Gaia puts no `gaia` on your terminal's `PATH`: a session in this folder puts its own `bin/gaia` first on the `PATH` of the commands it runs, and from a terminal the folder's copy is `npx gaia`, the form the examples below write.
 
 **There is no `postinstall` hook.** The install is deliberately non-invasive (npm and pnpm both handle it identically — pnpm ignores lifecycle scripts by default, so relying on `postinstall` would have been fragile). Two things bootstrap on demand instead:
 
@@ -98,7 +98,7 @@ Without it subagents run in the foreground and resuming a subagent by `task_id` 
 
 ### Surface 4: Codex
 
-Codex 0.178.0 or later runs on the same package as Surface 1. From the folder you will open Codex in:
+Codex 0.178.0 or later runs on the same package as Surface 1, from Gaia 5.10.0 on. From the folder you will open Codex in:
 
 ```bash
 npm install @jaguilar87/gaia@<version> --save-exact   # or: pnpm add @jaguilar87/gaia@<version> --save-exact
@@ -127,12 +127,12 @@ Claude Code and OpenCode have the same direct write to the database. There is no
 
 - Gaia refuses a command or an edit that visibly puts such a file there. `gaia doctor` and the start of each session warn when one is already there, or when `PATH` leaves room for one.
 - Gaia does not stop a file that a script writes out of its sight, one inside a folder copied or moved whole, one that arrives with a clone, a checkout, an archive or a package install, or one that was there before.
-- A few rare commands also get past it: some builds and task runners take the folder and the file name through separate options that Gaia does not know. They are accepted for 5.10.0, because each extra rule also stopped ordinary commands and still left other forms open.
+- A few rare commands also get past it: a build that takes the folder and the file name through separate options Gaia does not know, or a runner that enters the `PATH` folder and runs other code there. They are accepted for 5.10.0, because each extra rule also stopped ordinary commands and still left other forms open.
 - It already refuses some ordinary commands by mistake. [CODEX.md](./CODEX.md#ordinary-commands-gaia-refuses-by-mistake) lists them, with another form for each.
 
 What still holds, when none of this has happened: a command that changes something, and that Gaia's hooks see, needs your signature. It runs once, exactly as you signed it, for the specialist that asked. A shell inside the sandbox cannot approve through Gaia's own commands.
 
-**On Windows**, tests in CI with Codex's `unelevated` sandbox and a scripted model showed that signed commands run once and only as signed, and that a planted `pwsh` ran outside the sandbox. The forged approval was measured on Linux only; assume it works on Windows too. The elevated sandbox, which OpenAI says Codex prefers when you set none, has not been measured with Gaia.
+**On Windows**, tests in CI with Codex's `unelevated` sandbox and a scripted model showed that signed commands run once and only as signed, and that a planted `pwsh` ran outside the sandbox. The forged approval was measured on Linux only; assume it works on Windows too. Codex's other two sandboxes there, `elevated` and `mxc`, have not been measured with Gaia.
 
 This limit is accepted for 5.10.0. Closing it is later work, with no version or date set.
 
