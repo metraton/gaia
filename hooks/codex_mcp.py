@@ -79,9 +79,6 @@ class Server:
         if "elicitation" not in self._client_capabilities:
             return _text("This Codex offers its MCP servers no form, so Gaia's question cannot be asked here; "
                          "the request stays pending.", error=True)
-        open_fields = form_question.free_text_fields(form_question.form_schema())
-        if open_fields:
-            return _text(f"Gaia's form would let the user type into {', '.join(open_fields)}; not asked.", error=True)
         asked = form_question.take_asked(approval_id)
         if asked is None:
             return _text(f"Gaia's hook recorded no question for {approval_id}: only the orchestrator's own call "
@@ -101,8 +98,10 @@ class Server:
                          f"line Gaia's refusal names: the recorded Python and bin/gaia, then approvals run "
                          f"{approval_id} --caller <its turn>.")
         if decided.status == "rejected":
-            return _text(f"Rejected: {approval_id} will not run.")
-        return _text(f"No decision ({decided.reason or 'no answer'}): {approval_id} stays pending.")
+            return _text(f"Rejected: {approval_id} will not run. The user typed no, or the form was declined.")
+        return _text(f"The user did not decide ({decided.reason or 'no answer'}): nothing ran and {approval_id} stays "
+                     "pending. This is neither an approval nor a rejection. Open the form again only when the user "
+                     "asks for it.")
 
     def _elicit(self, call_id, text: str, schema: dict) -> Optional[dict]:
         """Send one form and return its result; None when the call is cancelled or Codex closes the session first."""

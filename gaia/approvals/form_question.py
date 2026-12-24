@@ -8,40 +8,21 @@ from typing import Any, Mapping, Optional
 NATIVE_PREFIX = "mcp-form:"
 TAKEN_KIND = "form_taken"
 ASK_SECONDS = 120
-DECISION_FIELD = "decision"
-# Codex opens the form with the first choice marked, so a stray Enter submits it.
-CHOICES = (("reject", "Reject: run nothing"), ("approve", "Approve: run it once"))
+ANSWER_FIELD = "answer"
+# Typed, never picked: in a Codex list one digit chooses and submits.
+ANSWERS = {"ok": "approve", "no": "reject"}
+INSTRUCTION = "Type ok to run it once, or no to reject it. Anything else decides nothing."
 # Codex cuts the message at the terminal's height, with no mark and no scrolling: this is what 80x24 shows.
-MESSAGE_ROWS, MESSAGE_COLUMNS = 17, 76
+MESSAGE_ROWS, MESSAGE_COLUMNS = 15, 76
 
 
 def form_schema() -> dict:
-    """The form Gaia asks: one required choice between Approve and Reject, and nothing to type."""
+    """The form Gaia asks: one required text answer, with no default and no list."""
     return {
         "type": "object",
-        "properties": {DECISION_FIELD: {
-            "type": "string", "title": "Decision",
-            "enum": [key for key, _ in CHOICES], "enumNames": [label for _, label in CHOICES],
-        }},
-        "required": [DECISION_FIELD],
+        "properties": {ANSWER_FIELD: {"type": "string", "title": "ok or no"}},
+        "required": [ANSWER_FIELD],
     }
-
-
-def free_text_fields(schema: Mapping[str, Any]) -> list[str]:
-    """The fields of *schema* a user could type into: any property that is not a closed string choice or a boolean."""
-    properties = schema.get("properties") if isinstance(schema, Mapping) else None
-    if not isinstance(properties, Mapping) or not properties:
-        return ["(the form has no fields)"]
-    open_fields = []
-    for name, field in properties.items():
-        if not isinstance(field, Mapping):
-            open_fields.append(str(name))
-        elif field.get("type") == "boolean":
-            continue
-        elif field.get("type") != "string" or not isinstance(field.get("enum"), list) or not field["enum"] \
-                or not all(isinstance(choice, str) for choice in field["enum"]):
-            open_fields.append(str(name))
-    return open_fields
 
 
 def native_ref(session_id: str, tool_use_id: str) -> str:
@@ -109,18 +90,20 @@ def _within(recorded: Optional[str], now_iso: str, seconds: int = ASK_SECONDS) -
 
 
 def answer_choice(result: Mapping[str, Any]) -> Optional[str]:
-    """The choice an elicitation result makes: ``approve`` or ``reject`` from an accepted form holding only that field, else None."""
-    if not isinstance(result, Mapping) or result.get("action") != "accept":
+    """The decision an elicitation result makes: ``approve`` for a typed ok, ``reject`` for a typed no or a declined form, else None."""
+    if not isinstance(result, Mapping):
         return None
+    if result.get("action") == "decline":
+        return "reject"
     content = result.get("content")
-    if not isinstance(content, Mapping) or set(content) != {DECISION_FIELD}:
+    if result.get("action") != "accept" or not isinstance(content, Mapping) or set(content) != {ANSWER_FIELD}:
         return None
-    choice = content[DECISION_FIELD]
-    return choice if choice in {key for key, _ in CHOICES} else None
+    answer = content[ANSWER_FIELD]
+    return ANSWERS.get(answer.strip().lower()) if isinstance(answer, str) else None
 
 
 def settle(ref: str, *, session_id: str, result: Mapping[str, Any]):
-    """Apply one elicitation result to the request asked under *ref*; a dismissal or anything typed decides nothing."""
+    """Apply one elicitation result to the request asked under *ref*; a dismissal or any other text decides nothing."""
     from gaia.approvals.core import decide
 
     choice = answer_choice(result)
@@ -145,7 +128,7 @@ def layout(payload: Mapping[str, Any], approval_id: str) -> str:
     shown = surface.render_signature(payload, approval_id, 1, 1)
     details = {option["label"]: option["preview"] for option in shown.questions[0]["options"]}["Details"]
     heading, detail, happens = shown.text.replace(effects.IN_PREVIEW, "at the top").split("\n\n", 2)
-    commands = f"{heading}\n{detail}\n\n{surface.compact_steps(payload)}"
+    commands = f"{heading}\n{detail}\n{INSTRUCTION}\n{surface.compact_steps(payload)}"
     if _rows(commands) > MESSAGE_ROWS:
         raise surface.SurfaceLimitError(
             f"Codex's form shows {MESSAGE_ROWS} lines in an 80x24 terminal and cuts the rest; the commands need "

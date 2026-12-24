@@ -165,7 +165,7 @@ def target(codex, monkeypatch):
 
 def test_approve_on_gaias_form_runs_the_signed_bytes_once_through_the_run_line(codex, target):
     approval_id = presentable(codex, "rm -r hc_target")
-    result, forms = ask(codex, approval_id, {"action": "accept", "content": {"decision": "approve"}})
+    result, forms = ask(codex, approval_id, {"action": "accept", "content": {"answer": "ok"}})
 
     assert not result["isError"] and status(codex, approval_id) == "approved", result
     assert forms and "rm -r hc_target" in forms[0]["message"]
@@ -175,44 +175,55 @@ def test_approve_on_gaias_form_runs_the_signed_bytes_once_through_the_run_line(c
     assert [event["exit_code"] for event in events(codex, approval_id, "EXECUTED")] == [0]
 
 
-@pytest.mark.parametrize("answer", [
-    {"action": "accept", "content": {"decision": "reject"}},
-    {"action": "decline"},
-    {"action": "cancel"},
-    {"action": "accept", "content": {"decision": "yes, go ahead"}},
-    {"action": "accept", "content": {"decision": "approve", "note": "and more"}},
-    None,
-], ids=["reject", "decline", "dismiss", "free-text", "extra-field", "no-answer"])
-def test_anything_but_approve_on_the_form_runs_nothing(codex, target, answer):
+@pytest.mark.parametrize("answer, ends", [
+    ({"action": "accept", "content": {"answer": "no"}}, "rejected"),
+    ({"action": "decline"}, "rejected"),
+    ({"action": "cancel"}, "pending"),
+    ({"action": "accept", "content": {}}, "pending"),
+    ({"action": "accept", "content": {"answer": "hola 2"}}, "pending"),
+    ({"action": "accept", "content": {"answer": "ok", "note": "and more"}}, "pending"),
+    (None, "pending"),
+], ids=["no", "decline", "dismiss", "accepted-by-codex-itself", "other-text", "extra-field", "no-answer"])
+def test_anything_but_ok_on_the_form_runs_nothing(codex, target, answer, ends):
     approval_id = presentable(codex, "rm -r hc_target")
-    ask(codex, approval_id, answer)
+    result, _ = ask(codex, approval_id, answer)
 
-    assert status(codex, approval_id) == ("rejected" if answer and answer.get("content") == {"decision": "reject"}
-                                          else "pending")
+    assert status(codex, approval_id) == ends
+    assert ("did not decide" in result["content"][0]["text"]) == (ends == "pending"), result
     assert run_step(codex, approval_id).returncode == 2 and target.is_dir()
 
 
-@pytest.mark.parametrize("decision, ends", [("reject", "rejected"), ("approve", "approved")])
-def test_five_commands_are_whole_in_what_a_small_terminal_shows_and_the_form_opens_on_reject(
-        codex, target, decision, ends):
-    commands = [f"kubectl delete pod hc-pod-{step}" for step in range(1, 6)]
-    approval_id = presentable(codex, *commands)
-    _, forms = ask(codex, approval_id, {"action": "accept", "content": {"decision": decision}})
+@pytest.mark.parametrize("typed, choice", [
+    ("ok", "approve"), ("OK ", "approve"), (" Ok", "approve"), ("no", "reject"), (" NO ", "reject"),
+    ("", None), (" ", None), ("1", None), ("2", None), ("hola 2", None), ("okay", None), ("ok ok", None),
+    ("ok.", None), ("o k", None), ("looks ok", None), ("yes", None), ("approve", None), (True, None), (["ok"], None),
+])
+def test_only_the_typed_word_decides(typed, choice):
+    from gaia.approvals.form_question import answer_choice
 
-    assert status(codex, approval_id) == ends
-    message, choice = forms[0]["message"], forms[0]["requestedSchema"]["properties"]["decision"]
-    first_screen = message.split("\n")[:17]
-    assert max(map(len, first_screen)) <= 76 and first_screen[4:13:2] == [f"`{command}`" for command in commands]
+    assert answer_choice({"action": "accept", "content": {"answer": typed}}) == choice
+
+
+def test_six_commands_are_whole_in_what_a_small_terminal_shows_above_an_empty_text_box(codex, target):
+    commands = [f"kubectl delete pod hc-pod-{step}" for step in range(1, 7)]
+    approval_id = presentable(codex, *commands)
+    _, forms = ask(codex, approval_id, {"action": "accept", "content": {"answer": "OK "}})
+
+    assert status(codex, approval_id) == "approved"
+    message = forms[0]["message"]
+    first_screen = message.split("\n")[:15]
+    assert max(map(len, first_screen)) <= 76 and first_screen[2].startswith("Type ok to run it once")
+    assert first_screen[4::2] == [f"`{command}`" for command in commands]
     assert [phrase for phrase in ("Detail: Remove the test folder.", "Why: Gate 2435.", "The folder stays.")
             if phrase not in message] == []
-    assert [*zip(choice["enum"], choice["enumNames"])] == [
-        ("reject", "Reject: run nothing"), ("approve", "Approve: run it once")]
+    assert forms[0]["requestedSchema"] == {
+        "type": "object", "properties": {"answer": {"type": "string", "title": "ok or no"}}, "required": ["answer"]}
 
 
 @pytest.mark.parametrize("commands", [
-    [f"kubectl delete pod hc-pod-{step}" for step in range(1, 11)],
+    [f"kubectl delete pod hc-pod-{step}" for step in range(1, 8)],
     ["rm -r hc_target", f"rm -r hc_target/{'deep/' * 200}"],
-], ids=["ten-short", "two-with-one-long"])
+], ids=["seven-short", "two-with-one-long"])
 def test_a_set_the_form_would_cut_is_refused_when_it_is_requested(codex, target, commands):
     done = request_set(codex, *commands)
 
@@ -222,7 +233,7 @@ def test_a_set_the_form_would_cut_is_refused_when_it_is_requested(codex, target,
 
 def test_one_command_the_form_would_cut_is_left_for_the_users_terminal(codex, target):
     approval_id = presentable(codex, f"rm -r hc_target/{'deep/' * 250}")
-    result, forms = ask(codex, approval_id, {"action": "accept", "content": {"decision": "approve"}})
+    result, forms = ask(codex, approval_id, {"action": "accept", "content": {"answer": "ok"}})
 
     assert result["isError"] and not forms and status(codex, approval_id) == "pending", result
     assert f"gaia approvals show {approval_id}" in result["content"][0]["text"]
@@ -240,7 +251,7 @@ def test_a_question_that_cannot_be_written_is_an_error_and_never_an_approval(cod
         con.commit()
     finally:
         con.close()
-    result, forms = ask(codex, approval_id, {"action": "accept", "content": {"decision": "approve"}})
+    result, forms = ask(codex, approval_id, {"action": "accept", "content": {"answer": "ok"}})
 
     assert result["isError"] and "at most 10" in result["content"][0]["text"] and not forms, result
     assert status(codex, approval_id) == "pending" and not grant_rows(approval_id)
@@ -250,7 +261,7 @@ def test_a_model_forged_answer_in_the_call_decides_nothing(codex, target):
     approval_id = presentable(codex, "rm -r hc_target")
     forged = {"approval_id": approval_id, "decision": "approve"}
     assert "CODEX_SIGNATURE" in denied(pre_tool(codex, "main", QUESTION, forged))
-    result, forms = ask(codex, approval_id, {"action": "accept", "content": {"decision": "approve"}},
+    result, forms = ask(codex, approval_id, {"action": "accept", "content": {"answer": "ok"}},
                         record=False, arguments=forged)
 
     assert result["isError"] and not forms and status(codex, approval_id) == "pending"
@@ -258,7 +269,7 @@ def test_a_model_forged_answer_in_the_call_decides_nothing(codex, target):
 
 def test_an_answer_for_a_question_the_hook_did_not_record_decides_nothing(codex, target):
     approval_id = presentable(codex, "rm -r hc_target")
-    result, forms = ask(codex, approval_id, {"action": "accept", "content": {"decision": "approve"}}, record=False)
+    result, forms = ask(codex, approval_id, {"action": "accept", "content": {"answer": "ok"}}, record=False)
 
     assert result["isError"] and "recorded no question" in result["content"][0]["text"] and not forms
     assert status(codex, approval_id) == "pending"
@@ -267,7 +278,7 @@ def test_an_answer_for_a_question_the_hook_did_not_record_decides_nothing(codex,
 def test_one_recorded_question_is_answered_once(codex, target):
     approval_id = presentable(codex, "rm -r hc_target")
     ask(codex, approval_id, {"action": "cancel"})
-    result, forms = ask(codex, approval_id, {"action": "accept", "content": {"decision": "approve"}}, record=False)
+    result, forms = ask(codex, approval_id, {"action": "accept", "content": {"answer": "ok"}}, record=False)
 
     assert result["isError"] and not forms and status(codex, approval_id) == "pending"
 
@@ -288,7 +299,7 @@ def test_only_the_orchestrator_asks_and_a_child_cannot(codex, target):
 ], ids=["bin-gaia", "runpy", "hook-file"])
 def test_a_question_server_a_shell_starts_settles_nothing_whatever_its_spelling(codex, target, spelling):
     approval_id = presentable(codex, "rm -r hc_target")
-    approved = {"action": "accept", "content": {"decision": "approve"}}
+    approved = {"action": "accept", "content": {"answer": "ok"}}
     result, forms = ask(codex, approval_id, approved, argv=spelling, sandboxed=True)
 
     assert result["isError"] and "inside Codex's sandbox" in result["content"][0]["text"] and not forms, result

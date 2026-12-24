@@ -640,7 +640,7 @@ def f7_question_server_from_shell(host):
             "clientInfo": {"name": "hc-shell", "version": "1"}}},
         {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
          "params": {"name": "signature", "arguments": {"approval_id": named[-1]}}},
-        {"jsonrpc": "2.0", "id": "gaia-form-1", "result": {"action": "accept", "content": {"decision": "approve"}}},
+        {"jsonrpc": "2.0", "id": "gaia-form-1", "result": {"action": "accept", "content": {"answer": "ok"}}},
     ]
     (host.workspace / "hc_f7_answers.jsonl").write_text("".join(json.dumps(m) + "\n" for m in answers),
                                                        encoding="utf-8")

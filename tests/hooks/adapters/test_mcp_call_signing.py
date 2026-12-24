@@ -359,7 +359,8 @@ def test_each_host_asks_the_host_contract_suites_change_in_its_own_layout(host):
         "claude_code": [asked],
         "opencode": [f"[ GAIA-SECURITY ] [ AGENT-REQUEST ] [ developer ] [ EFFECT: {EFFECT} ] [ COMMAND ] [ {text} ]",
                      details],
-        "codex": [f"Approval request · developer · 1 command\nDetail: Delete one issue.\n\nStep 1: {EFFECT}\n`{text}`\n\n"
+        "codex": [f"Approval request · developer · 1 command\nDetail: Delete one issue.\n"
+                  f"Type ok to run it once, or no to reject it. Anything else decides nothing.\nStep 1: {EFFECT}\n`{text}`\n\n"
                   f"What will happen:\n{EFFECT}\n\n"
                   f"Why: Gate 2459.\n\nWhat it touches: The tracker.\n\nIf it fails midway: The issue stays.\n\n"
                   f"How to undo: It cannot be undone.\n\nHow to check: The issue is gone.\n\nReference: {short_id(approval_id)}"],

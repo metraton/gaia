@@ -110,17 +110,19 @@ You talk to one agent, the orchestrator. It answers, reads, and sends the work t
 ```
 a specialist tries a command that changes something
    -> Gaia stops it and records a request
-   -> the orchestrator opens Gaia's form in Codex, with Reject marked
-   -> you choose
-        Enter                  Reject: run nothing    -> it never runs
-        down arrow, then Enter Approve: run it once   -> the specialist runs that exact command, once, outside the sandbox
-        Esc                    closes the form        -> the request stays pending
+   -> the orchestrator opens Gaia's form in Codex
+   -> you type one word and press Enter
+        ok             approves -> the specialist runs that exact command, once, outside the sandbox
+        no             rejects  -> it never runs
+        anything else           -> nothing runs, and the request stays pending
 ```
 
-- The form opens where you type. If you were writing when it appeared, an Enter rejects the request and nothing runs; ask the orchestrator to request it again. A number answers at once, with no Enter: do not type `2` into the form unless you mean to approve.
+- Capitals and spaces around the word do not matter. Enter on the empty box does nothing. Esc closes the form and leaves the request pending; ask the orchestrator when you want to see it again. F6, Codex's own key to decline, rejects.
+- No single key approves, and nothing comes filled in. The form opens where you type, though: if you were writing `ok` to the orchestrator just then, Enter approves. Look at the screen before you press it.
+- With Codex's approvals turned off (`approval_policy = "never"`), Codex can decline the form without showing it, and the request ends rejected.
 - It says who asks and what the request does, then shows each exact command whole, with its own effect. Below come a summary of the effects, why, what happens if it fails, how to undo it and how to check it. Read the commands: they are what runs.
 - Codex cuts the form at the height of your terminal and does not scroll it. Gaia keeps the commands within what a terminal of 80 columns by 24 lines shows, so use one at least that large; make it taller to see the rest. A request with more or longer commands than that is refused, and the specialist splits it. One command too long for the form is left for your own terminal, where `npx gaia approvals show <id>` prints it whole.
-- There is nothing to type in it. Gaia's own words are in English; the specialist's are as it wrote them.
+- Gaia's own words are in English; the specialist's are as it wrote them.
 - A signature covers the exact command, once, for the specialist that asked. A second run, one more space or another specialist asks again.
 - You can also answer from your own terminal, in the same folder: `npx gaia approvals pending` lists what waits, then `npx gaia approvals approve <id>` or `npx gaia approvals reject <id>`.
 - `gaia approvals approve` does not work from a shell inside Codex. It is also refused in a container that runs with both `no-new-privileges` and a seccomp filter; answer in the form there.
