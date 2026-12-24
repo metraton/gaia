@@ -650,6 +650,32 @@ jobs:
       - name: Upgrade v${{ matrix.base }}, install both channels, run the hooks, uninstall
         run: python tests/ci/upgrade_smoke.py --base ${{ matrix.base }} --pack-dir pack-out --root "${{ runner.temp }}/gaia upgrade"
 
+  # The gate publish.yml runs after the tag exists, on publish.yml's Node.
+  sandbox-install:
+    name: Install the packed tarball in a sandbox
+    needs: [decide, pack]
+    if: ${{ needs.decide.outputs.reusable != 'true' && needs.decide.outputs.follow_run == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: pack-out
+
+      - name: Run the publish gate on the tarball
+        run: bash bin/validate-sandbox.sh --tarball pack-out/*.tgz --target sandbox
+
   # The one check that summarizes the tree: green only when every job it
   # needs succeeded or was skipped by its own condition (l2-ci-subset outside
   # push, the shards when decide found a reusable verdict). A job that judges
@@ -676,6 +702,7 @@ jobs:
       - windows-security
       - pack
       - upgrade
+      - sandbox-install
       - host-contract
     if: ${{ always() }}
     runs-on: ubuntu-24.04

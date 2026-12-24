@@ -283,6 +283,7 @@ if [[ "${TARGET}" == "sandbox" ]]; then
     exit 1
   fi
   WORKSPACE="${SANDBOX_PREFIX}/gaia-sandbox-$(date +%s)-$$"
+  SANDBOX_HOME="${WORKSPACE}.home"
   echo "[sandbox] prefix: ${SANDBOX_PREFIX}"
   mkdir -p "${WORKSPACE}"
 else
@@ -317,10 +318,10 @@ cleanup() {
   if [[ "${TARGET}" == "sandbox" ]]; then
     if [[ "${STAY}" -eq 1 ]]; then
       echo
-      echo "Sandbox preserved at: ${WORKSPACE}"
-      echo "Remove manually when done: rm -rf '${WORKSPACE}'"
+      echo "Sandbox preserved at: ${WORKSPACE} (HOME: ${SANDBOX_HOME})"
+      echo "Remove manually when done: rm -rf '${WORKSPACE}' '${SANDBOX_HOME}'"
     else
-      rm -rf "${WORKSPACE}" 2>/dev/null || true
+      rm -rf "${WORKSPACE}" "${SANDBOX_HOME}" 2>/dev/null || true
     fi
   fi
   exit "${rc}"
@@ -434,15 +435,15 @@ wire_workspace() {
   gaia install "${install_args[@]}"
 }
 
-# Sandbox only: every `gaia` call after this point sees a HOME inside the
-# sandbox, so state written under ~ lands in the throwaway dir. PYTHONUSERBASE
+# Sandbox only: every `gaia` call after this point sees a throwaway HOME, beside
+# the workspace because `gaia install` refuses a folder above HOME. PYTHONUSERBASE
 # keeps the user's site-packages importable, since Python derives that path
 # from HOME.
 isolate_sandbox_home() {
   local user_base
   user_base="$(python3 -m site --user-base)"
   export PYTHONUSERBASE="${user_base}"
-  export HOME="${WORKSPACE}/.home"
+  export HOME="${SANDBOX_HOME}"
   mkdir -p "${HOME}"
   echo "[sandbox] HOME isolated at ${HOME}"
 }

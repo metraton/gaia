@@ -1,4 +1,4 @@
-"""bin/validate-sandbox.sh, run against stub npm and gaia, keeps the caller's host session out of its sandbox."""
+"""bin/validate-sandbox.sh, run against stub npm and gaia, keeps the caller's host session out of its sandbox and leaves no folder behind."""
 
 import os
 import subprocess
@@ -38,3 +38,4 @@ def test_the_sandbox_gaia_install_sees_no_host_session(tmp_path):
 
     assert result.returncode == 3, result.stdout + result.stderr
     assert probe.read_text() == "install|unset|unset|unset"
+    assert list(sandboxes.iterdir()) == []
