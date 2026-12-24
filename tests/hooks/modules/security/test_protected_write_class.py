@@ -260,6 +260,46 @@ def test_the_writes_install_md_says_are_not_refused(line, expected):
     assert verdict(line) == expected
 
 
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    """A project that has a .claude, with the session started in it, and a home that has a .gaia."""
+    home, folder = tmp_path / "home", tmp_path / "project"
+    for made in (home / ".gaia", folder / ".claude"):
+        made.mkdir(parents=True)
+    (folder / ".claude" / "settings.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("GAIA_DATA_DIR", str(home / ".gaia"))
+    monkeypatch.chdir(folder)
+    return folder
+
+
+def _install_md_copies():
+    """Each command of INSTALL.md's table of whole-folder copies, with the verdict its row states."""
+    section = (REPO_ROOT / "INSTALL.md").read_text(encoding="utf-8").split("#### Copying a whole", 1)[1].split("\n#", 1)[0]
+    stated = {"It runs": FREE, "It asks": SIGNED, "Refused": REFUSED}
+    rows = [line.replace("**", "").strip("| ").split(" | ") for line in section.splitlines() if line.startswith("|") and "`" in line]
+    return [(command, stated[row[1][:7]]) for row in rows for command in row[0].split("`")[1::2] if " " in command]
+
+
+def test_install_md_states_the_verdict_of_each_whole_folder_copy(project):
+    copies = _install_md_copies()
+    assert {expected for _, expected in copies} == {FREE, SIGNED, REFUSED}
+    assert {command: verdict(command, str(project)) for command, _ in copies} == dict(copies)
+
+
+@pytest.mark.parametrize("text", [
+    "import sys\nprint(sys.argv[1])\n",
+    "import json, sys\nprint(json.load(open(sys.argv[1])))\n",
+    "import sys\nfrom pathlib import Path\nPath(sys.argv[1]).write_text('{}')\n",
+], ids=["prints", "reads", "writes"])
+def test_a_protected_file_handed_to_a_script_is_refused_and_one_a_build_step_writes_is_not(project, text):
+    (project / "build.py").write_text(text, encoding="utf-8")
+    (project / "Makefile").write_text(f"build:\n\tpython3 build.py {SETTINGS}\n", encoding="utf-8")
+    assert verdict(f"python3 build.py {SETTINGS}", str(project)) == REFUSED
+    assert verdict("make build", str(project)) == FREE
+
+
 RSYNC_SPELLINGS = [
     "rsync -a", "rsync -avz", "rsync -a --delete", "rsync --archive --verbose", "rsync --recursive --links --exclude=.git", "rsync -a -e ssh",
     "rsync -a --exclude -n", "rsync -aR", "/usr/bin/rsync -a", "sudo rsync -a", "env A=b rsync -a", "cd sub && rsync -a",

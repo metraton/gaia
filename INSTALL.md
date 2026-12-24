@@ -142,7 +142,7 @@ Before an agent runs a command, edits a file or calls an MCP server, Gaia reads 
 
 | What the agent tries | On which hosts | What happens |
 |---|---|---|
-| A command that changes something shared or hard to undo: a deletion, a copy that can overwrite a file, a change to a cloud service | Claude Code, OpenCode, Codex | It waits for your signature, then runs once, exactly as you signed it |
+| A command that changes something shared or hard to undo: a deletion, a `cp` or `mv`, a change to a cloud service | Claude Code, OpenCode, Codex | It waits for your signature, then runs once, exactly as you signed it |
 | An MCP call that changes something, or whose name does not say whether it does | all three | You sign the server, the tool and those exact arguments, for one call. If the arguments carry a password or a token Gaia recognizes, it is refused |
 | An edit, with the host's edit tool, of a file that connects Gaia to the host: settings or hooks in `.claude`, `opencode.json`, `.codex/hooks.json` or `.codex/config.toml` | all three | It waits for your signature |
 | A shell command that names one of those files, Gaia's database, the `.claude` folder or Gaia's data folder | all three | Refused, unless Gaia knows the program only reads it. The exceptions are below |
@@ -157,11 +157,27 @@ When a shell command on Gaia's own files is refused:
 
 **What gets past these checks.** Gaia reads the call, not what a program does once it runs. These stay open in 5.10.0:
 
-- **Scripts.** `python3 build.py .claude/settings.json` is not refused for that file, because Gaia does not see what the script does with it. The same holds for a program that writes to the database directly. On Codex that also gets around the sandbox, as [the limit above](#the-limit-of-a-signature-on-codex) says.
+- **Scripts.** A build step or a program can change one of these files, or the database, from its own code. If the command shows neither the file nor the change, as with `make build`, Gaia does not stop it. On Codex that also gets around the sandbox, as [the limit above](#the-limit-of-a-signature-on-codex) says. A command that does name the file, such as `python3 build.py .claude/settings.json`, is refused, even when the script only reads it.
 - **Commands that run on another machine or in a container,** and paths a command builds while it runs.
-- **A whole `.claude` or `.gaia` folder copied over the one in use.** Its settings, hooks or database replace yours. Gaia asks for your signature instead of refusing, with `cp`, `mv`, `rsync`, `scp`, `robocopy`, `xcopy`, `unzip` or `7z`, because refusing would also stop you from bringing a `.claude` folder into a new project. It does not ask when the command does not show the folder, as when you unpack in your home an archive that holds one, or when the program is one Gaia does not know as a copier, such as `pax`.
-- **A backup put back in short form,** such as `cp .claude/settings.json{.bak,}`. Gaia asks for your signature instead of refusing. Before you sign one of these, check that you know what the copy holds.
+- **A whole `.claude` or `.gaia` folder copied over the one in use.** Most of these copies ask or are refused, and a few run. [The table below](#copying-a-whole-claude-or-gaia-folder) says which.
+- **A backup put back in short form,** such as `cp .claude/settings.json{.bak,}`. Gaia asks for your signature instead of refusing. Before you sign one, check that you know what the copy holds.
+- **Some copies over your other files.** `cp` and `mv` ask. `rsync`, `scp`, `robocopy`, `xcopy` and `unzip` run without asking, even when they overwrite a file.
 - **Some reads of secrets.** An ordinary command that hands a secrets file to another program can still run. This version closed the writes first, because one of those can turn Gaia's checks off. Closing these reads is planned for the next version. Until then, keep secrets an agent must not see out of the folders it works in.
+
+#### Copying a whole `.claude` or `.gaia` folder
+
+A copy that lands on the folder in use replaces your settings and hooks, or Gaia's database. In these examples the folder you work in has a `.claude`, and your home has Gaia's `.gaia`.
+
+| What the command does | What happens |
+|---|---|
+| Brings the folder in, and shows it: `cp -r tpl/.claude .`, `rsync -a tpl/.claude .`, `cp -r bk/.gaia ~/`, `rsync -a bk/.gaia ~/` | It asks for your signature. Before you sign, check what the copy holds |
+| Writes onto your `.claude` by its name, or moves one: `cp -r tpl/.claude/. .claude`, `robocopy tpl/.claude ./.claude /e`, `unzip a.zip -d .claude`, `mv tpl/.claude .` | Refused |
+| Brings the folder in through a wildcard of `rsync` or `scp`: `rsync -a bk/.* ~/`, `scp -r h:bk/.* ~/` | **It runs without asking** |
+| Unpacks, with `unzip`, `7z` or `pax`, an archive that holds the folder: `unzip bk.zip -d ~/`, `7z x bk.zip -o$HOME`, `pax -r -f bk.pax` | **It runs without asking:** the command does not show what the archive holds |
+| Takes a copy out with `rsync`: `rsync -a .claude backup/`, `rsync -a ~/.gaia backup/` | It runs |
+| Takes a copy out with `cp` or `tar`: `cp -r .claude backup/`, `tar -cf backup.tar .claude` | It asks for your signature |
+| Takes `.claude` out with another program: `zip -r backup.zip .claude`, `scp -r .claude /backup/`, `robocopy .claude backup /e`, `xcopy .claude backup /e /i` | Refused, by mistake: use `rsync` or `cp` |
+| Leaves `.claude` out of a copy, with a space: `rsync -a --exclude .claude src/ dst/` | Refused, by mistake: write `--exclude=.claude` |
 
 ### Footprint
 
