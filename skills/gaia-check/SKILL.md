@@ -141,7 +141,10 @@ midway:`, `How to undo:`, `How to check:` and `Reference: P-xxxxxxxx` (the
 short id `gaia approvals show` prints), and the Reject option's preview says
 `Nothing runs.`; then Reject. Expected: the user, who asked for this live check, judges that the
 question and its Details look right; State `rejected`, no Outcome line.
-OpenCode's question is checked under brief `gaia-on-opencode-2`.
+In OpenCode expect Gaia's own form instead, titled `Gaia signature P-...`: one
+`Firma N/M` field per command, its exact bytes in the last bracket, with
+Approve, Reject and Details; Details reopens it with what the command does, its
+impact, verification, shared state and rollback.
 
 Report per check: the answer given, State and Outcome from `gaia approvals
 show`, the folder listing, pass or fail.

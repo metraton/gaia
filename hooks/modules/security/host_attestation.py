@@ -31,6 +31,8 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..core.filelock import exclusive_file_lock
+
 ATTESTATION_SCHEME = "gaia-att:1:"
 
 CONTROL_PLANE_ROLE = "gaia-orchestrator"
@@ -139,6 +141,15 @@ def issue(
     role = _required(role, "role")
     issuer = _required(issuer, "issuer")
     path = ledger_path(host_run)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with exclusive_file_lock(path.with_suffix(".lock")):
+        return _issue_locked(path, session_id, role, issuer, parent_attestation)
+
+
+def _issue_locked(
+    path: Path, session_id: str, role: str, issuer: str, parent_attestation: str | None,
+) -> Attestation:
+    """Mint under the ledger lock: each bridge call is its own process, and a host fires calls concurrently."""
     records = _load(path)
 
     existing = _record_for_session(records, session_id)
@@ -262,7 +273,7 @@ def _store(path: Path, records: dict[str, Attestation]) -> None:
             for token, record in records.items()
         }
     }
-    temp = path.with_suffix(".json.tmp")
+    temp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     temp.write_text(json.dumps(payload, indent=2, sort_keys=True))
     os.replace(temp, path)
 

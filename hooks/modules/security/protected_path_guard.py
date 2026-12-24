@@ -80,6 +80,7 @@ from .sensitive_paths import expand_home
 from .shell_grouping import strip_grouping_wrappers
 from .shell_substitution import extract_substitutions
 from .shell_write_guard import downloader_paths
+from .windows_operands import windows_readings
 
 # ---------------------------------------------------------------------------
 # Write-capability sets
@@ -834,7 +835,21 @@ def _stores_its_words(command: str) -> bool:
             and not positionals[1][1] and positionals[1][0] in _STORED_REQUEST_VERBS)
 
 
-def targets_protected_path(command: str, cwd: Optional[str] = None) -> Optional[str]:
+_MAX_HANDED_DEPTH = 4
+
+
+def _handed_commands(component: str) -> List[str]:
+    """The commands *component* runs through a local wrapper or shell (``sudo``, ``cmd /c``, ``bash -c``, ``powershell -Command``)."""
+    from .mutative_verbs import _peel_wrapper_readings, _powershell_floor_readings
+    from .shell_unwrapper import shell_command_string
+
+    readings = list(_peel_wrapper_readings(component)[0])
+    for reading in [component, *readings]:
+        readings += [shell_command_string(reading) or "", *_powershell_floor_readings(reading)]
+    return [reading for reading in dict.fromkeys(readings) if reading and reading != component]
+
+
+def targets_protected_path(command: str, cwd: Optional[str] = None, _depth: int = 0) -> Optional[str]:
     """Return the offending path if `command` writes into the protected tree.
 
     Args:
@@ -861,6 +876,8 @@ def targets_protected_path(command: str, cwd: Optional[str] = None) -> Optional[
             if not component:
                 continue
             hit = _component_writes_protected_path(component, running_cwd, literal=line == command)
+            for handed in _handed_commands(component) if hit is None and _depth < _MAX_HANDED_DEPTH else ():
+                hit = hit or targets_protected_path(handed, running_cwd, _depth + 1)
             if hit is not None:
                 return hit
             running_cwd = _fold_cwd(component, running_cwd)
@@ -912,9 +929,10 @@ def rejection_message(path: str) -> str:
         f"[PROTECTED_PATH] Refusing to write Gaia's installed code or settings "
         f"via Bash: {path}. Gaia's installed code, the .claude hook trees and "
         f"the .claude settings files are a hard security boundary: no shell "
-        f"command may modify them, and this block is not approvable. Edit the "
-        f"Gaia source checkout and let `gaia install` or `gaia dev` propagate "
-        f"the change."
+        f"command may modify them, and this block is not approvable. To read the file "
+        f"use the Read tool, cat, grep or jq. To change a .claude file use the Edit or "
+        f"Write tool, which asks the user for a signature; to change Gaia's own code edit "
+        f"its source checkout and let `gaia install` or `gaia dev` propagate the change."
     )
 
 
@@ -928,10 +946,13 @@ def check(command: str, cwd: Optional[str] = None) -> Tuple[bool, Optional[str]]
     Returns:
         (allowed, reason)
         - (True, None)  if command does not write the protected tree
-        - (False, msg)  if command writes into the protected .claude/ tree
+        - (False, msg)  if command, read as written or as Windows reads it,
+          writes into the protected .claude/ tree
     """
     with install_roots_ignored():
         hit = targets_protected_path(command, cwd)
+        for windows in windows_readings(command or ""):
+            hit = hit if hit is not None else targets_protected_path(windows, cwd)
     if hit is not None:
         return False, rejection_message(hit)
     return True, None

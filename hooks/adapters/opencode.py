@@ -18,10 +18,12 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, FrozenSet
 
+from gaia.approvals.mcp_text import PREFIX as MCP_PREFIX
+from gaia.approvals.mcp_text import UnsignableCall, is_call_text, split_name
 from modules.orchestrator.delegate_mode import ORCHESTRATOR_AGENT_TYPES
 
 from .base import HookAdapter
-from .tool_policy import PolicyVerdict, ToolPolicy
+from .tool_policy import MCP_UNSIGNABLE, PolicyVerdict, ToolPolicy
 from .types import (
     AgentCompletion,
     BootstrapResult,
@@ -61,23 +63,13 @@ CLOSING_RULES_KERNEL = (
 )
 
 
-class _DispatchPolicy(ToolPolicy):
-    """The shared policy, keeping the session-events digest a Task dispatch hands to its host."""
-
-    session_events = ""
-
-    def _deliver_subagent_context(
-        self, session_id: str, agent_type: str, context: str, task_description: str,
-    ) -> None:
-        self.session_events = context
-
-
 _EVENT_TYPES = {
     "tool.execute.before": HookEventType.PRE_TOOL_USE,
     "tool.execute.after": HookEventType.POST_TOOL_USE,
     "chat.message": HookEventType.SESSION_START,
     "chat.prompt": HookEventType.USER_PROMPT_SUBMIT,
     "message.part.updated": HookEventType.SUBAGENT_START,
+    "subagent.start": HookEventType.SUBAGENT_START,
     "session.idle": HookEventType.SUBAGENT_STOP,
     "session.error": HookEventType.SUBAGENT_STOP,
     "session.deleted": HookEventType.SESSION_END,
@@ -85,9 +77,43 @@ _EVENT_TYPES = {
     "session.compacting": HookEventType.PRE_COMPACT,
 }
 
-_PATCH_PATH_MARKER = re.compile(
-    r"^\*\*\* (Add File|Update File|Delete File|Move to): (.+)$"
-)
+_V2_TOOL_IDS = {"patch": "apply_patch", "subagent": "task"}
+
+_NAMED_TOOLS = frozenset({
+    "shell", "bash", "apply_patch", "write", "edit", "read", "glob", "grep", "list",
+    "webfetch", "websearch", "skill", "question", "task", "todowrite", "gaia_compact_when_idle",
+})
+
+_HOST_REFUSAL_PREFIX = "Permission denied:"
+_V2_INPUT_KEYS = {
+    "read": {"path": "filePath"},
+    "write": {"path": "filePath"},
+    "edit": {"path": "filePath"},
+    "skill": {"id": "name"},
+    "subagent": {"agent": "subagent_type", "sessionID": "task_id"},
+}
+
+
+def _v1_call(tool: object, tool_input: object) -> tuple[str, object]:
+    """Name an OpenCode 2 call by the V1 tool id and input keys this adapter reads, keeping its own keys."""
+    name = str(tool or "")
+    if isinstance(tool_input, dict):
+        tool_input = dict(tool_input)
+        for source, target in _V2_INPUT_KEYS.get(name.lower(), {}).items():
+            if source in tool_input and target not in tool_input:
+                tool_input[target] = tool_input[source]
+    return _V2_TOOL_IDS.get(name.lower(), name), tool_input
+
+
+def _mcp_misname(mcp: dict, name: object) -> str:
+    """Why *name*, joined from the server and tool the plugin matched, does not read back as those two, or empty."""
+    try:
+        if split_name(str(name)) == (mcp.get("server"), mcp.get("tool")):
+            return ""
+    except UnsignableCall as exc:
+        return f"{MCP_UNSIGNABLE} {exc}."
+    return f"{MCP_UNSIGNABLE} {name!r} also reads as another server and tool, so the signature would not say which one runs."
+
 
 # Only the OpenCode runtime may issue an identity claim; a claim carrying any
 # other issuer reached Gaia through something other than the host itself.
@@ -134,23 +160,24 @@ def _apply_patch_paths(patch_text: object) -> list[str]:
     """
     if not isinstance(patch_text, str) or not patch_text.strip():
         raise ValueError("apply_patch requires non-empty patchText")
+    from modules.security.patch_reader import BLANKS, DELETE, MOVE, read_patch
+
+    changes = read_patch(patch_text)
+    if changes is None:
+        raise ValueError(
+            "Gaia could not read every line of this apply_patch, so it did not run. Send it as *** Begin Patch, then "
+            "*** Add File or Update File lines with their content, then *** End Patch.")
     paths: list[str] = []
-    for line in patch_text.splitlines():
-        if line.startswith("*** ") and line not in {"*** Begin Patch", "*** End Patch"}:
-            match = _PATCH_PATH_MARKER.fullmatch(line)
-            if match is None:
-                raise ValueError(f"unsupported apply_patch marker: {line}")
-            marker, path = match.group(1), match.group(2).strip()
-            if not path or path in {"/", ".", ".."} or "\x00" in path:
-                raise ValueError("apply_patch contains an unsafe or empty path")
-            if marker == "Delete File":
-                raise ValueError(_bash_route_refusal(f"rm -- {shlex.quote(path)}"))
-            if marker == "Move to":
-                if not paths:
-                    raise ValueError("apply_patch Move to must follow Update File")
-                source, destination = shlex.quote(paths[-1]), shlex.quote(path)
-                raise ValueError(_bash_route_refusal(f"mv -- {source} {destination}"))
-            paths.append(path)
+    for change in changes:
+        path = change.path.strip(BLANKS)
+        if not path or path in {"/", ".", ".."}:
+            raise ValueError("apply_patch contains an unsafe or empty path")
+        if change.kind == DELETE:
+            raise ValueError(_bash_route_refusal(f"rm -- {shlex.quote(path)}"))
+        if change.kind == MOVE:
+            source, destination = shlex.quote(paths[-1]), shlex.quote(path)
+            raise ValueError(_bash_route_refusal(f"mv -- {source} {destination}"))
+        paths.append(path)
     if not paths:
         raise ValueError("apply_patch contains no recognized file operation")
     return paths
@@ -226,11 +253,21 @@ class OpenCodeAdapter(HookAdapter):
             raise ValueError("Missing required field: sessionID")
 
         payload = dict(raw)
+        tool_name, tool_input = _v1_call(
+            raw.get("tool_name", raw.get("tool", "")),
+            raw.get("tool_input", raw.get("args", raw.get("input", {}))),
+        )
+        mcp = raw.get("mcp")
+        if isinstance(mcp, dict):
+            tool_name = f"{MCP_PREFIX}{mcp.get('server')}__{mcp.get('tool')}"
         payload.setdefault("hook_event_name", event_type.value)
         payload.setdefault("session_id", session_id)
-        payload.setdefault("tool_name", raw.get("tool", ""))
-        payload.setdefault("tool_input", raw.get("args", {}))
+        payload["tool_name"] = tool_name
+        payload["tool_input"] = tool_input
         payload.setdefault("tool_response", raw.get("result", {}))
+        call_id = raw.get("callID") or raw.get("call_id")
+        if not call_id and str(event_name).startswith("tool."):
+            call_id = raw.get("id")
 
         return HookEvent(
             event_type=event_type,
@@ -241,7 +278,7 @@ class OpenCodeAdapter(HookAdapter):
             dispatch_id=raw.get("dispatchID") or raw.get("dispatch_id"),
             parent_dispatch_id=raw.get("parentDispatchID")
             or raw.get("parent_dispatch_id"),
-            call_id=raw.get("callID") or raw.get("call_id"),
+            call_id=call_id,
             role_context=self._parse_role_context(raw),
         )
 
@@ -329,8 +366,15 @@ class OpenCodeAdapter(HookAdapter):
             exit_code = 1
         if isinstance(result, dict) and (result.get("is_error") or result.get("isError")) and exit_code == 0:
             exit_code = 1
+        error = result.get("error") if isinstance(result, dict) else None
+        tool_name = raw.get("tool_name") or raw.get("tool") or ""
+        if is_call_text(tool_name):
+            refused_by_host = isinstance(result, dict) and result.get("refusedByHost") is True
+        else:
+            refused_by_host = isinstance(error, str) and error.startswith(_HOST_REFUSAL_PREFIX)
         return ToolResult(
-            tool_name=raw.get("tool_name") or raw.get("tool") or "",
+            ran=not refused_by_host,
+            tool_name=tool_name,
             command=tool_input.get("command", ""),
             output=output,
             exit_code=exit_code,
@@ -369,46 +413,63 @@ class OpenCodeAdapter(HookAdapter):
         )
 
     def adapt_session_start(self, raw: dict) -> BootstrapResult:
-        """Run Claude Code's start maintenance for a main session, then build its birth block.
+        """Run start maintenance for a main session; ``startup`` and ``compact`` return the birth block, ``resume`` and ``fork`` only ``## Resume point``.
 
-        The plugin forwards ``chat.message`` once per session it or the host
-        records as parentless, so every call here is a start or a resume, and
-        again with ``source: compact`` on the first message after that
-        session's compaction. The bridge runs from the session's workspace
-        directory, which is the directory Claude Code's start sweeps too.
+        A fork's resume point is the one of the session it forked from (``forked_from``), whose work its copied history holds.
         """
         from modules.session import session_lifecycle
-        from modules.session.session_lifecycle import SessionStart, start_context
+        from modules.session.session_lifecycle import SessionStart
+        from modules.session.session_manifest import build_resume_section
 
-        source = "compact" if raw.get("source") == "compact" else "startup"
+        source = raw.get("source") if raw.get("source") in ("compact", "resume", "fork") else "startup"
         session_id = str(raw.get("session_id") or "")
         session_lifecycle.run_start_maintenance(SessionStart(
             session_id=session_id,
             source=source,
             is_headless=False,
-            pinned_build=None,
+            pinned_build=self._pinned_build(),
             workspace_dir=Path.cwd(),
         ))
-        return BootstrapResult(session_type=source, additional_context=start_context(source, [], session_id))
+        if source == "fork":
+            context = build_resume_section(source, str(raw.get("forked_from") or session_id))
+        elif source == "resume":
+            context = build_resume_section(source, session_id)
+        else:
+            notices = session_lifecycle.reading_notices(Path.cwd())
+            context = session_lifecycle.birth_context(source, session_id, notices)
+        return BootstrapResult(session_type=source, additional_context=context)
+
+    @staticmethod
+    def _pinned_build() -> dict | None:
+        """The hooks tree this bridge runs, pinned as Claude Code's SessionStart pins its own; doctor reads it as proof Gaia's plugin ran."""
+        try:
+            from gaia.hooks_build import pinned_build
+
+            return pinned_build(Path(__file__).resolve().parents[1])
+        except Exception:
+            logger.debug("OpenCode pinned_build computation failed (non-fatal)", exc_info=True)
+            return None
 
     def adapt_user_prompt_submit(self, event: HookEvent) -> HookResponse:
-        """Run Claude Code's per-prompt core for one main-session message: heartbeat, then the due-notifications line.
-
-        The plugin forwards ``chat.prompt`` only for a main session's own
-        messages, and the bridge runs from that session's workspace directory,
-        the workspace Claude Code's UserPromptSubmit counts notifications for.
-        """
+        """One main-session message: the birth ``opencode_birth.take`` owes it when marked ``main``, then heartbeat and per-prompt lines."""
         from gaia.project import current
         from modules.session.session_lifecycle import prompt_context
 
+        from .opencode_birth import take
+
+        output: Dict[str, Any] = {"action": "allow"}
+        if event.payload.get("main") is True:
+            forked_from = str(event.payload.get("forkedFrom") or "")
+            source = take(event.session_id, str(event.payload.get("server") or ""), forked=bool(forked_from))
+            if source:
+                start = {"session_id": event.session_id, "source": source, "forked_from": forked_from}
+                output["birth"] = self.adapt_session_start(start).additional_context or ""
         try:
             workspace = current() or None
         except Exception:
             workspace = None
-        return HookResponse(output={
-            "action": "allow",
-            "additional_context": prompt_context(event.session_id, workspace),
-        })
+        output["additional_context"] = prompt_context(event.session_id, workspace)
+        return HookResponse(output=output)
 
     def format_bootstrap_response(self, result: BootstrapResult) -> HookResponse:
         return HookResponse(
@@ -433,7 +494,12 @@ class OpenCodeAdapter(HookAdapter):
         into an error over binding logic. This host injects no other
         kernel/context contribution from this event today, so the return
         value is unaffected by whether the bind landed.
+
+        OpenCode 2 sends ``subagent.start`` instead, from the child's own first
+        prompt: ``_start_child``.
         """
+        if raw.get("event") == "subagent.start":
+            return self._start_child(raw)
         call_id = raw.get("call_id") or raw.get("callID")
         state = raw.get("state")
         metadata = state.get("metadata") if isinstance(state, dict) else None
@@ -455,6 +521,36 @@ class OpenCodeAdapter(HookAdapter):
             additional_context=raw.get("additional_context"),
         )
 
+    def _start_child(self, raw: dict) -> ContextResult:
+        """Claim the row the subagent call ``callID`` was born under, bind it to this child session and return its kernel.
+
+        Only the claim that wins returns a kernel, so a second prompt to the same
+        child, or a repeated start, delivers none. A child that held an earlier
+        row is linked to it before the bind, so the resumed turn continues it.
+        Never raises: a start that cannot be bound leaves the child without a
+        kernel, and its idle close then finds no row.
+        """
+        call_id = str(raw.get("callID") or "")
+        child = str(raw.get("session_id") or "")
+        none = ContextResult(context_injected=False, additional_context=None)
+        if not call_id or not child:
+            return none
+        try:
+            from gaia.store.writer import bind_harness_child_session, claim_dispatch_row
+
+            row = claim_dispatch_row(dispatch_tool_use_id=call_id)
+            if row is None:
+                return none
+            self._link_resumed_row(row, child)
+            bind_harness_child_session(dispatch_tool_use_id=call_id, harness_agent_id=child)
+            kernel = self._child_kernel(row, str(raw.get("agent") or ""), child)
+        except Exception:
+            logger.warning("OpenCode child %s not started for call %s", child, call_id, exc_info=True)
+            return none
+        if not kernel:
+            return none
+        return ContextResult(context_injected=True, additional_context=f"{kernel}\n\n{CLOSING_RULES_KERNEL}")
+
     def _adapt_pre_tool_use_with_shell_env(self, event: HookEvent) -> HookResponse:
         """Select the host process transport, with attestation checked before policy."""
         return self.adapt_pre_tool_use(event, _shell_env_transport=True)
@@ -470,6 +566,13 @@ class OpenCodeAdapter(HookAdapter):
         """
         payload = dict(event.payload)
         original_tool = str(payload.get("tool_name", "")).lower()
+        mcp = payload.get("mcp")
+        if isinstance(mcp, dict):
+            misname = _mcp_misname(mcp, payload["tool_name"])
+            if misname:
+                return HookResponse(output={"action": "deny", "reason": misname}, exit_code=2)
+        elif original_tool not in _NAMED_TOOLS:
+            return HookResponse(output={"action": "deny", "reason": self._unnamed_tool_refusal(original_tool)}, exit_code=2)
         lookalike = self._signature_lookalike_refusal(original_tool, payload.get("tool_input"))
         if lookalike is not None:
             return HookResponse(output={"action": "deny", "reason": lookalike}, exit_code=2)
@@ -531,16 +634,36 @@ class OpenCodeAdapter(HookAdapter):
                     return checked
             return HookResponse(output={"action": "allow"})
         if original_tool == "task":
-            return self._adapt_task_with_kernel(_DispatchPolicy(), policy_event)
+            return self._adapt_task(policy, policy_event)
         translated = self._format_policy_verdict(policy.pre_tool_verdict(policy_event))
         if env_identity is not None and isinstance(translated.output, dict) and translated.output.get("action") == "allow":
+            root_session = str(payload.get("rootSessionID") or event.session_id)
             translated.output["shell_env"] = {
                 "session_id": event.session_id,
+                "root_session_id": root_session,
                 "call_id": event.call_id,
                 "agent_type": env_identity.role,
                 "turn": payload["agent_id"],
+                "tmpdir": self._session_tmpdir(root_session),
+                "bin": str(Path(__file__).resolve().parents[2] / "bin"),
             }
         return translated
+
+    @staticmethod
+    def _unnamed_tool_refusal(tool: str) -> str:
+        return (
+            f"[UNGATED_TOOL] Gaia does not name the OpenCode tool {tool!r}, and OpenCode does not report it as the "
+            "tool of one MCP server, so it is refused before it runs, from code mode too. Use a tool Gaia judges: "
+            "shell, patch, read, glob, grep, webfetch, websearch, skill, question."
+        )
+
+    @staticmethod
+    def _session_tmpdir(root_session_id: str) -> str:
+        from gaia.paths.resolver import session_tmp_dir
+
+        directory = session_tmp_dir(root_session_id)
+        directory.mkdir(parents=True, exist_ok=True)
+        return str(directory)
 
     @staticmethod
     def _signature_lookalike_refusal(tool_name: str, tool_input: object) -> str | None:
@@ -551,7 +674,7 @@ class OpenCodeAdapter(HookAdapter):
         approval id -- and returns before the bridge, so any signature-shaped
         question arriving is a model's copy, whose answer would decide nothing.
         """
-        if tool_name not in {"askuserquestion", "question"} or not isinstance(tool_input, dict):
+        if tool_name != "question" or not isinstance(tool_input, dict):
             return None
         from gaia.approvals.surface import looks_like_signature
 
@@ -792,66 +915,16 @@ class OpenCodeAdapter(HookAdapter):
             return "OpenCode file retry proof drifted from its active grant"
         return None
 
-    def _adapt_task_with_kernel(
-        self, policy: _DispatchPolicy, policy_event: HookEvent,
-    ) -> HookResponse:
-        """Run the Task dispatch through the shared policy and, on allow, rewrite its prompt.
+    def _adapt_task(self, policy: ToolPolicy, policy_event: HookEvent) -> HookResponse:
+        """Validate a subagent dispatch and birth its row under the call id; the call itself goes out as sent (D359).
 
-        The new prompt is the session-events digest, the born row's kernel as
-        Claude Code's SubagentStart renders it, the skills the dispatched
-        agent's definition preloads (OpenCode preloads none; a body arrives
-        only through its ``skill`` tool) and the closing rules. OpenCode has
-        no start event that reliably precedes the child's first action
-        (``message.part.updated`` can arrive after it), so what Claude
-        Code's SubagentStart delivers rides this call's prompt instead, the
-        digest ahead of the kernel as there. The kernel's goal already holds
-        the original prompt, so it is not appended again. The row is claimed by
-        the callID the shared policy birthed it under, never born a second
-        time. Any denial or claim/render miss returns the plain verdict: kernel
-        injection must never block a dispatch.
-
-        A prompt that already carries a kernel this adapter rendered (a call
-        evaluated again, or an orchestrator that echoed one back) is reduced to
-        its instruction before the row is born, so the dispatched prompt holds
-        exactly one contract block. A call that resumes a child session by
-        ``task_id`` links the row it births to the one that child last held.
+        The kernel reaches the child from its own first prompt (``_start_child``).
+        A prompt that echoes a kernel this adapter rendered is reduced to its
+        instruction before the row is born, so the row's goal holds one contract.
         """
         self._reduce_prompt_to_instruction(policy_event)
         translated = self._format_policy_verdict(policy.pre_tool_verdict(policy_event))
-        output = translated.output
-        if output.get("action") != "allow":
-            return translated
-
-        try:
-            from gaia.store.writer import claim_dispatch_row
-        except Exception:
-            return translated
-
-        try:
-            row = claim_dispatch_row(
-                dispatch_tool_use_id=policy_event.call_id or None,
-            )
-        except Exception:
-            return translated
-        if row is None:
-            return translated
-
-        tool_input = policy_event.payload.get("tool_input") or {}
-        self._link_resumed_row(row, tool_input.get("task_id"))
-
-        try:
-            kernel = self._child_kernel(
-                row, str(tool_input.get("subagent_type") or ""), tool_input.get("task_id"),
-            )
-        except Exception:
-            kernel = None
-        if not kernel:
-            return translated
-
-        sections = (policy.session_events, kernel, CLOSING_RULES_KERNEL)
-        updated_input = dict(output.get("updated_input") or {})
-        updated_input["prompt"] = "\n\n".join(section for section in sections if section)
-        output["updated_input"] = updated_input
+        translated.output.pop("updated_input", None)
         return translated
 
     @staticmethod
@@ -1178,7 +1251,8 @@ class OpenCodeAdapter(HookAdapter):
         names = {
             "bash": "Bash", "shell": "Bash", "task": "Task", "write": "Write", "edit": "Edit",
             "apply_patch": "Edit", "read": "Read", "glob": "Glob", "grep": "Grep",
-            "list": "LS",
+            "list": "LS", "question": "AskUserQuestion", "webfetch": "WebFetch", "websearch": "WebSearch",
+            "skill": "Skill", "todowrite": "TodoWrite",
         }
         return names.get(str(tool_name).lower(), str(tool_name))
 
@@ -1264,7 +1338,9 @@ class OpenCodeAdapter(HookAdapter):
         ``parse_post_tool_use``. A Task result's contract summary line returns
         as ``additional_context``, which the plugin appends to the tool output,
         as does the ceiling notice of a child session's call: the child's
-        session id is the harness id its row was bound to.
+        session id is the harness id its row was bound to. A child's read, glob
+        or grep path is spooled here, since the plugin sends no pre-tool event
+        for those tools yet.
         """
         from modules.agents.call_ceiling import record_call
         from modules.agents.task_result_observer import TASK_TOOL_NAMES
@@ -1297,6 +1373,8 @@ class OpenCodeAdapter(HookAdapter):
         verdict = ToolPolicy().post_tool_verdict(
             policy_event, self.parse_post_tool_use(payload),
         )
+        if event.host_agent_id and payload.get("tool_name") in ("Read", "Glob", "Grep"):
+            self._record_unjudged_read(payload)
         response = self._format_policy_verdict(verdict)
         notice = record_call(event.session_id if event.host_agent_id else None)
         context = "\n\n".join(text for text in (verdict.context, notice) if text)
@@ -1305,13 +1383,28 @@ class OpenCodeAdapter(HookAdapter):
         return response
 
     @staticmethod
+    def _record_unjudged_read(payload: Dict[str, Any]) -> None:
+        """Spool a child's read path unless already spooled: a call the pre-tool policy let run spooled it there."""
+        from gaia.contract import read_spool
+        from gaia.redaction import redact_text
+
+        from .tool_policy import _record_file_checked
+
+        tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+        path = tool_input.get("file_path") or tool_input.get("path") or payload.get("cwd")
+        spooled = read_spool.read(str(payload.get("harness_agent_id") or ""))
+        if not isinstance(path, str) or redact_text(path) not in spooled:
+            _record_file_checked(payload)
+
+    @staticmethod
     def _as_shared_task_result(tool_response: Any) -> Any:
         """Translate an OpenCode Task result into the fields the shared Task observer reads.
 
-        OpenCode names the child only as ``metadata.sessionId``, the id its row
-        is bound to, and marks a background launch with ``metadata.background``
-        and no status; without Claude Code's ``async_launched`` the observer
-        would read that launch as a completed turn and record a false cut.
+        OpenCode names the child only as ``metadata.sessionID`` (V1:
+        ``sessionId``), the id its row is bound to, and marks a launch with
+        ``metadata.status: "running"`` (V1: ``metadata.background``); without
+        Claude Code's ``async_launched`` the observer would read that launch as
+        a completed turn and record a false cut.
         """
         if not isinstance(tool_response, dict):
             return tool_response
@@ -1319,22 +1412,23 @@ class OpenCodeAdapter(HookAdapter):
         if not isinstance(metadata, dict):
             return tool_response
         translated = dict(tool_response)
-        child_session = metadata.get("sessionId")
+        child_session = metadata.get("sessionID") or metadata.get("sessionId")
         if not translated.get("agentId") and isinstance(child_session, str) and child_session:
             translated["agentId"] = child_session
-        if metadata.get("background") is True and not translated.get("status"):
+        launched = metadata.get("background") is True or metadata.get("status") == "running"
+        if launched and not translated.get("status"):
             translated["status"] = "async_launched"
         return translated
 
     def adapt_subagent_stop(self, event: HookEvent) -> HookResponse:
         """Gate a dispatched child's turn on session.idle or session.error, then close its row; for the main session, beat its heartbeat.
 
-        OpenCode does not await these events, so a rejection cannot hold the
-        turn open. It returns ``repair_prompt`` for the plugin to send the
-        child as its next turn and leaves the row unclosed for the child's own
-        finalize. ``user_message`` and ``orchestrator_notice`` are appended by
-        the plugin to the parent's Task result, which the orchestrator reads
-        under both the TUI and ``opencode run``.
+        A rejection returns ``repair_prompt`` and leaves the row unclosed for
+        the child's own finalize; OpenCode 2 awaits the child's
+        ``experimental.idle`` hook, so the plugin's synthetic of that prompt
+        runs one more round before the parent is told. A close returns
+        ``parent_line``, the row's ``state=`` line, for the plugin to send the
+        parent.
 
         The session id is the harness_agent_id ``bind_harness_child_session``
         stamped at ``message.part.updated``, so a child with no tool call is
@@ -1358,6 +1452,10 @@ class OpenCodeAdapter(HookAdapter):
 
             refresh_heartbeat(event.session_id)
         output: Dict[str, Any] = {"contract_valid": True, "closed": closed}
+        if row is not None:
+            line = self._parent_state_line(event.session_id, str(row.get("session_id") or ""))
+            if line:
+                output["parent_line"] = line
         if outcome is not None:
             output.update({
                 key: outcome.result[key]
@@ -1367,6 +1465,17 @@ class OpenCodeAdapter(HookAdapter):
             if outcome.user_message:
                 output["user_message"] = outcome.user_message
         return HookResponse(output=output)
+
+    @staticmethod
+    def _parent_state_line(child_session: str, parent_session: str) -> str | None:
+        """The ``state=`` line and conclusion of the row bound to *child_session*, for the parent that dispatched it."""
+        from modules.agents.task_result_observer import build_contract_summary_line
+
+        try:
+            return build_contract_summary_line({"agentId": child_session}, session_id=parent_session)
+        except Exception:
+            logger.warning("State line not built for child %s", child_session, exc_info=True)
+            return None
 
     @staticmethod
     def _gate_child_turn(event: HookEvent, row: dict) -> "SubagentStopOutcome":
@@ -1437,7 +1546,11 @@ class OpenCodeAdapter(HookAdapter):
         if outcome.get("status") == "no_row":
             from modules.session.session_lifecycle import end_session
 
+            from .opencode_birth import forget
+
             end_session(event.session_id)
+            if event.session_id:
+                forget(event.session_id)
         return HookResponse(output={"contract_valid": True, "closed": outcome})
 
     @staticmethod
@@ -1449,27 +1562,24 @@ class OpenCodeAdapter(HookAdapter):
         ) or {"status": "error"}
 
     def adapt_pre_compact(self, event: HookEvent) -> HookResponse:
-        """Return what OpenCode's compaction must carry forward: a bound child's kernel, or a main session's summary instructions.
+        """Return what OpenCode's compaction must carry forward: a bound child's kernel and brief, or a main session's summary instructions.
 
-        Answers the experimental ``experimental.session.compacting`` hook,
-        whose context survives the summary that discards the session's prior
-        messages. A dispatched child gets back the kernel its row was born
-        with. A session the plugin marks ``main`` gets
-        only the instructions that steer the summary, and its session ledger is
-        written here, as Claude Code's PreCompact writes it; the ledger reaches the
-        next turn through adapt_session_start's refresh, so it is never
-        paraphrased by the summarizer nor delivered twice.
-        Both travel as ``context`` entries, which the host appends to its own
-        summary prompt; replacing the prompt (``output.prompt``) would discard
-        the host's summary template, which Gaia has no stake in owning.
+        A child's kernel reached it as a message the compaction replaces, so its
+        brief has the summary name the contract the turn still writes to. A
+        ``main`` session's ledger is written here, as Claude Code's PreCompact
+        writes it, and reaches the next message through the ``compact`` birth.
         """
-        kernel = self._bound_child_kernel(event.session_id, str(event.payload.get("agent") or ""))
-        if kernel:
-            return HookResponse(
-                output={"action": "allow", "updated_input": {"context": [kernel]}}
-            )
+        bound = self._bound_child_kernel(event.session_id, str(event.payload.get("agent") or ""))
+        if bound:
+            from modules.context.compact_context_builder import build_specialist_summary_instructions
+
+            kernel, contract_id = bound
+            context = [kernel, build_specialist_summary_instructions(contract_id)]
+            return HookResponse(output={"action": "allow", "updated_input": {"context": context}})
         if event.payload.get("main") is True:
             from modules.context.compact_context_builder import build_summary_instructions
+
+            from .opencode_birth import mark_compacted
 
             try:
                 from gaia.session_ledger import write_ledger
@@ -1477,6 +1587,7 @@ class OpenCodeAdapter(HookAdapter):
                 write_ledger(event.session_id)
             except Exception:
                 logger.warning("PreCompact: session ledger not written", exc_info=True)
+            mark_compacted(event.session_id)
 
             return HookResponse(
                 output={"action": "allow", "updated_input": {"context": [build_summary_instructions()]}}
@@ -1487,7 +1598,7 @@ class OpenCodeAdapter(HookAdapter):
     def _child_kernel(row: dict, agent_name: str, child_session: object) -> str | None:
         """Claude Code's SubagentStart kernel for *row* plus the skills block, or None without a contract.
 
-        The skills block stands in for the preload OpenCode does not perform.
+        The skills block names the bodies the plugin attaches to the first prompt, which a compaction drops.
         A fresh dispatch has no *child_session* yet, so its kernel names no
         caller; the child's shell exports the turn, so its writes need none.
         """
@@ -1499,8 +1610,8 @@ class OpenCodeAdapter(HookAdapter):
         )
 
     @classmethod
-    def _bound_child_kernel(cls, session_id: str, agent_name: str) -> str | None:
-        """The kernel of the claimed dispatch row bound to this child session, or None.
+    def _bound_child_kernel(cls, session_id: str, agent_name: str) -> tuple[str, str] | None:
+        """The kernel and contract id of the claimed dispatch row bound to this child session, or None.
 
         The session id is the harness_agent_id bind_harness_child_session
         stamped on the child's row, so the lookup needs no correlation ladder.
@@ -1511,6 +1622,7 @@ class OpenCodeAdapter(HookAdapter):
             row = find_dispatch_row_by_harness_agent_id(str(session_id)) if session_id else None
             if row is None or not row.get("claimed_at"):
                 return None
-            return cls._child_kernel(row, agent_name, session_id)
+            kernel = cls._child_kernel(row, agent_name, session_id)
+            return (kernel, str(row["contract_id"])) if kernel else None
         except Exception:
             return None

@@ -74,7 +74,7 @@ from tests.conftest import copy_package_tree, require_tool
 
 @pytest.mark.usefixtures("isolated_dev_policy")
 class TestSimpleDevPolicy:
-    @pytest.mark.parametrize("host", ["codex", "unknown"])
+    @pytest.mark.parametrize("host", ["unknown", "all"])
     def test_internal_helpers_validate_host_before_effects(self, tmp_path, host):
         with patch.object(dev_mod._pack_helpers, "pack_tarball") as pack:
             with pytest.raises(ValueError):
@@ -84,7 +84,7 @@ class TestSimpleDevPolicy:
                 wire_workspace_via_installed_gaia(tmp_path, host=host)
         pack.assert_not_called()
 
-    @pytest.mark.parametrize("overrides", [{"host": "codex"}, {"host": "unknown"}, {"host": None}])
+    @pytest.mark.parametrize("overrides", [{"host": "all"}, {"host": "unknown"}, {"host": None}])
     def test_invalid_host_has_no_pack_effects(self, tmp_path, overrides):
         args = argparse.Namespace(workspace=str(tmp_path), **overrides)
         with patch.object(dev_mod, "_run_pack_mode") as pack:
@@ -102,10 +102,12 @@ class TestSimpleDevPolicy:
 
     @pytest.mark.parametrize("host", ["claude_code", "opencode"])
     def test_explicit_host_and_workspace_fallback(self, tmp_path, monkeypatch, host):
-        monkeypatch.chdir(tmp_path)
+        cwd = tmp_path / "ws"
+        cwd.mkdir()
+        monkeypatch.chdir(cwd)
         monkeypatch.delenv("INIT_CWD", raising=False)
         for use_init in (False, True):
-            target = tmp_path
+            target = cwd
             if use_init:
                 target = tmp_path / "init"
                 target.mkdir()
@@ -508,6 +510,25 @@ class TestWireWorkspaceViaInstalledGaia(unittest.TestCase):
             self.assertIn("--no-path", captured["cmd"])
             self.assertIn("--strict-wiring", captured["cmd"])
             self.assertEqual(captured["cmd"][captured["cmd"].index("--host") + 1], "claude_code")
+
+    def test_the_bound_caller_reaches_the_installed_copy_install(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            entrypoint = workspace / "node_modules" / "@jaguilar87" / "gaia" / "bin" / "gaia"
+            entrypoint.parent.mkdir(parents=True)
+            entrypoint.write_text("#!/usr/bin/env python3\n")
+            captured = {}
+
+            def fake_run(cmd, **kwargs):
+                captured["cmd"] = cmd
+                return subprocess.CompletedProcess(cmd, 0, "Gaia ready.", "")
+
+            with patch("gaia.agent_identity._bound_caller", "a1b2c3d4e5f60718"), \
+                    patch("cli.dev.subprocess.run", side_effect=fake_run):
+                wire_workspace_via_installed_gaia(workspace, host="opencode")
+
+            cmd = captured["cmd"]
+            self.assertEqual(cmd[cmd.index("--caller") + 1], "a1b2c3d4e5f60718")
 
     def test_nonzero_exit_returns_error(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1433,7 +1454,7 @@ def test_channel_help_documents_channel_and_host_alias():
     with redirect_stdout(io.StringIO()) as out, pytest.raises(SystemExit):
         parser.parse_args(["dev", "--help"])
     text = out.getvalue()
-    assert "--channel {npm,plugin,opencode}" in text and "no `all`" in text
+    assert "--channel {npm,plugin,opencode,codex}" in text and "no `all`" in text
     assert "/reload-plugins" in text and "Alias kept for compatibility" in text
 
 

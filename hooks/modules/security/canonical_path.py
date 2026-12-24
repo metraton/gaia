@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Iterable, Tuple
+from typing import Iterable, Optional, Tuple
 
 ON_WINDOWS = os.name == "nt"
 
@@ -27,6 +27,22 @@ _DRIVE_ROOT = re.compile(r"^[A-Za-z]:(?:/|$)")
 _SHORT_NAME = re.compile(r"^([^~./]{1,6})~\d{1,6}(?:\.([^.]{1,3}))?$")
 _EXECUTABLE_SUFFIXES = (".exe", ".com", ".cmd", ".bat")
 _INTERPRETER_LAUNCHERS = {"py": "python3"}
+_ROOTED_WINDOWS_PATH = re.compile(
+    r"(?<![^\s\"'=:,(<>|;&])"
+    r"(?:[A-Za-z]:\\|\\\\(?:[?.]|[A-Za-z0-9][\w.$-]*)\\|%[A-Za-z_][\w()]*%\\|\$env:[A-Za-z_]\w*\\|~\\)"
+    r"[^\s\"'`|;&<>()]*"
+)
+_FLOOR_WINDOWS_PATH = re.compile(
+    r"(?<![^\s\"'=:,(<>|;&])"
+    r"(?:[A-Za-z]:\\|\\\\(?:[?.]|[A-Za-z0-9][\w.$-]*)\\|%[A-Za-z_][\w()]*%\\|\$env:[A-Za-z_]\w*\\|~\\"
+    r"|(?:\.\.?\\)?\.claude\\)"
+    r"[^\s\"'`|;&<>()]*"
+)
+_ABOVE_THE_FLOOR = re.compile(
+    r"Add-Content \.gitignore \.claude\\[\w.\\/-]+"
+    r"|curl (?:-d|--json) (?:\.\.?\\)?\.claude\\[\w.\\/-]+ https?://[\w.:/-]+"
+    r"|cp (?:-r )?\w+\\ [A-Za-z]:\\[\w.\\/-]+"
+)
 
 
 def git_bash_to_windows(path: str) -> str:
@@ -56,6 +72,51 @@ def _windows_form(path: str) -> str:
     drive = _DRIVE.match(path)
     head = drive.group(0) if drive else ""
     return head + "/".join(_windows_segment(segment) for segment in path[len(head):].split("/"))
+
+
+def _single_quoted_spans(command: str) -> Iterable[Tuple[int, int]]:
+    i, double = 0, False
+    while i < len(command):
+        ch = command[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == '"':
+            double = not double
+        elif ch == "'" and not double:
+            end = command.find("'", i + 1)
+            end = len(command) if end == -1 else end
+            yield i, end
+            i = end
+        i += 1
+
+
+def rooted_reading(command: str) -> Optional[str]:
+    """*command* with the backslashes of each rooted Windows path, quoted or not, read as separators; None when it names none.
+
+    Inside bash single quotes a backslash right before ``"`` stays, so a JSON ``\\"`` keeps its meaning.
+    """
+    return _with_separators(command, _ROOTED_WINDOWS_PATH)
+
+
+def floor_reading(command: str) -> Optional[str]:
+    """:func:`rooted_reading` with a relative ``.claude\\`` too, wherever it stands; None for the few whole commands known to send or store it as text."""
+    return None if _ABOVE_THE_FLOOR.fullmatch(command) else _with_separators(command, _FLOOR_WINDOWS_PATH)
+
+
+def _with_separators(command: str, paths: "re.Pattern[str]") -> Optional[str]:
+    quoted = list(_single_quoted_spans(command))
+
+    def separators(match: "re.Match[str]") -> str:
+        path = match.group(0)
+        if path.endswith("\\") and command.startswith('"', match.end()) and any(
+            start < match.start() < end for start, end in quoted
+        ):
+            return path[:-1].replace("\\", "/") + "\\"
+        return path.replace("\\", "/")
+
+    reading = paths.sub(separators, command)
+    return reading if reading != command else None
 
 
 def native_path(path: str, windows: bool = ON_WINDOWS) -> str:

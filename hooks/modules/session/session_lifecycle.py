@@ -23,6 +23,15 @@ class SessionStart:
     is_headless: bool
     pinned_build: Optional[dict]
     workspace_dir: Path
+    approvals_bypassed: bool = False
+
+
+BYPASS_NOTICE = (
+    "Codex started this session with its approvals turned off (permission_mode bypassPermissions: "
+    "approval_policy never, or --dangerously-bypass-approvals-and-sandbox). Gaia's hooks still judge every "
+    "tool call, but Codex will not stop at its own sandbox boundary to ask. Gaia's install sets approval_policy "
+    "on-request in this folder's .codex/config.toml; start Codex without the bypass to restore it."
+)
 
 
 @dataclass(frozen=True)
@@ -54,19 +63,38 @@ def start_session(start: SessionStart) -> StartOutcome:
         "## Database upgrade": upgrade_notice,
         "## Data home": data_home_notice,
         "## Workspace": workspace_notice,
+        "## Approvals bypassed": BYPASS_NOTICE if start.approvals_bypassed else "",
+        **reading_notices(start.workspace_dir),
+    }
+    shown = {title: text for title, text in notices.items() if text}
+    # Claude Code and Codex replay a resumed conversation, its first birth block included; an update since may move cli=.
+    if start.source == "resume":
+        from modules.session.session_manifest import build_environment_section, build_resume_section
+
+        sections = (build_resume_section(start.source, start.session_id), build_environment_section(start.session_id))
+        context = "\n\n".join(section for section in sections if section)
+    else:
+        context = birth_context(start.source, start.session_id, shown)
+    return StartOutcome(setup_message=setup_message, notices=shown, context=context)
+
+
+def reading_notices(workspace_dir: Path) -> dict:
+    """The start notices that only read the install and the disk, by title; an empty text means none."""
+    return {
         "## Install integrity": _install_integrity_notice(),
+        "## Shells on PATH": _path_shell_notice(workspace_dir),
         "## Temp space": _temp_space_notice(),
         "## Leftover sweep": _first_sweep_notice(),
-        "## Leftovers": _leftovers_notice(start.workspace_dir),
+        "## Leftovers": _leftovers_notice(workspace_dir),
     }
+
+
+def birth_context(source: str, session_id: str, notices: dict) -> str:
+    """The birth block for ``source`` with ``notices`` as its alarms, leftovers last as the block's room allows."""
     shown = {title: text for title, text in notices.items() if text}
     alarms = [f"{title}\n{text}" for title, text in shown.items() if title != "## Leftovers"]
     leftovers = [f"{title}\n{text}" for title, text in shown.items() if title == "## Leftovers"]
-    return StartOutcome(
-        setup_message=setup_message,
-        notices=shown,
-        context=start_context(start.source, alarms, start.session_id, notices=leftovers),
-    )
+    return start_context(source, alarms, session_id, notices=leftovers)
 
 
 _SAME_HOST_SOURCES = frozenset({"compact", "resume"})
@@ -88,6 +116,21 @@ def _reap_dead_turns(start: SessionStart) -> None:
         logger.info("dispatch_lifecycle: reaped %d dead dispatched turn(s) at SessionStart", len(reaped))
 
 
+def _watched_owner() -> Optional[dict]:
+    """The Codex process a watcher unregisters when it ends, started unless a row already names it; None without one."""
+    from modules.session.session_registry import owner_recorded
+    from modules.session.session_watch import codex_owner, start_watch
+
+    try:
+        owner = codex_owner()
+        if owner and not owner_recorded(owner):
+            logger.info("session_watch: watching Codex pid %s from pid %s", owner["pid"], start_watch(owner))
+        return owner
+    except Exception as exc:
+        logger.warning("session_watch: Codex is not watched, so its sessions end by hook or heartbeat: %s", exc)
+        return None
+
+
 def run_start_maintenance(start: SessionStart) -> None:
     """Registry, approval, dead-turn, backup, draft and worktree upkeep; each step fails alone.
 
@@ -106,10 +149,16 @@ def run_start_maintenance(start: SessionStart) -> None:
 
     try:
         if start.session_id and start.session_id != "default":
+            from adapters.registry import active_host
+
+            host = active_host()
+            owner = _watched_owner() if host == "codex" else None
             register_session(
                 session_id=start.session_id,
                 is_headless=start.is_headless,
                 pinned_build=start.pinned_build,
+                host=host,
+                **({"owner": owner} if owner else {}),
             )
     except SessionRegistryError as exc:
         logger.warning("session_registry register failed (non-fatal): %s", exc)
@@ -193,6 +242,18 @@ def _install_integrity_notice() -> str:
         return ""
 
 
+def _path_shell_notice(workspace_dir: Path) -> str:
+    try:
+        from adapters.registry import active_host
+        from gaia.path_shells import codex_path, exposure
+        from gaia.paths import data_dir
+
+        return exposure(workspace_dir, data_dir(), codex_path()) if active_host() == "codex" else ""
+    except Exception as exc:
+        logger.warning("shells on PATH not checked (non-fatal): %s", exc)
+        return ""
+
+
 def _temp_space_notice() -> str:
     try:
         from gaia.temp_volume import notice_line
@@ -229,12 +290,12 @@ def _reconcile_install() -> tuple[str, str]:
     workspace notice explains how to declare one when the installed folder lies
     outside every declared root.
     """
-    from gaia.install_root import InsideManagedWorktree, installed_root, workspace_status
+    from gaia.install_root import NoInstallFolder, installed_root, workspace_status
     from modules.core.plugin_setup import recorded_in_manifest
 
     try:
         workspace_root = installed_root()
-    except InsideManagedWorktree as exc:
+    except NoInstallFolder as exc:
         logger.info("no installed workspace: %s", exc)
         workspace_root = None
     upgrade_notice = ""
@@ -286,10 +347,12 @@ def preferences_line(session_id: str) -> str:
         from gaia.store.reader import user_memory_rows
         from modules.context.user_sections import is_conversation_preference
         from modules.context.user_sections import preferences_line as render
+        from modules.security.memory_skill_guard import skill_loads_observable
         from modules.session import register_skill
 
         rows = [row for row in user_memory_rows() if is_conversation_preference(row)]
-        return render(rows, remind_register=not register_skill.loaded(session_id)) if rows else ""
+        remind = skill_loads_observable() and not register_skill.loaded(session_id)
+        return render(rows, remind_register=remind) if rows else ""
     except Exception as exc:
         logger.warning("preferences line failed (advisory, skipping): %s", exc)
         return ""
@@ -393,7 +456,7 @@ def end_session(session_id: Optional[str]) -> None:
             unregister_session(session_id=session_id)
             logger.info("SessionEnd: unregistered session %s", session_id)
     except SessionRegistryError as exc:
-        logger.debug("session_registry unregister failed (non-fatal): %s", exc)
+        logger.warning("session_registry unregister failed (non-fatal): %s", exc)
 
     try:
         from gaia.signals import forget

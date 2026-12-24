@@ -39,8 +39,9 @@ def test_every_channel_passes_the_session_smoke_set(tmp_path):
     result = _gate(_package(tmp_path))
 
     assert result["status"] == "PASS", result["detail"]
-    for channel in ("marketplace", "npm-local", "npm-global", "dev-plugin"):
+    for channel in ("marketplace", "npm-local", "dev-plugin"):
         assert channel in result["detail"]
+    assert "npm-global" not in result["detail"]
 
 
 def test_a_cli_that_warns_on_version_fails_the_gate(tmp_path):

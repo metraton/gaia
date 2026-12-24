@@ -145,7 +145,7 @@ BIRTH_ORDER = ("## Database upgrade", "## User memory", "## Resume point",
                "## Environment", "## Workspaces I manage")
 
 
-@pytest.mark.parametrize("source", ["startup", "resume", "compact"])
+@pytest.mark.parametrize("source", ["startup", "compact"])
 def test_claude_code_birth_fits_the_cap_in_order_with_no_row_cut(corpus, maintenance, source):
     outcome = _claude(source)
     context = outcome.context
@@ -183,6 +183,15 @@ def test_a_compaction_is_the_start_birth_plus_this_sessions_resume_point(corpus,
 
     assert set(compact) - set(startup) == {"## Resume point"}
     assert compact["## Environment"] == startup["## Environment"]
+
+
+def test_a_resume_carries_its_resume_point_and_environment_beside_the_replayed_birth(corpus, maintenance):
+    resume = _sections(_claude("resume").context)
+    startup = _sections(_claude("startup").context)
+
+    assert set(resume) == {"## Resume point", "## Environment"}
+    assert RESUME in resume["## Resume point"]
+    assert resume["## Environment"] == startup["## Environment"]
 
 
 def test_under_pressure_the_ledger_is_capped_and_the_roster_takes_the_richest_level_that_fits(corpus, maintenance):

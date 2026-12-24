@@ -76,6 +76,8 @@ tests/
 ├── layer3_e2e/                      # Layer 3: end-to-end with real Claude Code session (pre-release)
 ├── ci/                              # CI-only smoke (e.g. windows_smoke.py)
 ├── performance/                     # Performance benchmarks
+├── host_contract/                   # Real Claude Code, OpenCode and Codex binaries against a loopback
+│                                    #   mock model; run by name (-m host_contract), CI job host-contract
 ├── replay/                          # Validator replay: old vs working-tree Bash validator held to
 │                                    #   tools/validator_replay/caps.json; skipped unless -m replay
 ├── system/                          # Layer 1: agent definitions and fixture-precondition audit

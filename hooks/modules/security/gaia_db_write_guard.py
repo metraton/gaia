@@ -42,6 +42,7 @@ from .mutative_verbs import (
 from .shell_substitution import extract_substitutions
 from .shell_write_guard import _split_components, _tokenize, _writer_targets, downloader_paths
 from .sqlite_subset import DOT_COMMANDS, argument_outside_subset, script_outside_subset
+from .windows_operands import windows_readings
 
 STORE_REJECTION_MESSAGE = (
     "The sqlite3 CLI is refused on gaia.db, whatever the SQL. Read the store with "
@@ -98,7 +99,8 @@ REACH_REJECTION_PREFIX = "sqlite3 reaches a command or file the shell itself is 
 FILE_WRITE_REJECTION_MESSAGE = (
     "Writing the gaia.db file from the shell (copy, move, redirect, truncate, "
     "or an interpreter) is not allowed: it replaces or corrupts the store "
-    "without agent_permissions enforcement. Use the `gaia` CLI."
+    "without agent_permissions enforcement. To change it use the gaia CLI; to "
+    "read it use `gaia context query`."
 )
 
 _GAIA_DB_FILE_NAMES = frozenset({
@@ -658,7 +660,7 @@ def _target_verdicts(text: str, cwd: Optional[str]) -> Iterator[Optional[str]]:
 def _command_refusal(command: str, cwd: Optional[str]) -> Optional[str]:
     """Refuse a shell command sqlite3 would run when a plain Bash line running it is refused."""
     from .blocked_commands import is_blocked_command
-    from . import protected_path_guard, sensitive_read_guard, shell_write_guard
+    from . import protected_path_guard, protected_write_guard, sensitive_read_guard, shell_write_guard
 
     for component in _split_components(command):
         component = component.strip()
@@ -670,6 +672,9 @@ def _command_refusal(command: str, cwd: Optional[str]) -> Optional[str]:
             allowed, reason = guard(component, cwd)
             if not allowed:
                 return REACH_REJECTION_PREFIX + (reason or "")
+        unproven = protected_write_guard.check(component, cwd)
+        if unproven:
+            return REACH_REJECTION_PREFIX + unproven.reason
     return None
 
 
@@ -893,13 +898,16 @@ def sqlite_unproven_effect(command: str, cwd: Optional[str] = None) -> Optional[
 
 
 def check(command: str, cwd: Optional[str] = None) -> Tuple[bool, Optional[str]]:
-    """Return ``(False, reason)`` when *command*'s sqlite3 runs reach gaia.db, a database it cannot resolve, or a command or file the shell is refused, or when it writes the store file; else ``(True, None)``."""
+    """Return ``(False, reason)`` when *command*'s sqlite3 runs reach gaia.db, a database it cannot resolve, or a command or file the shell is refused, or when it writes the store file, read as written or as Windows reads it; else ``(True, None)``."""
     if not command:
         return True, None
+    readings = windows_readings(command)
+    if any(_sqlite_refusal(_sql_scope(windows), cwd) == STORE_REJECTION_MESSAGE for windows in readings):
+        return False, STORE_REJECTION_MESSAGE
     reason = _sqlite_refusal(_sql_scope(command), cwd)
     if reason:
         return False, reason
-    if writes_db_file(command):
+    if any(map(writes_db_file, (command, *readings))):
         return False, FILE_WRITE_REJECTION_MESSAGE
     from .store_code_guard import check as store_code_refusal
 

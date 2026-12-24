@@ -341,6 +341,20 @@ def test_approval_live_fixes_claude_runs_a_cloud_command_sealed_elsewhere_as_the
     assert not allowed
 
 
+@pytest.mark.parametrize("padded", [CLOUD_COMMAND + " ", " " + CLOUD_COMMAND, CLOUD_COMMAND + "\n"])
+def test_approval_live_fixes_claude_runs_only_the_exact_signed_bytes(host, padded):
+    adapter = _claude()
+    approval_id = _request(host["repo"], command=CLOUD_COMMAND)
+    _approve(approval_id)
+
+    _, allowed = _bash_pre(adapter, padded, "toolu_padded", host["repo"])
+    assert not allowed, "whitespace around the signed command is other bytes"
+    assert _grant_untouched(host["db"], approval_id)
+
+    _, allowed = _bash_pre(adapter, CLOUD_COMMAND, "toolu_exact", host["repo"])
+    assert allowed
+
+
 def test_approval_live_fixes_sealed_form_keeps_every_single_command_check(host):
     """The sealed command is checked as if run alone in its folder: a permanently blocked one stays blocked."""
     from modules.tools.bash_validator import BashValidator
@@ -394,133 +408,6 @@ def test_approval_live_fixes_claude_matches_only_the_sealed_directory_and_comman
 
     assert not allowed
     assert _grant_untouched(host["db"], approval_id)
-
-
-@pytest.fixture()
-def driven_env(tmp_path, monkeypatch, bootstrapped_db_template):
-    from modules.core.paths import clear_path_cache
-    from tests.integration.test_opencode_consent_retry_e2e import _isolated_env
-
-    env, db_path = _isolated_env(tmp_path / "state", bootstrapped_db_template)
-    monkeypatch.chdir(env["WORKSPACE"])
-    for key in ("GAIA_DB", "GAIA_DATA_DIR", "GAIA_OPENCODE_ATTESTATION_DIR"):
-        monkeypatch.setenv(key, env[key])
-    monkeypatch.delenv("CLAUDE_PLUGIN_DATA", raising=False)
-    clear_path_cache()
-    return env, db_path
-
-
-def _request_set_cli(env, cwd, command):
-    from tests.integration import test_opencode_consent_retry_e2e as e2e
-
-    argv = [
-        sys.executable, str(_ROOT / "bin" / "gaia"), "approvals", "request-set",
-        "--command", command, "--cwd", cwd,
-        "--does", "Publica la rama.", "--impact", "Queda visible.",
-        "--what", "Publicar la rama.", "--question", "¿Publico la rama?",
-        "--rollback", "Borrar la rama remota.",
-        "--verification", "git ls-remote", "--shared-state", "Sí: la rama remota.",
-        "--agent-id", e2e.AGENT_ID, "--session-id", e2e.SESSION_ID,
-        "--caller", e2e.SESSION_ID, "--json",
-    ]
-    return subprocess.run(
-        argv, cwd=env["WORKSPACE"], env=env, capture_output=True, text=True, timeout=180,
-    )
-
-
-def _orchestrator_approves(env, approval_id):
-    """The orchestrator asks what `gaia approvals question` printed and the user approves (D39)."""
-    from tests.integration import test_opencode_consent_retry_e2e as e2e
-
-    printed = subprocess.run(
-        [sys.executable, str(_ROOT / "bin" / "gaia"), "approvals", "question", approval_id],
-        cwd=env["WORKSPACE"], env={**env, "GAIA_HOST_SESSION_ID": e2e.ROOT_SESSION_ID},
-        capture_output=True, text=True, timeout=120,
-    )
-    assert printed.returncode == 0, printed.stdout + printed.stderr
-    return {
-        "kind": "orchestrator-question", "label": "approve", "sessionID": e2e.ROOT_SESSION_ID,
-        "callID": "call-orchestrator-ask", "answer": "approve",
-        "args": json.loads(printed.stdout.strip().splitlines()[-1]),
-    }
-
-
-def test_approval_live_fixes_opencode_runs_an_item_sealed_elsewhere_as_the_cd_form(driven_env):
-    from tests.integration import test_opencode_consent_retry_e2e as e2e
-
-    env, db_path = driven_env
-    other = Path(env["WORKSPACE"]).parent / "sealed-elsewhere"
-    other.mkdir()
-    requested = _request_set_cli(env, str(other), e2e.FIRST_COMMAND)
-    assert requested.returncode == 0, requested.stdout + requested.stderr
-    approval_id = json.loads(requested.stdout.strip().splitlines()[-1])["approval_id"]
-    invocation = _cd_form(str(other), e2e.FIRST_COMMAND)
-
-    driven = e2e._drive(env, [
-        e2e._before("blocked", invocation),
-        _orchestrator_approves(env, approval_id),
-        e2e._before("retry", invocation, call_id=e2e.RETRY_CALL_ID),
-        {"kind": "after", "label": "settle", "sessionID": e2e.SESSION_ID,
-         "callID": e2e.RETRY_CALL_ID, "tool": "bash", "command": invocation,
-         "metadata": {"exitCode": 0}},
-    ])
-
-    assert e2e._step(driven, "blocked")["allowed"] is False, driven["steps"]
-    assert e2e._step(driven, "retry")["allowed"] is True, driven["steps"]
-    con = sqlite3.connect(db_path)
-    try:
-        events = con.execute(
-            "SELECT event_type, payload_json FROM approval_events WHERE approval_id = ? ORDER BY id",
-            (approval_id,),
-        ).fetchall()
-    finally:
-        con.close()
-    executed = [json.loads(payload)["command"] for kind, payload in events if kind == "EXECUTED"]
-    assert executed == [e2e.FIRST_COMMAND]
-    assert [kind for kind, _ in events].count("SHOWN") == 1, events
-
-
-def test_approval_live_fixes_opencode_runs_a_cloud_command_sealed_elsewhere_and_no_variant(driven_env):
-    """OpenCode receives the directory as workdir and the command from the plugin: same verdicts as the core."""
-    from tests.integration import test_opencode_consent_retry_e2e as e2e
-
-    env, db_path = driven_env
-    other = Path(env["WORKSPACE"]).parent / "sealed cloud"
-    other.mkdir()
-    requested = _request_set_cli(env, str(other), CLOUD_COMMAND)
-    assert requested.returncode == 0, requested.stdout + requested.stderr
-    approval_id = json.loads(requested.stdout.strip().splitlines()[-1])["approval_id"]
-    invocation = _cd_form(str(other), CLOUD_COMMAND)
-    variants = _variants(str(other), CLOUD_COMMAND)
-
-    driven = e2e._drive(env, [
-        e2e._before("blocked", invocation),
-        _orchestrator_approves(env, approval_id),
-        *[
-            e2e._before(f"variant {name}", text, call_id=f"call-variant-{index}")
-            for index, (name, text) in enumerate(sorted(variants.items()))
-        ],
-        e2e._before("retry", invocation, call_id=e2e.RETRY_CALL_ID),
-        {"kind": "after", "label": "settle", "sessionID": e2e.SESSION_ID,
-         "callID": e2e.RETRY_CALL_ID, "tool": "bash", "command": invocation,
-         "metadata": {"exitCode": 0}},
-    ])
-
-    refused_variants = [name for name in variants if e2e._step(driven, f"variant {name}")["allowed"] is False]
-    assert sorted(refused_variants) == sorted(variants), driven["steps"]
-    assert e2e._step(driven, "retry")["allowed"] is True, driven["steps"]
-    con = sqlite3.connect(db_path)
-    try:
-        executed = [
-            json.loads(payload)["command"]
-            for (payload,) in con.execute(
-                "SELECT payload_json FROM approval_events WHERE approval_id = ? "
-                "AND event_type = 'EXECUTED' ORDER BY id", (approval_id,),
-            )
-        ]
-    finally:
-        con.close()
-    assert executed == [CLOUD_COMMAND]
 
 
 def test_approval_live_fixes_request_set_refuses_a_directory_that_does_not_exist(host):

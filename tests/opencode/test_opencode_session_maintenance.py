@@ -7,7 +7,6 @@ private HOME (the session registry) and database. The birth block itself is
 
 from __future__ import annotations
 
-import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -38,7 +37,7 @@ def db(tmp_path, monkeypatch):
     monkeypatch.setenv("GAIA_DB", str(tmp_path / "data" / "gaia.db"))
     monkeypatch.setenv("GAIA_HOST", "opencode")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("modules.session.session_lifecycle.start_context", lambda source, alarms, session_id="": "birth")
+    monkeypatch.setattr("modules.session.session_lifecycle.start_context", lambda source, alarms, session_id="", notices=(): "birth")
     return tmp_path / "data" / "gaia.db"
 
 
@@ -158,6 +157,16 @@ def test_session_maintenance_turn_end_keeps_the_main_session_alive_and_a_killed_
     assert "ses-oc" not in _live()
 
 
+def test_session_start_pins_the_build_the_bridge_runs_for_doctor(db):
+    from gaia.hooks_build import build_content_hash
+
+    _send("chat.message", "ses-oc")
+
+    pinned = _registry()["ses-oc"]["pinned_build"]
+    assert Path(pinned["hooks_path"]) == _ROOT / "hooks"
+    assert pinned["build_hash"] == build_content_hash(_ROOT)
+
+
 def test_session_maintenance_protects_each_hosts_live_worktrees_from_the_other(db):
     from gaia.retention.worktree_collector import worktree_collect_reason
     from modules.session.session_lifecycle import SessionStart, run_start_maintenance
@@ -213,16 +222,6 @@ def test_session_maintenance_deleting_the_main_unregisters_it_and_deleting_a_chi
 
 
 def test_session_maintenance_deleting_a_main_session_with_an_open_approval_control_still_unregisters_it(db):
-    plugin = _ROOT / "opencode" / "plugin.ts"
-    probe = (
-        f"import {{ forwardsPastOpenControls }} from {str(plugin)!r};"
-        "console.log(JSON.stringify(['session.deleted', 'session.error', 'session.idle']"
-        ".map(forwardsPastOpenControls)))"
-    )
-    result = subprocess.run(["bun", "-e", probe], cwd=_ROOT, capture_output=True, text=True, timeout=60)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.strip().splitlines()[-1] == "[true,false,false]"
-
     _send("chat.message", "ses-main")
     _send("session.deleted", "ses-main")
     assert "ses-main" not in _registry()

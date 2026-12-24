@@ -21,6 +21,11 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 
+def wires_claude_code() -> bool:
+    """False under a Codex session: `gaia install --channel codex` wrote that folder's only wiring, its `.codex/`."""
+    return os.environ.get("GAIA_HOST") != "codex"
+
+
 def _read_pkg_version(pkg_root: Path) -> Optional[str]:
     """Best-effort read of ``package.json`` ``version`` at *pkg_root*.
 
@@ -94,7 +99,7 @@ def ensure_workspace_hooks_link() -> None:
     <workspace> is the installed root containing the cwd
     (``gaia.install_root.installed_root``), so a session opened in a subfolder
     repairs the installed link instead of seeding a ``.claude`` of its own. A
-    cwd inside a managed worktree has no workspace, and no installed package
+    cwd inside a managed worktree or a machine-wide folder has no workspace, and no installed package
     qualifies when both candidates are git checkouts: either way nothing is linked.
 
     Never raises: failures are logged so that a broken workspace layout never
@@ -107,16 +112,18 @@ def ensure_workspace_hooks_link() -> None:
     virtual-store entry -- so anchoring the link to where this file runs from
     would pin the workspace to old code.
     """
+    if not wires_claude_code():
+        return
     try:
         # hooks/modules/core/workspace_bootstrap.py → up 3 levels = hooks/
         # of the EXECUTING copy (may be a stale installed extraction).
         exec_hooks_dir = Path(__file__).resolve().parent.parent.parent
 
-        from gaia.install_root import InsideManagedWorktree, installed_root
+        from gaia.install_root import NoInstallFolder, installed_root
 
         try:
             workspace = installed_root()
-        except InsideManagedWorktree as exc:
+        except NoInstallFolder as exc:
             logger.info("workspace_bootstrap: %s -- no hooks link", exc)
             return
         workspace_hooks_dir = workspace / ".claude" / "hooks"

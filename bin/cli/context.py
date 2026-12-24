@@ -22,7 +22,7 @@ Subcommands (the registered accept, move-contracts, move-memory and move-project
 not listed; `gaia context --help` is complete):
   gaia context show [--section SECTION] [--json]   Display context from SQLite substrate (tabular)
                                                      -- resolves --section against the WORKSPACE SHAPE
-  gaia context scan [--dry-run] [--json]            Run project scanner (legacy)
+  gaia context scan [--dry-run] [--json]            Run `gaia scan` on the current folder and its workspace
   gaia context get  [--workspace W] [--section S]   Emit canonical workspace shape from substrate
                     [--json] [--text]                (--include-missing also emits soft-deleted rows)
                     [--include-missing]              -- resolves --section against the WORKSPACE SHAPE,
@@ -59,45 +59,6 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
-
-
-def _find_project_root(start: Path) -> Path | None:
-    """Locate the project root that owns a .claude/ directory.
-
-    Resolution order:
-    1. CLAUDE_PLUGIN_DATA env var (set by Claude Code at runtime) -- its
-       parent is the project root.
-    2. Walk up from ``start`` looking for .claude/project-context/ directory
-       (legacy marker; still accepted for backward compat with installs
-       that have the directory even if project-context.json is retired).
-    3. Walk up from ``start`` for any .claude/ directory (canonical fallback).
-
-    No lookup of project-context.json by file existence: project context
-    lives exclusively in gaia.db (project_context_contracts table). The
-    .claude/ directory itself is the authoritative marker.
-    """
-    import os
-    plugin_data = os.environ.get("CLAUDE_PLUGIN_DATA")
-    if plugin_data:
-        candidate = Path(plugin_data)
-        if candidate.is_dir():
-            return candidate.parent
-        return candidate.parent
-
-    current = start.resolve()
-    candidates = [current, *current.parents]
-
-    # Pass 1: prefer a root that has the project-context/ directory.
-    for parent in candidates:
-        if (parent / ".claude" / "project-context").is_dir():
-            return parent
-
-    # Pass 2: any .claude/ directory.
-    for parent in candidates:
-        if (parent / ".claude").is_dir():
-            return parent
-
-    return None
 
 
 def _render_context_tabular(ctx: dict, section: str | None = None) -> None:
@@ -203,31 +164,25 @@ def _cmd_show(args) -> int:
 def _cmd_scan(args) -> int:
     """Handle `gaia context scan [--dry-run] [--json]`.
 
-    With --dry-run it reports the project root and last scan and runs nothing;
-    otherwise it delegates to `bin/cli/scan.py:cmd_scan` in-process.
+    With --dry-run it reports the current folder and its workspace's last scan and
+    runs nothing; otherwise it runs `gaia scan` on that folder and workspace.
     """
-    project_root = _find_project_root(Path.cwd())
-    if project_root is None:
-        msg = "gaia context: could not find project root (.claude/ directory)"
-        if getattr(args, "json", False):
-            print(json.dumps({"error": msg}))
-        else:
-            print(f"Error: {msg}", file=sys.stderr)
-        return 1
+    from cli.scan import _emit_error, cmd_scan
+    from gaia.project import declared_workspace, not_declared_message
 
+    folder = Path.cwd()
+    workspace = declared_workspace(folder)
     dry_run = getattr(args, "dry_run", False)
 
     if dry_run:
         # Report what would be scanned. Reads last_scan_at from DB.
         last_scan = None
         try:
-            from gaia.project import current as _project_current
             from gaia.store.writer import _connect as _store_connect
-            ws = _project_current(cwd=project_root)
             con = _store_connect()
             try:
                 row = con.execute(
-                    "SELECT last_scan_at FROM workspaces WHERE name = ?", (ws,)
+                    "SELECT last_scan_at FROM workspaces WHERE name = ?", (workspace,)
                 ).fetchone()
                 if row:
                     last_scan = row[0]
@@ -238,7 +193,8 @@ def _cmd_scan(args) -> int:
 
         result = {
             "dry_run": True,
-            "project_root": str(project_root),
+            "project_root": str(folder),
+            "workspace": workspace,
             "last_scan": last_scan or "unknown",
             "would_scan": (
                 "all scanners (stack, git, infrastructure, environment, "
@@ -251,24 +207,17 @@ def _cmd_scan(args) -> int:
         else:
             print("[dry-run] Context scan would execute:")
             print(f"  project_root : {result['project_root']}")
+            print(f"  workspace    : {workspace or 'none declared here, so the scan would be refused'}")
             if result.get("last_scan") and result["last_scan"] != "unknown":
                 print(f"  last_scan    : {result['last_scan']}")
             print(f"  would_scan   : {result['would_scan']}")
         return 0
 
-    from cli.scan import cmd_scan as _cmd_scan_impl
-
-    scan_args = argparse.Namespace(
-        workspace=str(project_root),
-        fresh=False,
-        dry_run=False,
-        json=getattr(args, "json", False),
-        scanners=None,
-        check_staleness=False,
-        no_color=False,
-        verbose=False,
-    )
-    return _cmd_scan_impl(scan_args)
+    if workspace is None:
+        return _emit_error(args, not_declared_message(folder))
+    return cmd_scan(argparse.Namespace(
+        workspace=workspace, root=str(folder), dry_run=False, json=getattr(args, "json", False),
+    ))
 
 
 _SELECT_VERBS = {"select", "with", "explain", "pragma"}
@@ -1624,7 +1573,7 @@ def register(subparsers) -> None:
 
     # gaia context scan
     scan_parser = ctx_subparsers.add_parser(
-        "scan", help="Run project scanner"
+        "scan", help="Run `gaia scan` on the current folder and its declared workspace"
     )
     scan_parser.add_argument(
         "--dry-run",
@@ -1999,7 +1948,7 @@ def cmd_context(args) -> int:
     tmp_sub = tmp_parser.add_subparsers(dest="context_cmd", metavar="<action>")
     show_p = tmp_sub.add_parser("show", help="Display workspace SHAPE (tabular, from substrate)")
     show_p.add_argument("--section", metavar="SECTION")
-    tmp_sub.add_parser("scan", help="Run project scanner").add_argument("--dry-run", action="store_true")
+    tmp_sub.add_parser("scan", help="Run `gaia scan` on the current folder").add_argument("--dry-run", action="store_true")
     get_p = tmp_sub.add_parser("get", help="Emit canonical workspace SHAPE as JSON (from substrate)")
     get_p.add_argument("--workspace", metavar="W")
     get_p.add_argument("--section", metavar="SECTION")

@@ -245,6 +245,7 @@ class TestShippedTableDeclaresExactlyWhatWasReviewed:
             ("memory", "add"),
             ("memory", "link"),
             ("memory", "declare"),
+            ("plan", "change", "approve"),
         }
 
     def test_cloud_cli_paths_are_the_reviewed_mutative_forms(self):
@@ -329,7 +330,7 @@ class TestShippedTableDeclaresExactlyWhatWasReviewed:
         }
 
     def test_only_the_reviewed_shipped_anchors_carry_a_flag_condition(self):
-        """The flag half of the seam has six shipped users.
+        """The flag half of the seam has seven shipped users.
 
         ``gcloud auth login --update-adc`` rewrites the application default
         credentials, and ``--flags-file`` can turn that or activation back on,
@@ -343,7 +344,8 @@ class TestShippedTableDeclaresExactlyWhatWasReviewed:
         a new row is append-only bookkeeping; only ``--replace`` rewrites an
         existing row in place. ``gaia memory link`` -- creating an edge is
         bookkeeping; only ``--delete`` removes one, and memory_links keeps no
-        history. Every other shipped
+        history. ``gaia plan change approve`` -- only ``--rewrites-failed-gate``,
+        over a failed gate, is the user's decision. Every other shipped
         anchor still decides by path alone. A new flagged entry arriving here
         is a review point same as any other addition.
         """
@@ -360,6 +362,7 @@ class TestShippedTableDeclaresExactlyWhatWasReviewed:
             ("terragrunt", "init"): state_flags,
             ("gaia", "memory", "add"): frozenset({"--replace"}),
             ("gaia", "memory", "link"): frozenset({"--delete"}),
+            ("gaia", "plan", "change", "approve"): frozenset({"--rewrites-failed-gate"}),
             ("gcloud", "auth", "login"): frozenset({"--update-adc", "--flags-file"}),
         }
 

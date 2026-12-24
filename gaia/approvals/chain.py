@@ -208,6 +208,10 @@ def insert_event(
     Returns:
         The id (INTEGER) of the newly inserted row.
     """
+    if event_type == "APPROVED" or _admits_a_run(metadata_json):
+        from gaia.approvals.host_sandbox import refuse_inside_sandbox
+
+        refuse_inside_sandbox(f"recording {approval_id} as {event_type.lower()}")
     # Step 1: Find prev_hash from the last event for this approval.
     row = con.execute(
         "SELECT this_hash FROM approval_events "
@@ -238,6 +242,17 @@ def insert_event(
         ),
     )
     return cur.lastrowid
+
+
+RUN_ADMITTED = "run_admitted"
+
+
+def _admits_a_run(metadata_json: str | None) -> bool:
+    try:
+        metadata = json.loads(metadata_json or "{}")
+    except ValueError:
+        return False
+    return isinstance(metadata, dict) and metadata.get("kind") == RUN_ADMITTED
 
 
 def canonical_payload(payload: dict) -> str:

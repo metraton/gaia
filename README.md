@@ -1,6 +1,6 @@
 # GAIA
 
-**Generative AI Interface for Agents.** Specialist agents for Claude Code and OpenCode, with a memory that outlives the session and a consent gate on everything that changes state.
+**Generative AI Interface for Agents.** Specialist agents for Claude Code, OpenCode and Codex, with a memory that outlives the session and a consent gate on everything that changes state.
 
 [![npm version](https://badge.fury.io/js/@jaguilar87%2Fgaia.svg)](https://www.npmjs.com/package/@jaguilar87/gaia)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -8,7 +8,7 @@
 
 ## What it is and why it exists
 
-Gaia is a plugin for two terminal AI hosts, Claude Code and OpenCode. You talk to one agent, and it holds the conversation; it never edits a file or runs a general command itself. For each piece of work it sends out a specialist that lives for one turn inside its own field -- application code, infrastructure as code, a cluster's desired state, a live system, planning, or Gaia itself -- and that specialist comes back with a contract: what it looked at, what it changed, how it checked the result, and how the turn ended. What a turn learns is kept in a database on your machine, so the next session starts from what the last one found instead of from zero. And every command any agent tries to run is classified before it runs: reads pass, changes wait for your yes, and a short list of irreversible commands never runs at all.
+Gaia is a plugin for three terminal AI hosts: Claude Code, OpenCode and Codex. You talk to one agent, and it holds the conversation; it never edits a file or runs a general command itself. For each piece of work it sends out a specialist that lives for one turn inside its own field -- application code, infrastructure as code, a cluster's desired state, a live system, planning, or Gaia itself -- and that specialist comes back with a contract: what it looked at, what it changed, how it checked the result, and how the turn ended. What a turn learns is kept in a database on your machine, so the next session starts from what the last one found instead of from zero. And every command any agent tries to run is classified before it runs: reads pass, changes wait for your yes, and a short list of irreversible commands never runs at all.
 
 The four belong together. A conversation that forgets makes you re-explain the project every day; a specialist that reports in prose makes you trust a story instead of a record; an agent that can change your cluster without asking makes you supervise every keystroke. Gaia keeps the conversation in one place, the work in specialists, the record in contracts, and the risk behind a gate.
 
@@ -69,7 +69,7 @@ Coming from 5.4? The behaviour changes you will meet -- declared workspaces, rem
 One turn, from your prompt to the answer:
 
 ```
-1. You write a prompt in Claude Code or OpenCode.
+1. You write a prompt in Claude Code, OpenCode or Codex.
 2. The orchestrator matches it against the surface_routing table (seeded from
    each agent's routing: frontmatter) and dispatches one specialist.
 3. The dispatch is validated and its contract row born; the specialist is
@@ -90,11 +90,11 @@ One turn, from your prompt to the answer:
 6. The orchestrator reads the row, not the message, and answers you.
 ```
 
-Gaia interacts with three things outside itself: the host, which loads the hooks -- from [`hooks/hooks.json`](./hooks/hooks.json) on the Claude Code plugin, from `.claude/settings.local.json` on the npm package, through [`opencode/plugin.ts`](./opencode/plugin.ts) on OpenCode, which forwards the same lifecycle (session start on the first user message, each message, tool calls, a child's start and stop, compaction, session end) to [`opencode/bridge.py`](./opencode/bridge.py) -- only Claude Code's TaskCompleted hook, a logging passthrough, has no OpenCode counterpart; the `~/.gaia/` directory, where the database, evidence and logs live (`gaia paths` prints the resolved locations); and your repositories, which a specialist touches through its own git worktree (`gaia worktree`) and only mutates past the gate.
+Gaia interacts with three things outside itself: the host, which loads the hooks -- from [`hooks/hooks.json`](./hooks/hooks.json) on the Claude Code plugin, from `.claude/settings.local.json` on the npm package, through [`opencode/index.ts`](./opencode/index.ts) on OpenCode 2, which today runs session start on the first user message through [`opencode/bridge.py`](./opencode/bridge.py) and leaves the rest of the lifecycle pending, as [`hooks/adapters/opencode_parity.py`](./hooks/adapters/opencode_parity.py) lists with the task that closes each gap; the `~/.gaia/` directory, where the database, evidence and logs live (`gaia paths` prints the resolved locations); and your repositories, which a specialist touches through its own git worktree (`gaia worktree`) and only mutates past the gate.
 
 ## Requirements
 
-- One host: Claude Code >= 2.1.295 (the floor declared in [`.claude-plugin/plugin.json`](./.claude-plugin/plugin.json)) or OpenCode. No OpenCode floor is declared or checked; the plugin was measured on OpenCode 1.18.32, which runs subagents in the background only with `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true` in its environment ([INSTALL.md](./INSTALL.md), Surface 3).
+- One host. Claude Code >= 2.1.295 (the floor declared in [`.claude-plugin/plugin.json`](./.claude-plugin/plugin.json)) or OpenCode 2: `gaia install` refuses 1.x, and 2.6.1 is the version Gaia is tested with ([INSTALL.md](./INSTALL.md), Surface 3). Or Codex >= 0.178.0 ([CODEX.md](./CODEX.md)), which on Windows passes Gaia's tests in CI and is not yet confirmed on a user's machine; on Codex a script Gaia does not see can forge your approval ([the limit](./INSTALL.md#the-limit-of-a-signature-on-codex)).
 - Python >= 3.12 on `PATH` (the `engines` in [`package.json`](./package.json)); the CLI and the hooks are Python. On the plugin the hooks start through [`hooks/launch.sh`](./hooks/launch.sh), which needs `sh` and takes the first of `python3`, `python` or `py -3` that is really Python 3, so the python.org Windows install, which has no `python3`, works too.
 - On Windows with Claude Code, Git for Windows: the hooks start with its `sh`. Gaia finds it even when `sh` is not on the PowerShell `PATH` -- through `CLAUDE_CODE_GIT_BASH_PATH` (in the environment or a settings file's `env`), `git` on `PATH`, or the standard Git for Windows folders -- and `gaia install`, `gaia update` and `gaia doctor` print the `sh` they found and how. An OpenCode-only install does not need Git Bash.
 - Node.js >= 18 and npm or pnpm, only for the package channels below.
@@ -103,37 +103,42 @@ Gaia interacts with three things outside itself: the host, which loads the hooks
 
 ## How it is used
 
-Gaia reaches your host through one of three channels. The folder you install in is where the host loads Gaia; it is not a workspace until you declare one (see [Workspaces, groups and projects](#workspaces-groups-and-projects)).
+Gaia reaches your host through one of four channels. The folder you install in is where the host loads Gaia; it is not a workspace until you declare one (see [Workspaces, groups and projects](#workspaces-groups-and-projects)).
 
 | Channel | Host | What you install | Where `gaia` runs from |
 |---|---|---|---|
 | Plugin | Claude Code | `gaia@gaia-marketplace`, from this repository | the plugin's own `bin/gaia`, run by the orchestrator |
-| Package | Claude Code | `@jaguilar87/gaia` from npm, then `gaia install --channel npm` | `node_modules/.bin/gaia`, or `~/.local/bin` with `--path` |
+| Package | Claude Code | `@jaguilar87/gaia` from npm, then `gaia install --channel npm` | `node_modules/.bin/gaia`, put first on the `PATH` of the session's commands |
 | OpenCode | OpenCode | the same package, then `gaia install --channel opencode` | as for the package |
+| Codex | Codex | the same package, then `gaia install --channel codex` ([CODEX.md](./CODEX.md)) | the package in the folder, named by its full path in each session |
 
-`gaia install` and `gaia dev` take the channel with `--channel`; there is no default and no `all`. The package channel and the plugin exclude each other in one Claude Code install folder, since each registers Gaia's hooks: `gaia install --channel npm` refuses while the folder's settings enable a `gaia@...` plugin and names `claude plugin uninstall <plugin> --scope <scope>`, and `gaia dev --channel plugin` refuses while the package's hooks are registered in `.claude/settings.local.json` and names `gaia uninstall --workspace <folder>`, with `--channel npm` when OpenCode is recorded beside it (`channel_conflict` in [`bin/cli/install.py`](./bin/cli/install.py)). OpenCode joins either and is removed on its own with `gaia uninstall --channel opencode`; npm and the plugin share `.claude/`, so uninstalling either takes back the Claude Code entries. `gaia update` re-wires the channels `gaia install` recorded in `.claude/gaia-manifest.json`. `gaia doctor` names the channel it finds.
+`gaia install` and `gaia dev` take the channel with `--channel`; there is no default and no `all`. The package channel and the plugin exclude each other in one Claude Code install folder, since each registers Gaia's hooks: `gaia install --channel npm` refuses while the folder's settings enable a `gaia@...` plugin and names `claude plugin uninstall <plugin> --scope <scope>`, and `gaia dev --channel plugin` refuses while the package's hooks are registered in `.claude/settings.local.json` and names `gaia uninstall --workspace <folder>`, with `--channel npm` when OpenCode is recorded beside it (`channel_conflict` in [`bin/cli/install.py`](./bin/cli/install.py)). OpenCode and Codex join either and each is removed on its own with `gaia uninstall --channel opencode` or `--channel codex`; npm and the plugin share `.claude/`, so uninstalling either takes back the Claude Code entries. `gaia update` re-wires the channels `gaia install` recorded in `.claude/gaia-manifest.json`. `gaia doctor` names the channel it finds.
 
-**Plugin.** In Claude Code:
+**Plugin.** From the folder you install in:
 
+```bash
+claude plugin marketplace add metraton/gaia --scope local
+claude plugin install gaia@gaia-marketplace --scope local
 ```
-/plugin marketplace add metraton/gaia
-/plugin install gaia@gaia-marketplace      # terminal: claude plugin install gaia@gaia-marketplace
-```
+
+`--scope local` is required: without it Claude Code registers the marketplace and the plugin for your user, and Gaia then loads in every folder you open.
 
 That is the whole install, and it does not put `gaia` on your terminal's `PATH`. The first session merges Gaia's permission set into `.claude/settings.local.json`, and asks for `/reload-plugins` (or a restart); when the folder lies outside every declared workspace, the session says so and names the command that declares one. Auto-update is off for third-party marketplaces; see "Taking a new version" below.
+
+**Footprint.** Gaia is registered per folder: a host opened outside an install folder loads nothing of it, and installing into the home folder, above it, or into a host's user configuration is refused. Each install folder holds its own wiring (`.claude/`, `opencode.json`); every install folder shares the one database in `~/.gaia`; Claude Code keeps the plugin's clone and cache in its own `plugins/` folder. [INSTALL.md, Footprint](./INSTALL.md#footprint) has the full table.
 
 **Package and OpenCode.** From the folder you install in:
 
 ```bash
 npm install @jaguilar87/gaia@<version> --save-exact   # or: pnpm add @jaguilar87/gaia@<version> --save-exact
 npx gaia install --channel npm    # or: pnpm exec gaia install --channel npm
-                                  #   --channel opencode for OpenCode; --path
+                                  #   --channel opencode for OpenCode, --channel codex for Codex
 npx gaia doctor                   # one line per check, PASS or FAIL
 ```
 
 `<version>` is the exact release you want, such as `5.8.0`; `--save-exact` keeps `package.json` on it instead of a range.
 
-`gaia install` migrates or creates `~/.gaia/gaia.db`, links six directories (`agents`, `tools`, `hooks`, `config`, `skills`, `opencode`) plus `CHANGELOG.md` into `.claude/`, merges the permission set and the hook registrations into `.claude/settings.local.json` without removing what you had there, and records every file and key it wrote in `.claude/gaia-manifest.json`. It declares no workspace and scans nothing: it reports the declared workspace that holds the folder, or the command to declare one. `--channel opencode` writes `opencode.json` pointing at the packaged `opencode/plugin.ts` instead of touching `.claude/`, so it can sit beside either Claude Code channel; `--path` also writes the `gaia` launcher to `~/.local/bin`. The step-by-step walk-through is in [INSTALL.md](./INSTALL.md).
+`gaia install` migrates or creates `~/.gaia/gaia.db`, links six directories (`agents`, `tools`, `hooks`, `config`, `skills`, `opencode`) plus `CHANGELOG.md` into `.claude/`, merges the permission set and the hook registrations into `.claude/settings.local.json` without removing what you had there, and records every file and key it wrote in `.claude/gaia-manifest.json`. It declares no workspace and scans nothing: it reports the declared workspace that holds the folder, or the command to declare one. `--channel opencode` writes `opencode.json` pointing at the packaged `opencode/` directory, whose `index.ts` OpenCode 2 loads, instead of touching `.claude/`, so it can sit beside either Claude Code channel. It writes no `gaia` launcher outside the folder. The step-by-step walk-through is in [INSTALL.md](./INSTALL.md).
 
 **Taking a new version.** On one machine Gaia should be one version, from one declared source, in every channel, all on one database. Gaia reads that state and names the steps; you, or your agent, run them:
 
@@ -186,7 +191,9 @@ gaia workspace declare <name> <path>     # e.g. gaia workspace declare personal 
 gaia scan --workspace <name> <path>      # finds the projects inside it
 ```
 
-A name or a folder already declared is never given to another. Outside every declared workspace Gaia does not guess one; the session start, `gaia install`, `gaia workspace current` and `gaia worktree create` say:
+When the declared folder holds no git repository yet, the scan says `Nothing to index yet` and which command to run once it does. A scan of any other folder without one fails.
+
+A name or a folder already declared is never given to another. Outside every declared workspace Gaia does not guess one; the session start, `gaia install`, `gaia workspace current` and `gaia worktree create` say so, with `npx gaia` or `pnpm exec gaia` where the package is installed in the folder:
 
 ```
 /home/you/somewhere is not inside a declared workspace.
@@ -245,7 +252,7 @@ Package    npx gaia uninstall            # --dry-run first shows what reverts
 OpenCode   npx gaia uninstall --channel opencode --workspace <folder>, then the npm step above
 ```
 
-`gaia uninstall` with no channel takes back every channel recorded in the install folder. Where two run side by side -- the plugin and OpenCode -- `gaia uninstall --channel npm|plugin|opencode` takes back only that one: OpenCode owns `opencode.json` and `.opencode/`, the Claude Code channel the rest of the manifest, the package copy stays while a remaining channel runs from it, and the other channel stays recorded. A channel the install folder does not record fails, naming the recorded ones. Run `gaia uninstall` from the install folder before removing the package or the plugin, while `gaia` still exists. It reverts `.claude/gaia-manifest.json` -- every file, link and settings key back to its prior state, `opencode.json` and the `--path` launcher included -- and writes a gzip snapshot of the database to `~/.gaia/snapshots/` unless `--no-backup`. An OpenCode-only folder has no `.claude/` to detect, hence `--workspace`. It also removes what the package manager and `gaia dev` left -- the Gaia package under `node_modules` and its `.bin` shim, Gaia's line in `package.json` and `package-lock.json` (your other dependencies stay), the tarballs `gaia dev` cached -- and lists as left in place, with the reason, what it cannot fix itself (a `pnpm-lock.yaml` or `yarn.lock`, `.claude/logs`); `--dry-run` lists exactly what the real run does. The plugin's sessions record what they write into the install folder in the same manifest -- the permissions and attribution merged into `.claude/settings.local.json`, the `.claude/hooks` link -- so `gaia uninstall` reverts the plugin's writes too, including the user entries the merge replaced, and keeps what you added since; a plugin install folder from before that record is recognized by Gaia's permissions and attribution.
+`gaia uninstall` with no channel takes back every channel recorded in the install folder. Where two run side by side -- the plugin and OpenCode -- `gaia uninstall --channel npm|plugin|opencode` takes back only that one: OpenCode owns `opencode.json` and `.opencode/`, the Claude Code channel the rest of the manifest, the package copy stays while a remaining channel runs from it, and the other channel stays recorded. A channel the install folder does not record fails, naming the recorded ones. Run `gaia uninstall` from the install folder before removing the package or the plugin, while `gaia` still exists. It reverts `.claude/gaia-manifest.json` -- every file, link and settings key back to its prior state, `opencode.json` included, plus a `~/.local/bin/gaia` launcher an earlier install wrote for this folder's copy -- and writes a gzip snapshot of the database to `~/.gaia/snapshots/` unless `--no-backup`. An OpenCode-only folder has no `.claude/` to detect, hence `--workspace`. It also removes what the package manager and `gaia dev` left -- the Gaia package under `node_modules` and its `.bin` shim, Gaia's line in `package.json` and `package-lock.json` (your other dependencies stay), the tarballs `gaia dev` cached -- and lists as left in place, with the reason, what it cannot fix itself (a `pnpm-lock.yaml` or `yarn.lock`, `.claude/logs`); `--dry-run` lists exactly what the real run does. The plugin's sessions record what they write into the install folder in the same manifest -- the permissions and attribution merged into `.claude/settings.local.json`, the `.claude/hooks` link -- so `gaia uninstall` reverts the plugin's writes too, including the user entries the merge replaced, and keeps what you added since; a plugin install folder from before that record is recognized by Gaia's permissions and attribution.
 
 On the plugin, `gaia` is not on your terminal's `PATH` and is gone once the plugin is removed, so run the plugin's own copy first. `claude plugin list --json` prints an `installPath` for each `gaia@gaia-marketplace` install; take the one installed for this folder (a local-scope install names it in `projectPath`) and run `<installPath>/bin/gaia uninstall` in a terminal in the install folder -- it needs only Python on `PATH`. Inside a Claude Code session in the install folder the same `bin/gaia` is on the Bash tool's `PATH`, so Gaia can run `gaia uninstall` there for you. Then remove the plugin.
 

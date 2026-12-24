@@ -112,6 +112,10 @@ CODEX_ALLOWED_TOOLS = frozenset({
     "collaborationlistagents",
     "collaborationwaitagent",
     "collaborationinterruptagent",
+    "multiagentv1waitagent",
+    "multiagentv1sendinput",
+    "multiagentv1resumeagent",
+    "multiagentv1closeagent",
 
     # Turn-local planning and goal state.
     "updateplan",
@@ -148,97 +152,19 @@ CODEX_DELEGATION_TOOLS = frozenset({
     "collaborationspawnagent",
 })
 
-_READ_ONLY_MCP_VERBS = frozenset({
-    "check",
-    "count",
-    "describe",
-    "fetch",
-    "find",
-    "get",
-    "inspect",
-    "list",
-    "locate",
-    "lookup",
-    "open",
-    "preview",
-    "query",
-    "read",
-    "search",
-    "show",
-    "view",
-})
-
-_MUTATIVE_MCP_TOKENS = frozenset({
-    "add",
-    "apply",
-    "approve",
-    "archive",
-    "cancel",
-    "close",
-    "copy",
-    "create",
-    "delete",
-    "deploy",
-    "draft",
-    "edit",
-    "execute",
-    "forward",
-    "install",
-    "label",
-    "merge",
-    "move",
-    "patch",
-    "post",
-    "publish",
-    "put",
-    "reject",
-    "remove",
-    "reply",
-    "resolve",
-    "run",
-    "send",
-    "set",
-    "start",
-    "stop",
-    "trash",
-    "trigger",
-    "uninstall",
-    "update",
-    "upload",
-    "write",
-})
-
 
 def normalize_tool_name(tool_name: str) -> str:
     """Return a case-insensitive name stable across host separators."""
     return re.sub(r"[^a-z0-9]+", "", str(tool_name).casefold())
 
 
-def _is_read_only_codex_mcp_tool(tool_name: str) -> bool:
-    """Conservatively recognize a read-only MCP/app operation by its leaf name.
-
-    Hook input does not expose MCP annotations.  Gaia therefore allows only
-    explicit read verbs and rejects any leaf containing a known mutative token.
-    Unknown or malformed MCP names stay fail-closed.
-    """
-    lowered = str(tool_name).strip().casefold()
-    if not lowered.startswith("mcp__"):
-        return False
-    leaf = lowered.rsplit("__", 1)[-1]
-    tokens = tuple(token for token in re.split(r"[^a-z0-9]+", leaf) if token)
-    if not tokens or tokens[0] not in _READ_ONLY_MCP_VERBS:
-        return False
-    return not any(token in _MUTATIVE_MCP_TOKENS for token in tokens)
-
-
 def _tool_is_allowed(tool_name: str, hook_payload: Dict[str, Any]) -> bool:
-    normalized = normalize_tool_name(tool_name)
-    if hook_payload.get(HOST_MARKER_KEY) == CODEX_HOST:
-        return (
-            normalized in CODEX_ALLOWED_TOOLS
-            or _is_read_only_codex_mcp_tool(tool_name)
-        )
-    return normalized in ORCHESTRATOR_ALLOWED_TOOLS
+    from modules.security.mcp_calls import is_free_read
+
+    if str(tool_name).startswith("mcp__"):
+        return is_free_read(tool_name)
+    allowed = CODEX_ALLOWED_TOOLS if hook_payload.get(HOST_MARKER_KEY) == CODEX_HOST else ORCHESTRATOR_ALLOWED_TOOLS
+    return normalize_tool_name(tool_name) in allowed
 
 
 def _orchestrator_bash_is_allowed(tool_name: str, hook_payload: Dict[str, Any]) -> bool:
@@ -251,13 +177,9 @@ def _orchestrator_bash_is_allowed(tool_name: str, hook_payload: Dict[str, Any]) 
     make. Callers must gate this check on ``role is SessionRole.ORCHESTRATOR``
     themselves; this function only decides the tool-name-and-host half.
 
-    Codex is excluded: its tool vocabulary (``CODEX_ALLOWED_TOOLS``) has no
-    "Bash" primitive of its own -- Codex reaches a shell, if at all, through
-    its own named tools -- so this grant is scoped to the Claude host, the
-    one host where "Bash" is a real tool name a session can invoke.
+    Codex 0.178.0 sends its exec_command to the hook as "Bash" too, so the
+    grant holds on both hosts.
     """
-    if hook_payload.get(HOST_MARKER_KEY) == CODEX_HOST:
-        return False
     return normalize_tool_name(tool_name) == "bash"
 
 

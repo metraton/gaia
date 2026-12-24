@@ -42,7 +42,7 @@ from pathlib import Path
 from typing import Optional
 
 from gaia.install_root import owning_root, registered_roots
-from gaia.project import DECLARE_COMMAND
+from gaia.project import declare_command, scan_command
 from tools.scan.role_detector import detect_role
 from tools.scan.store_populator import (
     _git_remote_origin,
@@ -151,6 +151,7 @@ class ScanReport:
             report was produced with.
         error: A top-level error string when the scan could not run at all
             (e.g. no git repos under root). None on a normal run.
+        notice: What to do next when the declared folder itself holds no repo.
     """
 
     resolved_workspace: Optional[str] = None
@@ -169,6 +170,7 @@ class ScanReport:
     already_missing: int = 0
     mode: str = "dry-run"
     error: Optional[str] = None
+    notice: Optional[str] = None
     # Carrier for stage 3 (contract promotion). classify.scan() NEVER writes
     # this -- discovery stays a pure indexer. The CLI (bin/cli/scan.py) fills it
     # after scan by invoking the decoupled promotion stage (tools/scan/promote).
@@ -192,6 +194,7 @@ class ScanReport:
             "already_missing": self.already_missing,
             "mode": self.mode,
             "error": self.error,
+            "notice": self.notice,
             "promotion": self.promotion,
         }
 
@@ -693,20 +696,26 @@ def scan(
     """
     roots = registered_roots(_resolve_db_path(db_path))
     workspace_root = next((path for path, name in roots.items() if name == W), None)
-    if workspace_root is None:
+    declared = workspace_root is not None
+    if not declared:
         if apply:
             return error_report(
-                f"workspace {W!r} is not declared.\nDeclare it with: {DECLARE_COMMAND}"
+                f"workspace {W!r} is not declared.\nDeclare it with: {declare_command()}"
             )
         workspace_root = Path(root).resolve()
         roots = {**roots, workspace_root: W}
 
     repos = _list_repos(root)
     covers_workspace = Path(root).resolve() == Path(workspace_root).resolve()
-    if not repos and not (covers_workspace and _compute_vanished(W, [], db_path=db_path)):
+    if not repos and not (covers_workspace and (declared or _compute_vanished(W, [], db_path=db_path))):
         return error_report(f"no git repos under root: {root}")
 
     report = ScanReport(mode="apply" if apply else "dry-run")
+    if not repos:
+        report.notice = (
+            f"Nothing to index yet: {root} holds no git repository. Clone one into it, or run "
+            f"git init in a folder inside it, then run: {scan_command(W, root)}"
+        )
     for repo in repos:
         report.repos_found.append({"repo": repo.name, "path": str(repo)})
 
@@ -718,7 +727,7 @@ def scan(
                 "repo": repo.name,
                 "W": W,
                 "path": str(repo),
-                "reason": f"inside no declared workspace; {DECLARE_COMMAND}",
+                "reason": f"inside no declared workspace; {declare_command()}",
             })
         elif roots[owner] != W:
             report.foreign_repos.append(

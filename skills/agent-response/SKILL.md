@@ -26,7 +26,8 @@ gives its tokens per session and per agent, split into bound, unbound and main (
 
 **Phase 0 — triage, always, cheap.** Read the row with `gaia contract view --contract-id <id> --row
 --json` -- `agent_state`, `cut_reason` and `harness_agent_id` together; `--field` reads the envelope
-only and exits 1 on a row column -- then `gaia contract chain --contract-id <id>` for continuation.
+only and exits 1 on a row column -- then `gaia contract view --contract-id <id> --field
+continues_contract_id`, which names the contract this one continues and exits 1 when it continues none.
 `agent_state` routes everything downstream. `cut_reason` says
 whether that state is honest: it is stamped at birth and cleared only by a clean finalize, so
 clean-versus-cut is recorded by design, not inferred; a cut row keeps whatever state it last mirrored,
@@ -36,7 +37,7 @@ turn that stopped without its own close, and SessionStart's host-death reaper
 (`hooks/modules/agents/dispatch_lifecycle.py::reap_stale_turn`), for a DISPATCHED row with no tool call
 inside two hours (`gaia contract reap --older-than-seconds N` runs it by hand); `salvaged_truncation` is
 rebuilt purely from the agent's incremental on-disk draft — which is why incremental writes are what
-survive a cut. The chain says whether "empty" means anything: a continuation row is born
+survive a cut. That link says whether "empty" means anything: a continuation row is born
 empty by design (Trap 3), and reading this before judging any field as empty is what keeps that design
 from reading as a failure. What the row does not hold was never delivered — an `open_gaps` entry the
 agent only narrated in its message did not survive the turn; treat the row's silence as the finding it
@@ -114,7 +115,7 @@ so the coordinates survive the session.
 2. **`patterns_checked` is the only field a zero-result search survives in.** If the claim about to be
    made is that something does NOT exist, this is the only possible evidence for it.
 3. **A continuation row is born empty by design.** That is exactly why `cut_reason` and
-   the chain are read in Phase 0, before any field is judged empty — and why
+   the continuation link are read in Phase 0, before any field is judged empty — and why
    completeness is judged over the CHAIN, never the last link alone.
 
 ## Relaying to the user

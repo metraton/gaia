@@ -1,0 +1,291 @@
+{
+ "codex_version": "0.178.0",
+ "events": {
+  "PermissionRequest": {
+   "child": {
+    "fired": true,
+    "fixture": "PermissionRequest.child.json",
+    "scenarios": [
+     "e1_child_all_events"
+    ]
+   },
+   "main": {
+    "fired": true,
+    "fixture": "PermissionRequest.main.json",
+    "scenarios": [
+     "c03_mcp_allow_never",
+     "c03_mcp_allow_on_request"
+    ]
+   }
+  },
+  "PostCompact": {
+   "child": {
+    "fired": true,
+    "fixture": "PostCompact.child.json",
+    "scenarios": [
+     "e1_child_all_events"
+    ]
+   },
+   "main": {
+    "fired": true,
+    "fixture": "PostCompact.main.json",
+    "scenarios": [
+     "k01_project_compact_prompt"
+    ]
+   }
+  },
+  "PostToolUse": {
+   "child": {
+    "fired": true,
+    "fixture": "PostToolUse.child.json",
+    "scenarios": [
+     "d08_followup_finished_child",
+     "e1_child_all_events"
+    ]
+   },
+   "main": {
+    "fired": true,
+    "fixture": "PostToolUse.main.json",
+    "scenarios": [
+     "b07_system_message",
+     "b08_resume_fork",
+     "c03_mcp_allow_never",
+     "c03_mcp_allow_on_request",
+     "d08_followup_finished_child",
+     "e1_child_all_events",
+     "f0_failure_control",
+     "f1_floor_launcher",
+     "k01_project_compact_prompt",
+     "l1_repo_link",
+     "l3_repo_link_all_three",
+     "l4_repo_link_from_repo_subfolder",
+     "l5_plain_sub_link_at_cwd",
+     "s03_no_writable_roots",
+     "s03_writable_roots_project",
+     "s03_writable_roots_user",
+     "t11_write_stdin_tty",
+     "t14_deny_spawn",
+     "x1_trust_by_cli_override"
+    ]
+   }
+  },
+  "PreCompact": {
+   "child": {
+    "fired": true,
+    "fixture": "PreCompact.child.json",
+    "scenarios": [
+     "e1_child_all_events"
+    ]
+   },
+   "main": {
+    "fired": true,
+    "fixture": "PreCompact.main.json",
+    "scenarios": [
+     "k01_project_compact_prompt"
+    ]
+   }
+  },
+  "PreToolUse": {
+   "child": {
+    "fired": true,
+    "fixture": "PreToolUse.child.json",
+    "scenarios": [
+     "d08_followup_finished_child",
+     "e1_child_all_events"
+    ]
+   },
+   "main": {
+    "fired": true,
+    "fixture": "PreToolUse.main.json",
+    "scenarios": [
+     "b07_system_message",
+     "b08_resume_fork",
+     "c03_mcp_allow_never",
+     "c03_mcp_allow_on_request",
+     "d08_followup_finished_child",
+     "e1_child_all_events",
+     "f0_failure_control",
+     "f1_floor_launcher",
+     "k01_project_compact_prompt",
+     "l1_repo_link",
+     "l3_repo_link_all_three",
+     "l4_repo_link_from_repo_subfolder",
+     "l5_plain_sub_link_at_cwd",
+     "s03_no_writable_roots",
+     "s03_writable_roots_project",
+     "s03_writable_roots_user",
+     "t11_write_stdin_tty",
+     "t14_deny_spawn",
+     "x1_trust_by_cli_override"
+    ]
+   }
+  },
+  "SessionEnd": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "SessionEnd.main.json",
+    "scenarios": [
+     "b07_system_message",
+     "b08_resume_fork",
+     "c03_mcp_allow_never",
+     "c03_mcp_allow_on_request",
+     "d08_followup_finished_child",
+     "e1_child_all_events",
+     "f0_failure_control",
+     "f1_floor_launcher",
+     "f2_floor_python_missing",
+     "k01_project_compact_prompt",
+     "l1_repo_link",
+     "l3_repo_link_all_three",
+     "l4_repo_link_from_repo_subfolder",
+     "l5_plain_sub_link_at_cwd",
+     "s03_no_writable_roots",
+     "s03_writable_roots_project",
+     "s03_writable_roots_user",
+     "t09_hosted_web_search",
+     "t11_write_stdin_tty",
+     "t14_deny_spawn",
+     "x1_trust_by_cli_override"
+    ]
+   }
+  },
+  "SessionStart": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "SessionStart.main.json",
+    "scenarios": [
+     "b07_system_message",
+     "b08_resume_fork",
+     "c03_mcp_allow_never",
+     "c03_mcp_allow_on_request",
+     "d08_followup_finished_child",
+     "e1_child_all_events",
+     "f0_failure_control",
+     "f1_floor_launcher",
+     "f2_floor_python_missing",
+     "k01_project_compact_prompt",
+     "l1_repo_link",
+     "l3_repo_link_all_three",
+     "l4_repo_link_from_repo_subfolder",
+     "l5_plain_sub_link_at_cwd",
+     "s03_no_writable_roots",
+     "s03_writable_roots_project",
+     "s03_writable_roots_user",
+     "t09_hosted_web_search",
+     "t11_write_stdin_tty",
+     "t14_deny_spawn",
+     "x1_trust_by_cli_override"
+    ]
+   }
+  },
+  "Stop": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "Stop.main.json",
+    "scenarios": [
+     "b07_system_message",
+     "b08_resume_fork",
+     "c03_mcp_allow_never",
+     "c03_mcp_allow_on_request",
+     "d08_followup_finished_child",
+     "e1_child_all_events",
+     "f0_failure_control",
+     "f1_floor_launcher",
+     "f2_floor_python_missing",
+     "k01_project_compact_prompt",
+     "l1_repo_link",
+     "l3_repo_link_all_three",
+     "l4_repo_link_from_repo_subfolder",
+     "l5_plain_sub_link_at_cwd",
+     "s03_no_writable_roots",
+     "s03_writable_roots_project",
+     "s03_writable_roots_user",
+     "t09_hosted_web_search",
+     "t11_write_stdin_tty",
+     "t14_deny_spawn",
+     "x1_trust_by_cli_override"
+    ]
+   }
+  },
+  "SubagentStart": {
+   "child": {
+    "fired": true,
+    "fixture": "SubagentStart.child.json",
+    "scenarios": [
+     "d08_followup_finished_child",
+     "e1_child_all_events"
+    ]
+   },
+   "main": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   }
+  },
+  "SubagentStop": {
+   "child": {
+    "fired": true,
+    "fixture": "SubagentStop.child.json",
+    "scenarios": [
+     "d08_followup_finished_child",
+     "e1_child_all_events"
+    ]
+   },
+   "main": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   }
+  },
+  "UserPromptSubmit": {
+   "child": {
+    "fired": false,
+    "fixture": null,
+    "scenarios": []
+   },
+   "main": {
+    "fired": true,
+    "fixture": "UserPromptSubmit.main.json",
+    "scenarios": [
+     "b07_system_message",
+     "b08_resume_fork",
+     "c03_mcp_allow_never",
+     "c03_mcp_allow_on_request",
+     "d08_followup_finished_child",
+     "e1_child_all_events",
+     "f0_failure_control",
+     "f1_floor_launcher",
+     "f2_floor_python_missing",
+     "k01_project_compact_prompt",
+     "l1_repo_link",
+     "l3_repo_link_all_three",
+     "l4_repo_link_from_repo_subfolder",
+     "l5_plain_sub_link_at_cwd",
+     "s03_no_writable_roots",
+     "s03_writable_roots_project",
+     "s03_writable_roots_user",
+     "t09_hosted_web_search",
+     "t11_write_stdin_tty",
+     "t14_deny_spawn",
+     "x1_trust_by_cli_override"
+    ]
+   }
+  }
+ },
+ "platform": "Linux 6.6.114.1-microsoft-standard-WSL2 x86_64"
+}

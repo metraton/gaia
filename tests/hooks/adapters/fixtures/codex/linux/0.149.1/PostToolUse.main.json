@@ -1,0 +1,23 @@
+{
+ "actor": "main",
+ "codex_version": "0.149.1",
+ "event": "PostToolUse",
+ "payload": {
+  "cwd": "/home/user/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.149.1/v_child_all_events/ws",
+  "hook_event_name": "PostToolUse",
+  "model": "gpt-6.3-astra",
+  "permission_mode": "bypassPermissions",
+  "session_id": "01a2862a-6de0-7180-8424-abc6747a8fc7",
+  "tool_input": {
+   "agent_type": "probe-agent",
+   "message": "GAIA_PROBE_CHILD_TASK_A run the probe command"
+  },
+  "tool_name": "spawn_agent",
+  "tool_response": "{\"agent_id\":\"01a2862a-6e9c-7cc3-baf5-2a0c420b8b73\",\"nickname\":\"Erdos\"}",
+  "tool_use_id": "main_0",
+  "transcript_path": "/home/user/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.149.1/v_child_all_events/codex_home/sessions/2026/12/17/rollout-2026-12-17T19-40-57-01a2862a-6de0-7180-8424-abc6747a8fc7.jsonl",
+  "turn_id": "01a2862a-6e02-78a3-bc26-c22ab0d0d3e2"
+ },
+ "platform": "Linux 6.6.114.1-microsoft-standard-WSL2 x86_64",
+ "scenario": "v_child_all_events"
+}

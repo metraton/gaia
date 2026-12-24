@@ -5,8 +5,8 @@ Reverts the workspace's install manifest (`cli/_manifest.py`): every file,
 link and settings key install or a plugin session recorded returns to the
 state it had before Gaia -- files Gaia did not create (a CLAUDE.md, a
 settings.json, a hook script of the user's own) are never removed, and keys
-the user added since are kept. The opt-in writes outside the workspace
-(`--path` launcher, Windows setx) are reverted too. A workspace wired before
+the user added since are kept. The launcher and Windows setx an earlier
+`gaia install --path` recorded are reverted too. A workspace wired before
 manifests existed -- including a plugin workspace whose only trace is Gaia's
 permissions and attribution -- is adopted: its known Gaia footprint is
 reverted and nothing else. It runs on its own -- nothing depends on
@@ -23,11 +23,12 @@ lines, so those are not touched. `--dry-run` lists exactly what the real run
 does.
 
 Also:
-  * a gzip snapshot of ~/.gaia/gaia.db, taken by DEFAULT before cleanup
+  * a gzip snapshot of the user database -- the `db` line of `gaia paths`,
+    ~/.gaia/gaia.db unless GAIA_DB or GAIA_DATA_DIR names another -- taken by
+    DEFAULT before cleanup and readable by its owner alone
   * dry-run reporting
 
-Default behaviour is CONSERVATIVE: the user database in ~/.gaia/gaia.db is
-ALWAYS preserved -- there is no flag, combination of flags, or code path in
+Default behaviour is CONSERVATIVE: the user database is ALWAYS preserved -- there is no flag, combination of flags, or code path in
 this module that deletes it. Memory, episodes, and any persisted state
 survive `npm uninstall` unconditionally. The default snapshot is purely
 ADDITIVE: it only ever writes a new gzip file next to the live DB; it never
@@ -35,12 +36,12 @@ removes or modifies the source. Pass --no-backup to skip it.
 
 Modes:
   --preuninstall      Tone output for npm preuninstall hook (still exits 0)
-  --no-backup         Skip the default gzip snapshot of ~/.gaia/gaia.db
+  --no-backup         Skip the default gzip snapshot of the user database
                       (the DB is still never deleted either way)
   --snapshot-dir DIR  Directory for the snapshot (default: the shared
                       gaia.paths.snapshot_dir())
   --workspace PATH    Restrict cleanup to PATH instead of auto-detected root
-  --channel NAME      Revert only npm, plugin or opencode; the other recorded
+  --channel NAME      Revert only npm, plugin, opencode or codex; the other recorded
                       channels keep their entries and the package they run from
   --dry-run           Print what would happen without modifying anything
   --quiet             Suppress non-error output
@@ -65,11 +66,13 @@ from cli.cleanup import _find_project_root  # type: ignore  # noqa: E402
 # cli.cleanup (imported above) already inserts the repo root into sys.path,
 # so gaia.paths is importable here.
 from gaia.paths import create_snapshot  # noqa: E402
-from gaia.paths import snapshot_dir as _resolver_snapshot_dir  # noqa: E402
+from gaia.paths import db_path as _resolved_db_path  # noqa: E402
+from gaia.paths import snapshot_dir as _resolved_snapshot_dir  # noqa: E402
+
+# Imported before the uninstall removes the package this CLI may be running from.
+from gaia import install_folders  # noqa: E402
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent.parent
-DEFAULT_DB_PATH = Path.home() / ".gaia" / "gaia.db"
-DEFAULT_SNAPSHOT_DIR = _resolver_snapshot_dir()
 DEFAULT_RETAIN = 5
 
 
@@ -110,8 +113,8 @@ def register(subparsers):
         description=(
             "Revert the workspace's install manifest: every file, link and\n"
             "settings key `gaia install` or a plugin session wrote returns to its\n"
-            "prior state, and the --path launcher / Windows setx it recorded are\n"
-            "taken back. Files Gaia did not create are never removed. A workspace\n"
+            "prior state, and a launcher / Windows setx an earlier --path install\n"
+            "recorded is taken back. Files Gaia did not create are never removed. A workspace\n"
             "wired before manifests existed (a plugin one included) is adopted\n"
             "and reverted the same way.\n"
             "\n"
@@ -123,8 +126,8 @@ def register(subparsers):
             "listed as left in place, with the reason. --dry-run lists exactly what\n"
             "the real run does.\n"
             "\n"
-            "The user DB at ~/.gaia/gaia.db is NEVER modified or deleted. A gzip\n"
-            "snapshot of it is written by default; --no-backup skips it.\n"
+            "The user DB, the one `gaia paths` names, is NEVER modified or deleted.\n"
+            "A gzip snapshot of it is written by default; --no-backup skips it.\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -142,7 +145,7 @@ def register(subparsers):
     )
     p.add_argument(
         "--channel",
-        choices=("npm", "plugin", "opencode"),
+        choices=("npm", "plugin", "opencode", "codex"),
         default=None,
         help=(
             "Take back only what this channel wrote and keep the other channels "
@@ -172,7 +175,7 @@ def register(subparsers):
         "--db-path",
         type=str,
         default=None,
-        help=f"Override DB path (default: {DEFAULT_DB_PATH})",
+        help=f"Override DB path (default: {_resolved_db_path()})",
     )
     p.add_argument(
         "--no-backup",
@@ -180,7 +183,7 @@ def register(subparsers):
         action="store_true",
         default=False,
         help=(
-            "Skip the gzip snapshot of ~/.gaia/gaia.db that uninstall "
+            "Skip the gzip snapshot of the user DB that uninstall "
             "writes by default (the DB is preserved in place either way)"
         ),
     )
@@ -191,7 +194,7 @@ def register(subparsers):
         default=None,
         help=(
             f"Directory for the default snapshot "
-            f"(default: {DEFAULT_SNAPSHOT_DIR}). Ignored with --no-backup."
+            f"(default: {_resolved_snapshot_dir()}). Ignored with --no-backup."
         ),
     )
     return p
@@ -213,11 +216,11 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     db_override = getattr(args, "db_path", None)
 
     workspace = _resolve_workspace(getattr(args, "workspace", None))
-    db_path = Path(db_override).expanduser() if db_override else DEFAULT_DB_PATH
+    db_path = Path(db_override).expanduser() if db_override else _resolved_db_path()
 
     snapshot_override = getattr(args, "snapshot_dir", None)
     snapshot_dir = (
-        Path(snapshot_override).expanduser() if snapshot_override else DEFAULT_SNAPSHOT_DIR
+        Path(snapshot_override).expanduser() if snapshot_override else _resolved_snapshot_dir()
     )
 
     result: dict = {
@@ -238,6 +241,8 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         return 1
     except Exception as exc:  # noqa: BLE001
         result["cleanup_error"] = str(exc)
+    if not dry_run and "manifest" in result and not result["manifest"].get("remaining"):
+        result["install_folder_forgotten"] = install_folders.forget(workspace)
 
     # A failed backup never blocks the cleanup; the snapshot rotates old
     # snapshots and never touches the source DB.

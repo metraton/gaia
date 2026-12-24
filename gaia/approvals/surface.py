@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Sequence
 
 from gaia.approvals.core import SealError, ensure_hooks_importable, is_signed
+from gaia.approvals.mcp_text import is_call_text
 
 TITLE_MAX = 120
 QUESTION_MAX = 60
@@ -230,7 +231,7 @@ def _details_folder(payload: Mapping[str, Any], item: Mapping[str, Any]) -> Opti
         return folder
     command = item.get("command")
     cwd = item.get("cwd") or payload.get("requested_from")
-    if command and cwd and _uses_relative_path(command):
+    if command and cwd and not is_call_text(command) and _uses_relative_path(command):
         return cwd
     return None
 
@@ -247,6 +248,13 @@ def _allowed_exit(item: Mapping[str, Any]) -> list[str]:
     return [f"[ ALLOWED EXIT: {','.join(str(code) for code in codes)} ]"] if codes else []
 
 
+def _call_effect(item: Mapping[str, Any]) -> list[str]:
+    """The ``EFFECT`` field of an MCP call, placed before its text so no argument can write it; none for a shell command."""
+    from gaia.approvals.effects import effect_line
+
+    return [f"[ EFFECT: {_one_line(effect_line(item))} ]"] if is_call_text(item.get("command")) else []
+
+
 def _steps_text(payload: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]) -> str:
     """Who asks and each exact step in order, a signed one as ``COMMAND`` and any other as ``UNSIGNED STEP``.
 
@@ -255,6 +263,7 @@ def _steps_text(payload: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]) 
     """
     fields = (
         " ".join([
+            *_call_effect(step),
             f"[ {'COMMAND' if is_signed(step) else 'UNSIGNED STEP'} ] [ {_target(step)} ]",
             *(_allowed_exit(step) if is_signed(step) else []),
         ])
@@ -345,6 +354,7 @@ def _details_text(payload: Mapping[str, Any], item: Mapping[str, Any]) -> str:
     fields = [
         "[ DETAILS ]",
         f"[ {_agent(payload)} ]",
+        *_call_effect(item),
         f"[ COMMAND: {_target(item)} ]",
         *_allowed_exit(item),
         f"[ DOES: {_one_line(item.get('does') or _NO_DOES)} ]",
@@ -429,6 +439,14 @@ def approve_preview(items: Sequence[Mapping[str, Any]]) -> str:
         f"Step {position}: {effect_line(item)}\n\n{_exact_bytes(item)}"
         for position, item in enumerate(items, start=1)
     )
+
+
+def compact_steps(payload: Mapping[str, Any]) -> str:
+    """:func:`approve_preview` with no blank lines, for Codex's form, whose height is short."""
+    from gaia.approvals.effects import effect_line
+
+    return "\n".join(f"Step {position}: {effect_line(item)}\n{_exact_bytes(item)}"
+                     for position, item in enumerate(_items(payload), start=1))
 
 
 def _exact_bytes(item: Mapping[str, Any]) -> str:

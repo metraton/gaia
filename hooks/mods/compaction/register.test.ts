@@ -85,7 +85,7 @@ test('the tool reply says the compaction is scheduled and that a refusal will be
 
   expect(reply).toContain('scheduled')
   expect(reply).toContain('reported')
-  expect(reply).toContain(`gaia session resume-point set --session-id ${SESSION_ID}`)
+  expect(reply).toMatch(new RegExp(`gaia session resume-point set --session-id ${SESSION_ID} --text ".*" --caller main$`))
 })
 
 test('a requested compaction starts only once the requesting turn has ended', async ($, on) => {

@@ -127,6 +127,25 @@ def test_data_reaching_chain_is_not_applied_and_names_the_consent_command(
     assert not (tmp_path / "seeded-version").exists()
 
 
+def test_a_chain_that_strands_a_copy_is_not_applied_and_says_why(staged_engine, data_dir, tmp_path, monkeypatch):
+    (staged_engine / f"v{EXPECTED - 1}_to_v{EXPECTED}.sql").write_text(
+        "CREATE TABLE IF NOT EXISTS plugin_probe (a TEXT);\n"
+    )
+    db = _database(data_dir / "gaia.db", EXPECTED - 1)
+    before = _digest(db)
+    install = _plugin_upgrade()._cli_module("install")
+    asked: list = []
+    monkeypatch.setattr(install, "_stranding_refusal",
+                        lambda ws, path, then: asked.append((ws, path)) or f"npm-local in /b writes v1\n\n{then}")
+    monkeypatch.setattr(migrate, "run", lambda *a, **k: pytest.fail("migrate must not run"))
+
+    notice = _plugin_upgrade().reconcile(db, EXPECTED, tmp_path / "seeded-version", "1.0.0", tmp_path)
+
+    assert asked == [(tmp_path, str(db))]
+    assert _digest(db) == before
+    assert "npm-local in /b writes v1" in notice and "start a new session" in notice
+
+
 def test_nothing_pending_costs_one_query_and_writes_nothing(data_dir, tmp_path, monkeypatch):
     db = _database(data_dir / "gaia.db", EXPECTED)
     marker = tmp_path / "seeded-version"

@@ -299,8 +299,12 @@ class TestCodexDelegateMode(unittest.TestCase):
             HOST_MARKER_KEY: CODEX_HOST,
         }
 
-    def test_exec_command_alias_bash_remains_delegated(self):
-        result = check_delegate_mode("Bash", self._payload("Bash"))
+    def test_exec_command_alias_bash_is_the_orchestrators_gaia_lane(self):
+        """gaia_cli_only_guard, not delegate mode, keeps that lane to the gaia CLI."""
+        self.assertFalse(check_delegate_mode("Bash", self._payload("Bash")).blocked)
+
+    def test_a_delegated_tool_names_codex_spawn_agent(self):
+        result = check_delegate_mode("Edit", self._payload("Edit"))
         self.assertTrue(result.blocked)
         self.assertIn("collaboration.spawn_agent", result.reason)
 
@@ -373,7 +377,7 @@ class TestCodexDelegateMode(unittest.TestCase):
         self.assertTrue(check_delegate_mode(name, self._payload(name)).blocked)
 
     def test_denial_does_not_claim_routing_recommendation_exists(self):
-        result = check_delegate_mode("Bash", self._payload("Bash"))
+        result = check_delegate_mode("Edit", self._payload("Edit"))
         self.assertNotIn("routing recommendation", result.reason.lower())
         self.assertNotIn("last message", result.reason.lower())
 

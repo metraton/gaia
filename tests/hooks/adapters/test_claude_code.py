@@ -2119,23 +2119,31 @@ class TestIsProtected:
             "settings.json / settings.local.json are) — guards AddNot|963|47"
         )
 
-    def test_empty_file_path_passes_through(self, adapter):
-        """An empty file_path must pass through without triggering protection."""
-        resp = adapter._adapt_write_edit(
-            "Write", {"file_path": ""}, is_subagent=False
-        )
-        assert self._is_passthrough(resp), (
-            "Empty file_path must not raise or block — early-exit guard"
-        )
+    @pytest.mark.parametrize("parameters", [{"file_path": ""}, {}])
+    def test_a_write_naming_no_file_path_is_refused(self, adapter, parameters):
+        """The protected-path gate cannot judge a write that names no file, so it does not run."""
+        for is_subagent in (False, True):
+            resp = adapter._adapt_write_edit("Write", parameters, is_subagent=is_subagent)
+            assert resp.output["hookSpecificOutput"]["permissionDecision"] == "deny", resp.output
 
-    def test_missing_file_path_key_passes_through(self, adapter):
-        """A parameters dict with no file_path key must pass through."""
-        resp = adapter._adapt_write_edit(
-            "Write", {}, is_subagent=False
-        )
-        assert self._is_passthrough(resp), (
-            "Missing file_path key must not raise or block"
-        )
+    @pytest.mark.parametrize("tool, parameters", [
+        ("Write", {"file_path": "notes.txt", "content": "hi"}),
+        ("Edit", {"file_path": "notes.txt", "old_string": "hi", "new_string": "ho"}),
+        ("MultiEdit", {"file_path": "notes.txt", "edits": [{"old_string": "hi", "new_string": "ho"}]}),
+        ("NotebookEdit", {"notebook_path": "book.ipynb", "new_source": "print(1)", "edit_mode": "replace"}),
+    ])
+    def test_every_file_tool_names_its_file_and_an_ordinary_write_runs(self, adapter, tmp_path, tool, parameters):
+        """Each Claude Code file tool's own path key reaches the gate, so an ordinary write is not refused for naming no file."""
+        parameters = {key: str(tmp_path / value) if key.endswith("_path") else value for key, value in parameters.items()}
+        event = adapter.parse_event(json.dumps({
+            "session_id": "ses-file-tools", "transcript_path": "/nonexistent/transcript.jsonl",
+            "cwd": str(tmp_path), "permission_mode": "acceptEdits", "hook_event_name": "PreToolUse",
+            "agent_id": "a0f1e2d3c4b5a6978", "agent_type": "developer", "tool_name": tool,
+            "tool_input": parameters, "tool_use_id": f"toolu_{tool}",
+        }))
+        output = adapter.adapt_pre_tool_use(event).output
+        assert output.get("hookSpecificOutput", {}).get("permissionDecision", "allow") == "allow", output
+        assert "names no file_path" not in json.dumps(adapter._adapt_write_edit(tool, parameters).output)
 
 
 # ============================================================================

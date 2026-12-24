@@ -18,8 +18,16 @@ from gaia.paths import db_path, worktrees_dir
 INIT_MARKER = Path(".claude") / ".plugin-initialized"
 
 
-class InsideManagedWorktree(ValueError):
+class NoInstallFolder(ValueError):
+    """No folder Gaia may write its registration into owns the path."""
+
+
+class InsideManagedWorktree(NoInstallFolder):
     """The path lies inside a managed worktree, so no installed workspace owns it."""
+
+
+class MachineWideFolder(NoInstallFolder):
+    """The only candidate is the home folder, one above it, or a host's user configuration."""
 
 
 def registered_roots(database: Path | None = None) -> dict[Path, str]:
@@ -67,10 +75,9 @@ def installed_root(start: Path | None = None, *, database: Path | None = None) -
 
     A root recorded in the registry wins over the on-disk init marker, because a
     `.claude` seeded by an earlier cwd-anchored write carries the same marker.
-    The home directory is never a candidate: `~/.claude` is Claude Code's user
-    directory, not an install. A *start* inside a managed worktree raises
-    `InsideManagedWorktree` instead of resolving to the workspace holding the
-    worktree: writing there from a disposable checkout re-points the
+    A folder `machine_wide_target` refuses is never returned: *start* being one
+    raises `MachineWideFolder`, and inside a managed worktree `InsideManagedWorktree`
+    is raised, since writing there from a disposable checkout re-points the
     workspace's hooks at a tree that is later deleted.
     """
     here = (start or Path.cwd()).resolve()
@@ -78,16 +85,43 @@ def installed_root(start: Path | None = None, *, database: Path | None = None) -
     worktrees = managed_worktrees_root(here, roots)
     if worktrees is not None:
         raise InsideManagedWorktree(f"{here} is inside the managed worktrees root {worktrees}")
-    recorded = owning_root(here, roots)
+    installable = {root: name for root, name in roots.items() if not machine_wide_target(root)}
+    recorded = owning_root(here, installable)
     if recorded is not None:
         return recorded
-    home = Path.home().resolve()
     for candidate in (here, *here.parents):
-        if candidate == home:
+        if machine_wide_target(candidate):
             break
         if (candidate / INIT_MARKER).exists():
             return candidate
+    refused = machine_wide_target(here)
+    if refused:
+        raise MachineWideFolder(refused)
     return here
+
+
+def _host_user_dirs() -> list[tuple[str, Path]]:
+    """Where Claude Code, OpenCode and Codex keep their user-wide configuration."""
+    home = Path.home()
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+    return [("Claude Code", Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude")),
+            ("OpenCode", config / "opencode"),
+            ("Codex", Path(os.environ.get("CODEX_HOME") or home / ".codex"))]
+
+
+def machine_wide_target(path: Path) -> str | None:
+    """Why *path* cannot be a Gaia install folder, since Gaia would load in every folder from it; None when it can."""
+    here = path.expanduser().resolve()
+    home = Path.home().resolve()
+    if here == home or here in home.parents:
+        return (f"{here} is the home folder or above it, so every folder of the machine would load Gaia; "
+                "install in the folder you work in instead")
+    for host, directory in _host_user_dirs():
+        directory = directory.expanduser().resolve()
+        if here == directory or directory in here.parents:
+            return (f"{here} is inside {host}'s user configuration ({directory}), which reaches every folder; "
+                    "install in the folder you work in instead")
+    return None
 
 
 def workspace_status(root: Path, *, database: Path | None = None) -> dict:

@@ -49,9 +49,10 @@ a command is. The Approve option's preview lists each command's effect line
 above its exact bytes; the Details option's preview explains the set with your
 phrases and ends with `Reference: P-xxxxxxxx`, the short id
 `gaia approvals show` prints; the Reject option's preview says `Nothing runs.`
-OpenCode's question is being rebuilt for OpenCode 2 (brief
-`gaia-on-opencode-2`) and still shows `--does` and `--impact`; this skill
-describes Claude Code's.
+OpenCode shows Gaia's own form instead: one `Firma N/M` field per command, with
+your agent name and the exact command on one line, answered Approve, Reject or
+Details. Details adds your `--does`, `--impact`, `--verification`,
+`--shared-state` and `--rollback`.
 
 The rollback is never optional. If the change can be undone, say how
 ("Delete the branch from the remote."). If it cannot, write that it cannot and why

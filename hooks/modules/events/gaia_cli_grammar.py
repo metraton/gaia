@@ -9,8 +9,9 @@ SUBCOMMANDS = {
     ),
     'ac': 'add edit remove set-status',
     'approvals': (
-        'approve audit-secrets clean history list opencode-decide opencode-present pending '
-        'question reject reject-all replay request-file-write request-set revoke show stats'
+        'approve audit-secrets clean history list mcp-question opencode-decide '
+        'opencode-present pending question reject reject-all replay request-file-write '
+        'request-set revoke run show stats'
     ),
     'brief': (
         'ac close decision delete deps edit history list milestone new retire search '
@@ -42,7 +43,7 @@ SUBCOMMANDS = {
     'plan': 'change delete history list pause resume save set-status show',
     'plan change': 'apply approve list propose request withdraw',
     'project': 'move',
-    'release': 'check publish smoke',
+    'release': 'check publish set-stable smoke',
     'session': 'preview resume-point snapshot',
     'session resume-point': 'set',
     'task': 'add cover depend edit gate list remove reorder set-status show',
@@ -71,6 +72,7 @@ OPTIONS = {
     'approvals clean': '--dry-run --help --json -h',
     'approvals history': '--help --json --limit --status -h',
     'approvals list': '--all-sessions --help --include-stale --json --orphans-only --session -h',
+    'approvals mcp-question': '--help -h',
     'approvals opencode-decide': '--call-id --decision-lane --help --json --reply --session-id --token -h',
     'approvals opencode-present': (
         '--agent-id --call-id --help --json --presenter-session-id --preview --session-id '
@@ -91,6 +93,7 @@ OPTIONS = {
         '-h'
     ),
     'approvals revoke': '--help --reason --yes -h',
+    'approvals run': '--help -h',
     'approvals show': '--consent-surface --help --json -h',
     'approvals stats': '--help --json -h',
     'brief': '--help --workspace -h',
@@ -188,8 +191,8 @@ OPTIONS = {
     'evidence show': '--help --json -h',
     'history': '--agent --blocked --help --json --limit --today --workspace -a -b -h -n -t',
     'install': (
-        '--accept-stranding --channel --db-path --help --host --no-path --path --postinstall '
-        '--quiet --skip-workspace --strict-wiring --verbose --workspace -h -v'
+        '--accept-stranding --channel --db-path --help --host --no-path --postinstall --quiet '
+        '--skip-workspace --strict-wiring --verbose --workspace -h -v'
     ),
     'lint': '--help -h',
     'lint comments': '--base --head --help --json --repo -h',
@@ -199,9 +202,9 @@ OPTIONS = {
     'map': '--help -h',
     'memory': '--help --json -h',
     'memory add': (
-        '--binary --body --body-file --class --description --help --initiative --json --kind '
-        '--measured-at --method --name --project --project-ref --replace --replaces --status '
-        '--supersedes --surface --type --until --workspace -h'
+        '--backing --binary --body --body-file --class --description --help --initiative '
+        '--json --kind --measured-at --method --name --project --project-ref --replace '
+        '--replaces --status --supersedes --surface --type --until --workspace -h'
     ),
     'memory append': '--body --body-file --description --help --json --workspace -h',
     'memory checkpoint': '--file --help --initiative --json --project --project-ref --workspace -h',
@@ -261,7 +264,7 @@ OPTIONS = {
     'plan': '--help --workspace -h',
     'plan change': '--help -h',
     'plan change apply': '--content-file --help --json --workspace -h',
-    'plan change approve': '--help --json --workspace -h',
+    'plan change approve': '--help --json --rewrites-failed-gate --workspace -h',
     'plan change list': '--help --json --workspace -h',
     'plan change propose': '--affects --help --json --summary --workspace -h',
     'plan change request': '--help --json --reason --workspace -h',
@@ -283,6 +286,7 @@ OPTIONS = {
     'release': '--help -h',
     'release check': '--functional --gh --help --local-suite --quiet -h',
     'release publish': '--branch --dry-run --gh --help --local-suite --quiet -h',
+    'release set-stable': '--branch --help --quiet -h',
     'release smoke': '--help --live --quiet --tarball --version --workspace -h',
     'scan': '--dry-run --help --json --workspace -h',
     'session': '--help -h',
@@ -318,8 +322,7 @@ OPTIONS = {
     ),
     'update': (
         '--accept-stranding --channel --db-path --dry-run --help --host --json --no-path '
-        '--path --postinstall --quiet --skip-workspace --strict-wiring --verbose --workspace '
-        '-h -v'
+        '--postinstall --quiet --skip-workspace --strict-wiring --verbose --workspace -h -v'
     ),
     'usage': '--help -h',
     'usage ingest': '--help --json --projects-dir --session -h',
@@ -363,6 +366,7 @@ VALUE_OPTIONS = {
     'approvals clean': "",
     'approvals history': '--limit --status',
     'approvals list': '--session',
+    'approvals mcp-question': "",
     'approvals opencode-decide': '--call-id --decision-lane --reply --session-id --token',
     'approvals opencode-present': '--agent-id --call-id --presenter-session-id --session-id --signature --token',
     'approvals pending': '--session',
@@ -379,6 +383,7 @@ VALUE_OPTIONS = {
         '--rationale --rollback --session-id --shared-state --verification --what'
     ),
     'approvals revoke': '--reason',
+    'approvals run': "",
     'approvals show': "",
     'approvals stats': "",
     'brief': '--workspace',
@@ -471,9 +476,9 @@ VALUE_OPTIONS = {
     'map': "",
     'memory': "",
     'memory add': (
-        '--binary --body --body-file --class --description --initiative --kind --measured-at '
-        '--method --name --project --project-ref --replaces --status --supersedes --surface '
-        '--type --until --workspace'
+        '--backing --binary --body --body-file --class --description --initiative --kind '
+        '--measured-at --method --name --project --project-ref --replaces --status '
+        '--supersedes --surface --type --until --workspace'
     ),
     'memory append': '--body --body-file --description --workspace',
     'memory checkpoint': '--file --initiative --project --project-ref --workspace',
@@ -543,6 +548,7 @@ VALUE_OPTIONS = {
     'release': "",
     'release check': '--gh',
     'release publish': '--branch --gh',
+    'release set-stable': '--branch',
     'release smoke': '--tarball --version --workspace',
     'scan': '--workspace',
     'session': "",

@@ -1,0 +1,20 @@
+{
+ "actor": "main",
+ "codex_version": "0.178.0",
+ "event": "PermissionRequest",
+ "payload": {
+  "cwd": "/home/user/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/c03_mcp_allow_never/ws",
+  "hook_event_name": "PermissionRequest",
+  "model": "gpt-6.3-astra",
+  "permission_mode": "bypassPermissions",
+  "session_id": "01a28629-ecf9-7ae3-9449-3aea63503f25",
+  "tool_input": {
+   "text": "mcp_plain"
+  },
+  "tool_name": "mcp__gaia_probe__probe_echo",
+  "transcript_path": "/home/user/.gaia/scratch/aa0df230f835107b0.b347a76c63b3/probe/run/0.178.0/c03_mcp_allow_never/codex_home/sessions/2026/12/17/rollout-2026-12-17T19-40-24-01a28629-ecf9-7ae3-9449-3aea63503f25.jsonl",
+  "turn_id": "01a28629-ed0a-79c2-b1b5-9e8d94039576"
+ },
+ "platform": "Linux 6.6.114.1-microsoft-standard-WSL2 x86_64",
+ "scenario": "c03_mcp_allow_never"
+}

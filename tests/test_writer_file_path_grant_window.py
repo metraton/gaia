@@ -88,14 +88,31 @@ def _age_by(db_path: Path, approval_id: str, minutes: int) -> None:
         con.close()
 
 
-def test_default_window_is_the_single_approval_window(grant_db):
+class _TickingClock(datetime):
+    """A clock one second later on every read, so a second read of it shows."""
+
+    _ticks = 0
+
+    @classmethod
+    def now(cls, tz=None):
+        cls._ticks += 1
+        return datetime(2026, 12, 18, 19, 54, 22, 999999, tzinfo=timezone.utc) + timedelta(seconds=cls._ticks)
+
+
+def test_default_window_is_the_single_approval_window(grant_db, monkeypatch):
+    import datetime as datetime_module
+
+    from gaia.store import writer
     from gaia.store.writer import (
         APPROVAL_GRANT_TTL_MINUTES,
         APPROVAL_WINDOW_MINUTES,
         FILE_PATH_GRANT_TTL_MINUTES,
     )
 
-    _insert(grant_db, "P-" + "a" * 32)
+    with monkeypatch.context() as clock:
+        clock.setattr(datetime_module, "datetime", _TickingClock)
+        clock.setattr(writer, "datetime", _TickingClock)
+        _insert(grant_db, "P-" + "a" * 32)
 
     con = sqlite3.connect(str(grant_db))
     try:

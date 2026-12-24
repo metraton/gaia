@@ -137,6 +137,15 @@ def test_write_is_allowed_after_opencode_loads_the_skill():
     assert validator.validate(ADD, session_id=SESSION).allowed
 
 
+def test_codex_lifts_the_guard_since_no_skill_load_can_be_seen_there(monkeypatch):
+    validator = BashValidator()
+    assert not validator.validate(ADD, session_id=SESSION).allowed
+
+    monkeypatch.setenv("GAIA_HOST", "codex")
+
+    assert validator.validate(ADD, session_id=SESSION).allowed
+
+
 def test_another_skill_does_not_unlock_the_write():
     _claude_skill("gaia:agent-protocol")
 

@@ -29,15 +29,15 @@ the set -- Why, What it touches, If it fails midway, How to undo, How to check
 the Reject option's preview says `Nothing runs.` Template words are English;
 the Detail and the Details text are the specialist's, sealed when it requested
 (`subagent-request-approval`) and written in the user's language. Neither
-part is yours to write or change. OpenCode's question is being rebuilt for
-OpenCode 2 (brief `gaia-on-opencode-2`); this skill describes Claude Code's.
+part is yours to write or change. The form each other host shows is under "On
+OpenCode" and "On Codex" below.
 You never print, copy, summarise or translate any part of it; you
 only run `gaia approvals question` and open what it gives you, unchanged. You
 can run it again at any time for the approvals still pending -- for example
 when several specialists return signatures.
 
 A signature is approved only when its question gets Approve (in OpenCode,
-every one of its questions); a Reject rejects the whole signature. Every
+every one of its questions; on Codex, a typed `ok`); a Reject rejects the whole signature. Every
 signature in a call is decided on its own. One call asks at most 4 questions:
 4 signatures in Claude Code, 4 commands in OpenCode. A signature carries at
 most 10 commands in Claude Code and 4 in OpenCode, enforced when it is
@@ -75,19 +75,64 @@ refused outright: dispatch a specialist for it.
    command in OpenCode.
 2. Call your question tool (AskUserQuestion in Claude Code, question in
    OpenCode) with that output unchanged, and print nothing about the
-   signature. Gaia checks the call before the questions open -- the hook in
-   Claude Code, the plugin in OpenCode, which fills the call with every
-   signature's questions -- and ties each answer to its own signature. In
+   signature. Gaia checks the call before the questions open and ties each
+   answer to its own signature. In
    Claude Code any pending approval is accepted by its id, whichever session
    requested it (`gaia/approvals/core.py::question_batch`): name only the ids
    your own specialists returned; with no ids Gaia keeps to this session
    (`gaia/approvals/core.py::pending_in_session`). In OpenCode, ask two signatures of the same
    specialist in separate calls: that specialist runs one approval at a time.
-3. Details: Gaia names the command to run -- the hook's message in Claude
-   Code, your call's result in OpenCode --
+3. Details, in Claude Code: the hook's message names the command to run,
    `gaia approvals question --details <approval_id> ...`. Pass its output to
    the question tool the same way. If Gaia refuses a question, run
    `gaia approvals question` again for the ids it names.
+
+### On OpenCode
+
+`gaia approvals question` prints one placeholder per signature, holding only
+its id. The plugin refuses your `question` call on purpose and opens Gaia's own
+form in its place, one per signature, titled `Gaia signature P-...`
+(`opencode/index.ts::presentSignatures`). The refusal tells you to end the
+turn: do it, and do not ask again.
+
+The form has one field per command, headed `Firma N/M`, whose text is one line:
+`[ GAIA-SECURITY ] [ AGENT-REQUEST ] [ <agent> ] [ COMMAND ] [ <the exact command> ]`.
+Each field takes Approve, Reject or Details, and nothing can be typed
+(`opencode/bridge.py::_form`):
+
+- Every field on Approve approves the signature, once.
+- Any Reject rejects all of it.
+- Details in any field, with no Reject, opens the form again as `... (details)`,
+  which shows what the command does, its impact, how it is checked, the shared
+  state it touches and its rollback. The user answers there; you run nothing.
+- A form closed with no answer grants nothing, and the signature stays pending.
+
+The decision reaches you as a new message in the main session that names the
+approval and what to do: on an approval, resume the specialist.
+
+### On Codex
+
+Codex has no question tool Gaia can check, so Gaia asks through its own MCP
+server. For each pending signature, call `mcp__gaia__signature` with only
+`{"approval_id": "<P-...>"}`: one call per signature, never from a specialist.
+Gaia records the call, then opens its form, with one empty text box: the user
+types `ok` and presses Enter to approve, and `no`, or F6, rejects. Anything
+else, and Esc, runs nothing and leaves the signature pending
+(`gaia/approvals/form_question.py::answer_choice`). The call's result says how
+it ended; when the user did not decide, open the form again only when they ask
+for it. A set whose commands the form cannot show whole is refused when it is
+requested. Never ask a signature with
+`request_user_input_async`: the user could type an answer and you would read it
+first, so Gaia refuses any such question that names an approval. Codex reports
+no exit status for a command, so once Approved the specialist does not retry
+the command: it sends the line its denial named, the recorded Python and
+Gaia's `bin/gaia` by absolute path followed by
+`approvals run <approval_id> --caller <its turn>`, with escalation, and Gaia
+lets that exact line alone leave the sandbox, without a second question, to run
+the signed bytes once and record how they ended. A bare `gaia approvals run`
+is refused escalation, since PATH may name a program the sandbox wrote. Codex
+asks again for hook trust after `gaia install --channel codex` records a new
+Python, because the hook commands changed.
 
 The user signs what the command does -- a push, an apply, a delete -- in the
 plain English every phrase was sealed in, seeing the whole route before the

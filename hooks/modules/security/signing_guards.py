@@ -70,4 +70,12 @@ def signing_guard(
     comment_push = comment_push or comment_push_verdict(command, cwd)
     if not comment_push.allowed:
         return GuardSignature("comment-limit", rule="sign.lands", guidance=comment_push.reason or "")
+    from .protected_write_guard import harness_folder_copied_over
+
+    folder = harness_folder_copied_over(scope, cwd)
+    if folder:
+        return GuardSignature("harness-folder-copy", rule="sign.lands", guidance=(
+            f"It puts files in {folder}, whose settings, hooks or database it can replace; name in --does "
+            f"that folder and the copy it takes them from."
+        ))
     return None

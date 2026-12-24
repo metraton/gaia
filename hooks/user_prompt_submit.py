@@ -13,6 +13,7 @@ _pkg_root = str(_hooks_dir.parent)
 if _pkg_root not in sys.path:
     sys.path.insert(0, _pkg_root)
 
+from modules.core.hook_trace import record_hook_invocation
 from modules.core.logging_setup import configure_hook_logging
 from modules.core.stdin import has_stdin_data
 from modules.session.session_lifecycle import prompt_context
@@ -55,6 +56,7 @@ if __name__ == "__main__":
     if not has_stdin_data():
         sys.exit(0)
 
+    event_data = {}
     try:
         raw_input = sys.stdin.read()
 
@@ -80,8 +82,10 @@ if __name__ == "__main__":
                 "additionalContext": additional_context,
             }
         }))
+        record_hook_invocation("user_prompt_submit", payload=event_data)
         sys.exit(0)
 
     except Exception as e:
         logger.error("Error in user_prompt_submit: %s", e, exc_info=True)
+        record_hook_invocation("user_prompt_submit", payload=event_data, extra={"error": type(e).__name__})
         sys.exit(0)

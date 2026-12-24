@@ -1,0 +1,700 @@
+csplit a.txt /process\.env/
+grep -rn process\.env src
+grep -rnE "process\.env\.[A-Z_]+" src
+rg process\.env -g '*.ts'
+rg -n 'import\.meta\.env' src
+ag process\.env src
+sed -i 's/process\.env/config/g' src/app.js
+sed -i s/process\.env/config/g src/app.js
+sed -e s/process\.env\.A/x/ -e s/b/c/ src/app.js
+perl -pi -e 's/process\.env/config/g' src/app.js
+perl -pe s/process\.env/x/ f
+perl -ne '/process\.env/ && print' f
+awk '/process\.env/ {print}' src/app.js
+awk /process\.env/ src/app.js
+awk -F'\\.env' '{print $1}' f
+git grep process\.env
+git grep -n process\.env -- src
+git grep -e process\.env -e os\.environ
+git log -S process\.env
+git log -G process\.env --oneline
+git log --grep=process\.env
+git log -Gprocess\.env
+git log --grep process\.env
+git diff -G process\.env
+git commit -m fix\ process\.env\ reads
+git commit -am drop\ process\.env
+git log -L /process\.env/,+5:src/app.js
+git blame -L /process\.env/,+5 src/app.js
+git log --author=jo\.env
+git show HEAD:/process\.env
+git tag -a v1 -m drop\ process\.env
+git notes add -m process\.env
+git rev-list --all --grep process\.env
+git config alias.x process\.env
+git check-ignore config\.env
+jest -t process\.env
+npx jest -t process\.env
+npx jest --testNamePattern process\.env
+npx jest --testNamePattern=process\.env
+npx vitest -t process\.env
+npx vitest run -t process\.env
+npx mocha -g process\.env
+npx mocha --grep process\.env
+npx playwright test -g process\.env
+npm test -- -t process\.env
+npm run test -- --testNamePattern process\.env
+yarn jest -t process\.env
+pnpm vitest -t process\.env
+npx jest --testPathPattern src\.env
+npx jest --testPathIgnorePatterns fixtures\.env
+pytest -k process\.env
+uv run pytest -k process\.env
+python -m pytest -k process\.env
+cargo test process\.env
+go test -run Test\.env ./...
+go test ./... -run process\.env
+bun test -t process\.env
+npx eslint --rule no-process\.env
+npx eslint --ignore-pattern config\.env .
+npx cspell --words process\.env
+npx codemod process\.env
+npx jscodeshift -t t.js --name process\.env src
+npx semgrep -e process\.env --lang js src
+semgrep -e process\.env --lang js src
+semgrep --pattern process\.env --lang js
+ast-grep -p process\.env -l js
+sg run -p process\.env
+ast-grep run --pattern process\.env
+comby process\.env x .js
+sd process\.env config src/app.js
+rename s/process\.env/x/ a
+watch grep process\.env f
+tmux send-keys grep\ process\.env
+expr x : process\.env
+[[ $x =~ process\.env ]] && echo y
+if [[ $x =~ \.env$ ]]; then echo y; fi
+test $x = process\.env
+[ $x = process\.env ]
+case $x in *\.env) echo y;; esac
+case $x in process\.env) echo y;; esac
+x=process\.env
+export X=process\.env
+PATTERN=process\.env npm test
+for p in process\.env os\.environ; do grep -rn $p src; done
+tr -d process\.env
+echo process\.env
+printf process\.env\n
+printf '%s\n' process\.env
+find . -name *\.env -print
+find . -regex .*\.env
+find . -regex '.*\.env'
+find . -name \*.env
+find . -path ./secrets\.d -prune -o -print
+ls *\.env
+fd \.env$
+fd -e env \.env
+fd -g \*.env src
+locate \.env
+pgrep -f process\.env
+pkill -f node\ process\.env
+jq 'select(.k|test("process\\.env"))' f.json
+jq .a\.env f.json
+jq --arg p process\.env '.x' f.json
+yq '.a | test("\.env")' f.yaml
+kubectl get cm -o jsonpath={.data.app\.env}
+kubectl get cm x -o jsonpath='{.data.app\.env}'
+kubectl get secret x -o jsonpath={.data.id_rsa\.pub}
+kubectl get cm -o=jsonpath={.data.\.env}
+kubectl get cm x -o go-template='{{index .data ".env"}}'
+kubectl get cm x -o custom-columns=A:.data.app\.env
+kubectl get nodes -L kubernetes\.io/env
+kubectl patch cm x -p {\"a\":\".env\"}
+kubectl annotate pod x app\.env=1
+helm install x ./c --set data.app\.env=1
+helm template x ./c --set-string a\.env=1
+helm upgrade x ./c --set-file a\.env=f.txt
+helm template . --set nodeSelector.kubernetes\.io/env=x
+terraform state show module.a[\"x.env\"]
+gcloud logging read textPayload=~process\.env
+gcloud logging read textPayload:process\.env --limit 5
+gcloud compute instances list --filter name~process\.env
+gcloud compute instances list --filter=name~process\.env
+aws logs filter-log-events --filter-pattern process\.env --log-group-name x
+aws logs tail x --filter-pattern=process\.env
+docker ps --filter name=app\.env
+docker logs x | grep process\.env
+docker exec x grep -rn process\.env /app
+docker run x sh -c 'grep process\.env /app'
+docker inspect -f {{.Config\.env}} x
+gh search code process\.env --repo o/r
+gh search issues process\.env in:title
+gh issue list --search process\.env
+gh issue list -S process\.env
+gh pr list -S process\.env
+gh api search/code?q=process\.env
+gh api repos/o/r/issues -f title=process\.env
+gh api repos/o/r/issues -f body=read\ process\.env
+gh api repos/o/r/issues -F body=process\.env
+gh pr comment 1 -b process\.env
+gh pr review 1 --approve -b process\.env
+gh run view 1 --log | grep process\.env
+gh pr view 1 --json body -q .body\.env
+gh release create v1 -n process\.env
+gh release create v1 --notes process\.env
+gh label create process\.env
+gh variable set X --body process\.env
+gh pr edit 1 --add-label process\.env
+gh workflow run x -f pattern=process\.env
+acli jira workitem create --summary process\.env
+acli jira workitem search --jql text~process\.env
+curl http://h?q=process\.env
+curl -G http://h --data-urlencode q=process\.env
+curl -H X-A:\ process\.env http://h
+curl -d q=process\.env http://h
+curl -F q=process\.env http://h
+curl --json {\"a\":\"process.env\"} http://h
+less +/process\.env app.js
+less -p process\.env app.js
+vim +/process\.env app.js
+vim -c /process\.env app.js
+vim -c %s/process\.env/x/g app.js
+nvim +/process\.env app.js
+code -g src\app.js:3
+emacs --eval process\.env
+node -e console.log(process\.env)
+node -p process\.env\.HOME
+node -p 'process.env.HOME'
+python -c 'import re; re.compile(r"process\.env")'
+ruby -ne 'print if /process\.env/' f
+php -r 'preg_match("/\.env/", $x);'
+codex exec explain\ process\.env
+claude -p explain\ process\.env
+gemini -p process\.env
+opencode run explain\ process\.env
+gaia memory search process\.env
+gaia memory add --body process\.env --caller main
+gaia contract add --draft-id a.b evidence_report.key_outputs process\.env
+nl -b p\.env f
+nl -bp^process\.env f
+column -s \.env f
+cut -d \\ -f1 f
+sort -t \\ f
+tac -s process\.env f
+tar --exclude=*\.env -czf a.tgz .
+tar --exclude \.env -czf a.tgz .
+tar --exclude \.claude -czf a.tgz .
+rsync -a --exclude \.env src/ dst/
+rsync -a --exclude=\.env src/ dst/
+zip -r a.zip . -x \*.env
+zip -r a.zip . -x .git\* -x \.env
+diff -I process\.env a b
+diff --ignore-matching-lines=process\.env a b
+diff -r -x \.env a b
+ls -I \.env
+ls --ignore=\*.env
+tree -I \.env
+tree -P \*.env
+grep -r foo --exclude=\.env .
+grep -r foo --exclude \.env .
+grep -r foo --include \*.env .
+grep -r foo --exclude-dir=\.claude .
+grep -r foo --exclude-dir \.ssh .
+rg foo -g !\.env
+rg foo -g \!.env
+rg foo --glob=!\.env
+du --exclude=\.env .
+journalctl -g process\.env
+journalctl --grep process\.env
+systemctl list-units app\.env
+psql -c select\ '.env'
+sqlite3 /tmp/a.db "select '.env'"
+bq query select\ process\.env
+make PATTERN=process\.env test
+make test ARGS=-k\ process\.env
+xargs -I{} grep process\.env {}
+parallel grep process\.env ::: a b
+ssh host grep -rn process\.env /app
+ssh host 'grep -rn process\.env /app'
+wsl grep process\.env app.js
+time grep process\.env app.js
+sudo grep process\.env app.js
+history | grep \.env
+alias g=grep\ process\.env
+bash -c "grep process\.env app.js"
+bash -c 'grep -rn "process\.env" src'
+sh -c "rg 'process\.env' src"
+powershell -Command "Select-String process\.env app.js"
+powershell -Command "Get-Content app.js | Select-String process\.env"
+cmd /c "findstr process\.env app.js"
+Get-Content app.js | Where-Object { $_ -match process\.env }
+Get-Content app.js | Where-Object { $_ -match 'process\.env' }
+Get-Content app.js | ? { $_ -match "process\.env" }
+(Get-Content app.js) -replace 'process\.env','x' | Set-Content app.js
+(Get-Content app.js) -replace "process\.env","x" | Set-Content app.js
+$x -match 'process\.env'
+if ($x -match '\.env$') { 1 }
+$t.Replace('process\.env','x')
+[regex]::Matches($t, 'process\.env')
+[regex]::Matches($t, "process\.env").Count
+$x -split '\.env'
+Get-ChildItem -Recurse -Exclude \.env
+Get-ChildItem | Where-Object Name -match \.env$
+Get-ChildItem | Where-Object Name -notmatch \.env
+Get-ChildItem -Recurse | Where-Object { $_.FullName -notmatch '\.claude\\' }
+Get-ChildItem -Recurse | Where-Object { $_.FullName -notlike '*\.env' }
+switch -Regex ($x) { 'process\.env' { 1 } }
+Select-String -Path src\*.js -Pattern process\.env
+Select-String -Path src\*.js -Pattern 'a','process\.env'
+Select-String -NotMatch process\.env app.js
+Select-String -AllMatches process\.env app.js
+Select-String -CaseSensitive -Pattern process\.env app.js
+Select-String -Pattern process\.env -Path src\app.js -Context 2
+findstr /s /n process\.env *.js
+findstr /s /n /i process\.env src\*.js
+findstr /r /c:process\.env src\app.js
+findstr /spin process\.env *.js
+findstr /R "process\.env" src\app.js
+Write-Host reading process\.env
+Write-Host 'process\.env'
+Set-Content notes.txt process\.env
+Set-Content notes.txt -Value 'use process\.env'
+Add-Content -Path notes.txt -Value process\.env
+"process\.env" | Out-File notes.txt
+'process\.env' > notes.txt
+echo process\.env > notes.txt
+echo process\.env >> .\notes.txt
+Out-File -InputObject process\.env notes.txt
+New-Item notes.txt -Value process\.env
+dir src\components
+type src\app.js
+type src\env\config.js
+copy src\a.js dst\a.js
+Copy-Item .\src\a.js .\dst\
+Copy-Item .env.example .\config\env.example
+Get-Content .\.env.example
+type config\.env.example
+cd C:\repo; git status
+cd .\src; dir
+npm run build -- --outDir dist\app
+.\gradlew.bat build
+.\scripts\test.ps1 -Name x
+git add src\app.js
+git checkout -- src\app.js
+rm dist\app.js
+Remove-Item -Recurse -Force .\dist
+Get-Content .claude\settings.json
+type .claude\skills\a.md
+cp .claude\settings.json b.json
+Copy-Item .gaia\gaia.db b.db
+grep -rn foo .claude\hooks
+findstr foo .claude\settings.json
+ls .ssh\known_hosts
+grep -rn gaia\.db src > out.txt
+echo gaia\.db > notes.txt
+rg gaia\.db hooks | tee out.txt
+sed s/gaia\.db/x/ f > out.txt
+sed -i s/gaia\.db/x.db/ docs.md
+sed -i s/\.claude\/hooks/x/ docs.md
+sed -i 's/\.claude\/hooks/x/' docs.md
+sed -i 's#\.claude/hooks#x#' docs.md
+perl -pi -e s/gaia\.db/x/ docs.md
+tee out.txt <<< gaia\.db
+cp a b # see \.claude/hooks
+git commit -m see\ \.claude/hooks
+git mv a b -m \.claude/hooks
+git stash push -m \.claude/hooks
+git stash push -m touch\ \.claude/hooks/a.py
+git restore --source HEAD~1 src\app.js
+git checkout -b fix/\.env
+touch my\ file.txt
+cat my\ .env\ notes.txt
+cp foo\ bar/.env.example x
+cat docs/about\ secrets.md
+cat a\$b.txt
+cat file\(1\).txt
+ls foo\&bar
+rm -- \-x
+ls \*.txt
+find . \( -name '*.js' -o -name '*.ts' \) -print
+find . -type f \! -name '.env' -print
+find . -not -path \*/.claude/\* -name x
+find . -type f -exec wc -l {} \;
+find . -name '*.log' -exec rm {} \;
+echo "a\nb" > f
+echo -e "KEY=1\n.env" > f
+printf "node_modules\n.env\n" >> .gitignore
+printf 'node_modules\n.env\n' >> .gitignore
+echo -e node_modules\n.env >> .gitignore
+printf "\n.claude/settings.local.json\n" >> .gitignore
+printf '\n.env\n' | tee -a .gitignore
+printf "%s\n" .env >> .gitignore
+Add-Content .gitignore "`n.env"
+Add-Content .gitignore '.env'
+git diff --stat | grep -v \.env
+ls -la | grep \.env
+ls -la | grep -E '\.(env|pem)$'
+ls -la | grep -E \.pem$
+git ls-files | grep \.env
+git ls-files | xargs grep -l process\.env
+git log --all --full-history -- \*\*/.env
+git log --oneline -- config\.env.example
+openssl req -subj /CN=a\.env
+nmap --script http\.env
+tcpdump host a\.env
+ffmpeg -i a.mp4 -vf drawtext=text=a\:b out.mp4
+dig a\.env
+ngrep process\.env
+logcli query {app=\"x\"}|~\"process.env\"
+logcli query '{app="x"} |~ "process\\.env"'
+promtool query instant http://h up{job=\".env\"}
+stern -i process\.env x
+stern --include process\.env x
+stern app\.env
+lnav -c :filter-in\ process\.env f.log
+bat -H 3 --theme x src\app.js
+delta --file-style process\.env
+fzf -q process\.env
+fzf --query process\.env
+fzf -f process\.env
+peco --query process\.env
+ugrep process\.env src
+zgrep process\.env a.gz
+tldr process\.env
+man -k process\.env
+apropos \.env
+npm search dot\.env
+npm view dot\.env
+pip download x\.env
+scc --exclude-dir \.claude
+cloc --not-match-f=\.env .
+cloc --not-match-f \.env .
+cloc --match-f process\.env .
+ctags --exclude=\.env -R .
+prettier --ignore-path x src\app.js
+tsc -p tsconfig\.env.json
+nodemon --ignore \.env app.js
+nodemon --ignore config\.env app.js
+watchexec --ignore \.env npm test
+entr -r grep process\.env
+trufflehog filesystem . --exclude-paths x\.env
+gitleaks detect --log-opts=-S\ process\.env
+detect-secrets scan --exclude-files \.env$
+detect-secrets scan --exclude-files '\.env$'
+black --exclude \.env .
+black . --extend-exclude=\.env
+ruff check --exclude \.env .
+mypy --exclude \.env .
+flake8 --exclude \.env .
+coverage report --omit \*/.env/\*
+pre-commit run --files src\app.js
+pytest --ignore-glob \*/.env/\*
+pytest tests\test_env.py::test_x
+pytest tests/test_a.py::test_x[a\.env]
+pytest tests/test_a.py -k "process\.env"
+go test -run 'TestX/a\.env' ./...
+cp a.txt dir\ name/
+tee /tmp/a\ b.txt
+git commit -m "read .env through process\.env"
+gh pr create --title "read process\.env" --body x
+gh issue create --title a --body "docs: \`.env\` file"
+gh pr comment 1 --body "\`cat .env\` is refused"
+git commit -m "docs: \`.claude/hooks\` layout"
+echo "\`.env\`" >> README.md
+echo "\$HOME/.ssh/id_rsa"
+echo \$HOME/.ssh/id_rsa
+ssh host "echo \$HOME"
+ssh host "cat \$HOME/app.log"
+docker exec x bash -c "echo \$PATH"
+psql -c "\d users"
+psql -c '\dt'
+psql -c \\dt
+psql -f db\schema.sql
+sqlite3 /tmp/a.db '.read x\y.sql'
+aws s3api put-object --bucket b --key k --body dist\app.js
+python read.py --pattern process\.env src
+python read.py process\.env src
+python scripts\grep.py process\.env
+node tools\find.js process\.env
+npx ts-node find.ts process\.env
+mytool process\.env
+mytool find process\.env
+mytool -p process\.env
+npx jscodeshift --find process\.env src
+docker compose logs x | grep process\.env
+git log --oneline -- docs\.claude
+git diff -- docs\.env.example
+make -C x P=a\.env
+dotnet test --filter Name~process\.env
+dotnet run -- process\.env
+mvn test -Dtest=a\.env
+gradle test --tests a\.env
+phpunit --filter process\.env
+rspec -e process\.env
+ctest -R process\.env
+ctest --tests-regex process\.env
+bazel query filter\(process\.env,//...\)
+nx test --testNamePattern=process\.env
+turbo run test -- -t process\.env
+deno test --filter process\.env
+cypress run --env grep=process\.env
+cargo nextest run -E test\(a\.env\)
+cargo test -- a\.env
+go test -bench a\.env ./...
+go test -run=Test\.env ./...
+helm test x --filter name=a\.env
+kubectl get pods -l app=a\.env
+kubectl get cm -o yaml | yq .data.app\.env
+kubectl get cm x -o jsonpath={.data.id_rsa}
+kubectl logs x | grep -v \.env
+az monitor query --analytics-query process\.env
+bq query --nouse_legacy_sql select\ a\.env
+aws logs start-query --query-string process\.env
+gcloud logging read jsonPayload.a:process\.env
+curl http://h/a\.env
+curl -s http://h/x?re=process\.env
+curl -X POST http://h -d name=process\.env
+acli jira workitem comment --body process\.env
+acli jira workitem create --description process\.env
+jira issue create -s process\.env
+linear issue create --title process\.env
+slackcat --text process\.env
+ghx pr create --title read\ process\.env --body x
+ghx search code process\.env
+ghx issue list -S process\.env
+gws gmail list --q process\.env
+npm pkg set a=process\.env
+npm config set x process\.env
+git config user.name a\.env
+git rebase -x grep\ process\.env HEAD~1
+git bisect run grep process\.env a
+git submodule foreach grep process\.env
+git filter-repo --replace-text x\.env
+git log --format=%H\ process\.env
+git for-each-ref --format=a\.env
+git grep -n -E process\.env\|os\.environ
+git grep -in process\.env
+git grep -l process\.env HEAD~1
+git grep --count process\.env
+git show :/process\.env
+git log :/process\.env
+git revert HEAD -m 1
+git cherry-pick -x abc\.env
+hg log -k process\.env
+svn log --search process\.env
+rg -e process\.env -e os\.environ
+rg -tjs process\.env
+rg --type js process\.env src
+rg --count process\.env
+rg -U process\.env\n
+rg --replace x\.env process src
+rg -r x\.env process src
+grep -c process\.env a
+grep -P process\.env\b a
+grep -o process\.env[A-Z]* a
+grep --include=*.js -rn process\.env .
+grep -A 3 process\.env a
+grep -m 1 process\.env a
+grep -rnw process\.env src
+grep -L process\.env *.js
+grep -rl process\.env src
+sed -n /process\.env/p a
+sed -n /process\.env/,/x/p a
+sed /process\.env/d a
+sed -E s/process\.env/x/ a
+sed -n -e /process\.env/p a
+sed -i.bak /process\.env/d a
+awk '$1 ~ /process\.env/' a
+awk -v p=process\.env '$0 ~ p' a
+split -p process\.env a
+csplit a process\.env
+grep process\.env a | cut -d\. -f2
+tr \\ / < a
+tr -d \\r < a
+echo process\.env | sed s/x/y/
+echo x\.env
+Write-Output process\.env
+Write-Verbose process\.env
+Write-Error process\.env
+throw process\.env
+$x = 'process\.env'
+$x = "process\.env"
+$re = [regex]'process\.env'
+$a -like *process\.env*
+$a -contains process\.env
+$a -eq process\.env
+$a -replace process\.env,x
+if ($a -match process\.env) { 1 }
+Where-Object Name -like *\.env
+Where-Object { $_.Name -eq 'a\.env' }
+Get-ChildItem -Filter *\.env
+Get-ChildItem -Include *\.env -Recurse
+Get-Process | Where-Object Path -match a\.env
+Rename-Item a -NewName b
+Get-Command process\.env
+Get-Help process\.env
+Invoke-Pester -FullNameFilter process\.env
+Invoke-ScriptAnalyzer -ExcludeRule a\.env
+Test-Path src\env
+New-Item -ItemType Directory src\env
+pushd src\env
+explorer .\src
+start .\report.html
+.\venv\Scripts\activate
+.\.venv\Scripts\Activate.ps1
+.venv\Scripts\python.exe app.py
+.venv\Scripts\python app.py
+.\node_modules\.bin\jest -t process\.env
+node_modules\.bin\eslint src\a.js
+copy .env.example .env.example.bak
+copy config\.env.example config\.env.sample
+type .\config\env.ts
+type .\src\secrets.ts
+type src\credentials\index.ts
+type docs\ssh\readme.md
+findstr /s "secret" src\*.ts
+dir .github\workflows
+cat .gitignore | findstr env
+echo node_modules\ >> .gitignore
+echo .env >> .gitignore
+echo config\.env >> .gitignore
+echo .claude\settings.local.json >> .gitignore
+echo ".claude\settings.local.json" >> .gitignore
+Add-Content .gitignore .claude\settings.local.json
+Add-Content .gitignore config\.env
+Add-Content -Path .gitignore -Value config\.env
+Set-Content .gitignore config\.env
+git check-ignore .claude\settings.local.json
+git status .claude\
+git log -- .claude\settings.json
+git diff .claude\settings.json
+Get-Content .\.claude\settings.json | ConvertFrom-Json
+dir .claude\hooks
+Copy-Item .claude\settings.json backup\settings.json
+cp -r .claude\skills out\
+robocopy .claude\skills out /E
+tar czf a.tgz .claude\skills
+python tool.py .claude\skills\a.md
+code .claude\settings.json
+gaia memory add --description x\ .claude\hooks --body y --caller main
+gaia contract set --draft-id a.b conclusion see\ config\.env
+gaia evidence add --type file --artifact-file out\a.md
+npm search --json process\.env
+npm search --long process\.env
+pnpm search --json process\.env
+apt search --names-only process\.env
+brew search --desc a\.env
+docker search --limit 5 a\.env
+winget search --exact a\.env
+conda search --json a\.env
+Set-Content -Enc utf8 a process\.env
+Add-Content -Enc utf8 a process\.env
+Set-Content -Encoding utf8 -NoNewline a process\.env
+Select-String -Path src\*.ts -Pattern process\.env
+Select-String -Encoding utf8 process\.env a
+sls -Exclude x process\.env a
+sls -Context 2,3 process\.env a
+grep -rn --color=never process\.env src
+grep -rIn process\.env .
+grep -rnoE process\.env src
+grep --exclude-dir node_modules -rn process\.env .
+grep --exclude-dir=node_modules --include=*.ts -rnE process\.env .
+grep --max-count=1 process\.env a
+grep --line-buffered process\.env a
+grep --unheard process\.env a
+zgrep -c process\.env a.gz
+rg -uu process\.env
+rg -uuu -n process\.env src
+rg --hidden --no-ignore process\.env
+rg --sort path process\.env src
+rg --files-with-matches process\.env
+rg --no-heading --color never process\.env
+rg --max-columns-preview process\.env
+rg --hyperlink-format none process\.env
+rg --auto-hybrid-regex process\.env
+rg --stop-on-nonmatch process\.env
+rg --no-hidden process\.env
+rg --iglob *.ts process\.env
+rg --multiline -g *.ts process\.env
+ag -l process\.env
+ag --ruby process\.env
+ag -A 3 process\.env
+ag --ignore-dir node_modules process\.env
+ack --perl process\.env
+ack -l process\.env
+ack --type=js process\.env
+ugrep -rn process\.env src
+ugrep -rnw --include=*.ts process\.env src
+sed -nE /process\.env/p a
+sed -i -E s/a\.env/x/ f
+sed -i --follow-symlinks s/a\.env/x/ f
+sed --expression=s/a\.env/x/ f
+sed --regexp-extended s/a\.env/x/ f
+gawk --re-interval /process\.env/ a
+gawk --lint /process\.env/ a
+jq -r .a\.env f.json
+jq --raw-output .a\.env f.json
+jq -nr .a\.env
+jq --exit-status .a\.env f.json
+yq -r .a\.env f.yaml
+yq -oj .a\.env f.yaml
+yq -o=json .a\.env f.yaml
+yq eval -i .a\.env f.yaml
+yq -pjson .a\.env f.json
+fd --hidden --no-ignore \.env
+fd -HI \.env
+fd -tf \.env
+fd --type f \.env
+fd --no-ignore-vcs \.env
+fd --one-file-system \.env
+pgrep -lf node\.env
+pkill --signal 9 -f node\.env
+pkill -TERM -f node\.env
+locate --regex \.env
+stern --color never app\.env
+stern --since 5m app\.env
+stern --tail 5 app\.env
+stern --ephemeral-containers app\.env
+ngrep -W byline process\.env
+comby -in-place process\.env x .js
+comby -custom-metasyntax x process\.env x
+sd --max-replacements 1 process\.env b f
+gh search code --limit 5 process\.env
+gh search code --repo a/b --json path process\.env
+gh issue list --search process\.env
+gh release list --exclude-drafts
+gh api x -f to=process\.env
+gh workflow run x -f location=a\.env
+glab release create v1 -n process\.env
+glab mr list --search process\.env
+gws gmail +send --to a --subject process\.env
+gemini --prompt explain\ process\.env
+copilot --prompt explain\ process\.env
+copilot -p explain\ process\.env
+bq query --max_rows 5 --use_legacy_sql=false select\ a\.env
+bq query --dry_run select\ a\.env
+codex exec --ephemeral explain\ process\.env
+codex exec -m gpt explain\ process\.env
+opencode run --model a/b explain\ process\.env
+ConvertTo-Json -InputObject process\.env
+Out-String -InputObject process\.env
+'a' -match 'process\.env'
+"abc" -replace 'process\.env','x'
+"$a" -match process\.env
+docker run --rm -it img grep process\.env a
+docker run --init img grep process\.env a
+docker exec --user root c grep process\.env a
+docker compose exec --no-TTY web grep process\.env a
+kubectl exec --stdin --tty pod -- grep process\.env a
+kubectl exec -n x pod -c app -- grep process\.env a
+sudo --non-interactive grep process\.env a
+timeout --preserve-status 5 grep process\.env a
+watch --color grep process\.env a
+xargs --null --max-args 1 grep process\.env
+xargs --verbose grep process\.env
+uv run --frozen rg process\.env src
+uv run --no-sync grep process\.env a
+stdbuf --output=L grep process\.env a
+nice --adjustment 5 grep process\.env a
+env --ignore-environment grep process\.env a
+npx --no-install rg process\.env

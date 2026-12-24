@@ -59,6 +59,15 @@ def isolated_registry(tmp_path, monkeypatch):
     yield registry_file
 
 
+def test_a_session_registered_with_a_host_records_it(isolated_registry):
+    register_session("with-host", host="codex")
+    register_session("without-host")
+
+    sessions = json.loads(isolated_registry.read_text())["sessions"]
+    assert sessions["with-host"]["host"] == "codex"
+    assert "host" not in sessions["without-host"]
+
+
 # ---------------------------------------------------------------------------
 # register_session
 # ---------------------------------------------------------------------------
@@ -151,6 +160,36 @@ class TestUnregisterSession:
     def test_unregister_when_file_missing_is_noop(self, isolated_registry):
         assert not isolated_registry.exists()
         unregister_session("sid-none")  # must not raise
+
+    def test_unregister_replaces_the_file_where_a_rename_onto_it_is_refused(self, isolated_registry, monkeypatch):
+        """Windows refuses os.rename onto an existing file, so a save that renames never lands after the first."""
+        rename = os.rename
+
+        def windows_rename(src, dst):
+            if os.path.exists(dst):
+                raise FileExistsError(183, "Cannot create a file when that file already exists", dst)
+            rename(src, dst)
+
+        monkeypatch.setattr(os, "rename", windows_rename)
+        register_session("sid-a")
+        unregister_session("sid-a")
+
+        assert "sid-a" not in json.loads(isolated_registry.read_text())["sessions"]
+
+    def test_a_save_retries_while_a_reader_holds_the_file(self, isolated_registry, monkeypatch):
+        replace, refusals = os.replace, []
+
+        def held_once(src, dst):
+            if not refusals:
+                refusals.append(dst)
+                raise PermissionError(5, "Access is denied", dst)
+            replace(src, dst)
+
+        register_session("sid-a")
+        monkeypatch.setattr(os, "replace", held_once)
+        unregister_session("sid-a")
+
+        assert refusals and "sid-a" not in json.loads(isolated_registry.read_text())["sessions"]
 
     def test_unregister_empty_session_id_is_noop(self, isolated_registry):
         register_session("sid-keep")

@@ -18,8 +18,10 @@ records a workspace root; ``--dry-run`` previews an undeclared one as if it were
 declared at ``root``. The ruleset is ``tools/scan/classify.py`` (R1-R7).
 
 Exit codes:
-  0  Success (every discovered repo was classified or reported as data)
-  1  Error (no root, undeclared workspace on apply, no git repos, failure)
+  0  Success (every discovered repo was classified or reported as data, or the
+     declared folder itself holds no git repo yet and the output says what to do)
+  1  Error (no root, undeclared workspace on apply, no git repos under any other
+     root, failure)
 """
 
 from __future__ import annotations
@@ -52,6 +54,10 @@ def _render_human(report, *, dry_run: bool) -> None:
         return
 
     prefix = "[dry-run] " if dry_run else ""
+    if report.notice:
+        print(f"{prefix}{report.notice}")
+        if not report.vanished:
+            return
     ws = report.resolved_workspace or "(none matched)"
     print(f"{prefix}resolved_workspace : {ws}")
     print(f"{prefix}repos_found        : {len(report.repos_found)}")

@@ -86,18 +86,15 @@ def smoke_installed(channels: list[Channel], version: str) -> tuple[list[str], l
 
 
 def lay_out(package: Path, home: Path, workspace: Path, data_dir: Path, version: str) -> list[Channel]:
-    """Copy *package* to where each channel installs it, with the launchers npm writes, and describe each."""
-    prefix = home / "npm-global"
-    global_root = (prefix if _WINDOWS else prefix / "lib") / "node_modules" / Path(*_PACKAGE_PATH)
+    """Copy *package* to where each channel installs it, with the folder launchers npm writes, and describe each."""
     local_root = workspace / "node_modules" / Path(*_PACKAGE_PATH)
     marketplace = home / ".claude" / "plugins" / "cache" / "gaia-marketplace" / "gaia" / version
     dev_plugin = data_dir / "cache" / "dev-plugin" / "release-smoke"
-    for root in (marketplace, local_root, global_root, dev_plugin):
+    for root in (marketplace, local_root, dev_plugin):
         shutil.copytree(package, root, symlinks=True)
     return [
         installed_channel("marketplace", marketplace),
         installed_channel("npm-local", local_root, _write_launchers(workspace / "node_modules" / ".bin", local_root)),
-        installed_channel("npm-global", global_root, _write_launchers(prefix if _WINDOWS else prefix / "bin", global_root)),
         installed_channel("dev-plugin", dev_plugin),
     ]
 

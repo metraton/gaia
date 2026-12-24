@@ -10,9 +10,9 @@ a registry that reflects actual session lifecycle -- not per-turn churn.
 
 What this file asserts:
 
-1. The hook unregisters the current ``CLAUDE_SESSION_ID`` via
+1. The hook unregisters the session the event names via
    ``modules.session.session_registry.unregister_session``.
-2. It is robust to a missing ``CLAUDE_SESSION_ID`` (no-op, no raise).
+2. It is robust to an event naming no session (no-op, no raise).
 3. A ``SessionRegistryError`` from the registry is swallowed -- shutdown
    must never fail loudly on a best-effort cleanup.
 4. It works across the three matcher variants Claude Code emits

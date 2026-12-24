@@ -145,7 +145,7 @@ def test_tools_the_catch_all_newly_reaches_keep_their_verdict():
     adapter = ClaudeCodeAdapter()
     for tool_name, tool_input in (
         ("TodoWrite", {"todos": []}),
-        ("mcp__gaia__notes", {"query": "x"}),
+        ("mcp__tracker__get_notes", {"query": "x"}),
     ):
         payload = {
             "hook_event_name": "PreToolUse", "session_id": SESSION, "cwd": "/",

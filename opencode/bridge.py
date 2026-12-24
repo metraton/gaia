@@ -224,6 +224,112 @@ def _record_consent_retry_refused(raw: dict[str, object]) -> dict[str, object]:
     return _ack()
 
 
+_SIGNATURE_PRESENT_EVENT = "signature.present"
+_SIGNATURE_DECIDE_EVENT = "signature.decide"
+
+
+def _approvals_cli():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("gaia_cli_approvals", _ROOT / "bin" / "cli" / "approvals.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _run_approvals_verb(handler: str, **fields: object) -> dict[str, object]:
+    import argparse
+    import contextlib
+    import io
+
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        code = getattr(_approvals_cli(), handler)(argparse.Namespace(json=True, **fields))
+    lines = printed.getvalue().strip().splitlines()
+    emitted = json.loads(lines[-1]) if lines else {}
+    if code != 0:
+        raise ValueError(emitted.get("error") or f"{handler} refused the approval")
+    return emitted
+
+
+def _form(title: str, questions: object) -> dict[str, object]:
+    fields = []
+    for index, question in enumerate(questions if isinstance(questions, list) else []):
+        fields.append({
+            "key": f"q{index + 1}",
+            "type": "string",
+            "title": str(question.get("header") or title),
+            "description": str(question.get("question") or ""),
+            "options": [
+                {"value": option["label"], "label": f"{option['label']}: {option.get('description', '')}".rstrip(": ")}
+                for option in question.get("options") or ()
+            ],
+            "custom": False,
+        })
+    if not fields:
+        raise ValueError("the signature has no question to ask")
+    return {"title": title, "fields": fields}
+
+
+def _signature_present(raw: dict[str, object]) -> dict[str, object]:
+    """Record SHOWN and return the signature and its Details as forms; the requester comes from the row, never the event."""
+    from gaia.approvals.store import get_by_id
+
+    approval_id = str(raw.get("approvalID") or "")
+    approval = get_by_id(approval_id) or {}
+    requester = str(approval.get("session_id") or "")
+    try:
+        shown = _run_approvals_verb(
+            "cmd_opencode_present",
+            approval_id=approval_id, session_id=requester, call_id=str(raw.get("callID") or ""),
+            token=str(raw.get("token") or ""), agent_id=str(approval.get("agent_id") or ""),
+            presenter_session_id=str(raw.get("sessionID") or ""), signature=None, preview=False,
+        )
+        if "presentation_error" in shown:
+            raise ValueError(shown["presentation_error"])
+        signature = shown.get("signature") or {}
+        title = f"Gaia signature {approval_id}"
+        return {
+            "action": "allow",
+            "requesterSessionID": requester,
+            "form": _form(title, signature.get("questions")),
+            "detailsForm": _form(f"{title} (details)", signature.get("details_questions")),
+        }
+    except Exception as exc:
+        return _deny(f"Gaia could not present {approval_id}: {exc}")
+
+
+def _signature_decide(raw: dict[str, object]) -> dict[str, object]:
+    answer = raw.get("answer") if isinstance(raw.get("answer"), dict) else {}
+    picks = [str(value) for value in answer.values()]
+    if not picks:
+        return _deny("the signature form came back with no answer")
+    if "Reject" in picks:
+        reply = "reject"
+    elif all(pick == "Approve" for pick in picks):
+        reply = "once"
+    else:
+        return {"action": "allow", "reply": "details"}
+    approval_id = str(raw.get("approvalID") or "")
+    requester = str(raw.get("requesterSessionID") or "")
+    try:
+        decided = _run_approvals_verb(
+            "cmd_opencode_decide",
+            approval_id=approval_id, session_id=requester, call_id=str(raw.get("callID") or ""),
+            token=str(raw.get("token") or ""), reply=reply, decision_lane="preferred",
+        )
+    except Exception as exc:
+        return _deny(f"Gaia did not apply the answer to {approval_id}: {exc}")
+    if decided.get("status") == "approved":
+        notice = (
+            f"Gaia: the user approved {approval_id}. Resume the specialist in its child session "
+            f"(subagent with sessionID {requester}); its exact command now runs once, in that session only."
+        )
+    else:
+        notice = f"Gaia: the user rejected {approval_id}; nothing runs. Tell the specialist it was rejected."
+    return {"action": "allow", "reply": reply, "status": decided.get("status"), "notice": notice}
+
+
 def handle(raw: dict[str, object], *, shell_env_transport: bool = False) -> dict[str, object]:
     """Evaluate one OpenCode event with GAIA_HOST=opencode scoped to this call only."""
     previous_host = os.environ.get("GAIA_HOST")
@@ -235,6 +341,35 @@ def handle(raw: dict[str, object], *, shell_env_transport: bool = False) -> dict
             os.environ.pop("GAIA_HOST", None)
         else:
             os.environ["GAIA_HOST"] = previous_host
+
+
+def _preloaded_skills(agent: str) -> list[str]:
+    """The shipped skills *agent*'s definition preloads, which the plugin attaches to its child's first prompt."""
+    from modules.context.kernel_builder import agent_frontmatter
+
+    declared = agent_frontmatter(agent, None).get("skills")
+    names = [str(name).strip() for name in declared] if isinstance(declared, list) else []
+    return [name for name in names if (_ROOT / "skills" / name / "SKILL.md").is_file()]
+
+
+_REFUSING_ACTIONS = {"deny", "approval_required"}
+
+
+def _judge_and_trace(adapter, event, handler):
+    from modules.core.hook_trace import record_hook_invocation
+
+    traced = {**event.payload, "tool_name": adapter._policy_tool_name(event.payload.get("tool_name", ""))}
+    try:
+        response = handler(event)
+    except Exception:
+        record_hook_invocation("pre_tool_use", payload=traced, exit_code=2, blocked=True,
+                               extra={"fail_open": "bridge_failed"})
+        raise
+    action = response.output.get("action") if isinstance(response.output, dict) else None
+    record_hook_invocation("pre_tool_use", payload=traced, exit_code=response.exit_code,
+                           blocked=action in _REFUSING_ACTIONS or response.exit_code == 2,
+                           extra={"decision": action} if action else None)
+    return response
 
 
 def _handle(raw: dict[str, object], *, shell_env_transport: bool) -> dict[str, object]:
@@ -251,6 +386,10 @@ def _handle(raw: dict[str, object], *, shell_env_transport: bool) -> dict[str, o
         return _record_decision_applied(raw)
     if raw.get("event") == _CONSENT_RETRY_REFUSED_EVENT:
         return _record_consent_retry_refused(raw)
+    if raw.get("event") == _SIGNATURE_PRESENT_EVENT:
+        return _signature_present(raw)
+    if raw.get("event") == _SIGNATURE_DECIDE_EVENT:
+        return _signature_decide(raw)
     from adapters.registry import get_adapter
 
     adapter = get_adapter("opencode")
@@ -262,9 +401,9 @@ def _handle(raw: dict[str, object], *, shell_env_transport: bool) -> dict[str, o
             handler = getattr(adapter, "_adapt_pre_tool_use_with_shell_env", None)
             if handler is None:
                 return _deny("Gaia shell-env transport requires the matching policy adapter")
-            response = handler(event)
         else:
-            response = adapter.adapt_pre_tool_use(event)
+            handler = adapter.adapt_pre_tool_use
+        response = _judge_and_trace(adapter, event, handler)
     elif kind == "PostToolUse":
         response = adapter.adapt_post_tool_use(event)
     elif kind == "SubagentStop":
@@ -274,7 +413,10 @@ def _handle(raw: dict[str, object], *, shell_env_transport: bool) -> dict[str, o
     elif kind == "SessionStart":
         response = adapter.format_bootstrap_response(adapter.adapt_session_start(event.payload))
     elif kind == "SubagentStart":
-        response = adapter.format_context_response(adapter.adapt_subagent_start(event.payload))
+        started = adapter.adapt_subagent_start(event.payload)
+        response = adapter.format_context_response(started)
+        if started.context_injected and raw.get("event") == "subagent.start":
+            return {**response.output, "skills": _preloaded_skills(str(raw.get("agent") or ""))}
     elif kind == "UserPromptSubmit":
         response = adapter.adapt_user_prompt_submit(event)
     elif kind == "PreCompact":

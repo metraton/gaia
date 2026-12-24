@@ -130,6 +130,6 @@ def test_permission_denied_is_registered_for_every_shell_channel():
         [entry["matcher"] for entry in hooks["PermissionDenied"]],
         [entry["matcher"] for entry in manifest["hooks"]["matchers"]["PermissionDenied"]],
     ):
-        assert matchers == ["Bash|PowerShell|Monitor"]
+        assert matchers == ["Bash|PowerShell|Monitor|mcp__.*"]
     [entry] = hooks["PermissionDenied"]
     assert entry["hooks"][0]["command"].endswith('/hooks/post_tool_use.py"')

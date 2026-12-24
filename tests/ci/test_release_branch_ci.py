@@ -64,9 +64,17 @@ def test_the_main_guard_runs_for_main_only_and_reaches_the_verdict():
 WINDOWS_PROBES = [
     "tests/hooks/adapters/test_shell_channel_gate.py",
     "tests/hooks/modules/security/test_windows_path_spellings.py",
+    "tests/hooks/modules/security/test_windows_operand_forms.py",
+    "tests/hooks/modules/security/test_windows_attached_values.py",
     "tests/hooks/modules/security/test_windows_executable_identity.py",
     "tests/hooks/adapters/test_powershell_command_positions.py",
     "tests/hooks/modules/security/test_install_channel_identity.py",
+    "tests/approvals/test_host_sandbox_windows.py",
+    "tests/hooks/adapters/test_codex_launch_windows.py",
+    "tests/hooks/modules/session/test_session_watch.py",
+    "tests/hooks/modules/security/test_path_shell_guard.py",
+    "tests/hooks/modules/security/test_path_shell_routes.py",
+    "tests/hooks/modules/security/test_patch_reader.py",
 ]
 
 
@@ -97,7 +105,7 @@ def test_the_verdict_fails_unless_the_windows_probes_succeeded():
     assert check["run"].strip() == "exit 1"
 
 
-@pytest.mark.parametrize("job", ["test-python", "test-opencode", "upgrade", "windows-security", "windows-compat"])
+@pytest.mark.parametrize("job", ["test-python", "test-opencode", "upgrade", "sandbox-install", "windows-security", "windows-compat"])
 def test_a_run_that_follows_a_push_run_skips_every_heavy_job(job):
     assert "decide" in JOBS[job]["needs"]
     assert "needs.decide.outputs.follow_run == ''" in JOBS[job]["if"]

@@ -6,6 +6,8 @@ current workspace answers with the declared root nearest above the folder, and
 outside every declared root the CLI names the folder and the declare command.
 """
 
+import argparse
+import json
 import os
 import sqlite3
 import subprocess
@@ -187,6 +189,53 @@ def test_session_start_in_an_undeclared_folder_creates_no_workspace(
     assert str(folder.resolve()) in workspace_notice
     assert DECLARE_HINT in workspace_notice
     assert _rows(gaia_home, "SELECT name FROM workspaces") == []
+
+
+def test_only_the_declared_folder_itself_may_hold_no_repository_yet(gaia_home, tmp_path):
+    root = tmp_path / "acme"
+    (root / "empty").mkdir(parents=True)
+    assert _gaia("workspace", "declare", "acme", str(root), cwd=tmp_path).returncode == 0
+
+    whole = _gaia("scan", "--workspace", "acme", str(root), cwd=tmp_path)
+    as_json = _gaia("scan", "--workspace", "acme", str(root), "--json", cwd=tmp_path)
+    inside = _gaia("scan", "--workspace", "acme", str(root / "empty"), cwd=tmp_path)
+
+    assert whole.returncode == 0, whole.stdout + whole.stderr
+    assert "Nothing to index yet" in whole.stdout
+    assert "gaia scan --workspace acme " in whole.stdout and str(root.resolve()) in whole.stdout
+    report = json.loads(as_json.stdout)
+    assert (as_json.returncode, report["error"]) == (0, None) and "Nothing to index yet" in report["notice"]
+    assert inside.returncode == 1 and "no git repos under root" in inside.stderr
+
+
+@pytest.mark.parametrize(("package", "form"), [
+    ("acme/node_modules/@jaguilar87/gaia", "npx gaia"),
+    ("acme/node_modules/.pnpm/gaia/node_modules/@jaguilar87/gaia", "pnpm exec gaia"),
+    ("elsewhere/lib/node_modules/@jaguilar87/gaia", "gaia"),
+])
+def test_printed_commands_take_the_form_that_runs_for_this_install(
+    gaia_home, tmp_path, monkeypatch, capsys, package, form
+):
+    from cli.install import _print_next_steps
+    from cli.workspace import _cmd_declare
+    from gaia import project
+
+    installed, folder = tmp_path / package, tmp_path / "acme"
+    installed.mkdir(parents=True)
+    (folder / "src").mkdir(parents=True)
+    if ".pnpm" in package:
+        if sys.platform == "win32":
+            pytest.skip("making a symlink needs a privilege on Windows")
+        (folder / "node_modules" / "@jaguilar87").mkdir()
+        (folder / "node_modules" / "@jaguilar87" / "gaia").symlink_to(installed)
+    monkeypatch.setattr(project, "_PACKAGE_ROOT", installed.resolve())
+    monkeypatch.chdir(folder / "src")
+
+    assert f"Declare one with: {form} workspace declare <name> <path>" in project.not_declared_message(folder)
+    assert _cmd_declare(argparse.Namespace(name="acme", path=str(folder), dry_run=False)) == 0
+    assert f"Index its repositories with: {form} scan --workspace acme " in capsys.readouterr().out
+    _print_next_steps(quiet=False, postinstall=False, hosts=["codex"])
+    assert f"1. Run `{form} doctor` to verify the installation." in capsys.readouterr().out
 
 
 def test_scan_of_an_undeclared_workspace_is_refused_and_writes_nothing(gaia_home, tmp_path):

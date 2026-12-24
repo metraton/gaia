@@ -6,6 +6,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -24,7 +27,6 @@ from cli.context import (
     _cmd_get_contract,
     _cmd_project,
     _cmd_dump,
-    _find_project_root,
     cmd_context,
 )
 
@@ -32,23 +34,6 @@ from cli.context import (
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-_SAMPLE_CONTEXT = {
-    "metadata": {
-        "version": "2.0",
-        "last_updated": "2026-04-15T00:00:00+00:00",
-        "scan_config": {
-            "last_scan": "2026-04-15T00:00:00+00:00",
-            "scanner_version": "5.0.0",
-            "staleness_hours": 24,
-        },
-    },
-    "sections": {
-        "stack": {"_source": "scanner:stack", "languages": ["python"]},
-        "git": {"_source": "scanner:git", "platform": "github"},
-        "project_identity": {"_source": "scanner:stack", "name": "test-project"},
-    },
-}
 
 # Canonical substrate shape returned by get_context()
 _SAMPLE_SUBSTRATE_CTX = {
@@ -75,38 +60,9 @@ _SAMPLE_SUBSTRATE_CTX = {
 }
 
 
-def _write_context(project_root: Path, data: dict | None = None):
-    """Write a project-context.json under project_root/.claude/project-context/."""
-    ctx_dir = project_root / ".claude" / "project-context"
-    ctx_dir.mkdir(parents=True, exist_ok=True)
-    ctx_file = ctx_dir / "project-context.json"
-    ctx_file.write_text(json.dumps(data or _SAMPLE_CONTEXT), encoding="utf-8")
-    return ctx_file
-
-
 class _MockArgs:
     def __init__(self, **kwargs):
         self.__dict__.update(kwargs)
-
-
-# ---------------------------------------------------------------------------
-# _find_project_root
-# ---------------------------------------------------------------------------
-
-class TestFindProjectRoot:
-    def test_finds_root_from_nested_dir(self, tmp_path):
-        # Create the marker that _find_project_root's highest-priority pass
-        # looks for (.claude/project-context/) so tmp_path wins before the
-        # walk reaches any real .claude/ ancestor (e.g. ~/.claude/).
-        (tmp_path / ".claude" / "project-context").mkdir(parents=True)
-        nested = tmp_path / "sub" / "dir"
-        nested.mkdir(parents=True)
-        root = _find_project_root(nested)
-        assert root == tmp_path
-
-    def test_returns_none_or_path_type(self, tmp_path):
-        result = _find_project_root(tmp_path / "nowhere")
-        assert result is None or isinstance(result, Path)
 
 
 # ---------------------------------------------------------------------------
@@ -809,63 +765,77 @@ class TestCmdDump:
 # ---------------------------------------------------------------------------
 
 class TestCmdScan:
-    def test_dry_run_exits_zero(self, tmp_path, capsys):
-        _write_context(tmp_path)
-        args = _MockArgs(context_cmd="scan", dry_run=True, json=False)
-        with patch("cli.context._find_project_root", return_value=tmp_path):
-            rc = _cmd_scan(args)
+    def test_dry_run_json_names_the_current_folder(self, tmp_path, capsys, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        rc = _cmd_scan(_MockArgs(context_cmd="scan", dry_run=True, json=True))
+        data = json.loads(capsys.readouterr().out)
         assert rc == 0
-
-    def test_dry_run_json_exits_zero(self, tmp_path, capsys):
-        _write_context(tmp_path)
-        args = _MockArgs(context_cmd="scan", dry_run=True, json=True)
-        with patch("cli.context._find_project_root", return_value=tmp_path):
-            rc = _cmd_scan(args)
-        captured = capsys.readouterr()
-        data = json.loads(captured.out)
         assert data["dry_run"] is True
+        assert data["project_root"] == str(tmp_path)
+        assert data["workspace"] is None
+        assert data["last_scan"] == "unknown"
+
+    def test_dry_run_says_an_undeclared_folder_would_be_refused(self, tmp_path, capsys, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        rc = _cmd_scan(_MockArgs(context_cmd="scan", dry_run=True, json=False))
+        out = capsys.readouterr().out
         assert rc == 0
+        assert "would execute" in out
+        assert "none declared here, so the scan would be refused" in out
 
-    def test_dry_run_json_includes_project_root(self, tmp_path, capsys):
-        """--dry-run JSON output includes project_root; context_path removed (DB-backed, T1.3)."""
-        _write_context(tmp_path)
-        args = _MockArgs(context_cmd="scan", dry_run=True, json=True)
-        with patch("cli.context._find_project_root", return_value=tmp_path):
-            _cmd_scan(args)
-        captured = capsys.readouterr()
-        data = json.loads(captured.out)
-        assert "project_root" in data
-        assert "last_scan" in data
 
-    def test_dry_run_shows_would_scan(self, tmp_path, capsys):
-        _write_context(tmp_path)
-        args = _MockArgs(context_cmd="scan", dry_run=True, json=False)
-        with patch("cli.context._find_project_root", return_value=tmp_path):
-            _cmd_scan(args)
-        captured = capsys.readouterr()
-        assert "dry-run" in captured.out.lower() or "would" in captured.out.lower()
+class TestScanRun:
+    """The real `gaia context scan`, over a folder that has a `.claude/` above it."""
 
-    def test_missing_root_returns_1(self):
-        args = _MockArgs(context_cmd="scan", dry_run=True, json=False)
-        with patch("cli.context._find_project_root", return_value=None):
-            rc = _cmd_scan(args)
-        assert rc == 1
+    def _gaia(self, tmp_path, cwd, *args):
+        env = {key: value for key, value in os.environ.items()
+               if not key.upper().startswith(("CLAUDE", "CODEX", "OPENCODE", "GAIA_"))}
+        env["GAIA_DATA_DIR"] = str(tmp_path / "data")
+        return subprocess.run([sys.executable, str(_BIN_DIR / "gaia"), *args], cwd=str(cwd), env=env,
+                              capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
 
-    def test_scan_delegates_to_cli_scan(self, tmp_path):
-        """Verify that non-dry-run scan delegates in-process to cli.scan.cmd_scan."""
-        _write_context(tmp_path)
+    def _projects(self, tmp_path):
+        con = sqlite3.connect(tmp_path / "data" / "gaia.db")
+        try:
+            return con.execute("SELECT workspace, group_name, name FROM projects ORDER BY name").fetchall()
+        finally:
+            con.close()
 
-        args = _MockArgs(context_cmd="scan", dry_run=False, json=False)
-        with patch("cli.context._find_project_root", return_value=tmp_path):
-            with patch("cli.scan.cmd_scan", return_value=0) as mock_cmd_scan:
-                rc = _cmd_scan(args)
+    @pytest.fixture()
+    def folder(self, tmp_path):
+        (tmp_path / ".claude" / "project-context").mkdir(parents=True)
+        folder = tmp_path / "work"
+        for repo in ("web/shop", "api/orders"):
+            (folder / repo / ".git").mkdir(parents=True)
+        return folder
 
-        mock_cmd_scan.assert_called_once()
-        scan_args = mock_cmd_scan.call_args[0][0]
-        assert scan_args.workspace == str(tmp_path)
-        assert scan_args.fresh is False
-        assert scan_args.dry_run is False
-        assert rc == 0
+    def test_indexes_the_current_folder_as_gaia_scan_does(self, tmp_path, folder):
+        declared = self._gaia(tmp_path, folder, "workspace", "declare", "demo", str(folder))
+        assert declared.returncode == 0, declared.stderr
+        preview = self._gaia(tmp_path, folder / "web", "context", "scan", "--dry-run", "--json")
+
+        part = self._gaia(tmp_path, folder / "web", "context", "scan", "--json")
+
+        assert part.returncode == 0, part.stderr
+        assert json.loads(preview.stdout)["project_root"] == str(folder / "web")
+        assert self._projects(tmp_path) == [("demo", "web", "shop")]
+
+        whole = self._gaia(tmp_path, folder, "context", "scan", "--json")
+        same = self._gaia(tmp_path, folder, "scan", "--workspace", "demo", "--json")
+
+        assert self._projects(tmp_path) == [("demo", "api", "orders"), ("demo", "web", "shop")]
+        assert json.loads(whole.stdout)["projects"] == json.loads(same.stdout)["projects"]
+
+    @pytest.mark.parametrize("json_flag", ((), ("--json",)))
+    def test_an_undeclared_folder_is_refused_and_nothing_is_written(self, tmp_path, folder, json_flag):
+        run = self._gaia(tmp_path, folder, "context", "scan", *json_flag)
+
+        said = json.loads(run.stdout)["error"] if json_flag else run.stderr
+        assert run.returncode == 1
+        assert f"{folder} is not inside a declared workspace" in said
+        assert "gaia workspace declare <name> <path>" in said
+        assert "Traceback" not in run.stderr
+        assert self._projects(tmp_path) == []
 
 
 # ---------------------------------------------------------------------------
@@ -887,12 +857,8 @@ class TestCmdContextDispatch:
                 rc = cmd_context(args)
         assert rc == 0
 
-    def test_dispatch_scan_dry_run(self, tmp_path):
-        _write_context(tmp_path)
-        args = _MockArgs(context_cmd="scan", dry_run=True, json=False)
-        with patch("cli.context._find_project_root", return_value=tmp_path):
-            rc = cmd_context(args)
-        assert rc == 0
+    def test_dispatch_scan_dry_run(self):
+        assert cmd_context(_MockArgs(context_cmd="scan", dry_run=True, json=False)) == 0
 
     def test_dispatch_no_action_returns_zero(self, tmp_path, capsys):
         args = _MockArgs(context_cmd=None)

@@ -1,7 +1,7 @@
 """
 Session Registry — track active host sessions by their session id.
 
-Provides a user-scoped JSON registry at ~/.claude/session_registry.json that
+Provides a user-scoped JSON registry at <Gaia data home>/session_registry.json that
 records which sessions are currently alive. Liveness is heartbeat-only: the
 per-prompt hook calls ``touch_session()`` to refresh
 ``last_heartbeat``; sessions whose heartbeat is stale beyond
@@ -21,6 +21,8 @@ Storage format:
                 "started_at": "<ISO-8601 string>",
                 "is_headless": <bool>,
                 "last_heartbeat": <float epoch seconds>,
+                "host": "<adapter host key: claude_code, opencode, codex>",  # optional
+                "owner": {"pid": <int>, "created": <int>},  # Codex on Windows; session_watch.py
                 "pinned_build": {              # optional; added by session_start
                     "hooks_path": "<realpath of the running .claude/hooks>",
                     "hooks_hash": "<8-hex content digest of that hooks tree>",
@@ -41,7 +43,7 @@ Storage format:
     SessionStart can be left with a stale or absent marker.
 
 Concurrency:
-    All writes are atomic via os.rename() after writing to a per-call .tmp
+    All writes are atomic via os.replace() after writing to a per-call .tmp
     file. Reads are best-effort; a corrupt or absent file reads as an empty
     registry.
 
@@ -70,14 +72,45 @@ HEARTBEAT_TTL_SECONDS = 1800
 #: registry file; 30 seconds is enough resolution for a 30-minute TTL.
 _HEARTBEAT_THROTTLE_SECONDS = 30
 
+_REPLACE_BUDGET_SECONDS = 10.0
+
 
 class SessionRegistryError(Exception):
     """Raised for expected failure modes in session registry operations."""
 
 
-def _get_registry_path() -> Path:
-    """Return the path to session_registry.json under ~/.claude/."""
+_coexistence_logged = False
+
+
+def _legacy_registry_path() -> Path:
     return Path.home() / ".claude" / "session_registry.json"
+
+
+def coexisting_legacy_registry() -> Optional[Path]:
+    """The ``~/.claude`` registry an older Gaia still writes, unseen here, when it sits beside the data-home one; None otherwise."""
+    from ..core.paths import get_data_home
+
+    legacy = _legacy_registry_path()
+    return legacy if legacy.is_file() and (get_data_home() / "session_registry.json").is_file() else None
+
+
+def _get_registry_path() -> Path:
+    """The registry in Gaia's data home; a registry an older Gaia kept under ``~/.claude`` is moved there first, or logged once when both exist."""
+    global _coexistence_logged
+    from ..core.paths import get_data_home
+
+    path = get_data_home() / "session_registry.json"
+    legacy = _legacy_registry_path()
+    if not path.exists() and legacy.is_file():
+        try:
+            os.replace(legacy, path)
+        except OSError as exc:
+            logger.warning("session_registry: could not move %s to %s (%s)", legacy, path, exc)
+    elif legacy.is_file() and not _coexistence_logged:
+        _coexistence_logged = True
+        logger.warning("session_registry: %s sits beside %s; an older Gaia still running records its "
+                       "sessions there, unseen by this one", legacy, path)
+    return path
 
 
 def _load_registry() -> dict:
@@ -108,11 +141,8 @@ def _load_registry() -> dict:
 
 
 def _save_registry(data: dict) -> None:
-    """Save the registry atomically using os.rename.
-
-    Writes to a sibling .tmp file first, then renames to the target path
-    so readers never see a partial write.
-    """
+    """A sibling .tmp file replaces the target, so readers never see a partial write; os.replace, unlike os.rename,
+    overwrites on Windows, where a reader or a virus scan holding either file refuses it for seconds, so it backs off."""
     path = _get_registry_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -121,12 +151,20 @@ def _save_registry(data: dict) -> None:
             f"session_registry: cannot create directory {path.parent}: {exc}"
         ) from exc
 
-    # Per-call tmp suffix so concurrent writers don't stomp on each other's
-    # tmp file before rename. os.rename is atomic on POSIX.
+    # Per-call tmp suffix so concurrent writers don't stomp on each other's tmp file.
     tmp_path = path.with_suffix(f".tmp.{os.getpid()}.{os.urandom(4).hex()}")
     try:
         tmp_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.rename(str(tmp_path), str(path))
+        deadline, delay = time.monotonic() + _REPLACE_BUDGET_SECONDS, 0.05
+        while True:
+            try:
+                os.replace(str(tmp_path), str(path))
+                break
+            except PermissionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(delay)
+                delay = min(delay * 2, 0.5)
     except OSError as exc:
         try:
             if tmp_path.exists():
@@ -143,8 +181,10 @@ def register_session(
     started_at: Optional[str] = None,
     is_headless: bool = False,
     pinned_build: Optional[dict] = None,
+    host: Optional[str] = None,
+    owner: Optional[dict] = None,
 ) -> None:
-    """Register a session as active in the user-scoped registry.
+    """Register a session as active in the user-scoped registry, under the host key that started it when given.
 
     Heartbeat-only liveness: PID is not tracked. The new entry's
     ``last_heartbeat`` is initialised to the current time so the session is
@@ -165,6 +205,7 @@ def register_session(
             ``gaia doctor`` compares the wired hooks' hash against it to
             report ACTIVE or STALE. Omitted -> the entry carries no marker
             (doctor reports UNKNOWN).
+        owner: The watched host process whose end unregisters this session.
 
     Raises:
         SessionRegistryError: If session_id is empty or saving fails.
@@ -180,6 +221,10 @@ def register_session(
         "is_headless": bool(is_headless),
         "last_heartbeat": time.time(),
     }
+    if host:
+        entry["host"] = host
+    if owner:
+        entry["owner"] = owner
     # Only persist a well-formed marker; a malformed value must not shadow the
     # UNKNOWN-vs-match distinction doctor relies on.
     if isinstance(pinned_build, dict) and pinned_build.get("hooks_hash"):
@@ -224,6 +269,22 @@ def unregister_session(session_id: str) -> None:
     logger.debug("session_registry: unregistered session=%s", session_id)
 
 
+def owner_recorded(owner: dict) -> bool:
+    """Whether a registered session names *owner*, so a watcher already waits for it."""
+    return any(isinstance(row, dict) and row.get("owner") == owner for row in _load_registry()["sessions"].values())
+
+
+def unregister_owner(owner: dict) -> int:
+    """Remove every session that names *owner*; one since resumed in another process names that one and stays."""
+    data = _load_registry()
+    ended = [key for key, row in data["sessions"].items() if isinstance(row, dict) and row.get("owner") == owner]
+    for key in ended:
+        del data["sessions"][key]
+    if ended:
+        _save_registry(data)
+    return len(ended)
+
+
 def is_session_alive(session_id: str) -> bool:
     """Return True if session_id is present in the registry.
 
@@ -234,6 +295,12 @@ def is_session_alive(session_id: str) -> bool:
         return False
     data = _load_registry()
     return session_id in data["sessions"]
+
+
+def registered_host(session_id: str) -> Optional[str]:
+    """The host the registry records for *session_id*, "" for a row with none, None when it holds no row."""
+    entry = _load_registry()["sessions"].get(session_id) if session_id else None
+    return str(entry.get("host") or "") if isinstance(entry, dict) else None
 
 
 def touch_session(session_id: str) -> None:

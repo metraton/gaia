@@ -240,69 +240,9 @@ def test_doctor_dev_hint_is_one_runnable_line_per_recorded_channel(tmp_path):
                     f"`gaia dev --workspace {workspace} --channel opencode`")
 
 
-_BACKGROUND_EXPORT = "export OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true"
-
-
-def _opencode_workspace(tmp_path, monkeypatch):
-    workspace = _empty_workspace(tmp_path)
-    (workspace / ".claude").mkdir()
-    _manifest.record(workspace, {}, channel="npm", version="0", package_channels=["opencode"])
-    monkeypatch.delenv("OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS", raising=False)
-    monkeypatch.delenv("OPENCODE_EXPERIMENTAL", raising=False)
-    return workspace
-
-
-def test_opencode_background_line_is_in_the_opencode_next_steps_only(capsys):
+def test_the_opencode_next_steps_ask_for_no_environment_variable(capsys):
     install_mod._print_next_steps(quiet=False, postinstall=False, hosts=["opencode"])
-    assert _BACKGROUND_EXPORT in capsys.readouterr().out
 
-    install_mod._print_next_steps(quiet=False, postinstall=False, hosts=["claude_code"])
-    assert "OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS" not in capsys.readouterr().out
-
-
-def test_doctor_opencode_background_without_the_variable_names_the_line_without_failing(
-        tmp_path, monkeypatch):
-    result = doctor_mod.check_opencode_background_subagents(_opencode_workspace(tmp_path, monkeypatch))
-    assert result["severity"] == "info"
-    assert result["ok"] is True
-    assert _BACKGROUND_EXPORT in result["detail"]
-
-
-@pytest.mark.parametrize(("variable", "value"), [
-    ("OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS", "true"),
-    ("OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS", "1"),
-    ("OPENCODE_EXPERIMENTAL", "true"),
-])
-def test_doctor_opencode_background_passes_when_opencode_would_enable_it(
-        tmp_path, monkeypatch, variable, value):
-    workspace = _opencode_workspace(tmp_path, monkeypatch)
-    monkeypatch.setenv(variable, value)
-    assert doctor_mod.check_opencode_background_subagents(workspace)["severity"] == "pass"
-
-
-def test_doctor_opencode_background_specific_false_overrides_the_umbrella(tmp_path, monkeypatch):
-    workspace = _opencode_workspace(tmp_path, monkeypatch)
-    monkeypatch.setenv("OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS", "false")
-    monkeypatch.setenv("OPENCODE_EXPERIMENTAL", "true")
-    result = doctor_mod.check_opencode_background_subagents(workspace)
-    assert result["severity"] == "info"
-    assert _BACKGROUND_EXPORT in result["detail"]
-
-
-def test_doctor_opencode_background_names_a_value_opencode_rejects(tmp_path, monkeypatch):
-    workspace = _opencode_workspace(tmp_path, monkeypatch)
-    monkeypatch.setenv("OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS", "TRUE")
-    result = doctor_mod.check_opencode_background_subagents(workspace)
-    assert result["severity"] == "info"
-    assert "OpenCode rejects OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS='TRUE'" in result["detail"]
-    assert _BACKGROUND_EXPORT in result["detail"]
-
-
-def test_doctor_opencode_background_stays_silent_without_the_opencode_channel(tmp_path, monkeypatch):
-    workspace = _empty_workspace(tmp_path)
-    (workspace / ".claude").mkdir()
-    _manifest.record(workspace, {}, channel="npm", version="0", package_channels=["npm"])
-    monkeypatch.delenv("OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS", raising=False)
-    result = doctor_mod.check_opencode_background_subagents(workspace)
-    assert result["severity"] == "info"
-    assert "OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS" not in result["detail"]
+    printed = capsys.readouterr().out
+    assert "1. Restart OpenCode to load the Gaia plugin." in printed
+    assert "export" not in printed and "OPENCODE_" not in printed

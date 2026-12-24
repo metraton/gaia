@@ -22,6 +22,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from gaia.subprocess_text import command_arg
 
 # ---------------------------------------------------------------------------
 # Identity: current()
@@ -139,7 +140,26 @@ def git_common_dir(cwd: Path | str | None = None) -> str | None:
         return None
 
 
-DECLARE_COMMAND = "gaia workspace declare <name> <path>"
+_PACKAGE_ROOT = Path(__file__).resolve().parent.parent
+
+
+def gaia_command() -> str:
+    """How to run this Gaia from the current folder: through npx or pnpm when a package here holds it, else by name."""
+    here = Path.cwd().resolve()
+    for folder in (here, *here.parents):
+        if (folder / "node_modules" / "@jaguilar87" / "gaia").resolve() == _PACKAGE_ROOT:
+            return "pnpm exec gaia" if ".pnpm" in _PACKAGE_ROOT.parts else "npx gaia"
+    return "gaia"
+
+
+def declare_command() -> str:
+    """The command that declares a workspace, in the form that runs from the current folder."""
+    return f"{gaia_command()} workspace declare <name> <path>"
+
+
+def scan_command(workspace: str, root: Path) -> str:
+    """The command that indexes the repositories of *workspace*, in the form that runs from the current folder."""
+    return f"{gaia_command()} scan --workspace {command_arg(workspace)} {command_arg(root)}"
 
 
 def declared_workspace(cwd: Path | str | None = None) -> str | None:
@@ -172,7 +192,7 @@ def not_declared_message(folder: Path | str) -> str:
     """The explanation shown when *folder* lies outside every declared workspace."""
     return (
         f"{folder} is not inside a declared workspace.\n"
-        f"Declare one with: {DECLARE_COMMAND}"
+        f"Declare one with: {declare_command()}"
     )
 
 

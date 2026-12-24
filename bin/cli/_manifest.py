@@ -6,7 +6,8 @@ permission and attribution merge (and, on a legacy launch with no plugin data
 directory, its marker and registry) land in the workspace too. The plugin
 records only when a session actually wrote (``track`` / ``record_tracked``).
 
-One manifest per workspace, at ``.claude/gaia-manifest.json``. It is never
+One manifest per workspace, at ``.claude/gaia-manifest.json`` (``.codex/`` or
+``.opencode/`` when no Claude Code channel is installed there). It is never
 edited incrementally: every write captures the entries it may touch, derives
 the pre-Gaia BASELINE of those entries, runs, captures again, and rewrites the
 manifest as the diff baseline -> after. Deriving the baseline is what keeps a
@@ -57,19 +58,18 @@ MANIFEST_NAME = "gaia-manifest.json"
 MANIFEST_VERSION = 1
 
 OPENCODE_CHANNEL = "opencode"
-# OpenCode 1.18.32 runs subagents in the background only under this variable
-# or the OPENCODE_EXPERIMENTAL umbrella (effect/runtime-flags.ts); it has no
-# config key, and Gaia never edits a shell profile, so install and doctor print
-# this line for the user to add.
-OPENCODE_BACKGROUND_SUBAGENTS_EXPORT = "export OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true"
+CODEX_CHANNEL = "codex"
 CLAUDE_CODE_CHANNELS = ("npm", "plugin")
-_PACKAGE_COPY_CHANNELS = ("npm", OPENCODE_CHANNEL)
+_PACKAGE_COPY_CHANNELS = ("npm", OPENCODE_CHANNEL, CODEX_CHANNEL)
 
-# Workspace-root entries a Gaia channel may write (OpenCode config; CLAUDE.md
-# and AGENTS.md so an adopted legacy footprint is visible, never claimed).
+# Workspace-root entries a Gaia channel may write (OpenCode and Codex config;
+# CLAUDE.md and AGENTS.md so an adopted legacy footprint is visible, never claimed).
 _OPENCODE_ROOTS = ("opencode.json", ".opencode")
-_ROOT_CANDIDATES = (*_OPENCODE_ROOTS, "AGENTS.md", "CLAUDE.md")
+_CODEX_ROOT = ".codex"
+_ROOT_CANDIDATES = (*_OPENCODE_ROOTS, _CODEX_ROOT, "AGENTS.md", "CLAUDE.md")
 _OPENCODE_SKILLS = Path(".opencode") / "skills"
+# The .codex folders whose entries Gaia writes one by one.
+_CODEX_ENTRY_DIRS = ("agents", "skills")
 
 
 class ChannelNotRecorded(ValueError):
@@ -92,7 +92,24 @@ _WINDOWS_ENV_NAME = "GAIA_WORKSPACE_PATH"
 
 
 def manifest_path(workspace: Path) -> Path:
-    """Where *workspace*'s manifest lives."""
+    """Where *workspace*'s manifest lives: ``.claude/``, or the ``.codex/`` or ``.opencode/`` an install without Claude Code wrote it in."""
+    claude = workspace / ".claude" / MANIFEST_NAME
+    hosts = (workspace / _CODEX_ROOT / MANIFEST_NAME, workspace / _OPENCODE_SKILLS.parent / MANIFEST_NAME)
+    return claude if claude.is_file() else next((path for path in hosts if path.is_file()), claude)
+
+
+def is_gaia_folder(folder: Path) -> bool:
+    """True when *folder* has a ``.claude/``, or the manifest of an install that wired only Codex or OpenCode."""
+    return (folder / ".claude").exists() or manifest_path(folder).is_file()
+
+
+def _first_manifest_path(workspace: Path, manifest: dict) -> Path:
+    """``.codex/`` or ``.opencode/`` for a first manifest no Claude Code channel shares, so that install writes no ``.claude``."""
+    if manifest.get("channel") not in CLAUDE_CODE_CHANNELS:
+        channels = manifest.get("package_channels", ())
+        for channel, root in ((CODEX_CHANNEL, _CODEX_ROOT), (OPENCODE_CHANNEL, _OPENCODE_SKILLS.parent)):
+            if channel in channels and (workspace / root).is_dir():
+                return workspace / root / MANIFEST_NAME
     return workspace / ".claude" / MANIFEST_NAME
 
 
@@ -140,15 +157,21 @@ def _abs(workspace: Path, key: str) -> Path:
 
 
 def capture(workspace: Path, extra: Iterable[Path] = ()) -> dict[str, dict]:
-    """State of ``.claude`` and its direct entries, the root candidates, OpenCode's skill links, and *extra* paths."""
+    """State of ``.claude`` and its direct entries, the root candidates, OpenCode's skill links, Codex's folder, and *extra* paths."""
     claude_dir = workspace / ".claude"
     opencode_skills = workspace / _OPENCODE_SKILLS
+    codex_dir = workspace / _CODEX_ROOT
     paths = [claude_dir, *(workspace / name for name in _ROOT_CANDIDATES), *extra]
     if claude_dir.is_dir() and not claude_dir.is_symlink():
         paths.extend(p for p in claude_dir.iterdir() if p.name != MANIFEST_NAME)
     if opencode_skills.is_dir() and not opencode_skills.is_symlink():
         paths.append(opencode_skills)
         paths.extend(opencode_skills.iterdir())
+    if codex_dir.is_dir() and not codex_dir.is_symlink():
+        paths.extend(p for p in codex_dir.iterdir() if p.name != MANIFEST_NAME)
+        for name in _CODEX_ENTRY_DIRS:
+            if (codex_dir / name).is_dir() and not (codex_dir / name).is_symlink():
+                paths.extend((codex_dir / name).iterdir())
     return {_key(workspace, p): _state_of(p) for p in paths}
 
 
@@ -165,7 +188,7 @@ def json_ops(before: Any, after: Any, path: tuple = ()) -> list[dict]:
             elif isinstance(value, list):
                 ops += [{"op": "mklist", "path": list(child)}, *json_ops([], value, child)]
             else:
-                ops.append({"op": "add", "path": list(child)})
+                ops.append({"op": "add", "path": list(child), "value": value})
         for key, value in before.items():
             if key not in after:
                 ops.append({"op": "remove", "path": [*path, key], "prior": value})
@@ -188,7 +211,10 @@ def _parent(doc: Any, path: list) -> Any:
 
 
 def revert_json(doc: Any, ops: list[dict]) -> Any:
-    """*doc* with *ops* undone; keys the user changed or added since are kept."""
+    """*doc* with *ops* undone; keys the user changed or added since are kept.
+
+    An ``add`` recorded before its value was (older manifests) is undone whatever the key holds now.
+    """
     doc = copy.deepcopy(doc)
     for op in reversed(ops):
         path = op["path"]
@@ -203,7 +229,8 @@ def revert_json(doc: Any, ops: list[dict]) -> Any:
             continue
         key, kind = path[-1], op["op"]
         if kind == "add":
-            parent.pop(key, None)
+            if "value" not in op or parent.get(key) == op["value"]:
+                parent.pop(key, None)
         elif kind in ("mkdict", "mklist"):
             if key in parent and not parent[key]:
                 del parent[key]
@@ -218,6 +245,16 @@ def revert_json(doc: Any, ops: list[dict]) -> Any:
                 i for i in op["removed"] if i not in current
             ]
     return doc
+
+
+def user_part(workspace: Path, name: str, doc: dict) -> dict | None:
+    """What *doc*, the JSON file *name* holds now, has that Gaia did not write; None when no manifest records that file."""
+    entries = (load(workspace) or {}).get("entries", [])
+    ops = next((entry["json_ops"] for entry in entries if entry["path"] == name and "json_ops" in entry), None)
+    if ops is None:
+        return None
+    written = [{**op, "op": "add"} if op["op"] == "set" else op for op in ops if op["op"] != "remove"]
+    return revert_json(doc, written)
 
 
 def _json_or_none(raw: bytes) -> Any:
@@ -390,8 +427,8 @@ def _holds_only(directory: Path, removed: set[Path]) -> bool:
 
 
 def _is_gaia_copy(workspace: Path, path: Path) -> bool:
-    """A directory Gaia's install copied in place of a link: under a Gaia name in .claude/, or one of OpenCode's skills."""
-    if path.parent == workspace / _OPENCODE_SKILLS:
+    """A directory Gaia's install copied in place of a link: under a Gaia name in .claude/, or one of OpenCode's or Codex's skills."""
+    if path.parent in (workspace / _OPENCODE_SKILLS, workspace / _CODEX_ROOT / "skills"):
         return True
     return path.parent == workspace / ".claude" and path.name in _GAIA_LINK_NAMES
 
@@ -404,15 +441,19 @@ def is_unmanifested_install(workspace: Path) -> bool:
 
 
 def _gaia_opencode_root(item: object) -> str | None:
-    """The Gaia package root an opencode.json ``plugin`` item loads, or None for a foreign plugin."""
+    """The Gaia package root an opencode.json plugin item loads -- its directory or the V1 file -- or None."""
     if not isinstance(item, str):
         return None
     path = Path(item.replace("\\", "/"))
-    if path.parts[-2:] != ("opencode", "plugin.ts"):
+    if path.parts[-2:] == ("opencode", "plugin.ts"):
+        root = path.parents[1]
+    elif path.name == "opencode":
+        root = path.parent
+    else:
         return None
-    package = _json_or_none(_read_bytes(path.parents[1] / "package.json"))
+    package = _json_or_none(_read_bytes(root / "package.json"))
     named = isinstance(package, dict) and package.get("name") == "@jaguilar87/gaia"
-    return str(path.parents[1]) if named or path.as_posix().endswith("/@jaguilar87/gaia/opencode/plugin.ts") else None
+    return str(root) if named or root.as_posix().endswith("/@jaguilar87/gaia") else None
 
 
 def _as_path(text: str) -> PurePath:
@@ -436,22 +477,30 @@ def _strip_opencode(workspace: Path, current: dict[str, dict]) -> dict[str, dict
     install is adopted by what ``configure_opencode_plugin`` writes: Gaia's
     plugin item, the agents whose prompt is a file of that package,
     ``default_agent``, and the skill links into the package; the user's own
-    plugins, agents and keys stay.
+    plugins, agents, keys and rules inside a Gaia agent stay.
     """
     from cli import _install_helpers as helpers  # noqa: PLC0415
 
     config = _json_or_none(current.get("opencode.json", {}).get("bytes", b""))
-    plugins = config.get("plugin") if isinstance(config, dict) else None
-    roots = {root for root in map(_gaia_opencode_root, plugins or []) if root}
+    if not isinstance(config, dict):
+        return {}
+    roots = set()
+    doc = dict(config)
+    for key in ("plugin", "plugins"):
+        items = config.get(key)
+        if isinstance(items, list):
+            roots.update(root for root in map(_gaia_opencode_root, items) if root)
+            doc[key] = [item for item in items if not _gaia_opencode_root(item)]
     if not roots:
         return {}
-    doc = {**config, "plugin": [item for item in plugins if not _gaia_opencode_root(item)]}
     agents = doc.get("agent")
     if isinstance(agents, dict):
-        doc["agent"] = {
-            name: agent for name, agent in agents.items()
-            if not (isinstance(agent, dict) and _prompt_inside(agent.get("prompt"), roots))
+        own = {
+            name: helpers.unrecorded_agent_rules(agent)
+            if isinstance(agent, dict) and _prompt_inside(agent.get("prompt"), roots) else agent
+            for name, agent in agents.items()
         }
+        doc["agent"] = {name: agent for name, agent in own.items() if agent or agent == agents[name]}
     if doc.get("default_agent") == "gaia-orchestrator":
         del doc["default_agent"]
     doc = {key: value for key, value in doc.items() if value not in ([], {})}
@@ -650,6 +699,8 @@ def record(
 
 def _write(workspace: Path, manifest: dict) -> None:
     path = manifest_path(workspace)
+    if not path.is_file():
+        path = _first_manifest_path(workspace, manifest)
     if path.parent.is_dir():
         path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
@@ -660,6 +711,21 @@ def recorded_channels(manifest: dict | None) -> list[str]:
         return []
     claude = [manifest.get("channel")] if manifest.get("channel") in CLAUDE_CODE_CHANNELS else []
     return sorted({*manifest.get("package_channels", ()), *claude})
+
+
+def hosts_without_claude_code(workspace: Path) -> list[str]:
+    """The hosts `gaia install` wired in *workspace* when Claude Code is not one of them, else an empty list."""
+    recorded = recorded_channels(load(workspace))
+    if set(recorded) & set(CLAUDE_CODE_CHANNELS) or _claude_footprint(workspace):
+        return []
+    return recorded
+
+
+def missing_entries(workspace: Path) -> list[str]:
+    """Paths the manifest says Gaia wrote that no longer exist, a link whose target is gone included."""
+    entries = (load(workspace) or {}).get("entries", [])
+    return [entry["path"] for entry in entries
+            if entry["written"]["type"] != "absent" and not _abs(workspace, entry["path"]).exists()]
 
 
 def uninstall_command(workspace: Path, channel: str) -> str:
@@ -679,7 +745,10 @@ def entry_channel(manifest: dict, key: str) -> str | None:
     """
     if key == ".claude" or Path(key).is_absolute():
         return None
-    return OPENCODE_CHANNEL if Path(key).parts[0] in _OPENCODE_ROOTS else manifest.get("channel")
+    root = Path(key).parts[0]
+    if root == _CODEX_ROOT:
+        return CODEX_CHANNEL
+    return OPENCODE_CHANNEL if root in _OPENCODE_ROOTS else manifest.get("channel")
 
 
 def _uninstall_channel(workspace: Path, manifest: dict, channel: str, remaining: list[str], *,

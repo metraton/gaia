@@ -1,8 +1,8 @@
 # Build
 
-`build/gaia.manifest.json` declares what the single Gaia plugin ships and how its hooks are registered. Neither host reads it: Claude Code reads the files generated from it at the package root, `hooks/hooks.json` and `.claude-plugin/plugin.json`, and OpenCode reads the generated `opencode/agent-inventory.json`. Gaia ships one plugin, `gaia` (`scripts/build-plugin.py::VALID_PLUGINS`); there is no `dist/` bundle, because the npm package root is the plugin, and `.claude-plugin/marketplace.json` advertises it with `source: "."`, so `/plugin marketplace add metraton/gaia#<ref>` installs that ref at the version its `plugin.json` declares.
+`build/gaia.manifest.json` declares what the single Gaia plugin ships and how its hooks are registered. Neither host reads it: Claude Code reads the files generated from it at the package root, `hooks/hooks.json` and `.claude-plugin/plugin.json`, and OpenCode reads the generated `opencode/agent-inventory.json`. Gaia ships one plugin, `gaia` (`scripts/build-plugin.py::VALID_PLUGINS`); there is no `dist/` bundle, because the npm package root is the plugin, and `.claude-plugin/marketplace.json` advertises it with `source: "."`, so `claude plugin marketplace add metraton/gaia#<ref> --scope local` installs that ref at the version its `plugin.json` declares.
 
-The manifest carries no permissions. The permission set merged into a workspace's `settings.local.json` is `hooks/modules/core/plugin_setup.py::OPS_PERMISSIONS`: an allow list and an empty ask list, with no deny rule. The `commands` array is empty; Gaia ships no slash-command files.
+The manifest carries no permissions. The permission set merged into a workspace's `settings.local.json` is `hooks/modules/core/plugin_setup.py::PERMISSIONS`: an allow list, with no ask or deny rule. The `commands` array is empty; Gaia ships no slash-command files.
 
 ## How it is wired in
 
@@ -37,7 +37,7 @@ The manifest's keys:
 - `modules` -- the Python hook-module directories; `"all"` resolves to `ALL_RESOLUTION["modules"]` in `scripts/build-plugin.py`. Not the same thing as `host_mods`.
 - `agents` -- an explicit list of agent files, also the OpenCode inventory.
 - `skills`, `tools`, `config` -- `"all"` (the whole directory) or a list of paths.
-- `bin`, `include` -- the CLI and the runtime support it imports (`gaia/`, the database bootstrap scripts, `opencode/`).
+- `bin`, `include` -- the CLI and the runtime support it imports (`gaia/`, the database bootstrap scripts, `opencode/`, and the Codex launchers, floor and MCP server under `hooks/codex_*`).
 - `version` -- always `"from:package.json"`.
 
 ## Conventions

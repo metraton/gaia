@@ -23,6 +23,7 @@ GAIA_REPLAY_DECLARED=tools/validator_replay/declared/<task>.json \
 
 - `GAIA_REPLAY_OLD`: the old revision, any revision of the line under test that holds `tests/hooks/modules/security/test_effect_and_target_truth_table.py`, the harness each worker loads. When unset, `replay.py::run` raises a `ValueError` naming the variable before it reads the store or extracts anything.
 - `GAIA_REPLAY_SAMPLE`: replay a deterministic sample of at least that many history and approval commands (`replay.py::draw`, one of each program word first). When unset, the full corpus runs, which takes hours.
+- `GAIA_REPLAY_MATCH`: replay only the history and approval commands this regular expression finds, to read a guard's new refusals in minutes. The report names it, so a filtered run is not taken for a full one.
 - `GAIA_REPLAY_OUT`: where the report goes. When unset, `~/.gaia/scratch/validator-replay-<timestamp>`.
 - `GAIA_REPLAY_DECLARED`: the declared file of the task. When unset, nothing is declared.
 - `GAIA_REPLAY_DB`: the store to read. When unset, `~/.gaia/gaia.db`.
@@ -54,6 +55,7 @@ __init__.py      package marker
 - `history_newly_asking_max_count` and `history_newly_asking_max_fraction`: history commands that were `FREE` and now ask, counted and as a share of the history corpus. A command whose key or exact text has an entry under `reviews`, or whose new rule has one under `tightened_rules`, is an intended change and is left out.
 - `pinned_changes_max_outside_declared`: changes to a truth row or a curated case (`replay.py::PINNED`) whose key the declared file does not list under `truth_rows`.
 - `loosened_unreviewed_max`: changes that move to `FREE`, or out of `BLOCKED`, with no entry under `reviews` for their key or their exact command.
+- `newly_blocked_unreasoned_max`: history and approval commands that were `FREE`, `SIGNED` or `UNKNOWN` and are now `BLOCKED`, with no reason under `new_refusals` for the hash of that command. Neither `reviews` nor `tightened_rules` answers for one: a refusal leaves no way to go on, so each is read by hand.
 - `new_errors_max`: units that classified on the old side and fail on the new one. A `timeout` is not counted.
 
 **A declared file** is `declared/<task>.json` with these keys:
@@ -62,6 +64,7 @@ __init__.py      package marker
 - `truth_rows`: the keys of the truth rows and curated cases the change is meant to move.
 - `reviews`: a key or an exact command, mapped to the sentence of review that accepts its loosening, or a history command's new ask.
 - `tightened_rules` (optional): a rule id mapped to the review that accepts every history command newly asking under that rule, for a change that asks a whole class by design; it never excuses a loosening or a pinned row.
+- `new_refusals` (optional): the SHA-256 of a stored command (`replay.py::command_hash`, printed beside each change in `report.md`) mapped to why it is refused now: the protected path it writes, moves or deletes, or the program that could not be proven a reader. No command text goes in the repository. A command that only reads, mentions a path or writes elsewhere gets no reason: the guard is what has to change.
 - `justification`: the run it was measured on and the changes by class.
 
 Add one per validator change and pass it with `GAIA_REPLAY_DECLARED`. A block of tasks guarded by one replay against a shared base gets one file named for the block (`declared/block-a.json`), whose `task` names the block and whose keys gather what each task declared.
@@ -70,7 +73,7 @@ Add one per validator change and pass it with `GAIA_REPLAY_DECLARED`. A block of
 
 - The first lines give the revisions, the corpus sizes, the sample, the seconds taken and the violations. The run passed only if the violations line reads `none`. An `old side` or `new side` violation means that side did not run: read its `worker.log` under `<out>/old` or `<out>/new`.
 - Each corpus then has a matrix with old verdicts as rows and new ones as columns. Off-diagonal cells are the moves.
-- `Changes` lists each move as `[corpus] OLD(rule) -> NEW(rule)` with its key and command.
+- `Changes` lists each move as `[corpus] OLD(rule) -> NEW(rule)` with the hash of its command, its key and the command.
 - Errors on either side are listed apart and never count as changes; the run only caps the new errors.
 - Timing tables by command length and the ten slowest units show where classification is slow.
 

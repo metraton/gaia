@@ -90,6 +90,14 @@ monotonic, and the engine will not re-run a frozen version. Two
 unrelated features ready at once get consecutive versions (e.g. v19 and v20),
 never bundled.
 
+Since v81 each seal records `schema_version.checksum`, the SHA-256 of the file
+it applied (line endings normalized). A build whose file under a checksummed
+number differs, or that lacks that file, is refused by apply and shown as
+`diverged` by `gaia migrate plan`: two release lines never number different
+migrations the same way. A run records checksums only for the migrations it
+applied itself; seals made before v81 by another build stay NULL, unverified,
+since this build's file under that number proves nothing about what they ran.
+
 ---
 
 ## 1b. A chain that reaches DATA runs only after a verified backup or a consent

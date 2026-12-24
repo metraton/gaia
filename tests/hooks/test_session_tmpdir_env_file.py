@@ -13,7 +13,7 @@ for _p in (str(REPO_ROOT / "hooks"), str(REPO_ROOT)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from modules.session.session_tmpdir import export_session_tmpdir
+from modules.session.session_tmpdir import bash_path, export_session_cli, export_session_tmpdir
 
 PROBE = "import os, tempfile; print(os.environ['TMPDIR']); print(tempfile.gettempdir())"
 
@@ -94,3 +94,40 @@ def test_without_an_env_file_nothing_is_written_and_nothing_fails(tmp_path, monk
 
     assert export_session_tmpdir(env_file, "sess-one") is None
     assert not (tmp_path / "data" / "tmp").exists()
+
+
+def test_a_bare_gaia_in_the_session_shell_runs_this_install_cli_and_not_a_shared_one(tmp_path):
+    install_bin, shared_bin = tmp_path / "install" / "bin", tmp_path / "shared-bin"
+    for folder in (install_bin, shared_bin):
+        folder.mkdir(parents=True)
+        (folder / "gaia").write_text("#!/bin/sh\n")
+        (folder / "gaia").chmod(0o755)
+    env_file = tmp_path / "env.sh"
+
+    export_session_cli(str(env_file), install_bin)
+    export_session_cli(str(env_file), install_bin)
+
+    script = f". {shlex.quote(str(env_file))}; command -v gaia"
+    run = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                         env={**os.environ, "PATH": f"{shared_bin}:/usr/bin:/bin"})
+    assert run.stdout.strip() == str(install_bin / "gaia")
+    assert len([line for line in env_file.read_text().splitlines() if line.startswith("export PATH=")]) == 1
+
+
+@pytest.mark.parametrize("directory, entry", [
+    (r"C:\Users\user\ws\node_modules\@jaguilar87\gaia\bin", "/c/Users/user/ws/node_modules/@jaguilar87/gaia/bin"),
+    (r"D:\Program Files\gaia\bin", "/d/Program Files/gaia/bin"),
+    (r"\\server\share\gaia\bin", "//server/share/gaia/bin"),
+])
+def test_a_windows_bin_folder_is_written_as_one_git_bash_path_entry(directory, entry):
+    assert bash_path(directory, windows=True) == entry
+
+
+def test_a_windows_export_line_keeps_the_entry_whole_before_the_colon(tmp_path):
+    install_bin = tmp_path / "install" / "bin"
+    install_bin.mkdir(parents=True)
+    (install_bin / "gaia").write_text("")
+    env_file = tmp_path / "env.sh"
+
+    assert export_session_cli(str(env_file), install_bin, windows=True)
+    assert env_file.read_text() == f'export PATH={shlex.quote(install_bin.as_posix())}:"$PATH"\n'

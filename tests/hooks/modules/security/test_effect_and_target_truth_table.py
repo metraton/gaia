@@ -438,6 +438,7 @@ REFUSAL_SITES = {
     "validate::ownership_reason": ["floor-contract-ownership-own-row"],
     "validate::caller_reason": ["floor-cli-caller-unnamed-write"],
     "validate::pp_write_reason": ["floor-protected-install-cp", "floor-protected-install-sed"],
+    "validate::unproven_write.reason": ["floor-protected-unknown-program", "floor-gaia-db-unknown-program"],
     "_shell_write_floor::reason": ["floor-shell-write-redirect", "floor-shell-write-tee", "floor-shell-write-sed-i"],
     "validate::Obfuscated shell nesting detected: {unwr": ["floor-obfuscated-nesting"],
     "validate::Command blocked by security policy: {blo": ["floor-aws-delete-vpc", "floor-rm-root", "floor-disk-dd"],
@@ -464,6 +465,7 @@ PASSTHROUGH_SITES = {
     ),
 }
 UNCOVERED_SITES = {
+    "path_shell_floor::rejection_message(file)": "fires on the Codex host alone, which a truth row cannot name; test_path_shell_guard.py drives it",
     "_command_floor::Command blocked by flag classifier: {fla": "reached by a destructive git command the verb ladder leaves free (git stash drop); test_validator_by_principle.py pins it inside a chain",
     "validate::The command is {len(command)} characters": "a command over 64 KiB; test_validator_by_principle.py pins it",
     "validate::The host event names its turn '{turn}', ": (

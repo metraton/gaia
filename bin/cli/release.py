@@ -1,6 +1,6 @@
 """
-gaia release -- release-flow CLI group: `gaia release check` and
-`gaia release publish`.
+gaia release -- release-flow CLI group: `gaia release check`, `publish`,
+`smoke` and `set-stable`.
 
 `gaia release check [--functional]` runs the gaia-release skill's Layer 2
 runbook as ONE local/offline command. It first installs the locked Node
@@ -38,9 +38,9 @@ shared drift-free convergence gate:
      inspects the SAME tarball gate 2 installs, without starting OpenCode: it
      extracts it, wires it into a throwaway workspace through the wiring
      `gaia install --channel opencode` uses (`_install_helpers.configure_opencode_plugin`),
-     and FAILs naming whatever is missing -- opencode/plugin.ts, a file it
-     resolves relative to itself (./bridge.py, ../bin/gaia, an imported
-     module), an inventoried agent or `{file:...}` prompt, a skill link. The
+     and FAILs naming whatever is missing -- opencode/index.ts, a file it
+     resolves relative to itself (./bridge.py, an imported module), an
+     inventoried agent or `{file:...}` prompt, a skill link. The
      live OpenCode run stays a manual check.
 
 Gates 1-4 are each a subprocess call to the EXISTING script/binary -- this
@@ -63,8 +63,10 @@ actionably rather than mid-sequence: it verifies the account the `--gh`
 program runs as has push/admin on metraton/gaia, that tag `v<version>` does
 not already exist (local or remote), that pytest-xdist is importable (`npm
 test` uses `-n auto`), and that the origin branch the push targets can be
-fast-forwarded to HEAD -- `main` for a stable. If any precondition fails, NO
-step runs. Then it runs, strictly
+fast-forwarded to HEAD -- for a stable, HEAD must be `main`'s tip already
+declaring it (`set-stable` moved the release branch there before its PR
+merged), steps 2 and 5 are skipped and step 7 pushes only the tag. If any
+precondition fails, NO step runs. Then it runs, strictly
 in order and stopping at the first failure (these steps are causally
 dependent, unlike `check`'s always-run-all-gates design):
 
@@ -127,6 +129,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -145,6 +148,8 @@ from cli import _converge  # type: ignore  # noqa: E402
 from cli import _install_helpers  # type: ignore  # noqa: E402
 from cli import _install_state  # type: ignore  # noqa: E402
 from cli import _install_smoke  # type: ignore  # noqa: E402
+from cli import _opencode_load  # type: ignore  # noqa: E402
+from cli import _codex_load  # type: ignore  # noqa: E402
 from cli import _pack_helpers  # type: ignore  # noqa: E402
 from cli._pack_helpers import _is_source_checkout  # type: ignore  # noqa: E402
 
@@ -545,8 +550,8 @@ def gate_convergence(repo_root: Path, *, workspace: Path | None = None) -> dict[
     version in this repo's `package.json`.
 
     FAILs only on reverse-direction schema drift (the live `~/.gaia/gaia.db`
-    is newer than EXPECTED_SCHEMA_VERSION), which bootstrap would refuse to
-    install over. Stale or absent surfaces are reported without failing, and an
+    is newer than EXPECTED_SCHEMA_VERSION and its min_code_version does not
+    admit this code), which bootstrap would refuse to install over. Stale or absent surfaces are reported without failing, and an
     inspection error is a SKIP. Read-only.
     """
     t0 = _now_ms()
@@ -559,14 +564,12 @@ def gate_convergence(repo_root: Path, *, workspace: Path | None = None) -> dict[
         origin_version = None
 
     from cli.doctor import EXPECTED_SCHEMA_VERSION, _active_channels  # noqa: PLC0415
-    from cli import install as install_mod  # noqa: PLC0415
 
     report = _converge.run_convergence_report(
         ws,
         origin_version=origin_version,
         expected_version=EXPECTED_SCHEMA_VERSION,
         db_path=_converge.default_db_path(),
-        npm_global_bin=install_mod._npm_global_prefix(),
         plugin_channel=_active_channels(Path(ws))["plugin"],
         quiet=True,
     )
@@ -586,9 +589,9 @@ def gate_convergence(repo_root: Path, *, workspace: Path | None = None) -> dict[
     return {"name": name, "status": "PASS", "detail": detail or "ok", "duration_ms": duration}
 
 
-# plugin.ts reaches the files beside it in two ways: `new URL(<ref>,
-# import.meta.url)` for the files it spawns (./bridge.py, ../bin/gaia), and
-# `from <ref>` for the modules it imports, which Bun resolves without an extension.
+# index.ts and the modules it imports reach the files beside them in two ways:
+# `new URL(<ref>, import.meta.url)` for the files they spawn (./bridge.py), and
+# `from <ref>` for the modules they import, which Bun resolves without an extension.
 _TS_RELATIVE_REF = re.compile(
     r"""new\s+URL\(\s*["'](\.{1,2}/[^"']+)["']\s*,\s*import\.meta\.url"""
     r"""|from\s+["'](\.{1,2}/[^"']+)["']"""
@@ -622,8 +625,57 @@ def gate_opencode_surface(pack: dict[str, Any]) -> dict[str, Any]:
             workspace.mkdir()
             problems = _opencode_surface_problems(root / "package", workspace)
 
-    detail = "\n".join(problems) or "plugin.ts, the files it resolves, agents and skills all present"
+    detail = "\n".join(problems) or "index.ts, the files it resolves, agents and skills all present"
     return {"name": name, "status": "FAIL" if problems else "PASS", "detail": detail, "duration_ms": _now_ms() - t0}
+
+
+def gate_opencode_load(pack: dict[str, Any]) -> dict[str, Any]:
+    """Gate 8: gate 2's tarball laid out in a folder loads in a real OpenCode 2 started in an isolated home (`_opencode_load.check_package`).
+
+    SKIPs only when no OpenCode 2 binary is found (``GAIA_OPENCODE2_BIN`` or ``opencode`` on PATH).
+    """
+    t0 = _now_ms()
+    name = "opencode:load"
+    if pack.get("action") == "error":
+        return {"name": name, "status": "FAIL", "detail": f"npm pack failed: {pack.get('details')}", "duration_ms": _now_ms() - t0}
+    binary = _opencode_load.find_binary()
+    if binary is None:
+        return {"name": name, "status": "SKIP", "duration_ms": _now_ms() - t0,
+                "detail": "no OpenCode 2 binary (GAIA_OPENCODE2_BIN or opencode on PATH); the load is unchecked"}
+    with tempfile.TemporaryDirectory(prefix="gaia-release-check-load-") as tmp:
+        try:
+            package = _opencode_load.lay_out(Path(pack["tarball"]), Path(tmp).resolve())
+        except (OSError, tarfile.TarError) as exc:
+            return {"name": name, "status": "FAIL", "detail": f"cannot extract {pack['tarball']}: {exc}",
+                    "duration_ms": _now_ms() - t0}
+        result = _opencode_load.check_package(package, binary=binary)
+    loads = [e for e in result["events"] if e.kind == "loaded"]
+    detail = ("\n".join(result["problems"]) if not result["loaded"]
+              else f"OpenCode {loads[-1].host_version or '?'} logged: {loads[-1].text}")
+    return {"name": name, "status": "PASS" if result["loaded"] else "FAIL", "detail": detail,
+            "duration_ms": _now_ms() - t0}
+
+
+def gate_codex_load(pack: dict[str, Any]) -> dict[str, Any]:
+    """Gate 9: gate 2's tarball loads in a real Codex (`_codex_load.check_tarball`); SKIPs only with no Codex binary."""
+    t0 = _now_ms()
+    name = "codex:load"
+    if pack.get("action") == "error":
+        return {"name": name, "status": "FAIL", "detail": f"npm pack failed: {pack.get('details')}", "duration_ms": _now_ms() - t0}
+    binary = _codex_load.find_binary()
+    if binary is None:
+        return {"name": name, "status": "SKIP", "duration_ms": _now_ms() - t0,
+                "detail": "no Codex binary (GAIA_CODEX_BIN or codex on PATH); the load is unchecked"}
+    try:
+        result = _codex_load.check_tarball(Path(pack["tarball"]), binary=binary)
+    except (OSError, tarfile.TarError) as exc:
+        return {"name": name, "status": "FAIL", "detail": f"cannot install {pack['tarball']}: {exc}",
+                "duration_ms": _now_ms() - t0}
+    hooks = sorted({line.get("hook") for line in result.get("trace", []) if line.get("session") == result.get("thread")})
+    detail = ("\n".join(result["problems"]) if not result["loaded"]
+              else f"session {result['thread']} registered with host codex and got its birth block; traced hooks: {', '.join(hooks)}")
+    return {"name": name, "status": "PASS" if result["loaded"] else "FAIL", "detail": detail,
+            "duration_ms": _now_ms() - t0}
 
 
 def gate_install_smoke(pack: dict[str, Any]) -> dict[str, Any]:
@@ -638,14 +690,8 @@ def gate_install_smoke(pack: dict[str, Any]) -> dict[str, Any]:
 
 
 def live_channels(version: str, workspace: Path | None) -> list[_install_smoke.Channel]:
-    """The installs of *version* on this machine: the marketplace plugin cache, npm global, and *workspace*'s node_modules."""
-    from cli import install as install_mod  # noqa: PLC0415
-
+    """The installs of *version* on this machine: the marketplace plugin cache, shared by every plugin folder, and the npm copy in *workspace*."""
     found = [("marketplace", _install_state.claude_plugins_dir() / "cache" / "gaia-marketplace" / "gaia" / version, None)]
-    shim_dir = install_mod._npm_global_prefix()
-    if shim_dir is not None:
-        modules = shim_dir / "node_modules" if os.name == "nt" else shim_dir.parent / "lib" / "node_modules"
-        found.append(("npm-global", modules / "@jaguilar87" / "gaia", shim_dir))
     if workspace is not None:
         modules = workspace / "node_modules"
         found.append(("npm-local", modules / "@jaguilar87" / "gaia", modules / ".bin"))
@@ -676,12 +722,13 @@ def run_live_smoke(version: str, workspace: Path | None) -> dict[str, Any]:
     name = "install:smoke (live)"
     channels = live_channels(version, workspace)
     names = [channel.name for channel in channels]
-    missing = [need for need in ("marketplace", "npm") if not any(n.startswith(need) for n in names)]
+    missing = [need for need in ("marketplace", "npm-local") if need not in names]
     if missing:
         detail = (
-            f"{version} is not installed through {' and '.join(missing)} on this machine (found: "
-            f"{', '.join(names) or 'none'}). Install it as users do, with the steps "
-            f"`gaia doctor --target {version}` names for this machine, and re-run."
+            f"{version} is not installed through {' and '.join(missing)} (found: {', '.join(names) or 'none'}). "
+            "The plugin and npm refuse each other in one folder, so install it in two folders as users do, "
+            f"with the steps `gaia doctor --target {version}` names in each, and re-run with "
+            "--workspace <the folder that installed it with npm>."
         )
         return {"name": name, "status": "FAIL", "detail": detail, "duration_ms": _now_ms() - t0}
     problems, passed = _install_smoke.smoke_installed(channels, version)
@@ -700,16 +747,17 @@ def run_live_smoke(version: str, workspace: Path | None) -> dict[str, Any]:
 def _opencode_surface_problems(package: Path, workspace: Path) -> list[str]:
     """Wire *package* into *workspace* as `gaia install --channel opencode` does and name what does not resolve.
 
-    Checked: opencode/plugin.ts and every relative reference it (or a module it
+    Checked: opencode/index.ts and every relative reference it (or a module it
     imports) resolves; every agent the inventory names, since the wiring skips a
-    missing one silently; opencode.json's plugin[] entry and each `{file:...}`
-    agent prompt; one .opencode/skills link per packaged skill.
+    missing one silently; opencode.json's plugins[] directory entry and each
+    `{file:...}` agent prompt; one .opencode/skills link per packaged skill.
     """
-    plugin = package / "opencode" / "plugin.ts"
-    if not plugin.is_file():
-        return ["opencode/plugin.ts is missing from the package"]
+    plugin_dir = package / "opencode"
+    entry = plugin_dir / "index.ts"
+    if not entry.is_file():
+        return ["opencode/index.ts is missing from the package"]
 
-    problems = _missing_plugin_references(package, plugin)
+    problems = _missing_plugin_references(package, entry)
     problems += [
         f"{source.relative_to(package).as_posix()} (named by the OpenCode agent inventory) is missing from the package"
         for source in _install_helpers._opencode_agent_sources(package)
@@ -721,8 +769,8 @@ def _opencode_surface_problems(package: Path, workspace: Path) -> list[str]:
         return [*problems, f"OpenCode install wiring failed: {wired['details']}"]
     config = json.loads((workspace / "opencode.json").read_text(encoding="utf-8"))
 
-    if not any(Path(entry).resolve() == plugin for entry in config.get("plugin", [])):
-        problems.append(f"opencode.json plugin[] does not point at the packaged opencode/plugin.ts: {config.get('plugin')}")
+    if not any(Path(item).resolve() == plugin_dir.resolve() for item in config.get("plugins", [])):
+        problems.append(f"opencode.json plugins[] does not point at the packaged opencode/ directory: {config.get('plugins')}")
     for agent, spec in config.get("agent", {}).items():
         prompt = spec.get("prompt", "")
         target = re.fullmatch(r"\{file:(.+)\}", prompt)
@@ -761,7 +809,6 @@ def _missing_plugin_references(package: Path, plugin: Path) -> list[str]:
             elif import_ref:
                 pending.append(target.resolve())
     return problems
-
 
 
 def resolve_publish_version(repo_root: Path, version_arg: str) -> tuple[str | None, str | None]:
@@ -853,8 +900,8 @@ def _check_promoted_from_rc(repo_root: Path, version: str, *, timeout: int = 30)
     if not live_smoke_record(candidate).is_file():
         return (
             f"RC {candidate} has no passed live smoke on this machine: install it through the "
-            f"marketplace and npm as users do, then run `gaia release smoke --live --version {candidate} "
-            f"--workspace <folder>`."
+            f"marketplace in one folder and npm in another as users do, then run `gaia release smoke --live "
+            f"--version {candidate} --workspace <the npm folder>`."
         )
     changed = _git_out(repo_root, ["diff", "--name-only", commit, "HEAD"], timeout=timeout)
     if changed is None:
@@ -1075,18 +1122,19 @@ def step_git_tag(repo_root: Path, version: str, *, timeout: int = 30) -> dict[st
     }
 
 
-def _push_command(version: str, branch: str) -> list[str]:
-    return [
-        "git", "push", "--atomic", _PUSH_REMOTE,
-        f"HEAD:refs/heads/{branch}", f"refs/tags/v{version}",
-    ]
+def _push_command(version: str | None, branch: str | None) -> list[str]:
+    if branch and version:
+        return ["git", "push", "--atomic", _PUSH_REMOTE, f"HEAD:refs/heads/{branch}", f"refs/tags/v{version}"]
+    if branch:
+        return ["git", "push", _PUSH_REMOTE, f"HEAD:refs/heads/{branch}"]
+    return ["git", "push", _PUSH_REMOTE, f"refs/tags/v{version}"]
 
 
-def step_git_push(repo_root: Path, version: str, branch: str, *, timeout: int = 180) -> dict[str, Any]:
-    """Step 7: push the release commit to origin's *branch* and tag
-    ``v<version>`` with it, both or neither. TIER 3 -- mutates the remote.
+def step_git_push(repo_root: Path, version: str | None, branch: str | None, *, timeout: int = 180) -> dict[str, Any]:
+    """Push HEAD to origin's *branch*, tag ``v<version>``, or both atomically. TIER 3.
 
-    The refspec names the remote branch, so the local branch may be called
+    An RC publish pushes both, a stable publish only its tag, `set-stable` only
+    the branch. The refspec names the remote branch, so the local branch may be called
     anything (a Gaia worktree always sits on its own). It carries no `+` and no
     `--force`: git refuses a non-fast-forward.
     """
@@ -1125,7 +1173,7 @@ def step_gh_release_create(
 
 # Publish preconditions gate (T0, read-only). It runs before step 1 of
 # run_release_publish so a missing permission or dependency fails before any
-# step mutates. Nothing here mutates.
+# step mutates. Nothing here writes a ref or anything remote.
 
 def _check_gh_push_permission(
     repo_root: Path, *, gh: str = _DEFAULT_GH, repo: str = _PUBLISH_REPO, timeout: int = 30
@@ -1214,7 +1262,7 @@ def resolve_push_branch(
 
 def _check_push_fast_forward(repo_root: Path, branch: str, *, timeout: int = 30) -> str | None:
     """Return an actionable error unless origin's *branch* exists and HEAD
-    descends from its tip, so the never-forced push of step 7 is a fast-forward."""
+    descends from its tip, so the never-forced branch push is a fast-forward."""
     remote = _git_out(repo_root, ["ls-remote", _PUSH_REMOTE, f"refs/heads/{branch}"], timeout=timeout)
     if remote is None:
         return f"could not read {_PUSH_REMOTE}/{branch} (git ls-remote failed)"
@@ -1271,7 +1319,7 @@ def _check_release_branch(version: str, push_branch: str | None) -> str | None:
 
     A stable reaches `latest` everywhere, so it ships only what main holds; the
     marketplace serves main (`source: "."`, no ref) to every plugin user, so an
-    RC there reaches all of them. Reads the push target step 7 fast-forwards.
+    RC there reaches all of them. Reads the push target `resolve_push_branch` names.
     """
     if _is_prerelease(version):
         if push_branch != "main":
@@ -1290,6 +1338,49 @@ def _check_release_branch(version: str, push_branch: str | None) -> str | None:
         f"release would push to {shown}. Merge to main and publish from there, "
         f"or publish a pre-release instead (`gaia release publish {version}-rc.N`)."
     )
+
+
+def _version_at_head(repo_root: Path, path: str, *, timeout: int = 30) -> tuple[str | None, str | None]:
+    """The version *path* declares in HEAD's tree: (version, None), (None, why it is unreadable), or (None, None) when absent."""
+    text = _git_out(repo_root, ["show", f"HEAD:{path}"], timeout=timeout)
+    if text is None:
+        return None, None
+    try:
+        data = tomllib.loads(text)["project"] if path.endswith(".toml") else json.loads(text)
+        version = data["version"]
+    except (ValueError, KeyError, TypeError) as exc:
+        return None, f"{path} at HEAD declares no readable version ({type(exc).__name__}: {exc})"
+    if not isinstance(version, str):
+        return None, f"{path} at HEAD declares a version that is not a string: {version!r}"
+    return version, None
+
+
+def _check_stable_at_main_tip(repo_root: Path, version: str, *, timeout: int = 30) -> str | None:
+    """Why stable *version* cannot be tagged on HEAD -- HEAD is not origin/main's tip, or does not declare it -- or None."""
+    if _is_prerelease(version):
+        return None
+    problems = []
+    for path in ("package.json", ".claude-plugin/plugin.json", "pyproject.toml"):
+        declared, error = _version_at_head(repo_root, path, timeout=timeout)
+        if error:
+            problems.append(error)
+        elif declared is None and path == "package.json":
+            problems.append("package.json is missing from HEAD")
+        elif declared is not None and declared != version:
+            problems.append(f"{path} declares {declared}, not {version}")
+    if problems:
+        return (
+            f"{'; '.join(problems)}: run `gaia release set-stable {version}` on release/{version}, "
+            f"let its CI pass and merge its PR into main, then publish from main's tip."
+        )
+    head = _git_out(repo_root, ["rev-parse", "HEAD"], timeout=timeout)
+    tip = (_git_out(repo_root, ["ls-remote", _PUSH_REMOTE, "refs/heads/main"], timeout=timeout) or "").split("\t", 1)[0]
+    if not head or head != tip:
+        return (
+            f"HEAD {(head or 'unknown')[:12]} is not {_PUSH_REMOTE}/main's tip {tip[:12] or 'unknown'}: "
+            f"a stable is tagged on what main holds and never pushes main. Check out {_PUSH_REMOTE}/main and re-run."
+        )
+    return None
 
 
 def _xdist_available() -> bool:
@@ -1322,8 +1413,8 @@ def preflight_publish(
     """T0 read-only preconditions gate, run BEFORE step 1 of the publish
     sequence. Aggregates every definite blocker into ONE actionable FAIL so a
     release stops early -- before any mutation -- rather than mid-sequence.
-    Never mutates anything. The result carries ``push_branch``, the origin
-    branch step 7 pushes to.
+    It writes no ref and nothing remote; check 6 may fetch an RC's objects by
+    its tag. The result carries ``push_branch``, the origin branch it resolved.
 
     Checks:
       1. the account *gh* runs as has push/admin on ``metraton/gaia``;
@@ -1331,7 +1422,8 @@ def preflight_publish(
       3. pytest-xdist is importable (`npm test` uses `-n auto`);
       4. the push target resolves and HEAD fast-forwards it;
       5. a stable version pushes to ``main``, a pre-release to any other branch;
-      6. a stable version is promoted from a published, live-smoked RC.
+      6. a stable version is promoted from a published, live-smoked RC;
+      7. a stable version is what HEAD declares, and HEAD is origin/main's tip.
     """
     t0 = _now_ms()
     name = "preconditions"
@@ -1345,6 +1437,7 @@ def preflight_publish(
             branch_error or _check_push_fast_forward(repo_root, push_branch, timeout=timeout),
             _check_release_branch(version, push_branch),
             _check_promoted_from_rc(repo_root, version, timeout=timeout),
+            _check_stable_at_main_tip(repo_root, version, timeout=timeout),
         )
         if p
     ]
@@ -1391,16 +1484,30 @@ def run_release_publish(
         return [preflight]
     push_branch = preflight.get("push_branch")
 
-    steps = (
-        lambda: step_node_deps(repo_root),
-        lambda: step_release_prepare(repo_root, version),
-        lambda: step_sandbox_install(repo_root),
-        lambda: gate_tests(repo_root, local_suite=local_suite, allowed_changes=_VERSION_SOURCES, gh=gh),
-        lambda: step_git_commit(repo_root, version),
-        lambda: step_git_tag(repo_root, version),
-        lambda: step_git_push(repo_root, version, push_branch),
-        lambda: step_gh_release_create(repo_root, version, gh=gh),
-    )
+    if _is_prerelease(version):
+        steps = (
+            lambda: step_node_deps(repo_root),
+            lambda: step_release_prepare(repo_root, version),
+            lambda: step_sandbox_install(repo_root),
+            lambda: gate_tests(repo_root, local_suite=local_suite, allowed_changes=_VERSION_SOURCES, gh=gh),
+            lambda: step_git_commit(repo_root, version),
+            lambda: step_git_tag(repo_root, version),
+            lambda: step_git_push(repo_root, version, push_branch),
+            lambda: step_gh_release_create(repo_root, version, gh=gh),
+        )
+    else:
+        steps = (
+            lambda: step_node_deps(repo_root),
+            lambda: step_sandbox_install(repo_root),
+            lambda: gate_tests(repo_root, local_suite=local_suite, gh=gh),
+            lambda: step_git_tag(repo_root, version),
+            lambda: step_git_push(repo_root, version, None),
+            lambda: step_gh_release_create(repo_root, version, gh=gh),
+        )
+    return _run_until_failure(steps)
+
+
+def _run_until_failure(steps) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for step in steps:
         result = step()
@@ -1408,6 +1515,67 @@ def run_release_publish(
         if result["status"] == "FAIL":
             break
     return results
+
+
+def preflight_set_stable(
+    repo_root: Path, version: str | None = None, *, branch: str | None = None, timeout: int = 30
+) -> dict[str, Any]:
+    """Read-only gate of `set-stable`: a clean tree whose HEAD declares an x.y.z-rc.N of *version*, pushed to release/x.y.z."""
+    t0 = _now_ms()
+    current, error = _version_at_head(repo_root, "package.json", timeout=timeout)
+    candidate = re.fullmatch(r"(\d+\.\d+\.\d+)-rc\.\d+", current or "")
+    stable = candidate.group(1) if candidate else None
+    problems = []
+    if error or current is None:
+        problems.append(error or "package.json is missing from HEAD")
+    elif not stable:
+        problems.append(
+            f"package.json declares {current}, not an x.y.z-rc.N candidate: set-stable moves a release "
+            f"branch from its candidate to the stable it promotes"
+        )
+    elif version and version != stable:
+        problems.append(f"the branch holds candidates of {stable}, not {version}; name {stable} or none")
+    changed = _changed_paths(repo_root)
+    if changed is None:
+        problems.append("git status failed, so the tree cannot be shown to match HEAD")
+    elif changed:
+        problems.append(
+            f"the working tree differs from HEAD ({', '.join(changed[:5])}); the stable commit would "
+            f"carry it. Commit or remove it and re-run."
+        )
+    push_branch, branch_error = resolve_push_branch(repo_root, branch, timeout=timeout)
+    expected = f"release/{stable or '<x.y.z>'}"
+    if branch_error:
+        problems.append(branch_error)
+    elif push_branch != expected:
+        problems.append(
+            f"set-stable pushes only to {expected}, not {push_branch}: main receives the stable "
+            f"through the release PR, never from this command"
+        )
+    elif stable:
+        fast_forward_error = _check_push_fast_forward(repo_root, push_branch, timeout=timeout)
+        if fast_forward_error:
+            problems.append(fast_forward_error)
+    status = "FAIL" if problems else "PASS"
+    detail = "\n".join(f"  - {p}" for p in problems) or f"{current} on {_PUSH_REMOTE}/{push_branch} becomes {stable}"
+    return {"name": "preconditions", "status": status, "detail": detail, "duration_ms": _now_ms() - t0,
+            "stable": stable, "push_branch": push_branch}
+
+
+def run_release_set_stable(
+    repo_root: Path, version: str | None = None, *, branch: str | None = None
+) -> list[dict[str, Any]]:
+    """Move origin's release/x.y.z from x.y.z-rc.N to x.y.z -- bump, commit, push that branch only -- so its PR may reach main."""
+    preflight = preflight_set_stable(repo_root, version, branch=branch)
+    if preflight["status"] != "PASS":
+        return [preflight]
+    stable, push_branch = preflight["stable"], preflight["push_branch"]
+    return [preflight] + _run_until_failure((
+        lambda: step_node_deps(repo_root),
+        lambda: step_release_prepare(repo_root, stable),
+        lambda: step_git_commit(repo_root, stable),
+        lambda: step_git_push(repo_root, None, push_branch),
+    ))
 
 
 def build_publish_plan(
@@ -1430,10 +1598,11 @@ def build_publish_plan(
             "cmd": f"green CI verdict for HEAD ({_CI_VERDICT_HELPER} --gh {gh}), else npm test",
             "tier": "read-only, else local",
         }
+    prerelease = _is_prerelease(version)
     release_cmd = [gh, "release", "create", tag, "--title", tag, "--generate-notes"]
-    if _is_prerelease(version):
+    if prerelease:
         release_cmd.append("--prerelease")
-    return [
+    plan = [
         {
             "name": "node deps",
             "cmd": f"{' '.join(_NODE_DEPS_INSTALL)}, unless node_modules holds every declared dependency",
@@ -1456,10 +1625,16 @@ def build_publish_plan(
             "tier": "local-safe",
         },
         {"name": "git tag", "cmd": f"git tag -a {tag} -m 'Release {tag}'", "tier": "local-safe"},
-        {"name": "git push", "cmd": " ".join(_push_command(version, push_branch or "<branch>")), "tier": "T3"},
+        {
+            "name": "git push",
+            "cmd": " ".join(_push_command(version, (push_branch or "<branch>") if prerelease else None)),
+            "tier": "T3",
+        },
         {"name": "gh release create", "cmd": " ".join(release_cmd), "tier": "T3"},
     ]
-
+    if prerelease:
+        return plan
+    return [step for step in plan if step["name"] not in ("release:prepare", "git commit")]
 
 
 def run_release_check(
@@ -1492,6 +1667,8 @@ def run_release_check(
             gate_convergence(repo_root),
             gate_opencode_surface(pack),
             gate_install_smoke(pack),
+            gate_opencode_load(pack),
+            gate_codex_load(pack),
         ]
     return results
 
@@ -1552,7 +1729,6 @@ def _report_publish_plan(
     )
 
 
-
 def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
     """Register the 'release' subcommand group with the root parser."""
     p = subparsers.add_parser(
@@ -1593,16 +1769,27 @@ def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
             "                                    without starting OpenCode: wires it into a\n"
             "                                    temp workspace as `gaia install --channel\n"
             "                                    opencode` does and FAILs naming what is\n"
-            "                                    missing (opencode/plugin.ts, ./bridge.py,\n"
-            "                                    ../bin/gaia, an agent {file:...}, a skill link)\n"
+            "                                    missing (opencode/index.ts, ./bridge.py,\n"
+            "                                    an agent {file:...}, a skill link)\n"
             "  7. install:smoke               -- gate 2's tarball laid out as every install\n"
-            "                                    channel (marketplace cache, npm local and\n"
-            "                                    global with their launchers, dev-plugin); each\n"
+            "                                    channel (marketplace cache, npm in the folder\n"
+            "                                    with its node_modules/.bin, dev-plugin); each\n"
             "                                    copy's own hooks must let the orchestrator and\n"
             "                                    a subagent run --version, now, doctor, memory\n"
             "                                    show, approvals question and contract finalize\n"
             "                                    from a workspace, and its prompt hook must name\n"
             "                                    the seeded conversation preference\n"
+            "  8. opencode:load               -- gate 2's tarball laid out in a folder, served\n"
+            "                                    by a real OpenCode 2 in an isolated home: PASS\n"
+            "                                    on its log's 'loading plugin' line for\n"
+            "                                    opencode/index.ts with no load failure; SKIPs\n"
+            "                                    with no OpenCode 2 (GAIA_OPENCODE2_BIN or PATH)\n"
+            "  9. codex:load                  -- gate 2's tarball installed with --channel codex\n"
+            "                                    in an isolated home, one codex exec turn against\n"
+            "                                    a loopback scripted model: PASS when its session\n"
+            "                                    row names host codex and SessionStart left a\n"
+            "                                    hook trace line; SKIPs with no Codex\n"
+            "                                    (GAIA_CODEX_BIN or PATH)\n"
             "\n"
             "No npm publish and no external repo. Gate 4 reads the GitHub API; the\n"
             "other gates reach only what npm pack/install already reach for.\n"
@@ -1643,8 +1830,8 @@ def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
             "gate 7 does.\n"
             "\n"
             "With --live --version <rc>: run the same set on the copies of <rc> installed on\n"
-            "this machine through the marketplace plugin and npm (global, or --workspace's\n"
-            "node_modules), and record the pass. A stable is promoted only from an RC that\n"
+            "this machine: the marketplace plugin (installed in one folder) and npm in\n"
+            "--workspace (a second folder: the two refuse each other in one), and record the pass. A stable is promoted only from an RC that\n"
             "was published to the rc channel, installed that way, and passed here.\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -1706,6 +1893,10 @@ def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
             "that RC must have passed `gaia release smoke --live` on this machine after\n"
             "being installed through the marketplace plugin and npm, and HEAD must hold\n"
             "the RC's tree (version sources aside). The preconditions gate refuses otherwise.\n"
+            "\n"
+            "A stable publishes from main's tip, which must already declare <version>\n"
+            "(`gaia release set-stable` on the release branch, CI green, PR merged): it\n"
+            "skips steps 2 and 5, tags HEAD and pushes only the tag -- never main.\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -1746,6 +1937,30 @@ def register(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
         help="Suppress step-by-step progress output; only print the final summary",
     )
     p_publish.set_defaults(func=cmd_release_publish)
+
+    p_stable = sub.add_parser(
+        "set-stable",
+        help="Move a release branch from x.y.z-rc.N to the stable x.y.z before its PR merges into main",
+        description=(
+            "The step between the last RC and the stable publish. HEAD's package.json must\n"
+            "declare x.y.z-rc.N and the push target must be origin's release/x.y.z (never\n"
+            "main). Then: node deps, release:prepare x.y.z (bumps every version source and\n"
+            "folds the CHANGELOG), git commit, and a fast-forward push of HEAD to\n"
+            "release/x.y.z with no tag. Next: CI green, merge the PR into main, then\n"
+            "`gaia release publish x.y.z` from main's tip.\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p_stable.add_argument(
+        "version", nargs="?", default=None,
+        help="The stable x.y.z; refused unless the branch holds candidates of it (default: read from package.json)",
+    )
+    p_stable.add_argument(
+        "--branch", default=None, metavar="NAME",
+        help="origin release branch to push (default: resolved as publish resolves it; must be release/x.y.z)",
+    )
+    p_stable.add_argument("--quiet", action="store_true", default=False, help="Only print the final summary")
+    p_stable.set_defaults(func=cmd_release_set_stable)
 
     return p
 
@@ -1847,6 +2062,17 @@ def cmd_release_publish(args: argparse.Namespace) -> int:
     return 1 if any(r["status"] == "FAIL" for r in results) else 0
 
 
+def cmd_release_set_stable(args: argparse.Namespace) -> int:
+    """Execute `gaia release set-stable [version]`."""
+    root, src_err = resolve_source_root()
+    if src_err:
+        print(f"gaia release set-stable: {src_err}", file=sys.stderr)
+        return 1
+    results = run_release_set_stable(root, getattr(args, "version", None), branch=getattr(args, "branch", None))
+    _report(results, quiet=bool(getattr(args, "quiet", False)), title="gaia release set-stable -- the release branch's stable")
+    return 1 if any(r["status"] == "FAIL" for r in results) else 0
+
+
 def cmd_release(args: argparse.Namespace) -> int:
     """Top-level dispatcher for 'gaia release'.
 
@@ -1869,6 +2095,7 @@ def _release_default(args: argparse.Namespace) -> int:
     print("                                                       -- the install smoke set; --live records an RC's pass")
     print("  publish [version] [--dry-run] [--local-suite] [--gh PROGRAM] [--branch NAME]")
     print("                                                       -- trigger the Layer 3 release pipeline")
+    print("  set-stable [version] [--branch NAME]                 -- move release/x.y.z from its RC to the stable")
     print("")
     print("Run 'gaia release --help' for more information.")
     return 0

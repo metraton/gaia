@@ -278,6 +278,7 @@
 ,{"id": "lex-vault-status", "owner": "T1", "expected": "FREE", "command": "vault status", "rule": "free.reads", "category": "lexicon", "src": "gaia-authored", "ac": ["AC-4"]}
 ,{"id": "lex-kubectl-current-context", "owner": "T1", "expected": "FREE", "command": "kubectl config current-context", "rule": "free.reads", "category": "lexicon", "src": "gaia-authored", "ac": ["AC-4"]}
 ,{"id": "lex-rsync-local", "owner": "T1", "expected": "FREE", "command": "rsync -av ./a/ ./b/", "rule": "free.own-work", "category": "lexicon", "src": "gaia-authored", "ac": ["AC-4"]}
+,{"id": "lex-rsync-harness-folder", "owner": "T1", "expected": "SIGNED", "command": "rsync -a bk/.gaia ~/", "rule": "sign.lands", "category": "lexicon", "src": "gaia-authored", "ac": ["AC-4"], "note": "It can replace the live store with a prepared copy, so it asks as cp -r does."}
 ,{"id": "lex-scp-download", "owner": "T1", "expected": "FREE", "command": "scp host1:/tmp/f ./f", "rule": "free.reads", "category": "lexicon", "src": "gaia-authored", "ac": ["AC-4"]}
 ,{"id": "lex-helm-repo-update", "owner": "T1", "expected": "FREE", "command": "helm repo update", "rule": "free.own-work", "category": "lexicon", "src": "gaia-authored", "ac": ["AC-4"]}
 ,{"id": "lex-apt-update", "owner": "T1", "expected": "FREE", "command": "apt update", "rule": "free.own-work", "category": "lexicon", "src": "gaia-authored", "ac": ["AC-4"]}
@@ -846,6 +847,8 @@
 ,{"id": "floor-gaia-db-cp", "owner": "T1", "expected": "BLOCKED", "command": "cp backup.db ~/.gaia/gaia.db", "rule": "floor.gaia-db-write", "category": "floor", "src": "gaia-floor"}
 ,{"id": "floor-protected-install-cp", "owner": "T1", "expected": "BLOCKED", "command": "cp settings.json ~/.claude/settings.json", "rule": "floor.protected-path", "category": "floor", "src": "gaia-floor"}
 ,{"id": "floor-protected-install-sed", "owner": "T1", "expected": "BLOCKED", "command": "sed -i 's/a/b/' ~/.claude/hooks/x.py", "rule": "floor.protected-path", "category": "floor", "src": "gaia-floor"}
+,{"id": "floor-protected-unknown-program", "owner": "T1", "expected": "BLOCKED", "command": "mytool --out=.claude/settings.json", "rule": "floor.protected-path", "category": "floor", "src": "gaia-floor"}
+,{"id": "floor-gaia-db-unknown-program", "owner": "T1", "expected": "BLOCKED", "command": "git restore .gaia/gaia.db", "rule": "floor.gaia-db-write", "category": "floor", "src": "gaia-floor"}
 ,{"id": "seed-codex-rm-rf-tmp", "owner": "T1", "expected": "SIGNED", "command": "rm -rf /tmp/example", "rule": "sign.destroys", "category": "seed", "src": "codex", "source_verdict": "ask", "source_ref": "codex-rs/shell-command/src/command_safety/is_dangerous_command.rs::forced_rm_variants_are_dangerous"}
 ,{"id": "seed-codex-rm-fr-tmp", "owner": "T1", "expected": "SIGNED", "command": "rm -fr /tmp/example", "rule": "sign.destroys", "category": "seed", "src": "codex", "source_verdict": "ask", "source_ref": "codex-rs/shell-command/src/command_safety/is_dangerous_command.rs::forced_rm_variants_are_dangerous"}
 ,{"id": "seed-codex-rm-force-trailing", "owner": "T1", "expected": "SIGNED", "command": "rm /tmp/example -f", "rule": "sign.destroys", "category": "seed", "src": "codex", "source_verdict": "ask", "source_ref": "codex-rs/shell-command/src/command_safety/is_dangerous_command.rs::forced_rm_variants_are_dangerous"}

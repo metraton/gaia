@@ -281,6 +281,8 @@ WRITE the orchestrator owns -- coordination state, in bounded shapes.
                  steer the plan without judging or authoring it: the planner
                  proposes and applies a change, a verifier records verdicts;
                  withdraw drops an open change that will not be applied.
+                 approve of a change over a failed gate takes
+                 --rewrites-failed-gate and is T3: the user decides and signs.
   task           set-status (no --override) | gate reverify
   session        resume-point set
   notifications  ack | add | snooze | cancel
@@ -539,10 +541,37 @@ def _caller_refusal(argv):
     ), rest
 
 
+def _unregistered_codex_refusal(argv):
+    """Refuse a write from a Codex shell whose session Gaia's SessionStart never recorded (D399): its hooks did not run."""
+    session = os.environ.get("CODEX_SESSION_ID", "").strip()
+    if not session:
+        return None
+    hooks_dir = str(_PACKAGE_ROOT / "hooks")
+    if hooks_dir not in sys.path:
+        sys.path.insert(0, hooks_dir)
+    from gaia.agent_identity import split_caller
+    from modules.security.cli_caller_guard import unnamed_write
+    from modules.session.session_registry import registered_host
+
+    phrase = unnamed_write(split_caller(argv)[1])
+    if phrase is None or registered_host(session) == "codex":
+        return None
+    return (
+        f"this Codex session never registered with Gaia (its hooks did not run), so "
+        f"'{' '.join(('gaia', *phrase))}' did not run. Trust this folder's project and hooks in Codex, "
+        "then start a new session."
+    )
+
+
 def main(argv=None):
     """CLI entry point. Returns exit code."""
     raw_argv = sys.argv[1:] if argv is None else list(argv)
     os.environ.setdefault("GAIA_STORE_ENTRY_POINT", "bin/gaia")
+
+    unregistered = _unregistered_codex_refusal(raw_argv)
+    if unregistered is not None:
+        print(f"gaia: {unregistered}", file=sys.stderr)
+        return 2
 
     refusal, raw_argv = _caller_refusal(raw_argv)
     if refusal is not None:

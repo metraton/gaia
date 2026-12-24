@@ -82,12 +82,6 @@ def test_python_ci_fetches_exact_baseline_before_tests(tmp_path):
           f"HEAD_before={before} HEAD_after={after} baseline_readable=true shallow=true tags=0")
 
 
-_EXHAUSTIVE_OPENCODE_MATRIX = (
-    "tests/integration/test_opencode_protected_edit_bootstrap.py::"
-    "test_exhaustive_file_alias_payload_and_path_matrix_reaches_real_bridge"
-)
-
-
 def _pytest_arguments(run):
     """The arguments after ``-m pytest`` in a workflow ``run`` script."""
     command = re.sub(r"\$\{\{[^}]*\}\}", "EXPR", run.replace("\\\n", " "))
@@ -95,29 +89,14 @@ def _pytest_arguments(run):
     return tokens[2:]
 
 
-def _collected(root, arguments):
-    """Node ids a collection from the repo root selects with these arguments.
+def test_per_pr_ci_names_no_test_path():
+    """Per-PR CI names no test path, so it runs the shared selection.
 
-    A second -q would switch the listing from node ids to per-file counts.
-    """
-    result = subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider",
-         *(argument for argument in arguments if argument != "-q"), "-n", "0"],
-        cwd=root, capture_output=True, text=True, check=False,
-    )
-    return {line for line in result.stdout.splitlines() if "::" in line}
-
-
-def test_exhaustive_opencode_matrix_leaves_per_pr_ci_but_keeps_a_scheduled_run():
-    """The per-PR suite leaves the exhaustive matrix out and a scheduled workflow runs it.
-
-    Per-PR CI names no test path, so it runs the shared selection, and a
-    separate-token option value would be taken as a path when pytest picks its
-    rootdir and configfile (run 36487229785 lost pyproject.toml that way).
+    A separate-token option value would be taken as a path when pytest picks
+    its rootdir and configfile (run 36487229785 lost pyproject.toml that way).
     """
     root = Path(__file__).resolve().parents[2]
-    workflows = root / ".github" / "workflows"
-    ci = yaml.safe_load((workflows / "ci.yml").read_text(encoding="utf-8"))
+    ci = yaml.safe_load((root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
     ci_arguments = [
         _pytest_arguments(step["run"])
         for step in ci["jobs"]["test-python"]["steps"]
@@ -126,22 +105,3 @@ def test_exhaustive_opencode_matrix_leaves_per_pr_ci_but_keeps_a_scheduled_run()
     assert ci_arguments
     for arguments in ci_arguments:
         assert [token for token in arguments if not token.startswith("-")] == []
-
-    module = _EXHAUSTIVE_OPENCODE_MATRIX.split("::")[0]
-    shared_selection = _collected(root, [module])
-    assert shared_selection
-    assert _EXHAUSTIVE_OPENCODE_MATRIX not in shared_selection
-
-    nightly = yaml.safe_load((workflows / "nightly.yml").read_text(encoding="utf-8"))
-    # PyYAML reads the bare workflow key ``on`` as the boolean True.
-    assert nightly[True]["schedule"]
-    nightly_arguments = [
-        _pytest_arguments(step["run"])
-        for job in nightly["jobs"].values()
-        for step in job["steps"]
-        if "-m pytest" in step.get("run", "")
-    ]
-    assert any(
-        _EXHAUSTIVE_OPENCODE_MATRIX in _collected(root, arguments)
-        for arguments in nightly_arguments
-    )

@@ -13,6 +13,8 @@ first CLI use (for any subcommand outside `_LAZY_BOOTSTRAP_SKIP`: `install`,
 it, without npm or pnpm ever running a lifecycle script. Workspace `.claude/` config is applied on demand by
 running `gaia install` (this module) or by the SessionStart hook.
 
+Footprint: per folder; only the `~/.gaia` data home is shared (INSTALL.md, Footprint).
+
 Responsibilities (in order):
   1. Run `gaia migrate apply --apply-after-backup` (`cli.migrate`, engine
      `scripts/bootstrap_database.py`): a verified backup stands in for the
@@ -22,8 +24,9 @@ Responsibilities (in order):
      schema source is `gaia/store/schema.sql`. Then seed
      `agent_contract_permissions` and `surface_routing`; a seeding failure is
      reported and does not abort.
-  2. Configure workspace `.claude/settings.json` (create if missing).
-  3. Merge gaia permissions, env vars, agent identity and hidden attribution
+  2. Leave workspace `.claude/settings.json` to the user: Gaia neither creates
+     nor edits it (releases before 5.9.1 created an empty one).
+  3. Merge gaia permissions, env vars, agent identity, auto-compact and hidden attribution
      into `.claude/settings.local.json`; outside a git working tree, also
      force `worktree.bgIsolation: "none"` there.
   4. Register Gaia's hooks in `.claude/settings.local.json` through the single
@@ -64,32 +67,20 @@ Flags:
                      bootstrapper explicitly.
   --workspace PATH   Workspace where settings/symlinks/registry are
                      written (default: $INIT_CWD when npm sets it, else cwd).
-  --channel CHANNEL  npm wires Claude Code through this package, opencode
-                     wires OpenCode. Without it the workspace decides
-                     (`detect_channels`). An explicit npm refuses while the
-                     Claude Code plugin is enabled for the workspace;
-                     opencode joins either. `--host claude_code|opencode` is
-                     the older alias.
+  --channel CHANNEL  npm (Claude Code), opencode, or codex (the folder's `.codex/`);
+                     without it the workspace decides. An explicit npm refuses while
+                     the Claude Code plugin is enabled; `--host` is the older alias.
   --skip-workspace   Bootstrap the DB only; skip workspace configuration.
                      Useful when running install just to refresh the DB
                      schema from a non-Gaia directory.
-  --path             Opt in to the writes outside the workspace: the
-                     ~/.local/bin/gaia launcher (a symlink to this package's
-                     bin/gaia; `gaia.cmd` + `gaia.ps1` on Windows) and, on
-                     Windows, `setx GAIA_WORKSPACE_PATH`. Without it install
-                     writes no launcher and sets no variable (the database,
-                     install lock and error marker under ~/.gaia aside); a
-                     launcher a 5.x install wrote for this workspace is
-                     migrated either way. `--no-path` is still accepted and
-                     does nothing.
-  --strict-wiring    Exit 1 when any requested host or required wiring step
+  --strict-wiring   Exit 1 when any requested host or required wiring step
                      fails or is skipped.
 
 Every file and settings key install writes is recorded in the workspace's
-manifest, `.claude/gaia-manifest.json` (`cli/_manifest.py`), which
-`gaia uninstall` reverts exactly. A workspace wired by an install that
-predates the manifest is adopted on the next install. `gaia update` is an
-alias of this command.
+manifest (`cli/_manifest.py`): `.claude/gaia-manifest.json`, or `.codex/` or
+`.opencode/` without a Claude Code channel. `gaia uninstall` reverts it exactly.
+A workspace wired by an install that predates the manifest is adopted on the
+next install. `gaia update` is an alias of this command.
 """
 
 from __future__ import annotations
@@ -98,13 +89,12 @@ import argparse
 import dataclasses
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 # bin/cli/install.py -> bin/cli -> bin -> gaia/
 _PACKAGE_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -115,11 +105,12 @@ if str(_PACKAGE_ROOT) not in sys.path:
 # Helpers shared with `gaia update`. Module-relative import works when run
 # via `python bin/gaia install` because bin/ is on sys.path.
 from cli import _install_helpers  # type: ignore  # noqa: E402
+from cli import _codex_install  # type: ignore  # noqa: E402
 from cli import migrate  # type: ignore  # noqa: E402
 from cli import _manifest  # type: ignore  # noqa: E402
 from cli import _legacy_cleanup  # type: ignore  # noqa: E402
 from gaia.paths import db_path as _resolved_db_path  # noqa: E402
-from gaia import path_launcher  # noqa: E402
+from gaia.project import gaia_command  # noqa: E402
 
 _BOOTSTRAP_SCRIPT = migrate.ENGINE
 
@@ -127,31 +118,14 @@ _SEED_CONTRACT_PERMS = _PACKAGE_ROOT / "tools" / "scan" / "seed_contract_permiss
 _SEED_SURFACE_ROUTING = _PACKAGE_ROOT / "tools" / "scan" / "seed_surface_routing.py"
 
 # ---------------------------------------------------------------------------
-# Channel selection
+# Channel selection (the host table, HOSTS, follows the wirers below)
 # ---------------------------------------------------------------------------
-#
-# The hosts the package channels wire. One point of truth for this parser AND
-# `gaia dev`'s, which imports these names rather than repeating them.
-#
-# Deliberately NOT derived from `hooks/adapters/registry.py::_REGISTRY` at
-# runtime, for two reasons that hold at import time:
-#   * `hooks/` ships no `__init__.py`, so it is not an importable package from
-#     the source root; only tests reach it, via the sys.path insert in
-#     `tests/conftest.py`.
-#   * `bin/gaia` imports ONLY the single plugin module argv names, precisely so
-#     an invocation does not pay for unrelated modules. Reaching the registry
-#     would pull `hooks/adapters/claude_code.py` (1,800+ lines) into every
-#     `gaia install --help`.
-# The divergence that duplication invites is caught instead by the parity
-# tripwire in `tests/cli/test_host_multi_install.py`, which does import the
-# registry and fails if the two sets stop matching.
-SUPPORTED_HOSTS = ("claude_code", "opencode")
-PACKAGE_CHANNELS = {"npm": "claude_code", "opencode": "opencode"}
-HOST_ALIASES = {host: channel for channel, host in PACKAGE_CHANNELS.items()}
+
 CHANNEL_SUMMARIES = {
     "npm": "Claude Code, wired through this package into .claude/",
     "plugin": "Claude Code plugin gaia@gaia-dev, served from this build into the workspace",
     "opencode": "OpenCode, wired through this package into opencode.json; joins either Claude Code channel",
+    "codex": "Codex, wired through this package into .codex/; joins any other channel",
 }
 _PLUGIN_SCOPES = {"settings.local.json": "local", "settings.json": "project", "user settings": "user"}
 
@@ -167,8 +141,9 @@ def missing_channel_message(choices: Sequence[str]) -> str:
     lines = ["name a channel with --channel; there is no default:"]
     lines += [f"  {name:<9} {CHANNEL_SUMMARIES[name]}" for name in choices]
     if "plugin" not in choices:
-        lines.append("The Claude Code plugin is installed by Claude Code: claude plugin install "
-                     "gaia@gaia-marketplace, or gaia dev --channel plugin for a source build.")
+        lines.append("The Claude Code plugin is installed by Claude Code, from the install folder: "
+                     "claude plugin install gaia@gaia-marketplace --scope local, "
+                     "or gaia dev --channel plugin for a source build.")
     return "\n".join(lines)
 
 
@@ -206,493 +181,12 @@ def channel_conflict(workspace: Path, channel: str) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# PATH launcher (~/.local/bin/gaia)
+# npm global prefix (read by the install-state planner, `gaia dev` and `gaia release`)
 # ---------------------------------------------------------------------------
 #
-# Platform split: the launcher form is chosen by platform. This is a
-# hard guard, not a preference -- a bash script has no meaning to the Windows
-# shell (PowerShell opens an "open with" dialog on an extensionless file), and
-# the POSIX shim's ``{workspace}/node_modules/...`` target does not exist under
-# ``npm install -g`` on any platform. So:
-#
-#   * POSIX  -> one symlink at ``<link>`` to the selected package's declared
-#       ``bin/gaia`` entry. Following that link preserves package provenance
-#       for the orchestrator's trusted-binary check.
-#   * Windows -> ``<link>.cmd`` and ``<link>.ps1``, each of which
-#       (a) bakes the resolved workspace path,
-#       (b) exports ``GAIA_WORKSPACE_PATH`` so `gaia doctor` resolves the
-#           correct workspace from the env instead of deriving it from
-#           ``__file__`` (which, via the npm global shim, lands in the npm
-#           prefix and yields a false CRITICAL -- see doctor._derive_workspace),
-#       (c) execs the ACTUAL installed ``bin/gaia`` dispatcher
-#           (``_gaia_entrypoint()`` = ``<package_root>/bin/gaia``), which is
-#           valid for BOTH a global (`-g`) and a local install, unlike the
-#           legacy POSIX shim's workspace-relative ``node_modules`` path.
-#
-# PATH precedence vs npm's own shim (Windows): `npm install -g @jaguilar87/gaia`
-# writes its own ``gaia.cmd`` into the npm global prefix (on PATH), and that
-# shim execs ``bin/gaia`` WITHOUT setting GAIA_WORKSPACE_PATH. Gaia's launcher
-# wins over it only when Gaia's own bin dir (default ``~/.local/bin``) precedes
-# the npm prefix on PATH.
-#
-# Otherwise npm's shim wins, ``__file__`` resolves into the npm prefix, and
-# ``doctor._derive_workspace`` derives the npm prefix as the "workspace" and
-# emits a false CRITICAL. Two things close it, independent of PATH order:
-#   1. `gaia install --path` on Windows PERSISTS GAIA_WORKSPACE_PATH to the USER
-#      environment (`setx`, see `_persist_workspace_env`). The next `gaia
-#      doctor` is a fresh process that inherits it, so doctor resolves the
-#      workspace via the env var regardless of which `gaia` won the PATH.
-#   2. `gaia install --path` WARNS when Gaia's launcher dir is not ahead of the
-#      npm prefix on PATH (see `_launcher_path_precedence`), so the
-#      shadowed-launcher condition is a visible, actionable signal instead of a
-#      silent surprise.
-#
-# On Windows, re-running `gaia install --path` from a different workspace
-# rewrites the launchers to point at that workspace and re-persists
-# GAIA_WORKSPACE_PATH (last-install-wins, single-valued). POSIX launchers select
-# a package, not a workspace.
-
-# Legacy POSIX launcher, retained only to recognize and migrate regular wrappers
-# written by earlier versions. New POSIX installs use a package-provenance
-# symlink instead.
-_LAUNCHER_TEMPLATE = """#!/bin/bash
-# gaia -- workspace-bound launcher (workspace path hardcoded at install time)
-# Generated by `gaia install`. Re-run install from another workspace to retarget.
-exec python3 "{workspace_path}/node_modules/@jaguilar87/gaia/bin/gaia" "$@"
-"""
-
-# Windows launchers. Both bake the resolved workspace, export GAIA_WORKSPACE_PATH,
-# and dispatch to the ACTUAL installed bin/gaia (global- or local-install safe).
-_CMD_LAUNCHER_TEMPLATE = """@echo off
-REM gaia -- workspace-bound launcher (generated by `gaia install`)
-REM Re-run install from another workspace to retarget. Exports GAIA_WORKSPACE_PATH
-REM so `gaia doctor` resolves this workspace instead of deriving from __file__.
-set "GAIA_WORKSPACE_PATH={workspace_path}"
-set "PYTHONUTF8=1"
-"{python}" "{gaia_bin}" %*
-"""
-
-_PS1_LAUNCHER_TEMPLATE = """# gaia -- workspace-bound launcher (generated by `gaia install`)
-# Re-run install from another workspace to retarget. Exports GAIA_WORKSPACE_PATH
-# so `gaia doctor` resolves this workspace instead of deriving from __file__.
-$env:GAIA_WORKSPACE_PATH = "{workspace_path}"
-$env:PYTHONUTF8 = "1"
-& "{python}" "{gaia_bin}" @args
-exit $LASTEXITCODE
-"""
-
-
-def _is_windows() -> bool:
-    """True on Windows. Isolated so the platform guard is trivially patchable."""
-    return sys.platform == "win32"
-
-
-def _gaia_entrypoint() -> Path:
-    """Absolute path to the installed ``bin/gaia`` dispatcher.
-
-    This is ``<package_root>/bin/gaia`` -- the real location of the running
-    Gaia package, which resolves correctly under both a global (`npm i -g`)
-    and a local install. The legacy POSIX shim's ``{workspace}/node_modules/...``
-    assumption breaks under `-g` (there is no workspace-relative node_modules);
-    the Windows launchers bake this resolved path instead.
-    """
-    return _PACKAGE_ROOT / "bin" / "gaia"
-
-
-def _render_launcher(workspace: Path) -> str:
-    """Render the legacy POSIX wrapper for migration detection.
-
-    The workspace must be an absolute, resolved path -- the rendered script
-    references it verbatim. Quoting in the template uses double quotes so
-    paths with spaces remain a single argument to ``exec``.
-    """
-    return _LAUNCHER_TEMPLATE.format(workspace_path=str(workspace))
-
-
-# What 5.x installs wrote at <link>.cmd / <link>.ps1: a bare `python`, no pinned
-# interpreter. Recognized by shape so install can replace them; never rendered.
-_5X_CMD_LAUNCHER_TEMPLATE = """@echo off
-REM gaia -- workspace-bound launcher (generated by `gaia install`)
-REM Re-run install from another workspace to retarget. Exports GAIA_WORKSPACE_PATH
-REM so `gaia doctor` resolves this workspace instead of deriving from __file__.
-set "GAIA_WORKSPACE_PATH={workspace_path}"
-python "{gaia_bin}" %*
-"""
-
-_5X_PS1_LAUNCHER_TEMPLATE = """# gaia -- workspace-bound launcher (generated by `gaia install`)
-# Re-run install from another workspace to retarget. Exports GAIA_WORKSPACE_PATH
-# so `gaia doctor` resolves this workspace instead of deriving from __file__.
-$env:GAIA_WORKSPACE_PATH = "{workspace_path}"
-& python "{gaia_bin}" @args
-exit $LASTEXITCODE
-"""
-
-
-def _is_5x_windows_launcher(path: Path, workspace: Path) -> bool:
-    """True when *path* holds the .cmd/.ps1 a 5.x install wrote for *workspace*, whichever package it ran."""
-    template = _5X_CMD_LAUNCHER_TEMPLATE if path.suffix == ".cmd" else _5X_PS1_LAUNCHER_TEMPLATE
-    pattern = (re.escape(template)
-               .replace(re.escape("{workspace_path}"), re.escape(str(workspace)))
-               .replace(re.escape("{gaia_bin}"), r'[^"\r\n]+'))
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return False
-    return re.fullmatch(pattern, text.lstrip("﻿").replace("\r\n", "\n")) is not None
-
-
-def _legacy_launcher(workspace: Path, link: str = "~/.local/bin/gaia") -> bool:
-    """True when *link* (its .cmd/.ps1 on Windows) is what a 5.x install wrote for *workspace*; install migrates it even without --path."""
-    path = Path(link).expanduser()
-    if _is_windows():
-        return any(_is_5x_windows_launcher(path.with_suffix(suffix), workspace) for suffix in (".cmd", ".ps1"))
-    if path.is_symlink() or not path.is_file():
-        return False
-    try:
-        return path.read_text(encoding="utf-8") == _render_launcher(workspace)
-    except (OSError, UnicodeDecodeError):
-        return False
-
-
-def _render_cmd_launcher(workspace: Path, gaia_bin: Path) -> str:
-    """Render the Windows ``gaia.cmd`` launcher (workspace + bin baked in)."""
-    return _CMD_LAUNCHER_TEMPLATE.format(
-        workspace_path=str(workspace), gaia_bin=str(gaia_bin), python=sys.executable
-    )
-
-
-def _render_ps1_launcher(workspace: Path, gaia_bin: Path) -> str:
-    """Render the Windows ``gaia.ps1`` launcher (workspace + bin baked in)."""
-    return _PS1_LAUNCHER_TEMPLATE.format(
-        workspace_path=str(workspace), gaia_bin=str(gaia_bin), python=sys.executable
-    )
-
-
-def _install_path_launcher(
-    target_path: Path | None = None,
-    link_path: Path | str = "~/.local/bin/gaia",
-    overwrite: bool = False,
-    workspace: Path | str | None = None,
-    gaia_bin: Path | str | None = None,
-) -> dict:
-    """Install the selected package's Gaia launcher at `link_path`.
-
-    Platform-guarded: on Windows this writes ``<link>.cmd`` and
-    ``<link>.ps1`` (see ``_install_windows_launchers``); on POSIX it writes a
-    symlink to the actual ``bin/gaia`` of the package running the installer.
-    Resolving the PATH winner therefore reaches the package manifest's declared
-    executable rather than an unprovable forwarding wrapper.
-
-    Behavior (POSIX):
-      - If `link_path` is the expected symlink: noop.
-      - If `link_path` is another symlink: retarget it (legacy migration).
-      - If `link_path` is a legacy generated wrapper: migrate it to the symlink.
-      - If `link_path` is a directory: skip.
-      - If `link_path` is a regular file with different content and
-        `overwrite=False`: skip.
-      - If `link_path` is a regular file with different content and
-        `overwrite=True`: replace.
-      - If `link_path` does not exist: create the symlink (and parent dir).
-
-    Args:
-        target_path: legacy name for the POSIX package entrypoint target.
-        link_path: where the shim is written (default ``~/.local/bin/gaia``).
-            On Windows, ``.cmd``/``.ps1`` suffixes are derived from this base.
-        overwrite: replace existing different-content files when True.
-        workspace: consumer workspace, used by Windows launchers and to
-            recognize wrappers generated by older POSIX installs.
-        gaia_bin: the selected package's ``bin/gaia`` dispatcher. Defaults to
-            ``_gaia_entrypoint()`` for both platforms.
-
-    Returns a dict with `action`, `path`, and `details`. `action` is one
-    of: created, replaced, migrated, noop, skipped, error.
-    """
-    link = Path(link_path).expanduser() if isinstance(link_path, str) else link_path
-    link = Path(link).expanduser()
-
-    if workspace is None:
-        workspace_resolved = Path.cwd().resolve()
-    else:
-        workspace_resolved = Path(workspace).expanduser().resolve()
-
-    entry = gaia_bin if gaia_bin is not None else target_path
-    entry = Path(entry).expanduser() if entry is not None else _gaia_entrypoint()
-    refused = path_launcher.refusal(entry.resolve().parent.parent, link)
-    if refused:
-        return {"action": "skipped", "path": str(link), "details": refused}
-
-    if _is_windows():
-        return _install_windows_launchers(
-            link=link,
-            workspace=workspace_resolved,
-            gaia_bin=entry,
-            overwrite=overwrite,
-        )
-
-    parent = link.parent
-    try:
-        parent.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        return {
-            "action": "error",
-            "path": str(link),
-            "details": f"failed to create parent {parent}: {exc}",
-        }
-
-    expected_target = entry.resolve()
-    if not expected_target.is_file():
-        return {
-            "action": "error",
-            "path": str(link),
-            "details": f"package entrypoint is not a file: {expected_target}",
-        }
-    legacy_wrapper = _render_launcher(workspace_resolved)
-
-    def _write_symlink() -> None:
-        link.symlink_to(expected_target)
-
-    if link.is_symlink():
-        try:
-            if link.resolve() == expected_target:
-                return {
-                    "action": "noop",
-                    "path": str(link),
-                    "details": "launcher already targets selected package entrypoint",
-                }
-        except OSError:
-            pass
-        try:
-            link.unlink()
-            _write_symlink()
-        except OSError as exc:
-            return {
-                "action": "error",
-                "path": str(link),
-                "details": f"failed to retarget launcher symlink: {exc}",
-            }
-        return {
-            "action": "migrated",
-            "path": str(link),
-            "details": "retargeted launcher symlink to selected package entrypoint",
-        }
-
-    if link.exists():
-        # Regular file or directory in the way.
-        if link.is_dir():
-            return {
-                "action": "skipped",
-                "path": str(link),
-                "details": "path is a directory; refusing to overwrite",
-            }
-        try:
-            current = link.read_text()
-        except OSError as exc:
-            return {
-                "action": "error",
-                "path": str(link),
-                "details": f"failed to read existing file: {exc}",
-            }
-        is_legacy_wrapper = current == legacy_wrapper
-        if not is_legacy_wrapper and not overwrite:
-            return {
-                "action": "skipped",
-                "path": str(link),
-                "details": (
-                    "file exists with different content; "
-                    "use --no-path to suppress or remove manually to refresh"
-                ),
-            }
-        try:
-            link.unlink()
-            _write_symlink()
-        except OSError as exc:
-            return {
-                "action": "error",
-                "path": str(link),
-                "details": f"failed to replace launcher: {exc}",
-            }
-        return {
-            "action": "migrated" if is_legacy_wrapper else "replaced",
-            "path": str(link),
-            "details": (
-                "migrated generated wrapper to package-provenance symlink"
-                if is_legacy_wrapper
-                else "replaced previous launcher with package-provenance symlink"
-            ),
-        }
-
-    # Path does not exist -- create launcher.
-    try:
-        _write_symlink()
-    except OSError as exc:
-        return {
-            "action": "error",
-            "path": str(link),
-            "details": f"failed to create launcher symlink: {exc}",
-        }
-    return {
-        "action": "created",
-        "path": str(link),
-        "details": "package-provenance launcher symlink installed",
-    }
-
-
-def _install_windows_launchers(
-    link: Path,
-    workspace: Path,
-    gaia_bin: Path,
-    overwrite: bool = False,
-) -> dict:
-    """Write the Windows ``gaia.cmd`` + ``gaia.ps1`` launchers.
-
-    Both are derived from ``link`` by suffix: ``<link>.cmd`` and ``<link>.ps1``
-    (so a default ``~/.local/bin/gaia`` yields ``gaia.cmd`` / ``gaia.ps1``).
-    Each bakes the resolved ``workspace``, exports ``GAIA_WORKSPACE_PATH``, and
-    dispatches to ``gaia_bin`` (the actual installed ``bin/gaia``).
-
-    Idempotent and non-destructive, mirroring the POSIX branch:
-      - missing            -> created
-      - present, matches   -> noop
-      - present, drifted   -> replaced (overwrite=True, or a launcher any
-                              `gaia install` wrote) / skipped (otherwise)
-      - a directory in the way -> skipped
-
-    The aggregate ``action`` is the "strongest" over the two files: error >
-    skipped > replaced > created > noop. ``path`` lists both files.
-    """
-    parent = link.parent
-    try:
-        parent.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        return {
-            "action": "error",
-            "path": str(link),
-            "details": f"failed to create parent {parent}: {exc}",
-        }
-
-    encodings = path_launcher.LAUNCHER_ENCODINGS
-    targets = [
-        (link.with_suffix(".cmd"), _render_cmd_launcher(workspace, gaia_bin), encodings[".cmd"]),
-        (link.with_suffix(".ps1"), _render_ps1_launcher(workspace, gaia_bin), encodings[".ps1"]),
-    ]
-
-    # Rank so the aggregate reports the most significant per-file outcome.
-    rank = {"noop": 0, "created": 1, "replaced": 2, "skipped": 3, "error": 4}
-    per_file: list[str] = []
-    worst = "noop"
-
-    for path, content, encoding in targets:
-        replace = overwrite or path_launcher.is_generated(path)
-        action = _write_windows_launcher_file(path, content, overwrite=replace, encoding=encoding)
-        per_file.append(f"{path.name}={action}")
-        if rank[action] > rank[worst]:
-            worst = action
-
-    return {
-        "action": worst,
-        "path": ", ".join(str(p) for p, _, _ in targets),
-        "details": "; ".join(per_file),
-    }
-
-
-def _write_windows_launcher_file(path: Path, content: str, overwrite: bool,
-                                 encoding: str | None = None) -> str:
-    """Write one Windows launcher file idempotently in *encoding* (None: the locale codec).
-
-    Returns the action string. A file that does not decode in *encoding*, such as
-    a .ps1 written in ANSI by an earlier version, counts as different content.
-    """
-    if path.is_dir():
-        return "skipped"
-    if path.exists():
-        try:
-            current = path.read_text(encoding=encoding)
-        except UnicodeDecodeError:
-            current = None
-        except OSError:
-            return "error"
-        if current == content:
-            return "noop"
-        if not overwrite:
-            return "skipped"
-        try:
-            path.write_text(content, encoding=encoding)
-        except OSError:
-            return "error"
-        return "replaced"
-    try:
-        path.write_text(content, encoding=encoding)
-    except OSError:
-        return "error"
-    return "created"
-
-
-# Old name of _install_path_launcher; tests/cli/test_install.py still imports it.
-_create_path_symlink = _install_path_launcher
-
-
-# ---------------------------------------------------------------------------
-# Windows: persist GAIA_WORKSPACE_PATH + PATH-shadow warning
-# ---------------------------------------------------------------------------
-#
-# On Windows the launcher only exports GAIA_WORKSPACE_PATH PROCESS-scoped (see
-# the launcher templates). If npm's own `gaia.cmd` wins the PATH lookup, Gaia's
-# launcher never runs, the env var is never set, and doctor derives the npm
-# prefix as the workspace -> false CRITICAL. Persisting the var at USER scope
-# (`setx`) makes doctor resolve the workspace regardless of which `gaia` wins,
-# because the next `gaia doctor` is a NEW process that inherits the user env.
-
-
-def _launcher_manifest_paths() -> list[Path]:
-    """Every path `--path` may create outside the workspace, parents included."""
-    link = Path("~/.local/bin/gaia").expanduser()
-    if _is_windows():
-        return [link.with_name("gaia.cmd"), link.with_name("gaia.ps1"), link.parent, link.parent.parent]
-    return [link, link.parent, link.parent.parent]
-
-
-def _persist_workspace_env(workspace: Path) -> dict:
-    """Windows only: persist GAIA_WORKSPACE_PATH to the USER environment.
-
-    Uses ``setx GAIA_WORKSPACE_PATH "<workspace>"`` -- a documented, built-in
-    Windows command that writes the value under HKCU\\Environment and broadcasts
-    WM_SETTINGCHANGE. Chosen over a direct ``winreg.SetValueEx`` because it is
-    a single self-contained call (no manual broadcast, no HKCU key handling),
-    and it mirrors the subprocess pattern the rest of this module already uses
-    (bootstrap, seeders). ``setx`` truncates at 1024 chars, which a workspace
-    path never approaches.
-
-    Semantics: last-install-wins, single-valued -- coherent with the launcher,
-    which bakes exactly one workspace. ``setx`` applies to FUTURE processes
-    (the current shell keeps its old value), which is precisely what doctor
-    needs: the next `gaia doctor` invocation is a new process.
-
-    Returns a step-result dict (``action``/``details``) compatible with
-    ``_report_step``. Never raises -- a failure here is advisory (the
-    process-scoped launcher export still covers the launcher path).
-    """
-    if not _is_windows():
-        return {"action": "noop", "details": "not Windows -- no env persistence needed"}
-
-    value = str(workspace)
-    try:
-        result = subprocess.run(
-            ["setx", "GAIA_WORKSPACE_PATH", value],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except OSError as exc:
-        return {"action": "error", "details": f"setx invocation failed: {exc}"}
-
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "unknown error").strip()[:200]
-        return {"action": "error", "details": f"setx exited {result.returncode}: {detail}"}
-
-    return {
-        "action": "created",
-        "details": f"GAIA_WORKSPACE_PATH persisted (user env) -> {value}",
-    }
+# Gaia writes no `gaia` launcher: each session runs its folder's own CLI by
+# the path it is given. A launcher an earlier `gaia install --path` left at
+# ~/.local/bin is drift that `gaia doctor` (Stale launcher) names for removal.
 
 
 def _npm_config_prefix_posix() -> "Path | None":
@@ -704,9 +198,8 @@ def _npm_config_prefix_posix() -> "Path | None":
 
     Resolution order (first hit wins): the ``NPM_CONFIG_PREFIX`` env var, then
     ``npm config get prefix`` (offline, no network -- it reads local config),
-    then the ``~/.npm-global`` directory when it exists. Feeds only an ADVISORY warning, so a heuristic is
-    acceptable; a missing/unresolvable prefix returns None (the precedence check
-    then only verifies Gaia's own dir is present).
+    then the ``~/.npm-global`` directory when it exists. A heuristic, since
+    every reader only reports; an unresolvable prefix returns None.
     """
     for var in ("NPM_CONFIG_PREFIX", "npm_config_prefix"):
         val = os.environ.get(var)
@@ -735,148 +228,13 @@ def _npm_global_prefix() -> "Path | None":
     Cross-platform: on Windows npm writes ``gaia.cmd`` directly into
     ``%APPDATA%\\npm``; on POSIX npm writes the ``gaia`` shim into
     ``<prefix>/bin`` (see ``_npm_config_prefix_posix``). Returns None when the
-    location cannot be resolved (then the precedence check only verifies Gaia's
-    own dir is present). Feeds only an ADVISORY warning, so a heuristic is fine.
+    location cannot be resolved.
     """
     prefix = _npm_config_prefix_posix()
-    if _is_windows():
+    if sys.platform == "win32":
         appdata = os.environ.get("APPDATA")
         return prefix or (Path(appdata) / "npm" if appdata else None)
     return prefix / "bin" if prefix is not None else None
-
-
-def _launcher_path_precedence(
-    gaia_bin_dir: Path,
-    npm_prefix: "Path | None",
-    path_dirs: "list[str]",
-) -> "str | None":
-    """Return an actionable warning when Gaia's launcher will NOT win the
-    ``gaia`` name resolution against npm's own shim -- else None.
-
-    Pure and platform-agnostic (every input is passed in), so it is unit-
-    testable on any OS. Entries are compared after ``os.path.normpath`` and
-    ``os.path.normcase``, so case and separators fold on Windows only.
-
-    Two shadowing conditions produce a warning:
-      1. Gaia's launcher dir is not on PATH at all -> npm's shim always wins.
-      2. The npm prefix precedes Gaia's dir on PATH -> npm's shim wins.
-    """
-    def _norm(p) -> str:
-        return os.path.normcase(os.path.normpath(str(p)))
-
-    normalized = [_norm(p) for p in path_dirs if p]
-    gaia_norm = _norm(gaia_bin_dir)
-
-    gaia_idx = normalized.index(gaia_norm) if gaia_norm in normalized else None
-
-    if gaia_idx is None:
-        return (
-            f"{gaia_bin_dir} is not on PATH -- npm's own `gaia` shim will run "
-            "instead of Gaia's workspace-bound launcher. Add that dir to PATH "
-            "(ahead of the npm prefix) so `gaia` resolves to Gaia's launcher."
-        )
-
-    if npm_prefix is not None:
-        npm_norm = _norm(npm_prefix)
-        npm_idx = normalized.index(npm_norm) if npm_norm in normalized else None
-        if npm_idx is not None and npm_idx < gaia_idx:
-            return (
-                f"the npm prefix ({npm_prefix}) precedes Gaia's launcher dir "
-                f"({gaia_bin_dir}) on PATH -- npm's `gaia` shim wins, so the "
-                "workspace-bound launcher will not run. Move Gaia's dir ahead "
-                "of the npm prefix on PATH."
-            )
-
-    return None
-
-
-def _warn_launcher_shadowed(link: "Path | str", quiet: bool) -> "str | None":
-    """Emit an actionable warning when the launcher dir will not win ``gaia``
-    name resolution against a global npm shim -- on BOTH Windows and POSIX.
-
-    The plain ``PATH launcher: ...=created`` step line is misleading when the
-    launcher is shadowed on PATH (it reports creation, not effectiveness); this
-    converts that into a visible, actionable signal. Returns the warning message
-    (also printed to stderr unless quiet) or None when not shadowed.
-
-    Windows: npm writes ``gaia.cmd`` into its prefix under ``npm install -g``, so
-    the check runs on dir precedence alone (the shim is assumed present in the
-    install context).
-
-    POSIX: a bare dir-precedence check would over-warn, because npm's prefix
-    (e.g. ``/usr/local/bin``) commonly precedes ``~/.local/bin`` even when NO
-    global ``gaia`` exists there. So on POSIX the check first confirms npm's
-    global bin actually holds a ``gaia`` shim DISTINCT from Gaia's own
-    launcher; only then does it evaluate precedence.
-    """
-    gaia_bin_dir = Path(link).expanduser().parent
-    npm_prefix = _npm_global_prefix()
-
-    if not _is_windows():
-        # Only meaningful when npm's global bin actually holds a distinct `gaia`
-        # shim -- otherwise nothing shadows Gaia's launcher.
-        if npm_prefix is None:
-            return None
-        npm_gaia = npm_prefix / "gaia"
-        try:
-            if not npm_gaia.exists():
-                return None
-            launcher = Path(link).expanduser()
-            if launcher.exists() and os.path.samefile(npm_gaia, launcher):
-                # npm's `gaia` IS Gaia's launcher (e.g. same file via npm link) --
-                # aligned, nothing to warn about.
-                return None
-        except OSError:
-            return None
-
-    warning = _launcher_path_precedence(
-        gaia_bin_dir=gaia_bin_dir,
-        npm_prefix=npm_prefix,
-        path_dirs=os.environ.get("PATH", "").split(os.pathsep),
-    )
-    if warning and not quiet:
-        print(f"  [!] PATH launcher: {warning}", file=sys.stderr)
-    return warning
-
-
-def _warn_launcher_dir_absent(link: "Path | str", quiet: bool) -> "str | None":
-    """Warn when the launcher's own directory is entirely absent from PATH, so
-    a bare ``gaia`` cannot resolve at all -- on BOTH Windows and POSIX.
-
-    This is orthogonal to ``_warn_launcher_shadowed`` (which covers the case
-    where a DISTINCT npm global ``gaia`` shim WINS the name lookup). Here the
-    condition is unambiguous: the launcher file was written, but its directory
-    (default ``~/.local/bin``) is on no PATH entry, so the shell will never find
-    ``gaia`` regardless of any npm shim. Without this signal, the
-    ``PATH launcher: ...=created`` step line misleads the user into believing a
-    bare ``gaia`` now works.
-
-    It fires ONLY on the dir-absent case, never on npm precedence (that is
-    ``_warn_launcher_shadowed``'s concern). Entries are compared as
-    ``_launcher_path_precedence`` does (``normpath`` + ``normcase``). Returns
-    the warning (also printed to stderr unless quiet) or None when the launcher
-    dir is already on PATH.
-    """
-    launcher_dir = Path(link).expanduser().parent
-
-    def _norm(p) -> str:
-        return os.path.normcase(os.path.normpath(str(p)))
-
-    path_dirs = {
-        _norm(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p
-    }
-    if _norm(launcher_dir) in path_dirs:
-        return None
-
-    warning = (
-        f"{launcher_dir} is not on PATH -- a bare `gaia` will not resolve yet. "
-        f'Add it to PATH (e.g. add `export PATH="{launcher_dir}:$PATH"` to your '
-        "shell profile), or invoke Gaia through your package manager "
-        "(`npx gaia ...`) until you do."
-    )
-    if not quiet:
-        print(f"  [!] PATH launcher: {warning}", file=sys.stderr)
-    return warning
 
 
 # ---------------------------------------------------------------------------
@@ -900,15 +258,15 @@ def _run_bootstrap(db_path: str | None, verbose: bool, quiet: bool) -> dict:
     if not _BOOTSTRAP_SCRIPT.is_file():
         msg = f"bootstrap script not found at {_BOOTSTRAP_SCRIPT}"
         print(f"gaia install: {msg}; this Gaia package is incomplete. Reinstall it: `{_reinstall_command()}`, "
-              "then run `gaia doctor`.", file=sys.stderr)
+              f"then run `{gaia_command()} doctor`.", file=sys.stderr)
         return {"rc": 1, "detail": msg}
 
     try:
         result = migrate.run("apply", db_path=db_path, capture=True, after_backup=True)
     except OSError as exc:
         msg = f"failed to invoke python bootstrapper -- {exc}"
-        print(f"gaia install: {msg}. Next: `gaia doctor` checks the Python the hooks and the CLI start with.",
-              file=sys.stderr)
+        print(f"gaia install: {msg}. Next: `{gaia_command()} doctor` checks the Python the hooks and the CLI "
+              "start with.", file=sys.stderr)
         return {"rc": 1, "detail": msg}
 
     # Without --verbose, --quiet shows the output only when bootstrap fails.
@@ -935,7 +293,8 @@ def _run_bootstrap(db_path: str | None, verbose: bool, quiet: bool) -> dict:
 
 
 def _reinstall_command() -> str:
-    return f"npm install -g @jaguilar87/gaia@{_install_helpers._read_plugin_version(_PACKAGE_ROOT) or '<version>'}"
+    version = _install_helpers._read_plugin_version(_PACKAGE_ROOT) or "<version>"
+    return f"npm install @jaguilar87/gaia@{version} --save-exact (in the install folder)"
 
 
 def _bootstrap_next_step(db_path: str) -> str:
@@ -946,8 +305,12 @@ def _bootstrap_next_step(db_path: str) -> str:
             f"`gaia migrate backup{db}`.")
 
 
-def _stranding_refusal(workspace: Path, db_path: str, rewrites_launcher: bool) -> str | None:
-    """Why the pending chain may not run: the copies on this machine it would leave unable to write *db_path*, with the steps that upgrade each; None when it strands none."""
+_RERUN_INSTALL = ("Then re-run this command. To migrate anyway and leave those copies unable to write, "
+                  "re-run it with --accept-stranding. Nothing changed.")
+
+
+def _stranding_refusal(workspace: Path, db_path: str, then: str = _RERUN_INSTALL) -> str | None:
+    """Why the pending chain may not run: the copies on this machine it would leave unable to write *db_path*, with the steps that upgrade each and *then*, the way on; None when it strands none."""
     if not Path(db_path).is_file():
         return None
     from cli import _install_state  # noqa: PLC0415
@@ -962,15 +325,15 @@ def _stranding_refusal(workspace: Path, db_path: str, rewrites_launcher: bool) -
                                              Path("~/.claude/plugins").expanduser())
     report = _install_state.read(dataclasses.replace(machine, db_path=Path(db_path)),
                                  store_plan=lambda _path: store_report)
-    stranded = [copy for copy in _install_state.stranded_copies(report)
-                if not (rewrites_launcher and copy["channel"] == "launcher")]
+    stranded = _install_state.stranded_copies(report)
     if not stranded:
         return None
     version = _install_helpers._read_plugin_version(_PACKAGE_ROOT) or "<version>"
     lines = [f"the migration chain {store_report['chain']} lets only builds of schema v{stranded[0]['needs']} or "
              f"later write {db_path}, and these copies on this machine would be left unable to write it:"]
     lines += [f"  {copy['label']} {copy['version']} ({copy['root']}) writes schema v{copy['expects']}" for copy in stranded]
-    lines += ["", f"Upgrade them first. `gaia doctor --target {version}` lists every step; these are theirs:"]
+    lines += ["", f"Upgrade them first. `{gaia_command()} doctor --target {version}` lists every step; "
+                  "these are theirs:"]
     channels = {copy["channel"] for copy in stranded}
     for step in _install_state.plan(report, version)["steps"]:
         if step["channel"] not in channels or step["migrates"]:
@@ -981,10 +344,7 @@ def _stranding_refusal(workspace: Path, db_path: str, rewrites_launcher: bool) -
             lines.append(f"  edit {step['file']}: {step['detail']}")
         else:
             lines.append(f"  {step['detail']}")
-    if "launcher" in channels:
-        lines.append("  add --path to this command: the `gaia` launcher then runs this copy")
-    lines += ["", "Then re-run this command. To migrate anyway and leave those copies unable to write, "
-              "re-run it with --accept-stranding. Nothing changed."]
+    lines += ["", then]
     return "\n".join(lines)
 
 
@@ -1221,13 +581,31 @@ def _configure_host(
     several hosts requested one host's failure must not decide the command's
     outcome.
     """
-    if host == "opencode":
-        opencode_res = _install_helpers.configure_opencode_plugin(workspace)
-        _report_step(name="OpenCode plugin", result=opencode_res, quiet=quiet, verbose=verbose)
-        if strict:
-            return opencode_res.get("action") in ("created", "updated", "noop")
-        return opencode_res.get("action") != "error"
+    return HOSTS[host].wire(workspace=workspace, postinstall=postinstall, quiet=quiet, verbose=verbose,
+                            strict=strict)
 
+
+def _wired(result: dict, strict: bool) -> bool:
+    if strict:
+        return result.get("action") in ("created", "updated", "noop")
+    return result.get("action") != "error"
+
+
+def _wire_opencode(*, workspace: Path, quiet: bool, verbose: bool, strict: bool, **_: object) -> bool:
+    opencode_res = _install_helpers.configure_opencode_plugin(workspace)
+    _report_step(name="OpenCode plugin", result=opencode_res, quiet=quiet, verbose=verbose)
+    return _wired(opencode_res, strict)
+
+
+def _wire_codex(*, workspace: Path, quiet: bool, verbose: bool, strict: bool, **_: object) -> bool:
+    codex_res = _codex_install.configure_codex(workspace)
+    _report_step(name="Codex", result=codex_res, quiet=quiet, verbose=verbose)
+    return _wired(codex_res, strict)
+
+
+def _wire_claude_code(
+    *, workspace: Path, postinstall: bool, quiet: bool, verbose: bool, strict: bool = False
+) -> bool:
     identity_res = _install_helpers.verify_orchestrator_artifact()
     if identity_res["action"] == "error":
         print(f"gaia install: {identity_res['details']}. Reinstall the package: `{_reinstall_command()}`, "
@@ -1248,11 +626,6 @@ def _configure_host(
                     file=sys.stderr,
                 )
             return False
-
-    settings_res = _install_helpers.configure_settings_json(workspace)
-    _report_step(name="settings.json", result=settings_res, quiet=quiet, verbose=verbose)
-    if strict and settings_res.get("action") not in ("created", "updated", "noop"):
-        return False
 
     perms_res = _install_helpers.merge_local_permissions(workspace)
     _report_step(name="permissions", result=perms_res, quiet=quiet, verbose=verbose)
@@ -1282,6 +655,27 @@ def _configure_host(
     return True
 
 
+@dataclasses.dataclass(frozen=True)
+class HostRow:
+    """One host the package channels wire: its channel name, its wirer, and what a bare install detects it by."""
+
+    channel: str
+    wire: Callable[..., bool]
+    detect: Callable[[Path], bool] | None = None
+
+
+# The hosts the package channels wire; `gaia dev` imports these names. Not read from the adapter registry at
+# runtime, which would load an adapter into every --help; tests/cli/test_host_multi_install.py pins the parity.
+HOSTS = {
+    "claude_code": HostRow("npm", _wire_claude_code),
+    "opencode": HostRow("opencode", _wire_opencode, detect=lambda workspace: (workspace / "opencode.json").is_file()),
+    "codex": HostRow("codex", _wire_codex, detect=lambda workspace: (workspace / ".codex").is_dir()),
+}
+SUPPORTED_HOSTS = tuple(HOSTS)
+PACKAGE_CHANNELS = {row.channel: host for host, row in HOSTS.items()}
+HOST_ALIASES = {host: channel for channel, host in PACKAGE_CHANNELS.items()}
+
+
 def _print_next_steps(
     *,
     quiet: bool,
@@ -1296,15 +690,23 @@ def _print_next_steps(
     for host in hosts:
         if host == "opencode":
             restart_steps.append("Restart OpenCode to load the Gaia plugin.")
+        elif host == "codex":
+            unsupported = _codex_install.support_finding()
             open_steps.append(
-                "To let OpenCode run subagents in the background, add this line to "
-                f"your shell profile: {_manifest.OPENCODE_BACKGROUND_SUBAGENTS_EXPORT}")
+                f"Codex does not work with Gaia on this machine yet: {unsupported}." if unsupported else
+                "Open Codex in this folder and trust its project and its hooks when Codex asks; "
+                "Codex runs with Gaia only when opened here, not from a folder inside it.")
+            unconfirmed = _codex_install.unconfirmed_notice()
+            if unconfirmed:
+                open_steps.append(f"Know this first: {unconfirmed}.")
         elif postinstall:
             restart_steps.append("Restart Claude Code to pick up new hooks/agents.")
         else:
             open_steps.append("Open Claude Code in this workspace.")
 
-    verify = "Run `gaia doctor` to verify the installation."
+    from gaia.project import gaia_command
+
+    verify = f"Run `{gaia_command()} doctor` to verify the installation."
     # A restart is what makes freshly installed hooks live, so it leads when
     # there is one; with nothing to restart, verifying leads instead. `gaia
     # doctor` covers the whole install, so it is listed once however many hosts
@@ -1408,8 +810,9 @@ def add_install_arguments(p: argparse.ArgumentParser) -> None:
         default=None,
         help=(
             "Channel to wire, overriding the choice a bare install makes: npm wires Claude Code through "
-            "this package, opencode wires OpenCode. npm refuses while the Claude Code plugin is "
-            "enabled for the workspace and names how to remove it; opencode joins "
+            "this package, opencode wires OpenCode, codex writes this folder's .codex/ for Codex "
+            f"{'.'.join(map(str, _codex_install.MIN_VERSION))} or later. npm refuses while the Claude Code "
+            "plugin is enabled for the workspace and names how to remove it; opencode and codex join "
             "either. The Claude Code plugin itself is installed with `claude plugin "
             "install gaia@gaia-marketplace`."
         ),
@@ -1418,7 +821,8 @@ def add_install_arguments(p: argparse.ArgumentParser) -> None:
         "--host",
         choices=SUPPORTED_HOSTS,
         default=None,
-        help="Alias kept for compatibility: claude_code = --channel npm, opencode = --channel opencode",
+        help="Alias kept for compatibility: claude_code = --channel npm, opencode = --channel opencode, "
+             "codex = --channel codex",
     )
     p.add_argument(
         "--skip-workspace",
@@ -1427,19 +831,7 @@ def add_install_arguments(p: argparse.ArgumentParser) -> None:
         default=False,
         help="Skip workspace configuration; only bootstrap the DB",
     )
-    p.add_argument(
-        "--path",
-        dest="path",
-        action="store_true",
-        default=False,
-        help=(
-            "Also write the `gaia` launcher to ~/.local/bin (gaia.cmd/gaia.ps1 "
-            "on Windows) and persist GAIA_WORKSPACE_PATH with setx on Windows. "
-            "Recorded in the manifest, so `gaia uninstall` takes them back."
-        ),
-    )
-    # Retired opt-out, accepted so existing callers keep working: nothing is
-    # written outside the workspace unless --path asks for it.
+    # Retired opt-out, accepted so existing callers keep working: install writes no launcher.
     p.add_argument("--no-path", dest="no_path", action="store_true", help=argparse.SUPPRESS)
     p.add_argument(
         "--strict-wiring",
@@ -1470,13 +862,12 @@ def detect_channels(workspace: Path) -> tuple[str, ...]:
 
     The recorded channels are reused; an enabled Gaia plugin owns Claude Code,
     so npm is dropped there; a workspace with nothing recorded gets npm; a
-    workspace carrying an opencode.json also gets opencode.
+    host's own trace (an opencode.json, a .codex folder) adds that host.
     """
     from modules.core.plugin_setup import enabled_gaia_plugins  # type: ignore
 
     channels = set(recorded_channels(workspace)) or {"npm"}
-    if (workspace / "opencode.json").is_file():
-        channels.add("opencode")
+    channels.update(row.channel for row in HOSTS.values() if row.detect and row.detect(workspace))
     if enabled_gaia_plugins(workspace):
         channels.discard("npm")
     return tuple(channel for channel in PACKAGE_CHANNELS if channel in channels)
@@ -1517,8 +908,15 @@ def install_channels(args: argparse.Namespace, channels: Sequence[str], *, comma
     """
     from modules.core.filelock import LockTimeout, exclusive_file_lock  # type: ignore
 
+    from gaia.install_root import machine_wide_target  # noqa: PLC0415
+
     workspace = _install_workspace(args)
     exempt = getattr(args, "skip_workspace", False) or getattr(args, "postinstall", False)
+    refused = None if getattr(args, "skip_workspace", False) else machine_wide_target(workspace)
+    if refused:
+        print(f"{command}: refused, {refused}; nothing changed. Next: {command} --workspace <that folder>",
+              file=sys.stderr)
+        return 1
     if not exempt and not workspace.is_dir():
         print(f"{command}: refused, workspace folder {workspace} does not exist; nothing changed. "
               f"Next: {command} --workspace <an existing folder>", file=sys.stderr)
@@ -1554,7 +952,6 @@ def _install_channels(args: argparse.Namespace, channels: Sequence[str], *, comm
     verbose = bool(getattr(args, "verbose", False))
     db_path = _install_db_path(getattr(args, "db_path", None))
     skip_workspace = bool(getattr(args, "skip_workspace", False))
-    opt_path = bool(getattr(args, "path", False))
     strict_wiring = bool(getattr(args, "strict_wiring", False))
     workspace = _install_workspace(args)
     if not skip_workspace:
@@ -1564,7 +961,7 @@ def _install_channels(args: argparse.Namespace, channels: Sequence[str], *, comm
                 print(f"{command}: {conflict}", file=sys.stderr)
                 return 1
     if not getattr(args, "accept_stranding", False):
-        stranding = _stranding_refusal(workspace, db_path, rewrites_launcher=opt_path)
+        stranding = _stranding_refusal(workspace, db_path)
         if stranding:
             print(f"{command}: refused, {stranding}", file=sys.stderr)
             if postinstall:
@@ -1614,9 +1011,14 @@ def _install_channels(args: argparse.Namespace, channels: Sequence[str], *, comm
                   f"Next: {command} --workspace <an existing folder>", file=sys.stderr)
         return 1 if strict_wiring else 0
 
-    opt_path = opt_path or _legacy_launcher(workspace)
-    outside = _launcher_manifest_paths() if opt_path else []
-    baseline, baseline_source = _manifest.baseline_for(workspace, outside)
+    from gaia import install_folders  # noqa: PLC0415
+
+    try:
+        install_folders.record(workspace)
+    except OSError as exc:
+        _report_step(name="install folder", result={"action": "error", "details": str(exc)}, quiet=quiet,
+                     verbose=verbose)
+    baseline, baseline_source = _manifest.baseline_for(workspace)
     if baseline_source == "adopted" and not quiet:
         print("  [~] manifest: adopting an install that predates the manifest")
 
@@ -1656,20 +1058,9 @@ def _install_channels(args: argparse.Namespace, channels: Sequence[str], *, comm
         return 1
 
     plugin_only = plugin_owns_claude_code and not failed
-    if not wired and not (plugin_only and opt_path):
+    if not wired:
         # postinstall stays fail-soft: a non-zero exit aborts the consumer's package install.
         return 0 if plugin_only or postinstall else 1
-
-    # The PATH launcher (~/.local/bin/gaia) is written only with --path, or to
-    # migrate a launcher a 5.x install wrote for this workspace.
-    if opt_path:
-        path_res = _install_path_launcher(workspace=workspace)
-        _report_step(name="PATH launcher", result=path_res, quiet=quiet, verbose=verbose)
-        # Warn when a global npm `gaia` shim would win the name lookup over the launcher.
-        shadow_warning = _warn_launcher_shadowed(link="~/.local/bin/gaia", quiet=quiet)
-        # Skipped when the shadow check already warned.
-        if shadow_warning is None:
-            _warn_launcher_dir_absent(link="~/.local/bin/gaia", quiet=quiet)
 
     from gaia.install_provenance import retire_package_record
 
@@ -1682,12 +1073,6 @@ def _install_channels(args: argparse.Namespace, channels: Sequence[str], *, comm
             _report_step(name="dev-install record", result={"action": "updated", "details": f"retired {retired}"},
                          quiet=quiet, verbose=verbose)
 
-    env_prior: dict = {}
-    if opt_path and _is_windows():
-        env_prior = _manifest.windows_env_prior()
-        env_res = _persist_workspace_env(workspace)
-        _report_step(name="workspace-env", result=env_res, quiet=quiet, verbose=verbose)
-
     manifest = _manifest.record(
         workspace,
         baseline,
@@ -1695,8 +1080,6 @@ def _install_channels(args: argparse.Namespace, channels: Sequence[str], *, comm
             workspace, npm_copy="npm" in {*recorded_channels(workspace), *wired}
         ) or _manifest.OPENCODE_CHANNEL,
         version=_install_helpers._read_plugin_version(_PACKAGE_ROOT) or "unknown",
-        extra=outside,
-        env=env_prior,
         package_channels=wired,
     )
     _report_step(

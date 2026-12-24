@@ -60,11 +60,9 @@ def test_bridge_routes_the_full_lifecycle_conjunto_with_no_unsupported_denial():
 
 def test_session_start_rides_chat_message_and_the_conjunto_is_wired():
     from adapters.opencode import _EVENT_TYPES
-    from adapters.opencode_parity import PENDING_GAPS
     from adapters.types import HookEventType
 
     assert _EVENT_TYPES["chat.message"] is HookEventType.SESSION_START
-    assert "session birth block" not in PENDING_GAPS
 
     for required in _LIFECYCLE_EVENTS:
         assert required in _EVENT_TYPES, f"{required} is missing from _EVENT_TYPES"

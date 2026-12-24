@@ -42,7 +42,7 @@ class AuditLogger:
         parameters: Dict[str, Any],
         result: Any,
         duration: float,
-        exit_code: int = 0,
+        exit_code: Optional[int] = 0,
         tier: str = "unknown"
     ) -> None:
         """
@@ -76,6 +76,8 @@ class AuditLogger:
             "exit_code": exit_code,
             "tier": tier,
         }
+        if exit_code is None:
+            del audit_record["exit_code"]
 
         # Filename rotates on UTC midnight, matching `timestamp` above.
         daily_log_file = self.log_dir / f"audit-{datetime.now(timezone.utc).strftime('%Y-%m-%d')}.jsonl"
@@ -218,10 +220,10 @@ def log_execution(
     parameters: Dict[str, Any],
     result: Any,
     duration: float,
-    exit_code: int = 0,
+    exit_code: Optional[int] = 0,
     tier: str = "unknown"
 ) -> None:
-    """Log tool execution (convenience function)."""
+    """Log tool execution (convenience function); a None exit_code is a host that reports none, and is left out."""
     get_audit_logger().log_execution(
         tool_name, parameters, result, duration, exit_code, tier
     )

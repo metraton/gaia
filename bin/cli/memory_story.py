@@ -41,6 +41,31 @@ def _err(msg: str, as_json: bool) -> int:
     return 1
 
 
+def _render_chain(chain: dict) -> list[str]:
+    head = next(i for i in chain["items"] if i["head"])
+    if chain["current"]:
+        lines = [f"  Current: {head['name']}"]
+    else:
+        restore = chain["newest_live"] or "<a live row>"
+        lines = [
+            f"  Current: none -- the head {head['name']} is {head['retired']}, and nothing it "
+            f"superseded is revived.",
+            f"    A value is restored by a new row: gaia memory add ... --supersedes {restore}",
+            f"  Head: {head['name']}",
+        ]
+    lines.append(f"    {head.get('description') or '(no description)'}")
+    lines.append(f"    backing: {head.get('backing') or '(none named)'}")
+    lines.append("")
+    lines.append(f"  Chain ({len(chain['items'])} row(s), oldest first)")
+    for item in chain["items"]:
+        born = (item.get("created_at") or "(age unknown)")[:10]
+        marks = [m for m in ("head" if item["head"] else "", item["retired"] or "") if m]
+        mark = f"  <- {', '.join(marks)}" if marks else ""
+        lines.append(f"    {born}  {item['name']}  {item.get('description') or ''}{mark}")
+    lines.append("")
+    return lines
+
+
 def _render_story(story: dict, workspace: str) -> str:
     seed = story["seed"]
     lines: list[str] = []
@@ -51,6 +76,8 @@ def _render_story(story: dict, workspace: str) -> str:
         f"{len(story['edges'])} edge(s)"
     )
     lines.append("")
+    if story.get("chain"):
+        lines.extend(_render_chain(story["chain"]))
 
     lines.append("  Lineage")
     for n in story["nodes"]:
@@ -101,7 +128,7 @@ def _cmd_story(args) -> int:
     max_depth = int(getattr(args, "max_depth", None) or 5)
 
     try:
-        from gaia.store.reader import build_memory_story
+        from gaia.store.reader import build_memory_story, memory_supersedes_chain
         from gaia.store.writer import get_memory
     except ImportError as exc:
         return _err(f"gaia.store not importable: {exc}", as_json)
@@ -122,6 +149,8 @@ def _cmd_story(args) -> int:
             as_json,
         )
 
+    story["chain"] = memory_supersedes_chain(workspace, slug)
+
     # Only the seed: the caller named it, while the rest of the lineage is
     # what the BFS found on its behalf.
     if live is not None:
@@ -140,10 +169,17 @@ def add_story_subparser(actions, raw_formatter) -> None:
     """Register the ``story`` sub-action on the ``gaia memory`` subparsers."""
     story_p = actions.add_parser(
         "story",
-        help="Narrate a curated memory row's lineage as a fused timeline",
+        help="The current value of a row's supersedes chain, the chain, and its lineage",
         description=(
-            "Resolve the graph of memory_links around a slug (BFS both "
-            "directions, cycle-safe, depth-bounded) and fuse the memory_history "
+            "Opens with the current value of the supersedes chain through the "
+            "slug, wherever in the chain the slug sits: the head (the row nothing "
+            "supersedes), its description and backing, then every row of the "
+            "chain oldest first with its created date and description, the head "
+            "marked. A retired head (deleted, or archived as class log) revives "
+            "nothing it superseded: Current says none and names the row a "
+            "restoring `gaia memory add --supersedes` would replace. Then "
+            "resolves the graph of memory_links around the slug (BFS both "
+            "directions, cycle-safe, depth-bounded) and fuses the memory_history "
             "of every node into one chronological timeline: approximate birth, "
             "body appends/edits, status transitions, link creation, tombstones. "
             "Closes with a final-state table. Read-only (T0)."
@@ -167,6 +203,11 @@ def add_story_subparser(actions, raw_formatter) -> None:
     )
     story_p.add_argument(
         "--json", action="store_true", default=False,
-        help="Emit JSON {nodes, edges, timeline, final_states}. bool.",
+        help=(
+            "Emit JSON {chain, nodes, edges, timeline, final_states}; chain is "
+            "{head, head_workspace, current, newest_live, items}, each item "
+            "{name, workspace, description, created_at, backing, kind, class, "
+            "status, retired, head}. bool."
+        ),
     )
     story_p.set_defaults(func=_cmd_story)

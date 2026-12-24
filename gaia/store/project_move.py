@@ -56,11 +56,11 @@ def _find_project(con: sqlite3.Connection, project: str, from_workspace: str | N
 
 def _require_declared(workspace: str, db_path: Path | None) -> None:
     from gaia.install_root import registered_roots
-    from gaia.project import DECLARE_COMMAND
+    from gaia.project import declare_command
 
     if workspace not in registered_roots(db_path or _db_path()).values():
         raise ProjectMoveError(
-            f"workspace {workspace!r} is not declared.\nDeclare it with: {DECLARE_COMMAND}"
+            f"workspace {workspace!r} is not declared.\nDeclare it with: {declare_command()}"
         )
 
 

@@ -3,16 +3,18 @@
 Exact mechanics for the `memory` technique. Load this when materializing,
 debugging, or auditing memory; the judgment and ownership flow stays in
 `SKILL.md`. This file holds the write path (scope, the write form and its
-warnings) and retrieval; three sibling files hold the rest, each loaded only
-when its subject is the question:
+warnings), preference surfaces and caps, what each read reaches, tool rows,
+moving and batching rows, and retrieval; three sibling files hold the rest,
+each loaded only when its subject is the question:
 
 - `reference-access-telemetry.md` -- the three read counters, which surface
   bumps which, and what reads them back.
 - `reference-defect-promotion.md` -- the `gaia_system` initiative shape for a
   defect that must outlive the 90-day anomaly floor.
 - `reference-curation.md` -- the curate flow (lifecycle, links, dedup, pruning,
-  splitting), the `append` / `add --replace` / `checkpoint` worked forms, history
-  coverage, and graph behavior.
+  splitting), the `append` / `add --replace` / `checkpoint` worked forms,
+  accepting a proposal, reading a chain of changes, history coverage, and graph
+  behavior.
 
 ## Project-scoped memory: reference `project_ref`, not the workspace
 
@@ -171,11 +173,61 @@ renders the kind list and the owner matrix from
 | `tool_without_kind` | a `type=user` row of another kind whose description names an executable the user authored | a program built for him is `--kind=tool --binary=<name>` |
 | `measurement_unstamped` | a description whose first word is `Measured` (or `Medido`; `gaia/store/memory_claims.py::claims_measurement`) written without both `--measured-at` and `--method` | a measured fact says when and how it was measured; the two columns are shown by `show` and `get-relevant --initiative` |
 | `supersedes_reversed` | `link --kind=supersedes` whose dst was born after its src | the arrow goes from the new row to the old |
+| `decision_unbacked` | a `--kind=decision` row written without `--backing` | a decision says what concluded it; one still being worked on is not a decision yet. `show`, `list --json` and `story` print the backing |
 
 Every text-mode write (`add`, `append`, `reclassify`, `link`) closes
 with `bin/cli/memory.py::_WRITE_POINTER`, the write-side twin of the read
 pointer. Whether a preference is really a harness rule is left to the
 writer's judgment: no check reads the body for it.
+
+## Preference surfaces and caps
+
+A conversation preference travels beside every prompt and is never cut from
+the birth block; an existing row gains a surface with `gaia memory reclassify
+<slug> --surface=<s>`. At most four conversation preferences travel with every
+prompt, and the write that would mark a fifth is refused, naming the four:
+unmark one with `--surface=null` or retire it. The user keeps at most 25 live
+preferences (anchor, not superseded, not expired); the 26th is refused with the
+oldest listed, to merge into one rule with a `supersedes` link or retire. A
+changed rule is written at the cap with `add --supersedes=<old>`, which counts
+the row without the one it replaces (the "Supersedes" bullet above).
+
+## Where a read reaches
+
+- **`get-relevant --initiative=<key>`** reads every workspace by the canonical
+  project key (`gaia/store/reader.py::pending_threads_by_project`), so an
+  empty answer is complete for that project.
+- **`search`** reads one workspace (`--workspace`, else the one holding the
+  current folder) plus the user's rows in `_gaia_user` and Gaia's own lessons
+  and defects in `_gaia_host`, each of the last marked `[from _gaia_host]`
+  (`gaia/store/writer.py::_search_memory_curated`,
+  `bin/cli/memory.py::_hit_marks`). A row of another workspace is not in it.
+  Superseded rows stay out; under `--include-superseded` each is marked
+  `[superseded by <successor>]`, with `, deleted: nothing it superseded is
+  revived` when that successor is retired, and each `--json` hit carries
+  `workspace` and `superseded_by`.
+- **A slug verb** (`show`, `append`, `reclassify`, `link` and the rest) without
+  `--workspace` also reaches a project's row stored under another workspace
+  (`bin/cli/memory.py::_workspace_holding`), refusing with `ambiguous_slug`
+  when two other workspaces hold it. A named `--workspace` is never swapped
+  for another, and `delete` never makes that jump: it refuses with
+  `workspace_not_named` and names the `--workspace` to sign.
+
+## Tool rows
+
+A program built for the user is written the turn it is built:
+
+```bash
+gaia memory add --name=user_tool_<binary> --type=user --kind=tool \
+  --binary=<binary> [--replaces=<cli>] \
+  --description='<how to invoke it, when>' --body='<what it is and why>' --caller main
+```
+
+The binary must be on PATH when the row is written, and one live row describes
+each binary. Environment shows the line while the binary is detected.
+`--replaces=<cli>` makes the hooks judge the binary as that CLI, so it meets
+every gate the CLI meets; it is refused for a CLI the classifier does not
+model. The checks behind each of these are the "Tool columns" bullet above.
 
 ## Moving a row to its owner
 

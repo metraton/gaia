@@ -26,18 +26,18 @@ _PACKAGE_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(_PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(_PACKAGE_ROOT))
 
-from cli import _install_helpers  # type: ignore  # noqa: E402
+from cli import _install_helpers, _manifest  # type: ignore  # noqa: E402
 from cli import install  # type: ignore  # noqa: E402
 
 
 def _find_project_root() -> Path:
     start = Path(os.environ.get("INIT_CWD", "")) if os.environ.get("INIT_CWD") else None
-    if start and (start / ".claude").exists():
+    if start and _manifest.is_gaia_folder(start):
         return start
 
     current = Path.cwd()
     while True:
-        if (current / ".claude").exists():
+        if _manifest.is_gaia_folder(current):
             return current
         parent = current.parent
         if parent == current:
@@ -80,18 +80,6 @@ def _detect_versions(cwd: Path, pkg_root: Path) -> dict:
     return {"current": current, "previous": previous}
 
 
-def _legacy_settings_shape(helper_res: dict, dry_run: bool) -> dict:
-    """Convert a configure_settings_json helper result to legacy status shape."""
-    action = helper_res["action"]
-    if action == "skipped":
-        return {"status": "skipped", "reason": helper_res.get("details", "")}
-    if action == "noop":
-        return {"status": "ok", "message": helper_res.get("details", "")}
-    if action == "created":
-        return {"status": "created", "dry_run": dry_run}
-    return {"status": action, "details": helper_res.get("details", ""), "dry_run": dry_run}
-
-
 def _legacy_symlinks_shape(helper_res: dict, dry_run: bool) -> dict:
     """Convert a manage_symlinks helper result to legacy status shape."""
     if helper_res["action"] == "skipped":
@@ -104,18 +92,6 @@ def _legacy_symlinks_shape(helper_res: dict, dry_run: bool) -> dict:
         "unmanaged": helper_res.get("unmanaged", []),
         "dry_run": dry_run,
     }
-
-
-def _check_settings_json(claude_dir: Path, dry_run: bool) -> dict:
-    """Compat shim that delegates to _install_helpers.configure_settings_json.
-
-    Kept for backward compatibility with test_gaia_update.py imports.
-    Internal callers should use _legacy_settings_shape() against the helper
-    result directly to avoid double invocation.
-    """
-    workspace = claude_dir.parent
-    res = _install_helpers.configure_settings_json(workspace, dry_run=dry_run)
-    return _legacy_settings_shape(res, dry_run)
 
 
 def _check_symlinks(claude_dir: Path, pkg_root: Path, dry_run: bool) -> dict:
@@ -251,7 +227,8 @@ def register(subparsers):
         description=(
             "Alias of `gaia install`: same flags, same steps, same exit code --\n"
             "non-zero when the DB migration or a required step fails. The\n"
-            "workspace defaults to the nearest directory holding .claude/.\n"
+            "workspace defaults to the nearest directory holding .claude/ or a\n"
+            "Gaia install for Codex or OpenCode.\n"
             "Without --channel it re-wires the channels `gaia install` recorded\n"
             "in the workspace manifest, and fails naming `gaia install --channel`\n"
             "when none is recorded.\n"
@@ -320,7 +297,6 @@ def _preview(args) -> int:
     bootstrap_result = {"action": "skipped", "details": "skipped (dry-run)"}
 
     # Order matches `gaia install` so install/update share the same sequence.
-    settings_helper = _install_helpers.configure_settings_json(root, dry_run=True)
     perms_helper = _install_helpers.merge_local_permissions(root, dry_run=True)
     hooks_helper = _install_helpers.merge_local_hooks(root, plugin_root=pkg_root, dry_run=True)
     worktree_helper = _install_helpers.merge_worktree_settings(root, dry_run=True)
@@ -329,7 +305,6 @@ def _preview(args) -> int:
         root, plugin_root=pkg_root, source="cli-update", dry_run=True,
     )
 
-    settings_result = _legacy_settings_shape(settings_helper, True)
     symlinks_result = _legacy_symlinks_shape(sym_helper, True)
     verify_result = _run_verification(claude_dir)
 
@@ -338,7 +313,6 @@ def _preview(args) -> int:
         "versions": versions,
         "dry_run": True,
         "bootstrap": bootstrap_result,
-        "settings_json": settings_result,
         "permissions": perms_helper,
         "hooks": hooks_helper,
         "worktree": worktree_helper,
@@ -362,7 +336,6 @@ def _preview(args) -> int:
         print(f"  [{icon}] {name}: {details}")
 
     _fmt("bootstrap", bootstrap_result)
-    _fmt("settings.json", settings_helper)
     _fmt("permissions", perms_helper)
     _fmt("hooks", hooks_helper)
     _fmt("worktree", worktree_helper)

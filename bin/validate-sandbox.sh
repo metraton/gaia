@@ -126,7 +126,7 @@ fi
 # The sandbox has its own HOME and database, so it is no turn of the caller's host session:
 # an inherited session id makes bin/gaia refuse `gaia install` and doctor compare the parent's build.
 if [[ "${TARGET}" == "sandbox" ]]; then
-  unset GAIA_HOST_SESSION_ID CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID
+  unset GAIA_HOST_SESSION_ID GAIA_HOST_ROOT_SESSION_ID CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID
 fi
 
 # Default to @rc when no install source given.
@@ -283,6 +283,7 @@ if [[ "${TARGET}" == "sandbox" ]]; then
     exit 1
   fi
   WORKSPACE="${SANDBOX_PREFIX}/gaia-sandbox-$(date +%s)-$$"
+  SANDBOX_HOME="${WORKSPACE}.home"
   echo "[sandbox] prefix: ${SANDBOX_PREFIX}"
   mkdir -p "${WORKSPACE}"
 else
@@ -317,10 +318,10 @@ cleanup() {
   if [[ "${TARGET}" == "sandbox" ]]; then
     if [[ "${STAY}" -eq 1 ]]; then
       echo
-      echo "Sandbox preserved at: ${WORKSPACE}"
-      echo "Remove manually when done: rm -rf '${WORKSPACE}'"
+      echo "Sandbox preserved at: ${WORKSPACE} (HOME: ${SANDBOX_HOME})"
+      echo "Remove manually when done: rm -rf '${WORKSPACE}' '${SANDBOX_HOME}'"
     else
-      rm -rf "${WORKSPACE}" 2>/dev/null || true
+      rm -rf "${WORKSPACE}" "${SANDBOX_HOME}" 2>/dev/null || true
     fi
   fi
   exit "${rc}"
@@ -428,28 +429,21 @@ install_package() {
 # settings.local.json (merge_local_permissions / merge_local_hooks in
 # _install_helpers.py) and leaves the fixture's user keys, which the
 # settings-preservation check reads.
-#
-# The sandbox passes --no-path: the PATH launcher (~/.local/bin/gaia) is
-# machine-global, and a throwaway sandbox must not become the gaia the user's
-# shells run.
 wire_workspace() {
   local install_args=(--channel npm --workspace "${WORKSPACE}")
-  if [[ "${TARGET}" == "sandbox" ]]; then
-    install_args+=(--no-path)
-  fi
   echo "[install] wiring workspace: gaia install ${install_args[*]}"
   gaia install "${install_args[@]}"
 }
 
-# Sandbox only: every `gaia` call after this point sees a HOME inside the
-# sandbox, so state written under ~ lands in the throwaway dir. PYTHONUSERBASE
+# Sandbox only: every `gaia` call after this point sees a throwaway HOME, beside
+# the workspace because `gaia install` refuses a folder above HOME. PYTHONUSERBASE
 # keeps the user's site-packages importable, since Python derives that path
 # from HOME.
 isolate_sandbox_home() {
   local user_base
   user_base="$(python3 -m site --user-base)"
   export PYTHONUSERBASE="${user_base}"
-  export HOME="${WORKSPACE}/.home"
+  export HOME="${SANDBOX_HOME}"
   mkdir -p "${HOME}"
   echo "[sandbox] HOME isolated at ${HOME}"
 }

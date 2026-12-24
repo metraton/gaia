@@ -8,7 +8,6 @@ must not corrupt or duplicate data.
 
 Public helpers exposed to install/update:
 
-  - configure_settings_json   Create or repair `.claude/settings.json`.
   - merge_local_permissions   Union gaia permissions into `settings.local.json`.
   - merge_local_hooks         Register Gaia's hooks in `settings.local.json` for the
                               workspace's channel (none under the plugin).
@@ -77,8 +76,10 @@ except Exception:  # noqa: BLE001
 _DEFAULT_PERMISSION_MODE = "acceptEdits"
 
 try:
+    from modules.core.plugin_setup import AUTO_COMPACT as _AUTO_COMPACT  # type: ignore  # noqa: E402
     from modules.core.plugin_setup import HIDDEN_ATTRIBUTION as _HIDDEN_ATTRIBUTION  # type: ignore  # noqa: E402
 except Exception:  # noqa: BLE001
+    _AUTO_COMPACT = {"autoCompactEnabled": True}
     _HIDDEN_ATTRIBUTION = {"commit": "", "pr": "", "sessionUrl": False}
 
 
@@ -101,29 +102,6 @@ def _write_json(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def configure_settings_json(workspace: Path, *, dry_run: bool = False) -> dict[str, Any]:
-    """Create .claude/settings.json if missing. Idempotent.
-
-    Non-invasive -- if the file already exists, we never overwrite it. Hooks
-    live in settings.local.json (see merge_local_hooks); settings.json stays
-    minimal.
-    """
-    claude_dir = workspace / ".claude"
-    settings_path = claude_dir / "settings.json"
-
-    if not claude_dir.exists():
-        return _result("skipped", settings_path, ".claude/ not found")
-
-    if settings_path.exists():
-        return _result("noop", settings_path, "settings.json already exists")
-
-    if dry_run:
-        return _result("created", settings_path, "would create empty settings.json")
-
-    settings_path.write_text("{}\n", encoding="utf-8")
-    return _result("created", settings_path, "created empty settings.json")
-
-
 def configure_opencode_plugin(
     workspace: Path,
     plugin_root: Path | None = None,
@@ -134,8 +112,9 @@ def configure_opencode_plugin(
     from cli._install_state import cache_entry  # noqa: PLC0415
 
     pkg_root = plugin_root or _PACKAGE_ROOT
-    config_root = _opencode_package_root(workspace, pkg_root)
-    plugin_path = config_root / "opencode" / "plugin.ts"
+    config_root = stable_package_root(workspace, pkg_root)
+    plugin_dir = config_root / "opencode"
+    entry_path = plugin_dir / _OPENCODE_ENTRY
     policy_path = pkg_root / "opencode" / "agent-policy.json"
     config_path = workspace / "opencode.json"
     cached = cache_entry(config_root)
@@ -147,38 +126,25 @@ def configure_opencode_plugin(
             f"after the next plugin update; install the package in {workspace} (`npm install "
             f"@jaguilar87/gaia@{cached[1]} --save-exact`) and run its own `npx gaia install --channel opencode`",
         )
-    if not plugin_path.is_file():
-        return _result("error", config_path, f"OpenCode plugin not found: {plugin_path}")
-    try:
-        plugin_source = plugin_path.read_text(encoding="utf-8")
-    except OSError as exc:
-        return _result("error", config_path, f"OpenCode plugin cannot be read: {exc}")
-    if not re.search(r"export\s+const\s+GaiaOpenCodePlugin\s*=\s*async\b", plugin_source):
+    version = opencode_version()
+    if version is not None and version[0] < 2:
         return _result(
             "error",
             config_path,
-            "OpenCode plugin has no callable GaiaOpenCodePlugin named export",
+            f"OpenCode {'.'.join(map(str, version))} is installed; Gaia needs OpenCode 2 (2.6.1 or later)",
         )
-    # The installed OpenCode loader (decompiled: dk()/lk()/pk() in the
-    # opencode-ai binary) takes a fast path ONLY when the module's default
-    # export matches {id, server: <function>} -- that path calls default.server
-    # directly and never scans the module's other exports. Without a matching
-    # default, the loader's fallback invokes EVERY function/{server:fn}-shaped
-    # export in the file as its own plugin entry point, which is what broke
-    # live loading when the default export was removed. The official docs
-    # (opencode.ai/docs/plugins/) name only the named-export form; the
-    # decompiled loader is ground truth over the docs.
-    if not re.search(
-        r"export\s+default\s*\{[^}]*\bserver\s*:\s*GaiaOpenCodePlugin\b[^}]*\}",
-        plugin_source,
-        re.DOTALL,
-    ):
+    if not entry_path.is_file():
+        return _result("error", config_path, f"OpenCode plugin entry not found: {entry_path}")
+    try:
+        entry_source = entry_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        return _result("error", config_path, f"OpenCode plugin entry cannot be read: {exc}")
+    if not _OPENCODE_V2_DEFAULT.search(entry_source):
         return _result(
             "error",
             config_path,
-            "OpenCode plugin has no default {id, server} export -- the "
-            "installed OpenCode loader's fast path requires it to skip "
-            "scanning every other module export",
+            f"OpenCode plugin entry {entry_path} has no default {{id: \"gaia\", setup}} export, "
+            "the only part of the module OpenCode 2 reads",
         )
     policy = _read_json(policy_path)
     if not isinstance(policy, dict):
@@ -197,25 +163,24 @@ def configure_opencode_plugin(
     existing = _read_json(config_path) if config_path.exists() else {}
     if existing is None:
         return _result("error", config_path, "opencode.json is not valid JSON")
-    plugins = existing.get("plugin", [])
-    if not isinstance(plugins, list) or not all(isinstance(item, str) for item in plugins):
-        return _result("error", config_path, "opencode.json plugin must be an array of paths")
+    for key in _OPENCODE_PLUGIN_KEYS:
+        items = existing.get(key, [])
+        if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
+            return _result("error", config_path, f"opencode.json {key} must be an array of strings")
 
-    entry = str(plugin_path)
-    desired = dict(existing)
-    def _is_gaia_opencode_plugin(item: str) -> bool:
-        normalized = item.replace("\\", "/")
-        if not normalized.endswith("/opencode/plugin.ts"):
-            return False
-        return (item == entry or normalized.endswith("/@jaguilar87/gaia/opencode/plugin.ts")
-                or cache_entry(normalized) is not None)
-
-    foreign_plugins = [item for item in plugins if not _is_gaia_opencode_plugin(item)]
-    desired["plugin"] = [*foreign_plugins, entry]
+    entry = str(plugin_dir)
+    desired = without_gaia_opencode_plugins(existing, entry)
+    desired["plugins"] = [*desired.get("plugins", []), entry]
     try:
-        desired["agent"] = _opencode_agents(config_root, policy, existing.get("agent"))
+        agents = _opencode_agents(config_root, policy, existing.get("agent"))
     except ValueError as exc:
         return _result("error", config_path, str(exc))
+    present = existing["agent"] if isinstance(existing.get("agent"), dict) else {}
+    users = _users_agent_rules(workspace, existing, present)
+    desired["agent"] = {
+        name: agent if agent is present.get(name) else _with_user_rules(agent, users.get(name, {}))
+        for name, agent in agents.items()
+    }
     desired["default_agent"] = "gaia-orchestrator"
     config_changed = existing != desired
     if not config_changed and not skills_changed:
@@ -231,16 +196,69 @@ def configure_opencode_plugin(
     )
 
 
-def _opencode_package_root(workspace: Path, package_root: Path) -> Path:
+# OpenCode 2 loads a registered directory through its index and rejects a file path
+# (tests/opencode/fixtures/v2-2.6.1/run10-plugins-key.json).
+_OPENCODE_ENTRY = "index.ts"
+_OPENCODE_V2_DEFAULT = re.compile(r'export\s+default\s*\{\s*id\s*:\s*"gaia"\s*,\s*(?:async\s+)?setup\b')
+_OPENCODE_PLUGIN_KEYS = ("plugin", "plugins")
+_GAIA_PACKAGE_SPEC = re.compile(r"@jaguilar87/gaia(?:@\S+)?")
+
+
+def opencode_version() -> tuple[int, ...] | None:
+    """The version of the ``opencode`` on PATH, or None when there is none or it prints no version."""
+    binary = shutil.which("opencode")
+    if binary is None:
+        return None
+    try:
+        printed = subprocess.run(
+            [binary, "--version"], capture_output=True, text=True, timeout=30, check=False
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = re.search(r"(\d+)\.(\d+)\.(\d+)", printed)
+    return tuple(int(part) for part in match.groups()) if match else None
+
+
+def is_gaia_opencode_plugin(item: str, entry: str | None = None) -> bool:
+    """True when an opencode.json plugin item loads Gaia: this install's entry or any earlier form of it."""
+    from cli._install_state import cache_entry  # noqa: PLC0415
+
+    if item == entry or _GAIA_PACKAGE_SPEC.fullmatch(item.strip()):
+        return True
+    normalized = item.replace("\\", "/").rstrip("/")
+    for suffix in ("/opencode/plugin.ts", "/opencode"):
+        if normalized.endswith(suffix):
+            root = normalized[: -len(suffix)]
+            return root.endswith("/@jaguilar87/gaia") or cache_entry(root) is not None
+    return False
+
+
+def without_gaia_opencode_plugins(config: dict, entry: str | None = None) -> dict:
+    """*config* with every Gaia item removed from both plugin keys; a key left empty is dropped."""
+    stripped = dict(config)
+    for key in _OPENCODE_PLUGIN_KEYS:
+        items = stripped.get(key)
+        if not isinstance(items, list):
+            continue
+        kept = [item for item in items if not (isinstance(item, str) and is_gaia_opencode_plugin(item, entry))]
+        if kept:
+            stripped[key] = kept
+        else:
+            stripped.pop(key)
+    return stripped
+
+
+def stable_package_root(workspace: Path, package_root: Path) -> Path:
     """Prefer the workspace's stable package link over pnpm's versioned store.
 
     Python resolves the ``gaia`` executable's symlink before deriving
     ``_PACKAGE_ROOT``.  With pnpm that turns the package root into a transient
     ``node_modules/.pnpm/...`` directory which is removed on the next install.
-    OpenCode validates file references during startup, so persisting that
-    canonical path makes an otherwise valid configuration unloadable after an
-    upgrade.  The workspace dependency link is the package manager's stable
-    indirection and follows the currently installed package.
+    A host config that persists that canonical path (OpenCode's plugin and
+    prompt files, Codex's hook commands) breaks after an upgrade, and Codex
+    drops its hook trust when a command string changes.  The workspace
+    dependency link is the package manager's stable indirection and follows the
+    currently installed package.
     """
     workspace_package = workspace / "node_modules" / "@jaguilar87" / "gaia"
     try:
@@ -257,7 +275,12 @@ def _opencode_package_root(workspace: Path, package_root: Path) -> Path:
 def _link_opencode_skills(
     workspace: Path, package_root: Path, *, dry_run: bool = False
 ) -> tuple[list[str], bool] | None:
-    """Expose canonical skills to OpenCode and prune the ones a release retired.
+    """Expose canonical skills to OpenCode in ``.opencode/skills``; see ``link_skills``."""
+    return link_skills(package_root / "skills", workspace / ".opencode" / "skills", dry_run=dry_run)
+
+
+def link_skills(skills_root: Path, target_root: Path, *, dry_run: bool = False) -> tuple[list[str], bool] | None:
+    """Expose the skills in *skills_root* under *target_root* and prune the ones a release retired.
 
     Each skill is a symlink to the package; where symlinks are unavailable
     (Windows without the privilege) it is a copy marked with
@@ -266,8 +289,6 @@ def _link_opencode_skills(
     replace or prune; any other entry is the user's. Returns None when a
     shipped skill's name is taken by the user's entry.
     """
-    skills_root = package_root / "skills"
-    target_root = workspace / ".opencode" / "skills"
     if not skills_root.is_dir():
         raise OSError(f"skills source not found: {skills_root}")
     if not dry_run:
@@ -494,30 +515,84 @@ def _opencode_tmp_root() -> str:
     return (Path(base) / "opencode").as_posix()
 
 
+_OPENCODE_TOOL_NAMES = {
+    "Agent": "task",
+    "AskUserQuestion": "question",
+    "Bash": "bash",
+    "Edit": "edit",
+    "Glob": "glob",
+    "Grep": "grep",
+    "Read": "read",
+    "Skill": "skill",
+    "WebFetch": "webfetch",
+    "WebSearch": "websearch",
+    "Write": "edit",
+}
+_OPENCODE_STRICTNESS = {"allow": 0, "ask": 1, "deny": 2}
+
+
+def _opencode_permission_name(tool: str) -> str | None:
+    """The OpenCode id of a tool a frontmatter lists, or None (MCP ids: tests/opencode/fixtures/v2-2.6.1/README.md)."""
+    server, _, name = tool.removeprefix("mcp__").partition("__")
+    if tool.startswith("mcp__") and server and name:
+        return "_".join(re.sub(r"[^A-Za-z0-9_-]", "_", part) for part in (server, name))
+    return _OPENCODE_TOOL_NAMES.get(tool)
+
+
+def _users_agent_rules(workspace: Path, config: dict, agents: dict) -> dict:
+    from cli import _manifest  # noqa: PLC0415
+
+    recorded = _manifest.user_part(workspace, "opencode.json", config)
+    if recorded is None:
+        return {name: unrecorded_agent_rules(agent) for name, agent in agents.items() if isinstance(agent, dict)}
+    rules = recorded.get("agent")
+    return {name: rules[name] for name in agents if isinstance(rules, dict) and isinstance(rules.get(name), dict)}
+
+
+def unrecorded_agent_rules(agent: dict) -> dict:
+    """The user's part of an agent no manifest records: the permissions whose names no Gaia release wrote."""
+    if "prompt" not in agent:
+        return agent
+    written = {"*", "external_directory", *_OPENCODE_TOOL_NAMES.values()}
+    rules = agent.get("permission")
+    kept = {
+        name: rule for name, rule in (rules.items() if isinstance(rules, dict) else ())
+        if name not in written and not name.startswith("gaia_")
+    }
+    return {"permission": kept} if kept else {}
+
+
+def _with_user_rules(gaias: dict, users: dict, *, permission: bool = False) -> dict:
+    """*gaias* plus what *users* adds; a value both hold is Gaia's unless the user's permission is as strict or stricter."""
+    merged = dict(gaias)
+    for key, value in users.items():
+        ruled = permission or key == "permission"
+        if isinstance(merged.get(key), dict) and isinstance(value, dict):
+            value = _with_user_rules(merged[key], value, permission=ruled)
+        elif key in merged and not (
+            ruled and min(_strictness(value)) >= max(_strictness(merged[key]))
+        ):
+            continue
+        # OpenCode applies the last rule that matches, so the user's go after Gaia's.
+        if permission and key != "*":
+            merged.pop(key, None)
+        merged[key] = value
+    return merged
+
+
+def _strictness(rule: object) -> list[int]:
+    actions = rule.values() if isinstance(rule, dict) and rule else [rule]
+    return [_OPENCODE_STRICTNESS.get(action, 0) if isinstance(action, str) else 0 for action in actions]
+
+
 def _opencode_frontmatter_permissions(frontmatter: dict[str, Any]) -> dict[str, Any]:
     """Translate Gaia tool and skill declarations to OpenCode permissions."""
-    tool_names = {
-        "Agent": "task",
-        "AskUserQuestion": "question",
-        "Bash": "bash",
-        "Edit": "edit",
-        "Glob": "glob",
-        "Grep": "grep",
-        "Read": "read",
-        "Skill": "skill",
-        "WebFetch": "webfetch",
-        "WebSearch": "websearch",
-        "Write": "edit",
-    }
     permission: dict[str, Any] = {"*": "deny"}
-    permission.update({
-        tool_names[name]: "allow"
-        for name in frontmatter.get("tools", [])
-        if name in tool_names and name != "Skill"
-    })
-    for name in frontmatter.get("disallowedTools", []):
-        if name in tool_names:
-            permission[tool_names[name]] = "deny"
+    for listed, action in (("tools", "allow"), ("disallowedTools", "deny")):
+        for tool in frontmatter.get(listed, []):
+            name = _opencode_permission_name(tool)
+            if name:
+                permission[name] = action
     # The frontmatter `skills:` list means different things on the two hosts.
     # In Claude Code it is PRELOAD ONLY, not an access grant: "This field
     # controls which skills are preloaded, not which skills the subagent can
@@ -582,7 +657,7 @@ def merge_local_permissions(
     *,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Merge gaia permissions, env vars, agent identity, and hidden attribution into settings.local.json.
+    """Merge gaia permissions, env vars, agent identity, auto-compact and hidden attribution into settings.local.json.
 
     Permissions go through ``plugin_setup.merge_gaia_permissions``, the merge
     the session setup runs: Gaia's allow entries are authoritative, and the
@@ -630,6 +705,11 @@ def merge_local_permissions(
     if "defaultMode" not in existing["permissions"]:
         existing["permissions"]["defaultMode"] = _DEFAULT_PERMISSION_MODE
         changed_fields.append("permissions.defaultMode")
+
+    for key, value in _AUTO_COMPACT.items():
+        if key not in existing:
+            existing[key] = value
+            changed_fields.append(key)
 
     # Enforced rather than supplied-when-absent: nothing Gaia publishes may
     # carry Claude attribution, and the Bash guard refuses it downstream, so a
@@ -1238,7 +1318,6 @@ def register_plugin(
 
 __all__ = [
     "configure_opencode_plugin",
-    "configure_settings_json",
     "merge_local_permissions",
     "merge_local_hooks",
     "merge_worktree_settings",

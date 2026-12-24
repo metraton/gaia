@@ -53,6 +53,10 @@ def _handle_stop(event) -> None:
     )
 
     _measure_answer_form(event.payload)
+    from modules.core.state import resolve_session_id
+    from modules.session.session_lifecycle import refresh_heartbeat
+
+    refresh_heartbeat(resolve_session_id(event.payload))
     response = adapter.format_quality_response(quality_result)
     print(json.dumps(response.output))
     sys.exit(0)

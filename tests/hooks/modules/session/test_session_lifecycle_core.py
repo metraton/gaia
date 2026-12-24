@@ -94,7 +94,13 @@ def test_start_maintenance_runs_in_order_on_the_explicit_inputs(calls, tmp_path)
     assert by_name["reconcile_plugin_install"] == ((tmp_path / "root",), {})
 
 
-def test_registration_uses_the_given_session_and_stores_no_identity(calls, tmp_path):
+@pytest.mark.parametrize("host_env, host", [(None, "claude_code"), ("codex", "codex")])
+def test_registration_uses_the_given_session_under_the_active_host(calls, tmp_path, monkeypatch, host_env, host):
+    if host_env is None:
+        monkeypatch.delenv("GAIA_HOST", raising=False)
+    else:
+        monkeypatch.setenv("GAIA_HOST", host_env)
+
     session_lifecycle.start_session(_start(tmp_path))
 
     register = [kwargs for name, _, kwargs in calls if name == "register_session"]
@@ -102,6 +108,7 @@ def test_registration_uses_the_given_session_and_stores_no_identity(calls, tmp_p
         "session_id": "explicit-sid",
         "is_headless": True,
         "pinned_build": {"hooks_path": "/h", "hooks_hash": "abc"},
+        "host": host,
     }]
 
 
@@ -122,6 +129,18 @@ def test_birth_builds_the_manifest_with_the_notices_as_alarms(calls, tmp_path):
     assert outcome.context == "BIRTH"
     assert outcome.notices == {"## Data home": "home moved"}
     assert outcome.setup_message == "setup done"
+
+
+def test_a_resume_adds_its_resume_point_and_a_fresh_environment_to_the_replayed_birth(calls, monkeypatch, tmp_path):
+    monkeypatch.setattr("modules.session.session_manifest.build_resume_section",
+                        lambda source, sid: f"## Resume point\n{source} {sid}")
+    monkeypatch.setattr("modules.session.session_manifest.build_environment_section",
+                        lambda sid: f"## Environment\ngaia=9.9.9 session={sid}")
+
+    outcome = session_lifecycle.start_session(_start(tmp_path, source="resume"))
+
+    assert "build_session_context" not in _names(calls)
+    assert outcome.context == "## Resume point\nresume explicit-sid\n\n## Environment\ngaia=9.9.9 session=explicit-sid"
 
 
 def test_compaction_is_a_birth_whose_leftovers_the_block_may_drop(calls, monkeypatch, tmp_path):

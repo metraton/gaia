@@ -463,6 +463,40 @@ class TestBackupByDefault(unittest.TestCase):
             self.assertTrue(db.exists())
 
 
+class TestDefaultStore(unittest.TestCase):
+    def test_the_backup_copies_the_store_gaia_paths_names_and_only_its_owner_can_ever_read_it(self):
+        import gzip
+        import os
+        import shutil
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            snapshots = root / "data" / "snapshots"
+            snapshots.mkdir(parents=True)
+            (root / "ws" / ".claude").mkdir(parents=True)
+            (root / "data" / "gaia.db").write_bytes(b"SQLite\x00mine")
+            modes, copy = [], shutil.copyfileobj
+
+            def copy_seeing_the_mode(source, target, *rest):
+                modes.extend(path.stat().st_mode & 0o777 for path in snapshots.iterdir())
+                return copy(source, target, *rest)
+
+            before = os.umask(0o022)
+            try:
+                with patch.dict(os.environ, {"GAIA_DATA_DIR": str(root / "data")}), \
+                        patch("gaia.paths.snapshot.shutil.copyfileobj", copy_seeing_the_mode), \
+                        redirect_stdout(io.StringIO()):
+                    os.environ.pop("GAIA_DB", None)
+                    self.assertEqual(cmd_uninstall(_make_args(workspace=str(root / "ws"), json=True)), 0)
+            finally:
+                os.umask(before)
+
+            snapshot, = snapshots.iterdir()
+            self.assertEqual(gzip.decompress(snapshot.read_bytes()), b"SQLite\x00mine")
+            if sys.platform != "win32":
+                self.assertEqual((modes, snapshot.stat().st_mode & 0o777), ([0o600], 0o600))
+
+
 class TestCmdUninstallFootprint(unittest.TestCase):
     """End-to-end: the 4 footprint artifacts are cleaned and the DB is preserved."""
 

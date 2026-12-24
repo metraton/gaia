@@ -199,6 +199,18 @@ def _following_the_redactor(call):
 HOSTS = {"claude": _following_the_redactor(_claude), "opencode": _following_the_redactor(_opencode)}
 
 
+@pytest.mark.parametrize("host, call", [("claude", _claude), ("opencode", _opencode)])
+def test_the_denial_sends_a_filter_into_the_command_because_none_may_follow_the_redactor(world, host, call):
+    read = f"grep -rn TOKEN {world['repo']}"
+    denial = call(read)["reason"]
+    form = denial.split("exactly as written below:\n", 1)[1]
+
+    assert call(form)["decision"] == "allow"
+    assert call(f"{form} | head -3")["decision"] == "deny"
+    assert "Nothing may follow the redactor" in denial and "put the pipe in your command" in denial
+    assert HOSTS[host](f"{read} | head -3")["decision"] == "allow"
+
+
 def _execute(world, command: str, fake_exit: int) -> subprocess.CompletedProcess:
     env = {
         **os.environ,

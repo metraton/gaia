@@ -38,6 +38,7 @@ def _cmd_current(args) -> int:
 
 def _cmd_declare(args) -> int:
     """Handle `gaia workspace declare NAME PATH`."""
+    from gaia.project import scan_command
     from gaia.store.writer import WorkspaceDeclarationError, declare_workspace
 
     name = args.name.strip()
@@ -67,7 +68,7 @@ def _cmd_declare(args) -> int:
     if alias:
         print(f"alias {name} -> {alias} dropped; {name} means itself again")
         print(f"  undo ledger: {report['ledger']} (gaia workspace retire --undo <ledger>)")
-    print(f"Index its repositories with: gaia scan --workspace {name} {root}")
+    print(f"Index its repositories with: {scan_command(name, root)}")
     return 0
 
 

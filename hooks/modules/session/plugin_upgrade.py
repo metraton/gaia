@@ -61,11 +61,19 @@ def _ledger_version(db_file: Path) -> int | None:
         con.close()
 
 
-def _migrate(db_file: Path, live: int | None, expected: int) -> tuple[bool, str]:
-    """Run `gaia migrate apply` without consent; (applied, notice)."""
+_RERUN_SESSION = ("Then start a new session, which migrates it. To migrate anyway and leave those copies "
+                  "unable to write, run `gaia migrate apply`. Nothing changed.")
+
+
+def _migrate(db_file: Path, live: int | None, expected: int, workspace: Path | None = None) -> tuple[bool, str]:
+    """Run `gaia migrate apply` without consent unless install's stranding check refuses it for *workspace*; (applied, notice)."""
+    start = f"v{live}" if live is not None else "an unsealed ledger"
+    if workspace is not None:
+        stranding = _cli_module("install")._stranding_refusal(workspace, str(db_file), then=_RERUN_SESSION)
+        if stranding:
+            return False, f"gaia.db is at {start}; this Gaia expects v{expected} and did not migrate it: {stranding}"
     result = _cli_module("migrate").run("apply", db_path=str(db_file), capture=True)
     output = f"{result.stdout or ''}\n{result.stderr or ''}"
-    start = f"v{live}" if live is not None else "an unsealed ledger"
     if result.returncode == 0:
         backup = _BACKUP_RE.search(output)
         where = f" A backup of the previous database is at {backup.group(1)}." if backup else ""
@@ -101,7 +109,8 @@ def _reseed(db_file: Path) -> list[str]:
     return failures
 
 
-def reconcile(db_file: Path, expected: int, marker: Path, version: str | None) -> str:
+def reconcile(db_file: Path, expected: int, marker: Path, version: str | None,
+              workspace: Path | None = None) -> str:
     """Migrate and re-seed *db_file* for this code; the session notice, "" when silent.
 
     *marker* holds the build identity the seeds last ran for and is rewritten
@@ -114,7 +123,7 @@ def reconcile(db_file: Path, expected: int, marker: Path, version: str | None) -
         return ""
     notices = []
     if live is None or live < expected:
-        applied, notice = _migrate(db_file, live, expected)
+        applied, notice = _migrate(db_file, live, expected, workspace)
         notices.append(notice)
         if not applied:
             return "\n".join(notices)
@@ -149,4 +158,5 @@ def reconcile_plugin_install(workspace: Path) -> str:
         expected,
         get_plugin_data_dir() / SEEDED_VERSION_FILE,
         build_identity(),
+        workspace,
     )

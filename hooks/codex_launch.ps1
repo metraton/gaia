@@ -1,0 +1,95 @@
+# Runs a Gaia hook entry for Codex on Windows, the port of codex_launch.sh, with the Python gaia install recorded:
+#   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File codex_launch.ps1 <Event> <entry> <python>
+# Stdin and stdout are copied as raw bytes: a text writer would add a UTF-8 BOM the hook cannot parse.
+# PreToolUse and PermissionRequest are gates: the hook runs under a 55 s deadline, codex_floor.py turns every
+# outcome but a pass into a JSON deny, and a gate that cannot start the floor prints a fixed deny itself.
+param([string]$HookEvent, [string]$Entry, [string]$Python)
+
+$root = Split-Path -Parent $PSScriptRoot
+$deadline = 55
+$env:GAIA_HOST = 'codex'
+$env:PYTHONUTF8 = '1'
+$env:GAIA_STORE_ENTRY_POINT = 'hooks'
+$gate = $HookEvent -eq 'PreToolUse' -or $HookEvent -eq 'PermissionRequest'
+
+function Write-Bytes([byte[]]$bytes) {
+    $stdout = [Console]::OpenStandardOutput()
+    $stdout.Write($bytes, 0, $bytes.Length)
+    $stdout.Flush()
+}
+
+function Deny([string]$why) {
+    $reason = ($why -replace '[\\"]', "'")
+    if ($HookEvent -eq 'PermissionRequest') {
+        $text = '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"GAIA_FLOOR ' + $reason + '"}}}' + "`n"
+    } else {
+        $text = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"GAIA_FLOOR ' + $reason + '"}}' + "`n"
+    }
+    Write-Bytes ([Text.Encoding]::UTF8.GetBytes($text))
+    exit 0
+}
+
+function Test-Python {
+    return $Python -and [IO.Path]::IsPathRooted($Python) -and (Test-Path -LiteralPath $Python -PathType Leaf)
+}
+
+function Invoke-Python([string[]]$arguments, [byte[]]$stdin, [int]$seconds) {
+    if ([Console]::InputEncoding.GetPreamble().Length) {
+        [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
+    }
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $Python
+    $info.Arguments = (($arguments | ForEach-Object { '"' + $_ + '"' }) -join ' ')
+    $info.UseShellExecute = $false
+    $info.RedirectStandardInput = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.CreateNoWindow = $true
+    $process = [System.Diagnostics.Process]::Start($info)
+    $out = New-Object System.IO.MemoryStream
+    $outTask = $process.StandardOutput.BaseStream.CopyToAsync($out)
+    $errTask = $process.StandardError.ReadToEndAsync()
+    $process.StandardInput.BaseStream.Write($stdin, 0, $stdin.Length)
+    $process.StandardInput.Close()
+    if ($seconds -gt 0 -and -not $process.WaitForExit($seconds * 1000)) {
+        try { $process.Kill() } catch { }
+        return @{ Rc = 124; Out = [byte[]]@(); Err = '' }
+    }
+    $process.WaitForExit()
+    $outTask.Wait()
+    return @{ Rc = $process.ExitCode; Out = $out.ToArray(); Err = $errTask.Result }
+}
+
+try {
+    $buffer = New-Object System.IO.MemoryStream
+    [Console]::OpenStandardInput().CopyTo($buffer)
+    $stdin = $buffer.ToArray()
+    if (-not (Test-Python)) {
+        $missing = 'the Python this folder''s .codex/hooks.json records (' + $Python + ') cannot run; re-run gaia install --channel codex in this folder to record it'
+        if ($gate) { Deny $missing }
+        [Console]::Error.WriteLine('gaia: ' + $missing)
+        exit 1
+    }
+    $env:GAIA_PYTHON = $Python
+    $script = Join-Path $root $Entry
+    if (-not $gate) {
+        $run = Invoke-Python @($script) $stdin 0
+        Write-Bytes $run.Out
+        [Console]::Error.Write($run.Err)
+        exit $run.Rc
+    }
+    $run = Invoke-Python @($script) $stdin $deadline
+    $folder = Join-Path ([IO.Path]::GetTempPath()) ('gaia-codex-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $folder | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $folder 'out'), $run.Out)
+    [IO.File]::WriteAllText((Join-Path $folder 'err'), $run.Err)
+    $floor = Invoke-Python @((Join-Path $root 'hooks\codex_floor.py'), $folder, [string]$run.Rc, [string]$deadline, $HookEvent) ([byte[]]@()) 0
+    Remove-Item -Recurse -Force $folder -ErrorAction SilentlyContinue
+    if ($floor.Rc -ne 0) { Deny ('the floor check exited ' + $floor.Rc + ' after the hook exited ' + $run.Rc) }
+    Write-Bytes $floor.Out
+    exit 0
+} catch {
+    if ($gate) { Deny ('the launcher could not run the hook: ' + $_.Exception.Message) }
+    [Console]::Error.WriteLine('gaia: the launcher could not run the hook: ' + $_.Exception.Message)
+    exit 1
+}

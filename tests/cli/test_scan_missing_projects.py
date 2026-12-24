@@ -58,7 +58,9 @@ def test_scan_marks_the_workspaces_last_vanished_repo_missing(tmp_db, tmp_path):
 
     shutil.rmtree(root)
     root.mkdir()
-    assert "no git repos" in classify_mod.scan(root, "century", db_path=tmp_db, apply=False).error
+    emptied = classify_mod.scan(root, "century", db_path=tmp_db, apply=False)
+    assert (emptied.error, emptied.already_missing) == (None, 2)
+    assert "Nothing to index yet" in emptied.notice
 
 
 def test_scan_of_a_subfolder_judges_only_the_repos_under_it(tmp_db, tmp_path):
