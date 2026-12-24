@@ -5,7 +5,8 @@ Used by ``gaia uninstall`` (prefix ``uninstall``); the SessionStart backup
 (prefix ``sessionstart``) is written by gaia.paths.backup instead. Unlike that
 one, a snapshot here is not verified. Guarantees:
 
-  * The source DB is only ever opened for reading; a snapshot is a new file.
+  * The source DB is only ever opened for reading; a snapshot is a new file,
+    readable and writable by its owner alone from the moment it exists.
   * Names are ``<prefix>-YYYYmmddTHHMMSSffffff.db.gz``. Within one prefix the
     fixed-width timestamp makes name order creation order; across prefixes
     name order means nothing, so retention and age are computed per prefix.
@@ -24,6 +25,7 @@ Public API::
 from __future__ import annotations
 
 import gzip
+import os
 import shutil
 import time
 from datetime import datetime
@@ -52,6 +54,10 @@ def _snapshots_by_prefix(snapshot_dir: Path) -> Dict[str, List[Path]]:
     for snapshot in sorted(snapshot_dir.glob(SNAPSHOT_GLOB)):
         groups.setdefault(_prefix_of(snapshot), []).append(snapshot)
     return groups
+
+
+def _owner_only(path: str, flags: int) -> int:
+    return os.open(path, flags, 0o600)
 
 
 def create_snapshot(
@@ -98,7 +104,8 @@ def create_snapshot(
 
     try:
         snapshot_dir.mkdir(parents=True, exist_ok=True)
-        with open(db_path, "rb") as src, gzip.open(snapshot_path, "wb") as dst:
+        with open(db_path, "rb") as src, open(snapshot_path, "xb", opener=_owner_only) as raw, \
+                gzip.GzipFile(fileobj=raw, mode="wb") as dst:
             shutil.copyfileobj(src, dst)
     except OSError as exc:
         result["error"] = str(exc)

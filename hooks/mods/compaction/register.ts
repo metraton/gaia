@@ -80,7 +80,7 @@ export const register: Register = on => {
       result:
         `Compaction of session ${sessionId} is scheduled for when this turn ends; if the host refuses it, ` +
         'the refusal will be reported and the user must type /compact. Before ending the turn, record the resume point: ' +
-        `gaia session resume-point set --session-id ${sessionId} --text "<where the work stands and what comes next>"`,
+        `gaia session resume-point set --session-id ${sessionId} --text "<where the work stands and what comes next>" --caller main`,
     }
   })
 

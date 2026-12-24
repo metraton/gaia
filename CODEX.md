@@ -32,6 +32,8 @@ Two things to know before you start:
 | npm | `npm install -g @openai/codex` |
 | Homebrew | `brew upgrade --cask codex` |
 
+OpenAI's installer ends by asking `Start Codex now?`. Answer no: Codex has to be opened in the folder where Gaia is installed.
+
 Then open a new terminal and run `codex --version` again. If it still prints the old version, another copy comes first on `PATH`: `which -a codex` lists them on Linux, `where.exe codex` on Windows.
 
 ## Install it in one folder
@@ -52,6 +54,7 @@ Run these from the folder you will open Codex in:
    npx gaia workspace declare <name> <path>
    npx gaia scan --workspace <name> <path>
    ```
+   If that folder holds no git repository yet, the scan says `Nothing to index yet` and which command to run once it does. That is not an error: go on.
 
 With pnpm, use `pnpm add` in step 1 and `pnpm exec gaia` for `npx gaia` everywhere in this guide.
 
@@ -84,9 +87,11 @@ The second step writes one folder, `.codex/`:
 ## First start
 
 1. Open Codex in the folder: `codex`.
-2. Trust the project when Codex asks. Until you do, Codex ignores the folder's `.codex/`.
-3. Trust the hooks. Codex warns that hooks need review and tells you to open `/hooks`; review and trust them there. They are the 11 commands in `.codex/hooks.json`, and each one runs a file of the Gaia package in this folder.
-4. Leave Codex and open it again, so the session starts with the hooks running.
+2. Codex asks `Trust this folder?`. Choose `1. Trust and continue`. Until you do, Codex ignores the folder's `.codex/`.
+3. Codex then shows `Hooks need review` by itself and says that 11 hooks are new or changed. They are the 11 commands in `.codex/hooks.json`, and each one runs a file of the Gaia package in this folder. Choose `2. Trust all and continue`.
+   - `1. Review hooks` shows them first.
+   - Esc or `3. Continue without trusting` starts Codex without Gaia, and the next start asks again.
+4. Go on in that same session: hooks trusted on that screen run in it, with no need to leave Codex and open it again.
 5. From another terminal in the same folder, run `npx gaia doctor` and find the `Codex` line. It should say `project trust trusted` and count the hook trust entries.
 6. Ask in Codex: "Which version of Gaia are you running, and on which host?" Gaia hands that to the session at the start, so the answer should name the version you installed and `codex`.
 
@@ -124,7 +129,7 @@ a specialist tries a command that changes something
 
 **If a check fails, the call does not run.** When Gaia's hook breaks or takes longer than 55 seconds, Codex gets a refusal with the reason.
 
-**Keep Codex's approvals on.** A session started with them turned off opens with a notice from Gaia that says so.
+**Keep Codex's approvals on.** In a session started with them turned off, Gaia says so under your first message, in a line that starts with `Hook`. Nothing shows before you write.
 
 ### Ordinary commands Gaia refuses by mistake
 
@@ -167,7 +172,7 @@ Two more lines are about Codex.
 | `Codex does not work with Gaia here` (Linux) | Install the `sh` or `timeout` it names |
 | `nobody has confirmed it on a user's machine yet` (Windows) | Nothing: it is the notice at the top of this guide |
 
-`Codex shells` looks at the `PATH` of the terminal you run it from, so run it from the one you start Codex in. The session start shows the same warnings.
+`Codex shells` looks at the `PATH` of the terminal you run it from, so run it from the one you start Codex in. The folders `npx` puts on `PATH` for its own run do not count. The session start shows the same warnings.
 
 | `Codex shells` says | What to do |
 |---|---|
@@ -204,8 +209,9 @@ What stays:
 
 ## What is not confirmed yet
 
-Gaia is tested against the real Codex 0.178.0 on Linux and Windows, but with a scripted model and without the terminal interface. These wait for a person to sit down with them:
+Gaia is tested against the real Codex, 0.178.0 and 0.180.0 on Linux and 0.178.0 on Windows, with a scripted model. These wait for a person to sit down with them:
 
-- **The terminal interface:** how Codex words its trust questions, how Gaia's form looks, and how long Codex keeps it open.
+- **The signature form:** how it looks, and how long Codex keeps it open.
+- **The first start of all:** the hooks screen was seen in a folder Codex already trusted, not right after `Trust this folder?`. If step 5 or 6 of [First start](#first-start) does not show Gaia, leave Codex and open it again.
 - **A real model:** that it sends work to specialists and asks for signatures the way this guide describes.
 - **Windows on a user's machine:** the tests pass in CI with the sandbox mode Codex calls `unelevated`. The other two, `elevated` and `mxc`, have not been measured with Gaia, and Gaia sets no mode. [OpenAI's page](https://learn.chatgpt.com/docs/windows/windows-sandbox) recommends `mxc` where the device supports it, and says Codex prefers `elevated` when you select none.

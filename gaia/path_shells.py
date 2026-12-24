@@ -6,7 +6,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Mapping
 
 # codex-rs/shell-command/src/shell_detect.rs, rust-v0.178.0.
 SHELL_NAMES = frozenset({"bash", "sh", "zsh", "pwsh", "powershell", "cmd"})
@@ -16,6 +16,8 @@ _PROGRAM_SUFFIXES = frozenset({
     "com", "exe", "bat", "cmd", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msc", "ps1",
 })
 _ANCESTOR_DEPTH = 12
+# @npmcli/run-script lib/set-path.js, npm 11.6.2.
+_NPM_LAST_ENTRY = "node-gyp-bin"
 
 
 def names_shell(name: str) -> bool:
@@ -61,6 +63,21 @@ def codex_path() -> str:
             entries.pop(0)
         return os.pathsep.join(entries)
     return _codex_ancestor_path() or own
+
+
+def terminal_path(env: Mapping[str, str]) -> str:
+    """The PATH of the terminal that ran `gaia`: when npx or an npm script ran it, without the entries npm put first.
+
+    npm closes its own entries with one ``node-gyp-bin`` folder, and the terminal's PATH follows it whole, so a
+    ``node_modules/.bin`` the user added stays. Inside a shell npm opened, npm's entries are that terminal's.
+    """
+    path = env.get("PATH", "")
+    script = env.get("npm_lifecycle_script", "").split()
+    if not script or script[0].strip("\"'") != "gaia":
+        return path
+    entries = path.split(os.pathsep)
+    closing = next((i for i, entry in enumerate(entries) if os.path.basename(entry) == _NPM_LAST_ENTRY), None)
+    return path if closing is None else os.pathsep.join(entries[closing + 1:])
 
 
 def path_folders(path: str, cwd: str) -> list[str]:

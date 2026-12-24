@@ -94,7 +94,7 @@ Gaia interacts with three things outside itself: the host, which loads the hooks
 
 ## Requirements
 
-- One host. Claude Code >= 2.1.295 (the floor declared in [`.claude-plugin/plugin.json`](./.claude-plugin/plugin.json)) or OpenCode. No OpenCode floor is declared or checked; the plugin was measured on OpenCode 1.18.32, which runs subagents in the background only with `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true` in its environment ([INSTALL.md](./INSTALL.md), Surface 3). Or Codex >= 0.178.0 ([CODEX.md](./CODEX.md)), which on Windows passes Gaia's tests in CI and is not yet confirmed on a user's machine; on Codex a script Gaia does not see can forge your approval ([the limit](./INSTALL.md#the-limit-of-a-signature-on-codex)).
+- One host. Claude Code >= 2.1.295 (the floor declared in [`.claude-plugin/plugin.json`](./.claude-plugin/plugin.json)) or OpenCode 2: `gaia install` refuses 1.x, and 2.6.1 is the version Gaia is tested with ([INSTALL.md](./INSTALL.md), Surface 3). Or Codex >= 0.178.0 ([CODEX.md](./CODEX.md)), which on Windows passes Gaia's tests in CI and is not yet confirmed on a user's machine; on Codex a script Gaia does not see can forge your approval ([the limit](./INSTALL.md#the-limit-of-a-signature-on-codex)).
 - Python >= 3.12 on `PATH` (the `engines` in [`package.json`](./package.json)); the CLI and the hooks are Python. On the plugin the hooks start through [`hooks/launch.sh`](./hooks/launch.sh), which needs `sh` and takes the first of `python3`, `python` or `py -3` that is really Python 3, so the python.org Windows install, which has no `python3`, works too.
 - On Windows with Claude Code, Git for Windows: the hooks start with its `sh`. Gaia finds it even when `sh` is not on the PowerShell `PATH` -- through `CLAUDE_CODE_GIT_BASH_PATH` (in the environment or a settings file's `env`), `git` on `PATH`, or the standard Git for Windows folders -- and `gaia install`, `gaia update` and `gaia doctor` print the `sh` they found and how. An OpenCode-only install does not need Git Bash.
 - Node.js >= 18 and npm or pnpm, only for the package channels below.
@@ -191,7 +191,9 @@ gaia workspace declare <name> <path>     # e.g. gaia workspace declare personal 
 gaia scan --workspace <name> <path>      # finds the projects inside it
 ```
 
-A name or a folder already declared is never given to another. Outside every declared workspace Gaia does not guess one; the session start, `gaia install`, `gaia workspace current` and `gaia worktree create` say:
+When the declared folder holds no git repository yet, the scan says `Nothing to index yet` and which command to run once it does. A scan of any other folder without one fails.
+
+A name or a folder already declared is never given to another. Outside every declared workspace Gaia does not guess one; the session start, `gaia install`, `gaia workspace current` and `gaia worktree create` say so, with `npx gaia` or `pnpm exec gaia` where the package is installed in the folder:
 
 ```
 /home/you/somewhere is not inside a declared workspace.

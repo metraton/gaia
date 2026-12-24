@@ -23,11 +23,12 @@ lines, so those are not touched. `--dry-run` lists exactly what the real run
 does.
 
 Also:
-  * a gzip snapshot of ~/.gaia/gaia.db, taken by DEFAULT before cleanup
+  * a gzip snapshot of the user database -- the `db` line of `gaia paths`,
+    ~/.gaia/gaia.db unless GAIA_DB or GAIA_DATA_DIR names another -- taken by
+    DEFAULT before cleanup and readable by its owner alone
   * dry-run reporting
 
-Default behaviour is CONSERVATIVE: the user database in ~/.gaia/gaia.db is
-ALWAYS preserved -- there is no flag, combination of flags, or code path in
+Default behaviour is CONSERVATIVE: the user database is ALWAYS preserved -- there is no flag, combination of flags, or code path in
 this module that deletes it. Memory, episodes, and any persisted state
 survive `npm uninstall` unconditionally. The default snapshot is purely
 ADDITIVE: it only ever writes a new gzip file next to the live DB; it never
@@ -35,7 +36,7 @@ removes or modifies the source. Pass --no-backup to skip it.
 
 Modes:
   --preuninstall      Tone output for npm preuninstall hook (still exits 0)
-  --no-backup         Skip the default gzip snapshot of ~/.gaia/gaia.db
+  --no-backup         Skip the default gzip snapshot of the user database
                       (the DB is still never deleted either way)
   --snapshot-dir DIR  Directory for the snapshot (default: the shared
                       gaia.paths.snapshot_dir())
@@ -65,14 +66,13 @@ from cli.cleanup import _find_project_root  # type: ignore  # noqa: E402
 # cli.cleanup (imported above) already inserts the repo root into sys.path,
 # so gaia.paths is importable here.
 from gaia.paths import create_snapshot  # noqa: E402
-from gaia.paths import snapshot_dir as _resolver_snapshot_dir  # noqa: E402
+from gaia.paths import db_path as _resolved_db_path  # noqa: E402
+from gaia.paths import snapshot_dir as _resolved_snapshot_dir  # noqa: E402
 
 # Imported before the uninstall removes the package this CLI may be running from.
 from gaia import install_folders  # noqa: E402
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent.parent
-DEFAULT_DB_PATH = Path.home() / ".gaia" / "gaia.db"
-DEFAULT_SNAPSHOT_DIR = _resolver_snapshot_dir()
 DEFAULT_RETAIN = 5
 
 
@@ -126,8 +126,8 @@ def register(subparsers):
             "listed as left in place, with the reason. --dry-run lists exactly what\n"
             "the real run does.\n"
             "\n"
-            "The user DB at ~/.gaia/gaia.db is NEVER modified or deleted. A gzip\n"
-            "snapshot of it is written by default; --no-backup skips it.\n"
+            "The user DB, the one `gaia paths` names, is NEVER modified or deleted.\n"
+            "A gzip snapshot of it is written by default; --no-backup skips it.\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -175,7 +175,7 @@ def register(subparsers):
         "--db-path",
         type=str,
         default=None,
-        help=f"Override DB path (default: {DEFAULT_DB_PATH})",
+        help=f"Override DB path (default: {_resolved_db_path()})",
     )
     p.add_argument(
         "--no-backup",
@@ -183,7 +183,7 @@ def register(subparsers):
         action="store_true",
         default=False,
         help=(
-            "Skip the gzip snapshot of ~/.gaia/gaia.db that uninstall "
+            "Skip the gzip snapshot of the user DB that uninstall "
             "writes by default (the DB is preserved in place either way)"
         ),
     )
@@ -194,7 +194,7 @@ def register(subparsers):
         default=None,
         help=(
             f"Directory for the default snapshot "
-            f"(default: {DEFAULT_SNAPSHOT_DIR}). Ignored with --no-backup."
+            f"(default: {_resolved_snapshot_dir()}). Ignored with --no-backup."
         ),
     )
     return p
@@ -216,11 +216,11 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     db_override = getattr(args, "db_path", None)
 
     workspace = _resolve_workspace(getattr(args, "workspace", None))
-    db_path = Path(db_override).expanduser() if db_override else DEFAULT_DB_PATH
+    db_path = Path(db_override).expanduser() if db_override else _resolved_db_path()
 
     snapshot_override = getattr(args, "snapshot_dir", None)
     snapshot_dir = (
-        Path(snapshot_override).expanduser() if snapshot_override else DEFAULT_SNAPSHOT_DIR
+        Path(snapshot_override).expanduser() if snapshot_override else _resolved_snapshot_dir()
     )
 
     result: dict = {

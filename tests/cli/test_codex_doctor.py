@@ -140,13 +140,44 @@ def test_a_codex_below_the_minimum_warns(workspace, monkeypatch):
     assert "codex 0.149.1" in result["detail"]
 
 
-def test_a_workspace_folder_ahead_of_the_shells_warns_and_a_normal_path_passes(workspace, tmp_path, monkeypatch):
-    system, ahead = tmp_path / "system", workspace / ".venv" / "bin"
-    for folder in (system, ahead):
-        folder.mkdir(parents=True)
+@pytest.fixture
+def system(tmp_path, monkeypatch):
+    """A folder that holds the real shells, with the workspace as the only folder Codex can write."""
+    folder = tmp_path / "system"
+    folder.mkdir()
     for name in ("bash", "sh", "pwsh.exe", "powershell.exe", "cmd.exe"):
-        (system / name).write_text("x", encoding="utf-8")
+        (folder / name).write_text("x", encoding="utf-8")
     monkeypatch.setattr("gaia.path_shells.sandbox_writable", lambda workspace, data_folder: [workspace.resolve()])
+    monkeypatch.delenv("npm_lifecycle_script", raising=False)
+    return folder
+
+
+@pytest.mark.parametrize(("script", "user_added_it", "severity"), [
+    ('"gaia"', False, "pass"),
+    ("gaia doctor", False, "pass"),
+    ('"gaia"', True, "warning"),
+    ('"bash"', False, "warning"),
+    (None, False, "warning"),
+])
+def test_only_the_folders_npm_puts_on_path_to_run_gaia_are_ignored(
+        workspace, tmp_path, system, monkeypatch, script, user_added_it, severity):
+    packages = workspace / "node_modules" / ".bin"
+    packages.mkdir(parents=True)
+    npm_adds = [packages, tmp_path / "npm" / "node-gyp-bin"]
+    terminal = [packages, system] if user_added_it else [system]
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, [*npm_adds, *terminal])))
+    if script:
+        monkeypatch.setenv("npm_lifecycle_script", script)
+
+    result = doctor.check_codex_shells(workspace)
+
+    assert result["severity"] == severity, result
+    assert (str(packages) in result["detail"]) == (severity == "warning")
+
+
+def test_a_workspace_folder_ahead_of_the_shells_warns_and_a_normal_path_passes(workspace, system, monkeypatch):
+    ahead = workspace / ".venv" / "bin"
+    ahead.mkdir(parents=True)
 
     monkeypatch.setenv("PATH", str(system))
     assert doctor.check_codex_shells(workspace)["severity"] == "pass"

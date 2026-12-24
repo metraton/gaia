@@ -36,7 +36,6 @@ the destination stand relative to the origin?" without duplicating it.
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import sqlite3
@@ -308,10 +307,11 @@ def converge_report(
 # The caller resolves expected_version (cli.doctor) and injects it, so this module stays a leaf.
 
 def default_db_path() -> Path:
-    """The gaia.db path both callers inspect: ``$GAIA_DB`` or ``~/.gaia/gaia.db``; ``GAIA_DATA_DIR`` is not read."""
-    return Path(
-        os.environ.get("GAIA_DB", str(Path("~/.gaia/gaia.db").expanduser()))
-    ).expanduser()
+    """The gaia.db path both callers inspect: the one every gaia call resolves."""
+    from cli import _install_helpers  # noqa: F401, PLC0415 -- makes the gaia package importable
+    from gaia.paths import db_path  # noqa: PLC0415
+
+    return db_path()
 
 
 def format_convergence_report(report: dict, origin_version: "str | None") -> list[str]:

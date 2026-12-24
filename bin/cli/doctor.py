@@ -1079,13 +1079,13 @@ def check_codex(project_root: Path) -> dict:
 def check_codex_shells(project_root: Path) -> dict:
     """Report what on this terminal's PATH lets a sandboxed process stand in for the shell Codex runs."""
     from cli import _install_helpers  # noqa: F401, PLC0415 -- makes the gaia package importable
-    from gaia.path_shells import exposure  # noqa: PLC0415
+    from gaia.path_shells import exposure, terminal_path  # noqa: PLC0415
     from gaia.paths import data_dir  # noqa: PLC0415
 
     name = "Codex shells"
     if not (project_root / ".codex").is_dir():
         return _result(name, "info", "no .codex folder: Codex is not wired here")
-    found = exposure(project_root, data_dir(), os.environ.get("PATH", ""))
+    found = exposure(project_root, data_dir(), terminal_path(os.environ))
     if found:
         return _result(name, "warning", f"Started from this terminal: {found}")
     return _result(name, "pass", "no folder Codex can write comes before the real shells on PATH")
@@ -2750,47 +2750,6 @@ def check_opencode_host_liveness() -> dict:
     return _result(
         name, "pass",
         f"host run {host_run} has {len(records)} attestation(s) recorded at {path}",
-    )
-
-
-# OpenCode parses its flags with effect's Config.boolean, which accepts exactly
-# these spellings; the specific flag, when set, overrides the umbrella.
-_OPENCODE_BOOLEAN = {
-    "true": True, "yes": True, "on": True, "1": True, "y": True,
-    "false": False, "no": False, "off": False, "0": False, "n": False,
-}
-
-
-@register_check("OpenCode background subagents", order=62)
-def check_opencode_background_subagents(project_root: Path) -> dict:
-    """Name the shell line OpenCode needs for background subagents when the opencode channel is recorded.
-
-    Reported as info, never a warning: subagents still run in the foreground
-    without it, and only the user's shell can set it.
-    """
-    name = "OpenCode background subagents"
-    from cli import _manifest  # noqa: PLC0415
-
-    recorded = (_manifest.load(project_root) or {}).get("package_channels", [])
-    if _manifest.OPENCODE_CHANNEL not in recorded:
-        return _result(name, "info", "opencode channel not recorded in this workspace")
-
-    specific = "OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS"
-    flag = specific if specific in os.environ else "OPENCODE_EXPERIMENTAL"
-    raw = os.environ.get(flag)
-    enabled = _OPENCODE_BOOLEAN.get(raw)
-    if raw is not None and enabled is None:
-        return _result(
-            name, "info",
-            f"OpenCode rejects {flag}={raw!r}: it reads only {'|'.join(_OPENCODE_BOOLEAN)}, "
-            f"case-sensitive; use: {_manifest.OPENCODE_BACKGROUND_SUBAGENTS_EXPORT}",
-        )
-    if enabled:
-        return _result(name, "pass", f"background subagents enabled by {flag}={raw}")
-    return _result(
-        name, "info",
-        "OpenCode runs subagents in the foreground only; to enable background subagents add "
-        f"this line to your shell profile: {_manifest.OPENCODE_BACKGROUND_SUBAGENTS_EXPORT}",
     )
 
 

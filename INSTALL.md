@@ -88,13 +88,7 @@ An MCP tool's name there is `<server>_<tool>`, with every character other than a
 
 `gaia-operator` lists the Microsoft 365 reads. OpenCode offers them when the server is named `claude_ai_Microsoft_365` under `mcp` in your OpenCode configuration; without that server nothing is offered and nothing is reported. Offering a tool does not sign it: an MCP call that changes something still asks for your signature each time.
 
-OpenCode 1.18.32 runs subagents in the background only when its environment carries `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true` (or the `OPENCODE_EXPERIMENTAL=true` umbrella); there is no `opencode.json` key for it. Gaia does not edit your shell profile, so add this line to your shell profile (`~/.bashrc`, `~/.zshrc`) and open a new shell before starting OpenCode:
-
-```bash
-export OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true
-```
-
-Without it subagents run in the foreground and resuming a subagent by `task_id` still works. `gaia install --channel opencode` prints the same line, and `gaia doctor` names it, without failing, while the variable is missing.
+Gaia needs OpenCode 2: `gaia install` refuses 1.x, and 2.6.1 is the version Gaia is tested with. With no `opencode` on `PATH` the install goes ahead. Subagents run in the background with nothing to set.
 
 ### Surface 4: Codex
 
@@ -202,7 +196,7 @@ npx gaia scan --workspace <name> <path>             # <path> defaults to the cur
 npx gaia scan --workspace <name> <path> --dry-run   # reports the classification, writes nothing
 ```
 
-Outside every declared workspace, `gaia install` and the session start print `<folder> is not inside a declared workspace.` followed by `Declare one with: gaia workspace declare <name> <path>`. `gaia scan` only indexes: it never installs Gaia, creates links or declares a workspace, and applying it to an undeclared name is refused. What counts as a project, a group and the owning workspace, and what happens when a repository moves or is cloned twice, is in [README.md, Workspaces, groups and projects](./README.md#workspaces-groups-and-projects).
+Outside every declared workspace, `gaia install` and the session start print `<folder> is not inside a declared workspace.` followed by `Declare one with: gaia workspace declare <name> <path>`, with `npx gaia` or `pnpm exec gaia` where the package is installed in the folder. `gaia scan` only indexes: it never installs Gaia, creates links or declares a workspace, and applying it to an undeclared name is refused. When the declared folder holds no git repository yet, it says `Nothing to index yet` and which command to run once it does; any other folder without one is an error. What counts as a project, a group and the owning workspace, and what happens when a repository moves or is cloned twice, is in [README.md, Workspaces, groups and projects](./README.md#workspaces-groups-and-projects).
 
 ---
 

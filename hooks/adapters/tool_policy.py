@@ -445,7 +445,9 @@ class ToolPolicy:
                 "redacts a command's output. Run it through the Bash tool."
                 if tool_name.lower() == "powershell" else
                 "[SECRET_OUTPUT] This command can print secret values, and Gaia does not change "
-                "a command to redact its output. Run it through the redactor, exactly as written "
+                "a command to redact its output. Nothing may follow the redactor on its line: to pipe "
+                "or filter the output, put the pipe in your command and run that, and Gaia names the "
+                "form that carries it. Run it through the redactor, exactly as written "
                 f"below:\n{redacted_command(command, profile)}"
             ))
         if parameters.get("run_in_background") is True:

@@ -151,9 +151,9 @@ When the user asks to compact, the session id is the `session=` line of the
    mid-turn. The host can still refuse it.
 2. **Optionally leave a hand note.** Only what comes next and no row holds --
    the exact next action, the active files: `gaia session resume-point set
-   --session-id <id> --text "<text>"`, at most 2000 characters. It appears as
-   `note:` only in this session's Resume point; the ledger already carries the
-   contracts, signatures, memory and branches, so do not restate them.
+   --session-id <id> --text "<text>" --caller main`, at most 2000 characters. It
+   appears as `note:` only in this session's Resume point; the ledger already
+   carries the contracts, signatures, memory and branches, so do not restate them.
 3. **End the turn** with a line saying the compaction was requested -- not
    that it will happen.
 

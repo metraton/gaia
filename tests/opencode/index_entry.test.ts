@@ -304,7 +304,7 @@ test("the compaction tool compacts its main session once that session's turn end
   await hooks.get("session.experimental.idle")!({ sessionID: "ses-main" })
   await Bun.sleep(1100)
 
-  expect(result.content).toContain("gaia session resume-point set --session-id ses-main")
+  expect(result.content).toMatch(/gaia session resume-point set --session-id ses-main --text ".*" --caller main$/)
   expect(sent).toEqual([{ event: "session.idle", sessionID: "ses-main" }])
   expect(compacted).toEqual(["ses-main"])
 })

@@ -299,12 +299,14 @@ class TestDefaultDbPath(unittest.TestCase):
             self.assertEqual(_converge.default_db_path(), Path("/tmp/custom-gaia.db"))
 
     def test_falls_back_to_home_default(self):
-        env = {k: v for k, v in __import__("os").environ.items() if k != "GAIA_DB"}
+        env = {k: v for k, v in __import__("os").environ.items() if k not in ("GAIA_DB", "GAIA_DATA_DIR")}
         with patch.dict("os.environ", env, clear=True):
             self.assertEqual(
                 _converge.default_db_path(),
                 Path("~/.gaia/gaia.db").expanduser(),
             )
+            with patch.dict("os.environ", {"GAIA_DATA_DIR": "/tmp/custom-gaia"}):
+                self.assertEqual(_converge.default_db_path(), Path("/tmp/custom-gaia").resolve() / "gaia.db")
 
 
 class TestFormatConvergenceReport(unittest.TestCase):

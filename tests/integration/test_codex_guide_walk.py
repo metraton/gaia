@@ -179,6 +179,7 @@ def test_the_guide_works_from_install_to_uninstall(walk):
     assert codex_line["severity"] == ("info" if WINDOWS else "pass"), codex_line
     assert "project trust trusted" in codex_line["detail"]
     assert f"{len(listed)} hook trust entries name this folder" in codex_line["detail"]
+    assert str(walk.folder / "node_modules" / ".bin") not in report["by_name"]["Codex shells"]["detail"]
     assert not [check for check in report["checks"] if check["severity"] == "error"]
     assert walk.run(_in_guide("npx gaia approvals pending")) is not None
 
