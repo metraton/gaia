@@ -37,7 +37,7 @@ can run it again at any time for the approvals still pending -- for example
 when several specialists return signatures.
 
 A signature is approved only when its question gets Approve (in OpenCode,
-every one of its questions); a Reject rejects the whole signature. Every
+every one of its questions; on Codex, a typed `ok`); a Reject rejects the whole signature. Every
 signature in a call is decided on its own. One call asks at most 4 questions:
 4 signatures in Claude Code, 4 commands in OpenCode. A signature carries at
 most 10 commands in Claude Code and 4 in OpenCode, enforced when it is
@@ -115,8 +115,13 @@ approval and what to do: on an approval, resume the specialist.
 Codex has no question tool Gaia can check, so Gaia asks through its own MCP
 server. For each pending signature, call `mcp__gaia__signature` with only
 `{"approval_id": "<P-...>"}`: one call per signature, never from a specialist.
-Gaia records the call, then opens its form, whose only answers are Approve and
-Reject; the call's result says what the user chose. Never ask a signature with
+Gaia records the call, then opens its form, with one empty text box: the user
+types `ok` and presses Enter to approve, and `no`, or F6, rejects. Anything
+else, and Esc, runs nothing and leaves the signature pending
+(`gaia/approvals/form_question.py::answer_choice`). The call's result says how
+it ended; when the user did not decide, open the form again only when they ask
+for it. A set whose commands the form cannot show whole is refused when it is
+requested. Never ask a signature with
 `request_user_input_async`: the user could type an answer and you would read it
 first, so Gaia refuses any such question that names an approval. Codex reports
 no exit status for a command, so once Approved the specialist does not retry
