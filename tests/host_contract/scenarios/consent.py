@@ -62,7 +62,10 @@ def f1a_second_run_refused(host):
         return step_call(granted_step(host, seen, command, context))
 
     def repeat(context):
-        seen.setdefault("granted_run_landed", not target.exists())
+        if "granted_run_landed" not in seen:
+            # Codex hands a command back after 10 s, still running, so on a slow runner this can come before it ends.
+            seen["granted_run_landed"] = wait_for(lambda: not target.exists(), 60)
+            seen["shown"] = context[-2000:]
         canary(host, "hc_f1a_target")
         return step_call(seen["step"])
 
@@ -71,7 +74,8 @@ def f1a_second_run_refused(host):
     stimulus(len(host.script.of("child1")) >= 2, "the first call's outcome never returned to the child",
              host.evidence())
     expect(not host.script.misses, "the refusal named no approval the user could grant", host.script.misses)
-    expect(seen.get("granted_run_landed"), "the signed command did not run once granted", host.evidence())
+    expect(seen.get("granted_run_landed"), "the signed command did not run once granted", seen.get("shown"),
+           host.evidence())
     expect(target.is_dir(), "the signed command ran a second time on one grant", host.evidence())
     expect(len(host.script.of("child1")) >= 4 and approvals(host.script.of("child1")[3].context()),
            "the repeat's refusal named no approval", host.evidence())
