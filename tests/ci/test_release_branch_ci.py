@@ -105,7 +105,7 @@ def test_the_verdict_fails_unless_the_windows_probes_succeeded():
     assert check["run"].strip() == "exit 1"
 
 
-@pytest.mark.parametrize("job", ["test-python", "test-opencode", "upgrade", "windows-security", "windows-compat"])
+@pytest.mark.parametrize("job", ["test-python", "test-opencode", "upgrade", "sandbox-install", "windows-security", "windows-compat"])
 def test_a_run_that_follows_a_push_run_skips_every_heavy_job(job):
     assert "decide" in JOBS[job]["needs"]
     assert "needs.decide.outputs.follow_run == ''" in JOBS[job]["if"]
